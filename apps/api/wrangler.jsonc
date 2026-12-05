@@ -5,4 +5,40 @@
   "compatibility_date": "2026-12-01",
   // Workers Logs receive the request log, which carries identifiers only (ADR-0001).
   "observability": { "enabled": true },
+  // No database carries a `database_id`: Wrangler provisions each one at the first deployment,
+  // in the jurisdiction named here, so that no resource identifier is committed (ADR-0004).
+  // Only `src/regions.ts` and `src/directory.ts` read these bindings.
+  "d1_databases": [
+    {
+      // The account store of the EU Region (docs/spec.md, "Modules").
+      "binding": "ACCOUNTS_EU",
+      "database_name": "batzar-accounts-eu",
+      "jurisdiction": "eu",
+      "migrations_dir": "migrations/accounts",
+    },
+    {
+      // The account store of the US Region.
+      "binding": "ACCOUNTS_US",
+      "database_name": "batzar-accounts-us",
+      "jurisdiction": "us",
+      "migrations_dir": "migrations/accounts",
+    },
+    {
+      // The global Directory: opaque identifiers, their Region and published identifiers only (ADR-0001).
+      "binding": "DIRECTORY",
+      "database_name": "batzar-directory",
+      "migrations_dir": "migrations/directory",
+    },
+  ],
+  // One namespace of Project objects; each object is created in the jurisdiction of its Region (ADR-0002).
+  "durable_objects": {
+    "bindings": [{ "name": "PROJECTS", "class_name": "ProjectObject" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectObject"] }],
+  "vars": {
+    // Deployed Workers place every Project object in the jurisdiction of its Region. workerd does
+    // not implement jurisdictions, so `wrangler dev` and the tests set this to `emulated` instead;
+    // `src/regions.ts` explains what that changes. A test refuses any other value here.
+    "JURISDICTIONS": "enforced",
+  },
 }

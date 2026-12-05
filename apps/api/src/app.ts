@@ -5,7 +5,7 @@ import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
 import { registerHealth } from "./routes/health.ts";
 
-export type Api = OpenAPIHono<{ Variables: RequestLogVariables }>;
+export type Api = OpenAPIHono<{ Bindings: Cloudflare.Env; Variables: RequestLogVariables }>;
 
 /**
  * Builds the API: the request log, the single error shape, and every operation.

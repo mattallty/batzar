@@ -1,7 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    // The scripts import the routes, so they see the Worker's types as well as Node's.
+    "types": ["node", "@cloudflare/workers-types"]
   },
-  "include": ["vite.config.ts", "scripts"]
+  "include": ["worker-configuration.d.ts", "vite.config.ts", "scripts"]
 }

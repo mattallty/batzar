@@ -56,3 +56,11 @@ export function internalError(requestId: string): ApiError {
     hint: `Retry later. If it keeps failing, report the request id ${requestId}.`,
   };
 }
+
+export function regionUnavailable(parts: ReadonlyArray<string>): ApiError {
+  return {
+    code: "region_unavailable",
+    message: `Part of a Region does not answer: ${parts.join(", ")}.`,
+    hint: "Retry in a moment. If it keeps failing, the Region is down; check the status of Cloudflare D1 and Durable Objects.",
+  };
+}
