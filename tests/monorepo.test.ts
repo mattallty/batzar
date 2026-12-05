@@ -11,10 +11,12 @@ const Manifest = z.object({
   scripts: z.record(z.string(), z.string()).optional(),
   devDependencies: z.record(z.string(), z.string()).optional(),
 });
+type Manifest = z.infer<typeof Manifest>;
 
-interface WorkspacePackage {
+interface MonorepoPackage {
   dir: string;
-  manifest: z.infer<typeof Manifest>;
+  label: string;
+  manifest: Manifest;
 }
 
 const root = join(import.meta.dirname, "..");
@@ -22,11 +24,11 @@ const root = join(import.meta.dirname, "..");
 // ADR-0004: the server and the website are under the AGPL, everything else under Apache-2.0.
 const agplDirectories = new Set(["apps/api", "apps/web"]);
 
-function readManifest(path: string): z.infer<typeof Manifest> {
+function readManifest(path: string): Manifest {
   return Manifest.parse(JSON.parse(readFileSync(join(path, "package.json"), "utf8")));
 }
 
-function listWorkspace(): Array<WorkspacePackage> {
+function listPackages(): Array<MonorepoPackage> {
   const listed = z.array(z.object({ path: z.string() })).parse(
     JSON.parse(
       execFileSync("pnpm", ["ls", "--recursive", "--depth", "-1", "--json"], {
@@ -35,15 +37,22 @@ function listWorkspace(): Array<WorkspacePackage> {
       }),
     ),
   );
-  return listed.map(({ path }) => ({ dir: relative(root, path), manifest: readManifest(path) }));
+  return listed.map(({ path }) => {
+    const dir = relative(root, path);
+    return { dir, label: dir === "" ? "the root" : dir, manifest: readManifest(path) };
+  });
 }
 
-const workspace = listWorkspace();
-const members = workspace.filter(({ dir }) => dir !== "");
+const packages = listPackages();
+const members = packages.filter(({ dir }) => dir !== "");
 
-function holdsTypeScript({ dir }: WorkspacePackage): boolean {
+function isInside(dir: string, parent: string): boolean {
+  return parent === "" || dir.startsWith(`${parent}/`);
+}
+
+function holdsTypeScript({ dir }: MonorepoPackage): boolean {
   const nested = members
-    .filter((other) => other.dir !== dir && other.dir.startsWith(dir))
+    .filter((other) => other.dir !== dir && isInside(other.dir, dir))
     .map((other) => `${relative(dir, other.dir)}/**`);
   const files = globSync("**/*.{ts,tsx,mts,cts}", {
     cwd: join(root, dir),
@@ -52,11 +61,16 @@ function holdsTypeScript({ dir }: WorkspacePackage): boolean {
   return files.length > 0;
 }
 
-describe("the workspace", () => {
+describe("the monorepo", () => {
   test("has a package for the API Worker, the website, the CLI and the OpenAPI document", () => {
     expect(members.map(({ dir }) => dir)).toEqual(
       expect.arrayContaining(["apps/api", "apps/web", "apps/cli", "packages/openapi"]),
     );
+  });
+
+  test("puts the files at its root under Apache-2.0, as ADR-0004 assigns", () => {
+    expect(readManifest(root).license).toBe("Apache-2.0");
+    expect(existsSync(join(root, "LICENSES", "Apache-2.0.txt"))).toBe(true);
   });
 });
 
@@ -77,24 +91,21 @@ describe.each(members)("the package in $dir", ({ dir, manifest }) => {
   });
 });
 
-describe.each(workspace.filter(holdsTypeScript))(
-  "the TypeScript in '$dir'",
-  ({ dir, manifest }) => {
-    test("is type-checked a second time by tsc, as ADR-0010 requires", () => {
-      expect(existsSync(join(root, dir, "tsconfig.json"))).toBe(true);
-      expect(manifest.scripts?.typecheck).toMatch(/\btsc --noEmit\b/);
-    });
+describe.each(packages.filter(holdsTypeScript))("the TypeScript in $label", ({ dir, manifest }) => {
+  test("is type-checked a second time by tsc, as ADR-0010 requires", () => {
+    expect(existsSync(join(root, dir, "tsconfig.json"))).toBe(true);
+    expect(manifest.scripts?.typecheck).toMatch(/\btsc --noEmit\b/);
+  });
 
-    test("is checked with TypeScript 7 from the workspace catalog", () => {
-      expect(manifest.devDependencies?.typescript).toBe("catalog:");
-      const installed = z
-        .object({ version: z.string() })
-        .parse(
-          JSON.parse(
-            readFileSync(join(root, dir, "node_modules", "typescript", "package.json"), "utf8"),
-          ),
-        );
-      expect(installed.version).toMatch(/^7\./);
-    });
-  },
-);
+  test("is checked with TypeScript 7 from the pnpm catalog", () => {
+    expect(manifest.devDependencies?.typescript).toBe("catalog:");
+    const installed = z
+      .object({ version: z.string() })
+      .parse(
+        JSON.parse(
+          readFileSync(join(root, dir, "node_modules", "typescript", "package.json"), "utf8"),
+        ),
+      );
+    expect(installed.version).toMatch(/^7\./);
+  });
+});

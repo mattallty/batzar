@@ -10,6 +10,6 @@ The server and the website are licensed under AGPL-3.0-only, so that whoever hos
 
 - The repository stays private until the product is ready to be shown. Its whole history becomes public on that day, so secrets and account-specific configuration stay out of every commit from the start.
 - Publishing is one-way: what has been public cannot be made closed again.
-- Each package ships the text of its licence, and `LICENSE.md` at the root says which licence covers which directory. A test fails when a package declares or ships another licence than the one assigned here.
+- Each package ships the text of its licence, and `LICENSE.md` at the root says which licence covers which directory, with both texts in `LICENSES/`. A test fails when a package, or the root, declares or ships another licence than the one assigned here.
 - The business rests on the hosted service, not on the code.
 - Self-hosting is neither documented nor supported.

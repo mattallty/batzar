@@ -9,7 +9,7 @@ The project is at the design stage. Start with:
 - [`GLOSSARY.md`](GLOSSARY.md): the vocabulary used everywhere.
 - [`docs/adr/`](docs/adr/): the decisions that are hard to reverse.
 
-## Workspace
+## Monorepo
 
 A pnpm workspace driven by [Vite+](https://viteplus.dev) on TypeScript 7 (ADR-0010).
 
