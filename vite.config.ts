@@ -2,7 +2,11 @@ import cloudflare from "@cloudflare/oxlint-config/vite-plus";
 import { defineConfig } from "vite-plus";
 
 // Files that tools generate and that stay as they are written.
-const generated = ["**/worker-configuration.d.ts"];
+const generated = [
+  "**/worker-configuration.d.ts",
+  // Written by `pnpm --filter @batzar/api openapi`; the API tests compare it with the routes.
+  "packages/openapi/openapi.json",
+];
 
 export default defineConfig({
   fmt: { ignorePatterns: generated },
@@ -15,6 +19,17 @@ export default defineConfig({
     rules: {
       "vite-plus/prefer-vite-plus-imports": "error",
     },
+    overrides: [
+      {
+        // The request log is the API's only way to the console, so that no body is logged (ADR-0001).
+        files: ["apps/api/src/request-log.ts"],
+        rules: { "no-console": "off" },
+      },
+      {
+        files: ["apps/api/scripts/**"],
+        rules: { "no-console": "off" },
+      },
+    ],
   },
   test: {
     include: ["tests/**/*.test.ts"],

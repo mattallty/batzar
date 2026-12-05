@@ -30,6 +30,14 @@ You need Node.js 26, at the version in [`.node-version`](.node-version), and pnp
 pnpm install
 ```
 
+## Run the API locally
+
+```bash
+pnpm --filter @batzar/api dev
+```
+
+The Worker answers on <http://localhost:8787>, for instance at `/v1/health`. See [`apps/api`](apps/api/README.md) for its other commands and for how to add an operation.
+
 ## Check everything
 
 One command checks formatting, lints, type-checks and tests every package, and stops at the first failure:

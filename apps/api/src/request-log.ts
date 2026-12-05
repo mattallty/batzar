@@ -1,0 +1,49 @@
+import { createMiddleware } from "hono/factory";
+import { matchedRoutes } from "hono/route";
+import { newId } from "./ids.ts";
+
+/**
+ * Everything a log line may hold: identifiers, the method, the route pattern
+ * and the status. No field takes a body, a header, a query string or a free
+ * text, so content cannot reach Workers Logs (ADR-0001). This module is the
+ * only one allowed to write to the console; the lint configuration refuses
+ * `console` everywhere else in the API.
+ */
+interface RequestLog {
+  request_id: string;
+  method: string;
+  /** The route pattern, such as `/v1/health`, never the path that was sent. */
+  route: string;
+  status: number;
+}
+
+function write(entry: RequestLog): void {
+  // Fields are copied one by one so that nothing outside RequestLog slips in.
+  console.log(
+    JSON.stringify({
+      event: "request",
+      request_id: entry.request_id,
+      method: entry.method,
+      route: entry.route,
+      status: entry.status,
+    }),
+  );
+}
+
+export type RequestLogVariables = { requestId: string };
+
+/** Gives each request an identifier, returns it in `request-id`, and logs the request once answered. */
+export const requestLog = createMiddleware<{ Variables: RequestLogVariables }>(async (c, next) => {
+  const requestId = newId("req");
+  c.set("requestId", requestId);
+  await next();
+  c.header("request-id", requestId);
+  // Middlewares are registered for every method; the operation that answered is the last route with a method.
+  const operation = matchedRoutes(c).findLast((route) => route.method !== "ALL");
+  write({
+    request_id: requestId,
+    method: c.req.method,
+    route: operation?.path ?? "unmatched",
+    status: c.res.status,
+  });
+});
