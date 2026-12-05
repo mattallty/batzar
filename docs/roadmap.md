@@ -33,11 +33,11 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 ### Steps only a person can do
 
-| #   | Step                                                                                                                                                                             | Issue                                                |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| H1  | `batzar.io`, the primary domain, is registered at Cloudflare. Register `batzar.dev` and `batzar.net` as well and redirect them to it, or decide to leave them.                   | [#10](https://github.com/mattallty/batzar/issues/10) |
-| H2  | Create the Cloudflare API token for deployments and store it as a GitHub Actions secret. Confirm the account is on the Workers Paid plan, which jurisdictions need.              | [#11](https://github.com/mattallty/batzar/issues/11) |
-| H3  | Reserve a GitHub organisation (`batzar` is taken; `batzar-dev` and `batzarhq` are free), the npm scope `@batzar` and the crate `batzar`, then rename or transfer the repository. | [#12](https://github.com/mattallty/batzar/issues/12) |
+| #   | Step                                                                                                                                                                | Issue                                                |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| H1  | `batzar.io`, the primary domain, is registered at Cloudflare. Register `batzar.dev` and `batzar.net` as well and redirect them to it, or decide to leave them.      | [#10](https://github.com/mattallty/batzar/issues/10) |
+| H2  | Create the Cloudflare API token for deployments and store it as a GitHub Actions secret. Confirm the account is on the Workers Paid plan, which jurisdictions need. | [#11](https://github.com/mattallty/batzar/issues/11) |
+| H3  | Hold the npm scope `@batzar` and the crate `batzar`. The repository stays under its owner's account as `mattallty/batzar`, with no GitHub organisation.             | [#12](https://github.com/mattallty/batzar/issues/12) |
 
 **Done when** a change merged to `main` is live on staging minutes later, and a release reaches production and produces a CLI binary that any of us installs with one command.
 
