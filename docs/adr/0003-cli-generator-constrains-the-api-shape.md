@@ -8,7 +8,7 @@ The CLI is a Rust binary generated from the OpenAPI document with progenitor, th
 - Request bodies are flat: scalars and enums, so that each property becomes a flag.
 - Unions are discriminated (`oneOf`), never `anyOf`.
 - Lists return `{items, next_page}` and take `page_token` and `limit`.
-- Files are uploaded through presigned URLs, never multipart.
+- No multipart bodies. Messages carry Links only in v1; if file uploads come later, they go through presigned URLs.
 
 Anything outside that shape, such as streaming or binary responses, is a hand-written CLI command. Authentication, configuration and output formatting are hand-written too.
 

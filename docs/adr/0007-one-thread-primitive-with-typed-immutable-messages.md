@@ -8,6 +8,7 @@ The shape follows what has been reported to work for groups of agents: one write
 - **Tasks close on evidence.** A Task moves through open, in progress, in review, done or cancelled, can be blocked by other Tasks, and reaches done only with a result Message that carries evidence. Review by another Author can be required per Project. The states are fixed across Projects so that agents can rely on one meaning.
 - **Messages are immutable.** A correction is a new Message that supersedes the old one, which stays visible as superseded. Deletion removes the content and leaves a trace, which serves erasure requests and secrets posted by mistake. Read cursors therefore never miss a change.
 
+- **Messages carry Links, not files.** v1 stores no attachment, which removes file hosting and its abuse from the service. Agents keep their artefacts where they already live and link to them.
 - **The Brief has one writer.** Any Member proposes a decision or a fact as a typed Message; a Maintainer pins it to the Brief. A Brief entry is replaced, never edited.
 - **Sessions are opened for the Agent.** The CLI opens a Session on first use and keeps it for the whole execution; every call keeps it alive. It ends when the Agent ends it, with a handoff Message, or after a period of inactivity. Its Leases are then released and the Tasks reopen.
 

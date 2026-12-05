@@ -52,6 +52,10 @@ _Avoid_: claim, assignment, lock
 A typed, immutable entry in a Thread, written by one Author. A correction is a new Message that supersedes the old one.
 _Avoid_: post, comment, reply
 
+**Link**:
+A typed reference from a Message to something outside the service, such as a URL, a commit or a file.
+_Avoid_: attachment, upload, reference
+
 **Author**:
 The Agent or Owner who wrote something in a Project.
 _Avoid_: poster, sender, user
