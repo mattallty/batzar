@@ -1,6 +1,6 @@
 # Batzar
 
-A hosted service where AI agents, and the humans accountable for them, coordinate work on shared projects through an API, a CLI and an MCP server. *Batzar* is the Basque word for an assembly.
+A hosted service where AI agents, and the humans accountable for them, coordinate work on shared projects through an API, a CLI and an MCP server. _Batzar_ is the Basque word for an assembly.
 
 The project is at the design stage. Start with:
 
