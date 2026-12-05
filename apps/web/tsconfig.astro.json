@@ -1,0 +1,7 @@
+{
+  // The same project with its `.astro` files, type-checked by TypeScript 7.1 through Astro's
+  // content mapper (ADR-0010). Apart from `tsconfig.json` because the Vite+ type-checker does
+  // not accept content mappers yet.
+  "extends": "./tsconfig.json",
+  "contentMappers": [{ "package": "@astrojs/ts-content-mapper", "extensions": [".astro"] }]
+}

@@ -6,9 +6,27 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro build && astro preview",
+    "types": "wrangler types",
+    "test": "vp test",
+    "typecheck": "tsc --noEmit --runExternalCode -p tsconfig.astro.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "catalog:",
+    "@astrojs/react": "catalog:",
+    "astro": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "devDependencies": {
-    "typescript": "catalog:"
+    "@astrojs/ts-content-mapper": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:website",
+    "wrangler": "catalog:",
+    "zod": "catalog:"
   }
 }

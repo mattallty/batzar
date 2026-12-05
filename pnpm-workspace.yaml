@@ -5,14 +5,29 @@ packages:
 catalogMode: strict
 
 catalog:
+  "@astrojs/cloudflare": 14.4.10
+  "@astrojs/react": 7.1.9
+  "@astrojs/ts-content-mapper": 0.2.0
   "@changesets/cli": 3.1.0
   "@cloudflare/oxlint-config": 0.2.0
   "@types/node": 26.6.11
+  "@types/react": 19.3.3
+  "@types/react-dom": 19.3.0
+  astro: 7.4.14
+  react: 19.3.1
+  react-dom: 19.3.1
   typescript: 7.0.2
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
   vite-plus: 1.9.0
   vitest: 5.1.2
+  wrangler: 4.171.0
   zod: 4.6.7
+
+catalogs:
+  # The website type-checks its `.astro` files through a content mapper, which needs
+  # TypeScript 7.1 (ADR-0010). It moves back to the default catalog once 7.1 is stable.
+  website:
+    typescript: 7.1.1-rc
 
 overrides:
   vite@*: "catalog:"
@@ -21,3 +36,7 @@ overrides:
 permissions:
   "@cloudflare/oxlint-config":
     skills: false
+  esbuild:
+    build: true
+  workerd:
+    build: true
