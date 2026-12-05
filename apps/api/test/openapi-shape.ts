@@ -149,6 +149,11 @@ export function findShapeViolations(document: Json): Array<string> {
         }
       }
       const responses = isObject(operation.responses) ? operation.responses : {};
+      if ("default" in responses) {
+        violations.push(
+          `${where}: a default response is not allowed, declare errors as 4XX and 5XX`,
+        );
+      }
       for (const [status, response] of Object.entries(responses)) {
         const resolved = resolve(document, response);
         for (const type of mediaTypes(isObject(resolved) ? resolved.content : undefined)) {

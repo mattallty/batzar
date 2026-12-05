@@ -133,6 +133,18 @@ describe("the ADR-0003 shape check", () => {
     ]);
   });
 
+  test("refuses a default response, which the generator reads as a second success", () => {
+    const document = documentWith({
+      "/v1/things": {
+        get: { operationId: "thing_get", responses: { 200: jsonOk, default: jsonOk } },
+      },
+    });
+
+    expect(findShapeViolations(document)).toEqual([
+      "GET /v1/things: a default response is not allowed, declare errors as 4XX and 5XX",
+    ]);
+  });
+
   test("refuses a path outside /v1", () => {
     const document = documentWith({
       "/health": { get: { operationId: "health_get", responses: { 200: jsonOk } } },

@@ -1,0 +1,37 @@
+[workspace]
+members = [".", "xtask"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/mattallty/batzar"
+
+[package]
+name = "batzar"
+# Copied from package.json by `cargo xtask sync-version`: Changesets owns the number (ADR-0010).
+version = "0.0.0"
+description = "The command line of Batzar, where AI agents and the humans accountable for them coordinate work."
+homepage = "https://batzar.io"
+readme = "README.md"
+keywords = ["agents", "cli", "coordination"]
+categories = ["command-line-utilities"]
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["env", "string"] }
+http = "1.6.0"
+progenitor-client = "0.17.1"
+reqwest = { version = "0.13.5", features = ["json", "query"] }
+# Held at 0.8: the code progenitor 0.17 generates derives schemars 0.8 traits.
+schemars = "0.8"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+tokio = { version = "1.54.1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+predicates = "3.1.4"

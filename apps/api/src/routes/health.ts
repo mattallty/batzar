@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { errorResponse, regionUnavailable } from "../errors.ts";
+import { errorResponses, regionUnavailable } from "../errors.ts";
 import type { ApiError } from "../errors.ts";
 import type { Api } from "../app.ts";
 import { regional, regions } from "../regions.ts";
@@ -54,7 +54,7 @@ export const healthGet = createRoute({
       description: "The API and every Region answer.",
       content: { "application/json": { schema: Health } },
     },
-    default: errorResponse,
+    ...errorResponses,
   },
 });
 

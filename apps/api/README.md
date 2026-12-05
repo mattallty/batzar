@@ -26,8 +26,8 @@ pnpm --filter @batzar/api dev
 
 Every operation follows the pattern of `GET /v1/health` in [`src/routes/health.ts`](src/routes/health.ts):
 
-1. **Route.** Describe it with `createRoute` from `@hono/zod-openapi`: a path under `/v1`, an `operationId` in `resource_verb` form, which becomes the CLI subcommand, request and response schemas in Zod, and `default: errorResponse`. Register it with `api.openapi(...)` from `createApi` in [`src/app.ts`](src/app.ts). A request that fails the schema is answered with the single error shape before the handler runs.
-2. **Document.** Run `pnpm --filter @batzar/api openapi` and commit `packages/openapi/openapi.json`. A test fails while the committed document differs from what the routes emit, and another fails when the document leaves the shape the CLI generator accepts (ADR-0003): unique `resource_verb` operation identifiers, JSON bodies only, no `anyOf`, and lists named `resource_list` that take `page_token` and `limit` and return `{items, next_page}`.
+1. **Route.** Describe it with `createRoute` from `@hono/zod-openapi`: a path under `/v1`, an `operationId` in `resource_verb` form, which becomes the CLI subcommand, request and response schemas in Zod, and `...errorResponses` (the `4XX` and `5XX` ranges; never `default`, which the CLI generator reads as a possible success). Register it with `api.openapi(...)` from `createApi` in [`src/app.ts`](src/app.ts). A request that fails the schema is answered with the single error shape before the handler runs.
+2. **Document.** Run `pnpm --filter @batzar/api openapi` and commit `packages/openapi/openapi.json`. A test fails while the committed document differs from what the routes emit, and another fails when the document leaves the shape the CLI generator accepts (ADR-0003): unique `resource_verb` operation identifiers, JSON bodies only, no `anyOf`, no `default` response, and lists named `resource_list` that take `page_token` and `limit` and return `{items, next_page}`.
 3. **Test.** Test it through HTTP inside the Workers runtime, as in [`test/health.test.ts`](test/health.test.ts).
 
 ## Storage

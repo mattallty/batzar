@@ -108,7 +108,17 @@
               }
             }
           },
-          "default": {
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
             "description": "The request failed. The body says why and what to do next.",
             "content": {
               "application/json": {
