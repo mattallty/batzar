@@ -75,9 +75,9 @@ impl ClientInfo<()> for Client {
 }
 impl ClientHooks<()> for &Client {}
 impl Client {
-    /**Check that the API answers
+    /**Check that the API and every Region answer
 
-Returns `ok` when the API Worker is up. It needs no authentication.
+Returns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.
 
 Sends a `GET` request to `/v1/health`
 

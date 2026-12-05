@@ -23,7 +23,8 @@ impl Error {
 ///`Health`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct Health {
-    ///Always `ok` when the API answers.
+    pub regions: HealthRegions,
+    ///Always `ok`: the API and every Region answer.
     pub status: HealthStatus,
 }
 impl Health {
@@ -31,7 +32,18 @@ impl Health {
         Default::default()
     }
 }
-///Always `ok` when the API answers.
+///Each Region, EU and US, and the parts of it that answer.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct HealthRegions {
+    pub eu: RegionHealth,
+    pub us: RegionHealth,
+}
+impl HealthRegions {
+    pub fn builder() -> builder::HealthRegions {
+        Default::default()
+    }
+}
+///Always `ok`: the API and every Region answer.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -76,6 +88,123 @@ impl ::std::convert::TryFrom<&str> for HealthStatus {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for HealthStatus {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`RegionHealth`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct RegionHealth {
+    ///The account store of the Region answers a trivial query.
+    pub account_store: RegionHealthAccountStore,
+    ///A Project object created in the Region's jurisdiction answers.
+    pub project_object: RegionHealthProjectObject,
+}
+impl RegionHealth {
+    pub fn builder() -> builder::RegionHealth {
+        Default::default()
+    }
+}
+///The account store of the Region answers a trivial query.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum RegionHealthAccountStore {
+    #[serde(rename = "ok")]
+    Ok,
+}
+impl ::std::fmt::Display for RegionHealthAccountStore {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Ok => f.write_str("ok"),
+        }
+    }
+}
+impl ::std::str::FromStr for RegionHealthAccountStore {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "ok" => Ok(Self::Ok),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for RegionHealthAccountStore {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for RegionHealthAccountStore {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///A Project object created in the Region's jurisdiction answers.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum RegionHealthProjectObject {
+    #[serde(rename = "ok")]
+    Ok,
+}
+impl ::std::fmt::Display for RegionHealthProjectObject {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Ok => f.write_str("ok"),
+        }
+    }
+}
+impl ::std::str::FromStr for RegionHealthProjectObject {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "ok" => Ok(Self::Ok),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for RegionHealthProjectObject {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for RegionHealthProjectObject {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,

@@ -71,16 +71,28 @@ impl ::std::convert::From<super::Error> for Error {
 }
 #[derive(Clone, Debug)]
 pub struct Health {
+    regions: ::std::result::Result<super::HealthRegions, ::std::string::String>,
     status: ::std::result::Result<super::HealthStatus, ::std::string::String>,
 }
 impl ::std::default::Default for Health {
     fn default() -> Self {
         Self {
+            regions: Err("no value supplied for regions".to_string()),
             status: Err("no value supplied for status".to_string()),
         }
     }
 }
 impl Health {
+    pub fn regions<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::HealthRegions>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.regions = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for regions: {e}"));
+        self
+    }
     pub fn status<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<super::HealthStatus>,
@@ -97,11 +109,135 @@ impl ::std::convert::TryFrom<Health> for super::Health {
     fn try_from(
         value: Health,
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
-        Ok(Self { status: value.status? })
+        Ok(Self {
+            regions: value.regions?,
+            status: value.status?,
+        })
     }
 }
 impl ::std::convert::From<super::Health> for Health {
     fn from(value: super::Health) -> Self {
-        Self { status: Ok(value.status) }
+        Self {
+            regions: Ok(value.regions),
+            status: Ok(value.status),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct HealthRegions {
+    eu: ::std::result::Result<super::RegionHealth, ::std::string::String>,
+    us: ::std::result::Result<super::RegionHealth, ::std::string::String>,
+}
+impl ::std::default::Default for HealthRegions {
+    fn default() -> Self {
+        Self {
+            eu: Err("no value supplied for eu".to_string()),
+            us: Err("no value supplied for us".to_string()),
+        }
+    }
+}
+impl HealthRegions {
+    pub fn eu<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::RegionHealth>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.eu = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for eu: {e}"));
+        self
+    }
+    pub fn us<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::RegionHealth>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.us = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for us: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<HealthRegions> for super::HealthRegions {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: HealthRegions,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            eu: value.eu?,
+            us: value.us?,
+        })
+    }
+}
+impl ::std::convert::From<super::HealthRegions> for HealthRegions {
+    fn from(value: super::HealthRegions) -> Self {
+        Self {
+            eu: Ok(value.eu),
+            us: Ok(value.us),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct RegionHealth {
+    account_store: ::std::result::Result<
+        super::RegionHealthAccountStore,
+        ::std::string::String,
+    >,
+    project_object: ::std::result::Result<
+        super::RegionHealthProjectObject,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for RegionHealth {
+    fn default() -> Self {
+        Self {
+            account_store: Err("no value supplied for account_store".to_string()),
+            project_object: Err("no value supplied for project_object".to_string()),
+        }
+    }
+}
+impl RegionHealth {
+    pub fn account_store<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::RegionHealthAccountStore>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.account_store = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for account_store: {e}")
+            });
+        self
+    }
+    pub fn project_object<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::RegionHealthProjectObject>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.project_object = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for project_object: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<RegionHealth> for super::RegionHealth {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: RegionHealth,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            account_store: value.account_store?,
+            project_object: value.project_object?,
+        })
+    }
+}
+impl ::std::convert::From<super::RegionHealth> for RegionHealth {
+    fn from(value: super::RegionHealth) -> Self {
+        Self {
+            account_store: Ok(value.account_store),
+            project_object: Ok(value.project_object),
+        }
     }
 }

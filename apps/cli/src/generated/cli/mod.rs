@@ -19,7 +19,7 @@ impl<T: CliConfig> Cli<T> {
     pub fn cli_health_get() -> ::clap::Command {
         ::clap::Command::new("")
             .about(
-                "Check that the API answers\n\nReturns `ok` when the API Worker is up. It needs no authentication.",
+                "Check that the API and every Region answer\n\nReturns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
             )
     }
     pub async fn execute(

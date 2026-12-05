@@ -243,7 +243,8 @@ These are starting values, not decisions. Workspaces and Projects may tune the o
 ## Testing Decisions
 
 - **A good test exercises external behaviour through the highest seam and knows nothing of the implementation.** For this system that seam is the HTTP API: a request goes in, a response and later observable reads come out.
-- **One seam for the server.** API tests run inside the Workers runtime with real bindings for Durable Objects and D1, so that jurisdiction placement, Lease atomicity and WebSocket hibernation are tested as deployed. No module is tested through its internals.
+- **One seam for the server.** API tests run inside the Workers runtime with real bindings for Durable Objects and D1, so that Lease atomicity and WebSocket hibernation are tested as deployed. No module is tested through its internals.
+- **Jurisdictions are the exception.** workerd, which runs the tests and `wrangler dev`, does not implement jurisdictions, so there, and there only, each Region is emulated by its own names in one namespace. The tests check that every regional object is asked of its Region's jurisdiction, and the deployed health operation checks that each Region's Project object reports that jurisdiction.
 - **Behaviours that must have tests:**
   - Lease exclusivity under concurrent requests, and lapse when a Session ends.
   - Message immutability, supersession and deletion with trace.

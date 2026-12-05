@@ -7,9 +7,12 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "migrate": "wrangler d1 migrations apply ACCOUNTS_EU --local && wrangler d1 migrations apply ACCOUNTS_US --local && wrangler d1 migrations apply DIRECTORY --local",
+    "migrate:remote": "wrangler d1 migrations apply ACCOUNTS_EU --remote && wrangler d1 migrations apply ACCOUNTS_US --remote && wrangler d1 migrations apply DIRECTORY --remote",
     "openapi": "node scripts/emit-openapi.ts",
     "test": "vp test",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "types": "wrangler types --include-runtime=false"
   },
   "dependencies": {
     "@hono/zod-openapi": "catalog:",

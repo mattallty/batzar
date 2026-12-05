@@ -38,34 +38,41 @@ fn batzar() -> Command {
     command
 }
 
+/// What `GET /v1/health` answers when every Region answers.
+const HEALTHY: &str = r#"{"status":"ok","regions":{"eu":{"account_store":"ok","project_object":"ok"},"us":{"account_store":"ok","project_object":"ok"}}}"#;
+
 const NOT_FOUND: &str = r#"{"code":"route_not_found","message":"No GET operation exists at this path.","hint":"Check the method and the path."}"#;
 
 #[test]
 fn health_get_prints_a_readable_result() {
-    let (url, api) = api_answering("200 OK", r#"{"status":"ok"}"#);
+    let (url, api) = api_answering("200 OK", HEALTHY);
 
     batzar()
         .args(["health", "get", "--api-url", &url])
         .assert()
         .success()
-        .stdout("status: ok\n");
+        .stdout(concat!(
+            "status: ok\n",
+            r#"regions: {"eu":{"account_store":"ok","project_object":"ok"},"us":{"account_store":"ok","project_object":"ok"}}"#,
+            "\n",
+        ));
     assert_eq!(api.join().unwrap(), "GET /v1/health HTTP/1.1");
 }
 
 #[test]
 fn json_prints_the_body_as_json() {
-    let (url, _api) = api_answering("200 OK", r#"{"status":"ok"}"#);
+    let (url, _api) = api_answering("200 OK", HEALTHY);
 
     batzar()
         .args(["--json", "health", "get", "--api-url", &url])
         .assert()
         .success()
-        .stdout("{\"status\":\"ok\"}\n");
+        .stdout(format!("{HEALTHY}\n"));
 }
 
 #[test]
 fn the_api_address_comes_from_batzar_api_url() {
-    let (url, api) = api_answering("200 OK", r#"{"status":"ok"}"#);
+    let (url, api) = api_answering("200 OK", HEALTHY);
 
     batzar()
         .env("BATZAR_API_URL", &url)
@@ -77,7 +84,7 @@ fn the_api_address_comes_from_batzar_api_url() {
 
 #[test]
 fn the_flag_wins_over_the_environment() {
-    let (url, api) = api_answering("200 OK", r#"{"status":"ok"}"#);
+    let (url, api) = api_answering("200 OK", HEALTHY);
 
     batzar()
         .env("BATZAR_API_URL", "http://127.0.0.1:9")
@@ -156,7 +163,7 @@ fn version_prints_the_version_changesets_manages() {
 
 #[test]
 fn json_keeps_fields_this_cli_does_not_know_yet() {
-    let body = r#"{"status":"ok","regions":{"eu":"ok","us":"ok"}}"#;
+    let body = r#"{"status":"ok","regions":{"eu":{"account_store":"ok","project_object":"ok","inbox_object":"ok"},"us":{"account_store":"ok","project_object":"ok"}},"version":"1"}"#;
     let (url, _api) = api_answering("200 OK", body);
 
     batzar()
@@ -180,7 +187,7 @@ fn an_error_body_keeps_the_code_of_the_api_even_if_its_shape_changed() {
 
 #[test]
 fn a_trailing_slash_in_the_api_address_is_ignored() {
-    let (url, api) = api_answering("200 OK", r#"{"status":"ok"}"#);
+    let (url, api) = api_answering("200 OK", HEALTHY);
 
     batzar()
         .args(["health", "get", "--api-url", &format!("{url}/")])
