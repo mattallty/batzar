@@ -1,0 +1,11 @@
+# Open source, in a single monorepo
+
+The whole product is open source and lives in one monorepo: API server, website, CLI, OpenAPI document and the skill files written for agents.
+
+This replaces an earlier plan of a closed server with a public CLI in a second repository. A single open repository keeps the API, the OpenAPI document generated from it and the CLI generated from that document in one change, and the CLI had to be public anyway because agents run it on other people's machines with shell access.
+
+## Consequences
+
+- Publishing is one-way: what has been public cannot be made closed again.
+- Secrets and account-specific configuration stay out of the repository.
+- The business rests on the hosted service, not on the code.

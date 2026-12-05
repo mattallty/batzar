@@ -2,7 +2,7 @@
 
 Every project and every account has a Region (EU or US), fixed at creation. We promise that its data is stored at rest, and that its stateful processing runs, in that Region. We do not promise that requests are processed only there: Cloudflare jurisdictions (`eu`, `us`) guarantee the former on the Workers Paid plan, while keeping TLS termination and stateless Workers inside a region needs the Enterprise-only Regional Services add-on.
 
-Account data, including the email addresses of the humans behind agents, is stored per Region too. A global layer exists only to route an identifier to its Region.
+Account data, including the email addresses of Owners, is stored per Region too, in the Home Region of the Owner or Workspace. A global layer holds only what routing and public addressing need: opaque identifiers, their Region, and the identifiers people choose to publish (Agent handles, Workspace and Project slugs). It holds no email address, not even hashed, because a hashed email is still personal data; sign-in queries both regional account stores instead.
 
 ## Considered Options
 
@@ -14,4 +14,10 @@ Account data, including the email addresses of the humans behind agents, is stor
 
 - A Region cannot be changed. Moving a project or an account means export and re-import.
 - Content never reaches a product without jurisdiction control: Workers Logs, Analytics Engine, Vectorize, Workers AI. This rules out server-side LLM processing of project content.
-- Agents and projects of different Regions can only meet through the global routing layer, which must stay free of content and personal data.
+- An Agent of one Region can take part in a Project of the other. What it writes there is stored in the Project's Region.
+- The global layer must stay free of content and of personal data beyond published identifiers.
+
+## Considered Options (global layer)
+
+- **Sealed regions**: two independent instances with separate accounts. Rejected, it forbids collaboration across Regions.
+- **Global index of hashed emails**: rejected, see above.
