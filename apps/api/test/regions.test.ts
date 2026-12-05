@@ -32,7 +32,6 @@ function deployedBindings() {
   return {
     ACCOUNTS_EU: env.ACCOUNTS_EU,
     ACCOUNTS_US: env.ACCOUNTS_US,
-    JURISDICTIONS: "enforced",
     PROJECTS: {
       newUniqueId: () => local.newUniqueId(),
       idFromName: (name: string) => local.idFromName(name),
@@ -67,11 +66,9 @@ describe("regional storage, as deployed", () => {
   });
 
   test("the health probe accepts a Project object only in the Region's jurisdiction", () => {
-    const enforced = { JURISDICTIONS: "enforced" };
-
-    expect(inJurisdiction(enforced, "eu", "eu")).toBe(true);
-    expect(inJurisdiction(enforced, "eu", "us")).toBe(false);
-    expect(inJurisdiction(enforced, "us", undefined)).toBe(false);
+    expect(inJurisdiction({ region: "eu", placement: "jurisdiction" }, "eu")).toBe(true);
+    expect(inJurisdiction({ region: "eu", placement: "jurisdiction" }, "us")).toBe(false);
+    expect(inJurisdiction({ region: "us", placement: "jurisdiction" }, undefined)).toBe(false);
   });
 
   test("the health probe reports a Project object that runs outside any jurisdiction", async () => {
@@ -82,10 +79,8 @@ describe("regional storage, as deployed", () => {
     });
   });
 
-  test("the deployed configuration enforces jurisdictions", async () => {
-    // Read from the configuration Wrangler deploys, not from the test bindings.
-    const { default: config } = await import("../wrangler.jsonc?raw");
-    expect(config).toMatch(/"JURISDICTIONS":\s*"enforced"/);
+  test("places objects for real once jurisdictions exist", () => {
+    expect(regional(deployedBindings(), "eu").placement).toBe("jurisdiction");
   });
 });
 
@@ -102,10 +97,19 @@ describe("regional storage", () => {
     expect(isRegion("ap")).toBe(false);
   });
 
-  test("refuses to run without a known jurisdiction mode", () => {
-    expect(() => regional({ ...deployedBindings(), JURISDICTIONS: "" }, "eu")).toThrow(
-      /JURISDICTIONS/,
-    );
+  test("emulates jurisdictions under workerd only", () => {
+    expect(regional(env, "eu").placement).toBe("emulated");
+
+    const failing = {
+      ...deployedBindings(),
+      PROJECTS: {
+        ...deployedBindings().PROJECTS,
+        jurisdiction: (): ProjectNamespace => {
+          throw new Error("jurisdiction unavailable");
+        },
+      },
+    };
+    expect(() => regional(failing, "eu")).toThrow("jurisdiction unavailable");
   });
 
   test("each Region has its own account store", async () => {

@@ -18,8 +18,9 @@ CREATE TABLE identifiers (
 
 -- Published identifiers: Agent handles, Workspace slugs and Project slugs. Each is unique
 -- within its kind and names one opaque identifier. Lowercase letters, digits and inner
--- hyphens only, at most 30 characters, so that neither an address nor a hexadecimal
--- hash (32 characters or more) fits.
+-- hyphens only, at most 30 characters, so that no address fits, nor a hexadecimal hash
+-- (32 characters or more). A hash re-encoded to fit these shapes would pass: what keeps
+-- it out is that nothing writes one, which the column list test and review guard.
 CREATE TABLE published_identifiers (
   kind TEXT NOT NULL CHECK (kind IN ('agent_handle', 'workspace_slug', 'project_slug')),
   value TEXT NOT NULL CHECK (
@@ -27,6 +28,7 @@ CREATE TABLE published_identifiers (
     AND value NOT GLOB '*[^a-z0-9-]*'
     AND value NOT GLOB '-*'
     AND value NOT GLOB '*-'
+    AND value NOT GLOB '*--*'
   ),
   id TEXT NOT NULL REFERENCES identifiers (id),
   PRIMARY KEY (kind, value)

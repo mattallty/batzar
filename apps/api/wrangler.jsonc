@@ -35,10 +35,4 @@
     "bindings": [{ "name": "PROJECTS", "class_name": "ProjectObject" }],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectObject"] }],
-  "vars": {
-    // Deployed Workers place every Project object in the jurisdiction of its Region. workerd does
-    // not implement jurisdictions, so `wrangler dev` and the tests set this to `emulated` instead;
-    // `src/regions.ts` explains what that changes. A test refuses any other value here.
-    "JURISDICTIONS": "enforced",
-  },
 }

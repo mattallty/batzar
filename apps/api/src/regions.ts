@@ -27,13 +27,15 @@ export interface RegionalStorage {
   readonly accounts: D1Database;
   /** The Project objects of the Region: every object this namespace reaches is in its jurisdiction. */
   readonly projects: ProjectNamespace;
+  /**
+   * `jurisdiction` once deployed. `emulated` only under workerd, which runs `wrangler dev` and
+   * the tests and has no jurisdictions: then nothing is placed anywhere.
+   */
+  readonly placement: "jurisdiction" | "emulated";
 }
 
 /** The bindings this module reads. No other module reads `ACCOUNTS_EU`, `ACCOUNTS_US` or `PROJECTS`. */
-export interface RegionalBindings extends Pick<
-  Cloudflare.Env,
-  "ACCOUNTS_EU" | "ACCOUNTS_US" | "JURISDICTIONS"
-> {
+export interface RegionalBindings extends Pick<Cloudflare.Env, "ACCOUNTS_EU" | "ACCOUNTS_US"> {
   /** The whole namespace, of which each Region uses its own jurisdiction. */
   readonly PROJECTS: ProjectNamespace & { jurisdiction(jurisdiction: Region): ProjectNamespace };
 }
@@ -54,27 +56,36 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
     throw new RangeError(`Unknown Region: ${String(region)}.`);
   }
   const accounts = region === "eu" ? env.ACCOUNTS_EU : env.ACCOUNTS_US;
-  return { region, accounts, projects: projectObjects(env, region) };
-}
-
-function projectObjects(env: RegionalBindings, region: Region): ProjectNamespace {
-  switch (env.JURISDICTIONS) {
-    case "enforced":
-      return env.PROJECTS.jurisdiction(region);
-    case "emulated":
-      return emulatedJurisdiction(env.PROJECTS, region);
-    default:
-      throw new Error(
-        `JURISDICTIONS must be "enforced" or "emulated", not ${JSON.stringify(env.JURISDICTIONS)}.`,
-      );
+  try {
+    return {
+      region,
+      accounts,
+      projects: env.PROJECTS.jurisdiction(region),
+      placement: "jurisdiction",
+    };
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== workerdHasNoJurisdictions) {
+      throw error;
+    }
+    return {
+      region,
+      accounts,
+      projects: emulatedJurisdiction(env.PROJECTS, region),
+      placement: "emulated",
+    };
   }
 }
 
 /**
- * workerd, which runs `wrangler dev` and the tests, throws on `jurisdiction()`. Locally, each
- * Region gets its own names inside the one namespace, so that the same name in two Regions
- * still reaches two objects, but nothing is placed anywhere and `ctx.id.jurisdiction` is
- * `undefined`. Deployed Workers always run with `enforced` (wrangler.jsonc).
+ * What workerd throws on `jurisdiction()`. Only this exact error falls back to emulation, so a
+ * deployed Worker, where `jurisdiction()` works, can never emulate: there is no switch to flip.
+ */
+const workerdHasNoJurisdictions = "Jurisdiction restrictions are not implemented in workerd.";
+
+/**
+ * Under workerd, each Region gets its own names inside the one namespace, so that the same
+ * name in two Regions still reaches two objects, but nothing is placed anywhere and
+ * `ctx.id.jurisdiction` is `undefined`.
  */
 function emulatedJurisdiction(namespace: ProjectNamespace, region: Region): ProjectNamespace {
   return {

@@ -62,8 +62,9 @@ export class Directory {
   }
 
   /**
-   * Publishes a name for a recorded identifier. Returns `false` when the name is already
-   * taken in its kind, since a published identifier is unique within its kind.
+   * Publishes a name for a recorded identifier. Returns `false` when another identifier
+   * already holds the name in its kind, since a published identifier is unique within its
+   * kind. Publishing the same name for the same identifier again returns `true`.
    */
   async publish(kind: PublishedKind, value: string, id: string): Promise<boolean> {
     if (!isPublishedIdentifier(value)) {
@@ -82,7 +83,7 @@ export class Directory {
       )
       .bind(kind, value, id)
       .run();
-    return result.meta.changes === 1;
+    return result.meta.changes === 1 || (await this.resolve(kind, value))?.id === id;
   }
 
   /** Finds the identifier a published name points at, with its Region. */

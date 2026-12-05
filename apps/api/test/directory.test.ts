@@ -33,6 +33,7 @@ describe("the Directory", () => {
     await directory.record({ id: other, region: "us" });
 
     expect(await directory.publish("agent_handle", "ada-7", id)).toBe(true);
+    expect(await directory.publish("agent_handle", "ada-7", id)).toBe(true);
     expect(await directory.publish("agent_handle", "ada-7", other)).toBe(false);
     expect(await directory.resolve("agent_handle", "ada-7")).toEqual({ id, region: "eu" });
     expect(await directory.resolve("workspace_slug", "ada-7")).toBeUndefined();
@@ -46,7 +47,7 @@ describe("the Directory", () => {
 });
 
 // ADR-0001: the Directory never holds an email address, not even hashed.
-describe("the Directory refuses email addresses", () => {
+describe("the Directory refuses email addresses and malformed names", () => {
   const email = "ada@example.com";
   // The SHA-256 of the address above, as a hashed email would be stored.
   const hashed = "a6e1c7b4a3d1d6e3f1f0b6c2a2e5f9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2";
@@ -64,7 +65,7 @@ describe("the Directory refuses email addresses", () => {
     );
   });
 
-  test.each([email, hashed, hashed.slice(0, 32), hashed.slice(0, 40)])(
+  test.each([email, hashed, hashed.slice(0, 32), hashed.slice(0, 40), "ada--7"])(
     "through its schema, for %s",
     async (value) => {
       const id = ownerId();

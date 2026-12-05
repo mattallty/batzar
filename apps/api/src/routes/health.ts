@@ -1,24 +1,29 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { errorResponse, regionUnavailable } from "../errors.ts";
+import type { ApiError } from "../errors.ts";
 import type { Api } from "../app.ts";
 import { regional, regions } from "../regions.ts";
-import type { Region, RegionalBindings } from "../regions.ts";
+import type { Region, RegionalBindings, RegionalStorage } from "../regions.ts";
 
 /** How long a probe may take before its part counts as not answering. */
 const probeTimeoutMs = 5000;
 
+/**
+ * How long a report is reused. The operation needs no authentication and each report touches
+ * two databases and two objects, so callers share one report for a few seconds.
+ */
+const reportTtlMs = 10_000;
+
 /** The name of the Project object that each Region keeps for the health operation; it holds no Project. */
 const probeObjectName = "health-probe";
 
-const PartStatus = z.enum(["ok", "unavailable"]);
-
 const RegionHealth = z
   .object({
-    account_store: PartStatus.openapi({
-      description: "Whether the account store of the Region answers a trivial query.",
+    account_store: z.literal("ok").openapi({
+      description: "The account store of the Region answers a trivial query.",
     }),
-    project_object: PartStatus.openapi({
-      description: "Whether a Project object created in the Region's jurisdiction answers.",
+    project_object: z.literal("ok").openapi({
+      description: "A Project object created in the Region's jurisdiction answers.",
     }),
   })
   .openapi("RegionHealth");
@@ -27,14 +32,14 @@ const Health = z
   .object({
     status: z
       .literal("ok")
-      .openapi({ description: "Always `ok` when the API and every Region answer." }),
+      .openapi({ description: "Always `ok`: the API and every Region answer." }),
     regions: z
       .object({ eu: RegionHealth, us: RegionHealth })
       .openapi({ description: "Each Region, EU and US, and the parts of it that answer." }),
   })
   .openapi("Health");
 
-type RegionHealth = z.infer<typeof RegionHealth>;
+type Health = z.infer<typeof Health>;
 
 export const healthGet = createRoute({
   method: "get",
@@ -42,7 +47,7 @@ export const healthGet = createRoute({
   operationId: "health_get",
   summary: "Check that the API and every Region answer",
   description:
-    "Returns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable`. It needs no authentication.",
+    "Returns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
   tags: ["health"],
   responses: {
     200: {
@@ -53,7 +58,14 @@ export const healthGet = createRoute({
   },
 });
 
-async function answers(probe: () => Promise<boolean>): Promise<z.infer<typeof PartStatus>> {
+export type PartStatus = "ok" | "unavailable";
+
+export interface RegionProbe {
+  account_store: PartStatus;
+  project_object: PartStatus;
+}
+
+async function answers(probe: () => Promise<boolean>): Promise<PartStatus> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<false>((resolve) => {
     timer = setTimeout(() => resolve(false), probeTimeoutMs);
@@ -69,21 +81,20 @@ async function answers(probe: () => Promise<boolean>): Promise<z.infer<typeof Pa
 
 /**
  * Whether a Project object runs in the jurisdiction of its Region: one outside it would break
- * the residency promise (ADR-0001). Only deployed Workers have jurisdictions to check.
+ * the residency promise (ADR-0001). Under workerd there is no jurisdiction to check.
  */
 export function inJurisdiction(
-  bindings: Pick<RegionalBindings, "JURISDICTIONS">,
-  region: Region,
+  storage: Pick<RegionalStorage, "region" | "placement">,
   reported: string | undefined,
 ): boolean {
-  return bindings.JURISDICTIONS === "emulated" || reported === region;
+  return storage.placement === "emulated" || reported === storage.region;
 }
 
 /** Probes the account store and a Project object of one Region. */
 export async function probeRegion(
   bindings: RegionalBindings,
   region: Region,
-): Promise<RegionHealth> {
+): Promise<RegionProbe> {
   const storage = regional(bindings, region);
   const [accountStore, projectObject] = await Promise.all([
     answers(async () => {
@@ -92,24 +103,42 @@ export async function probeRegion(
     }),
     answers(async () => {
       const probe = await storage.projects.getByName(probeObjectName).probe();
-      return inJurisdiction(bindings, region, probe.jurisdiction);
+      return inJurisdiction(storage, probe.jurisdiction);
     }),
   ]);
   return { account_store: accountStore, project_object: projectObject };
 }
 
+type Report = { ok: true; health: Health } | { ok: false; error: ApiError };
+
+async function report(bindings: RegionalBindings): Promise<Report> {
+  const [eu, us] = await Promise.all([probeRegion(bindings, "eu"), probeRegion(bindings, "us")]);
+  const probes = { eu, us };
+  const failing = regions.flatMap((region) =>
+    Object.entries(probes[region])
+      .filter(([, status]) => status !== "ok")
+      .map(([part]) => `${part} in ${region}`),
+  );
+  if (failing.length > 0) {
+    return { ok: false, error: regionUnavailable(failing) };
+  }
+  const healthy = { account_store: "ok", project_object: "ok" } as const;
+  return { ok: true, health: { status: "ok", regions: { eu: healthy, us: healthy } } };
+}
+
 export function registerHealth(api: Api): void {
+  // One report per API instance, so per isolate once deployed, shared for `reportTtlMs`.
+  let cached: { report: Promise<Report>; until: number } | undefined;
+
   api.openapi(healthGet, async (c) => {
-    const [eu, us] = await Promise.all([probeRegion(c.env, "eu"), probeRegion(c.env, "us")]);
-    const report = { eu, us };
-    const failing = regions.flatMap((region) =>
-      Object.entries(report[region])
-        .filter(([, status]) => status !== "ok")
-        .map(([part]) => `${part} in ${region}`),
-    );
-    if (failing.length > 0) {
-      return c.json(regionUnavailable(failing), 503);
+    const now = Date.now();
+    if (cached === undefined || cached.until <= now) {
+      cached = { report: report(c.env), until: now + reportTtlMs };
     }
-    return c.json({ status: "ok" as const, regions: report }, 200);
+    const result = await cached.report;
+    if (!result.ok) {
+      return c.json(result.error, 503);
+    }
+    return c.json(result.health, 200);
   });
 }

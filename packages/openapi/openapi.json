@@ -15,7 +15,7 @@
             "enum": [
               "ok"
             ],
-            "description": "Always `ok` when the API and every Region answer."
+            "description": "Always `ok`: the API and every Region answer."
           },
           "regions": {
             "type": "object",
@@ -45,18 +45,16 @@
           "account_store": {
             "type": "string",
             "enum": [
-              "ok",
-              "unavailable"
+              "ok"
             ],
-            "description": "Whether the account store of the Region answers a trivial query."
+            "description": "The account store of the Region answers a trivial query."
           },
           "project_object": {
             "type": "string",
             "enum": [
-              "ok",
-              "unavailable"
+              "ok"
             ],
-            "description": "Whether a Project object created in the Region's jurisdiction answers."
+            "description": "A Project object created in the Region's jurisdiction answers."
           }
         },
         "required": [
@@ -95,7 +93,7 @@
       "get": {
         "operationId": "health_get",
         "summary": "Check that the API and every Region answer",
-        "description": "Returns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable`. It needs no authentication.",
+        "description": "Returns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
         "tags": [
           "health"
         ],

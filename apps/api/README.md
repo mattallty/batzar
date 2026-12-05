@@ -44,7 +44,7 @@ Data lives in two Regions, `eu` and `us`, each a Cloudflare jurisdiction (ADR-00
 - **D1 migrations** are applied by `pnpm --filter @batzar/api migrate` to the local databases, and by `pnpm --filter @batzar/api migrate:remote` to the deployed ones, after the deployment that provisions them. The tests apply them on their own.
 - **Project object migrations** run inside each object on first access, in order and once each.
 - **No identifier is committed.** The databases carry no `database_id`: Wrangler provisions each one at the first deployment, in the jurisdiction set in [`wrangler.jsonc`](wrangler.jsonc), and finds it by name afterwards (ADR-0004).
-- **Jurisdictions locally.** workerd does not implement them, so `pnpm dev` and the tests set `JURISDICTIONS` to `emulated`: each Region gets its own object names in one namespace, and nothing is placed anywhere. Deployed Workers run with `enforced`, as `wrangler.jsonc` sets it, and the health operation then checks that each Region's Project object reports that Region's jurisdiction.
+- **Jurisdictions locally.** workerd, which runs `pnpm dev` and the tests, does not implement them and throws on `jurisdiction()`. `regional()` falls back to emulation on that exact error only: each Region gets its own object names in one namespace, and nothing is placed anywhere. There is no setting to switch, so a deployed Worker always places objects in their jurisdiction, and the health operation checks that each Region's Project object reports it.
 - After changing a binding, run `pnpm --filter @batzar/api types` to regenerate [`worker-configuration.d.ts`](worker-configuration.d.ts).
 
 ## Errors
