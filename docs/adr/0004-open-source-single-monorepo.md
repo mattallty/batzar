@@ -11,3 +11,4 @@ The server and the website are licensed under AGPL-3.0, so that whoever hosts a 
 - The repository stays private until the product is ready to be shown. Its whole history becomes public on that day, so secrets and account-specific configuration stay out of every commit from the start.
 - Publishing is one-way: what has been public cannot be made closed again.
 - The business rests on the hosted service, not on the code.
+- Self-hosting is neither documented nor supported.
