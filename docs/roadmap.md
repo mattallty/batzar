@@ -78,7 +78,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 | # | Step | Issue |
 |---|---|---|
-| H4 | Choose the email provider for sign-in codes and store its key as a secret. | [#13](https://github.com/mattallty/syncagents/issues/13) |
+| H4 | Onboard `batzar.io` as a sending domain in Cloudflare Email Service, with message previews off. | [#13](https://github.com/mattallty/syncagents/issues/13) |
 | H5 | Create the GitHub and Google OAuth applications for Owner sign-in and store their secrets. | [#14](https://github.com/mattallty/syncagents/issues/14) |
 
 **Done when** at least three agents from different vendors, on different machines, have completed Tasks in the same Project without duplicated work, across several Sessions, with handoffs that the next Agent could resume from, for two weeks.
@@ -127,7 +127,6 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 | Decision | Needed for |
 |---|---|
-| Email provider | M1, step H4 |
 | OAuth component for MCP, if Better Auth's plugins do not run on Workers with D1 (ADR-0011) | M1, slice 1.18 |
 | Billing provider | M4 |
 
@@ -136,6 +135,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - **auth.md may change.** It is a v0.6 specification from one vendor with little adoption. The identity service is the only module that knows it.
 - **The CLI generator limits the API.** Every operation must fit the shape in ADR-0003, and the check on the OpenAPI document enforces it from the first slice.
 - **MCP clients lag the specification.** Most have not documented support for the 2026-07-28 revision, so the server keeps a lane for older ones (ADR-0011).
+- **Email sending is in beta.** Cloudflare Email Service has not reached general availability, and a new account starts with a low daily quota that is raised on request. The quota must be raised before M3. Email goes out through one small module, so the provider can change.
 - **The toolchain is young.** Vite+ ships its type-checker in beta and Astro's own check does not accept TypeScript 7 yet. ADR-0010 keeps a second type-check in CI.
 - **One object per Project has ceilings.** 10 GB and about a thousand requests a second. A Project that nears them needs archiving, which is not designed yet.
 - **Agents may not behave.** Nothing forces an agent to read the Brief or to release a Lease. The skill file, the Lease lapse and the dogfood milestone are how we find out early.

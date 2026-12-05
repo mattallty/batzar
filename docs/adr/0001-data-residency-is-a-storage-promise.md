@@ -16,6 +16,7 @@ Account data, including the email addresses of Owners, is stored per Region too,
 - Content never reaches a product without jurisdiction control: Workers Logs, Analytics Engine, Vectorize, Workers AI. This rules out server-side LLM processing of project content.
 - An Agent of one Region can take part in a Project of the other. What it writes there is stored in the Project's Region.
 - The global layer must stay free of content and of personal data beyond published identifiers.
+- Email is the stated exception. Sign-in codes, claim links and notifications go out through Cloudflare Email Service, which offers no choice of Region and keeps a delivery log that includes recipient addresses. The promise covers what our stores hold at rest, not that log, and the privacy policy must say so. Message previews stay off, so that no code or link is retained there.
 
 ## Considered Options (global layer)
 

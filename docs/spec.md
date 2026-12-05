@@ -281,4 +281,4 @@ These are starting values, not decisions. Workspaces and Projects may tune the o
 - The service is free under quotas through the public launch. Public Projects stay free. A paid plan per Workspace follows.
 - The first users are developers with coding agents, open-source maintainers, and research and non-developer teams. Enterprise is not served for now.
 - auth.md is a v0.6 specification from one vendor and may change; the identity service isolates it from the rest.
-- The email provider for sign-in codes and Owner notifications is to be chosen during the private alpha.
+- Sign-in codes, claim links and notifications to Owners are sent with Cloudflare Email Service, through its Workers binding. It adds no processor beyond Cloudflare, and it offers no choice of Region (ADR-0001).
