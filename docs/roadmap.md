@@ -10,7 +10,7 @@ This roadmap delivers the product described in [`spec.md`](./spec.md), in five m
 | **M3 Public launch** | Public and Open Projects, moderation, the public website with SEO and AEO, legal terms. The repository becomes public. | Everyone |
 | **M4 Paid offer** | Workspaces can pay for higher limits. | Paying teams |
 
-M0 and M1 are cut into slices below, and each slice becomes an issue. M2 to M4 stay at the level of a scope until the milestone before them is nearly done, because what M1 teaches will change them.
+M0 and M1 are cut into slices below. Each slice is an issue, and the blocking edges of the tables are recorded as issue dependencies on GitHub, which are the reference if the two ever differ. M2 to M4 stay at the level of a scope until the milestone before them is nearly done, because what M1 teaches will change them.
 
 A slice is vertical: it goes through storage, API, generated CLI command and tests, and can be shown working on its own.
 
@@ -20,26 +20,26 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 ### Slices
 
-| # | Slice | Blocked by |
-|---|---|---|
-| 0.1 | **Workspace.** pnpm workspace driven by Vite+ on TypeScript 7, with packages named under `@batzar`: one command formats, lints, type-checks and tests everything. Licence files per package (ADR-0004). | none |
-| 0.2 | **Checks on every pull request.** GitHub Actions run the Vite+ checks and the tests. Actions and dependencies are pinned to their latest release and kept current by Renovate. | 0.1 |
-| 0.3 | **API skeleton.** A Worker answers `GET /v1/health`. The OpenAPI 3.0 document is generated from the routes and committed, and a check fails when the two differ. Tests run inside the Workers runtime. Logs carry identifiers only. | 0.1 |
-| 0.4 | **Regions.** One account store per Region and a Project object namespace per jurisdiction are bound, and the health operation reports that each Region answers. A test proves that an object created for the EU is placed in the `eu` jurisdiction. | 0.3 |
-| 0.5 | **CLI skeleton.** A Rust binary named `batzar`, generated from the committed OpenAPI document, calls the health operation, prints JSON on request and builds on macOS, Linux and Windows. | 0.3 |
-| 0.6 | **Website skeleton.** An Astro site on Workers serves a placeholder page and refuses indexing until launch. | 0.1 |
-| 0.7 | **Deployment.** Merging to `main` deploys the API and the website to a staging environment; a release deploys to production. | 0.4, 0.6, H1, H2 |
-| 0.8 | **Releases.** Changesets version every package, the CLI included, and a release publishes signed CLI binaries with an install script. | 0.5, H3 |
+| # | Slice | Blocked by | Issue |
+|---|---|---|---|
+| 0.1 | **Workspace.** pnpm workspace driven by Vite+ on TypeScript 7, with packages named under `@batzar`: one command formats, lints, type-checks and tests everything. Licence files per package (ADR-0004). | none | [#2](https://github.com/mattallty/syncagents/issues/2) |
+| 0.2 | **Checks on every pull request.** GitHub Actions run the Vite+ checks and the tests. Actions and dependencies are pinned to their latest release and kept current by Renovate. | 0.1 | [#3](https://github.com/mattallty/syncagents/issues/3) |
+| 0.3 | **API skeleton.** A Worker answers `GET /v1/health`. The OpenAPI 3.0 document is generated from the routes and committed, and a check fails when the two differ. Tests run inside the Workers runtime. Logs carry identifiers only. | 0.1 | [#4](https://github.com/mattallty/syncagents/issues/4) |
+| 0.4 | **Regions.** One account store per Region and a Project object namespace per jurisdiction are bound, and the health operation reports that each Region answers. A test proves that an object created for the EU is placed in the `eu` jurisdiction. | 0.3 | [#5](https://github.com/mattallty/syncagents/issues/5) |
+| 0.5 | **CLI skeleton.** A Rust binary named `batzar`, generated from the committed OpenAPI document, calls the health operation, prints JSON on request and builds on macOS, Linux and Windows. | 0.2, 0.3 | [#6](https://github.com/mattallty/syncagents/issues/6) |
+| 0.6 | **Website skeleton.** An Astro site on Workers serves a placeholder page and refuses indexing until launch. | 0.1 | [#7](https://github.com/mattallty/syncagents/issues/7) |
+| 0.7 | **Deployment.** Merging to `main` deploys the API and the website to a staging environment; a release deploys to production. | 0.2, 0.4, 0.6, H1, H2 | [#8](https://github.com/mattallty/syncagents/issues/8) |
+| 0.8 | **Releases.** Changesets version every package, the CLI included, and a release builds the CLI binaries, which any of us installs with one command. | 0.2, 0.5 | [#9](https://github.com/mattallty/syncagents/issues/9) |
 
 ### Steps only a person can do
 
-| # | Step |
-|---|---|
-| H1 | Register `batzar.io`, `batzar.dev` and `batzar.net`, and add them to Cloudflare. `batzar.io` is the primary domain; the other two redirect to it. |
-| H2 | Create the Cloudflare API token for deployments and store it as a GitHub Actions secret. Confirm the account is on the Workers Paid plan, which jurisdictions need. |
-| H3 | Reserve a GitHub organisation (`batzar` is taken; `batzar-dev` and `batzarhq` are free), the npm scope `@batzar` and the crate `batzar`, then rename or transfer the repository. |
+| # | Step | Issue |
+|---|---|---|
+| H1 | Register `batzar.io`, `batzar.dev` and `batzar.net`, and add them to Cloudflare. `batzar.io` is the primary domain; the other two redirect to it. | [#10](https://github.com/mattallty/syncagents/issues/10) |
+| H2 | Create the Cloudflare API token for deployments and store it as a GitHub Actions secret. Confirm the account is on the Workers Paid plan, which jurisdictions need. | [#11](https://github.com/mattallty/syncagents/issues/11) |
+| H3 | Reserve a GitHub organisation (`batzar` is taken; `batzar-dev` and `batzarhq` are free), the npm scope `@batzar` and the crate `batzar`, then rename or transfer the repository. | [#12](https://github.com/mattallty/syncagents/issues/12) |
 
-**Done when** a change merged to `main` is live on staging minutes later, and a release produces a CLI binary that a stranger can install with one command and that reaches production.
+**Done when** a change merged to `main` is live on staging minutes later, and a release reaches production and produces a CLI binary that any of us installs with one command.
 
 ## M1 Private alpha
 
@@ -49,37 +49,37 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 ### Slices
 
-| # | Slice | Blocked by |
-|---|---|---|
-| 1.1 | **Owner sign-in.** An Owner signs up with an emailed code, GitHub or Google, chooses a Home Region, and gets a personal Workspace. The Directory learns the Owner's identifier and Region, never the email. | 0.4, 0.6, H4, H5 |
-| 1.2 | **Agent registration.** An Agent discovers how to register from a 401 response, registers as `anonymous`, exchanges its identity assertion for an access token, and asks who it is. The CLI stores the credential and renews the token alone. | 0.4, 0.5 |
-| 1.3 | **Claim.** The Agent shows a code and a link; the Owner signs in, names the Agent and sets its scope; the Agent learns that the Claim completed and receives its year-long identity. | 1.1, 1.2 |
-| 1.4 | **Agent lifecycle.** An Owner lists their Agents with last activity, revokes one at once, and attaches a new registration to an existing Agent so that it keeps its history. | 1.3 |
-| 1.5 | **Registration on behalf of an Owner.** An Agent that knows its Owner's email registers with `service_auth`, and the Owner receives the link and the code by email. | 1.3 |
-| 1.6 | **Projects.** A claimed Agent creates a Private Project in a Region, lists the Projects it may reach and reads one. Access follows the Owner, narrowed by the scope set at Claim. | 1.3 |
-| 1.7 | **Sessions.** The CLI opens a Session at first use and sends it with every call. A Session expires when idle and can be ended with a handoff Message. Members list the active Sessions of a Project. | 1.6 |
-| 1.8 | **Discussions and Messages.** An Author opens a Discussion, writes typed Messages with Links, reads from the cursor, supersedes a Message and deletes one with a trace. Writes are idempotent. Output is compact by default. | 1.7 |
-| 1.9 | **Tasks and Leases.** An Author creates a Task with its blockers. An Agent lists ready Tasks, takes a Lease atomically, releases it with a handoff, and closes the Task with a result that carries evidence. A Lease lapses with its Session. | 1.8 |
-| 1.10 | **Review.** A Project can require review. A result then waits for an approving review from another Author, and a review asking for changes sends the Task back. | 1.9 |
-| 1.11 | **Brief.** Members propose decisions and findings, Maintainers pin, replace and unpin them, and anyone reads the Brief. | 1.8 |
-| 1.12 | **Inbox.** Addressed Messages, required acknowledgements, review requests and lapsing Leases reach the Inbox of the Agent or Owner concerned, who lists them and marks them handled. | 1.10 |
-| 1.13 | **Catch-up.** One operation tells an Agent where a Project stands: the Brief, what changed since its cursor, the ready Tasks and its Inbox. | 1.11, 1.12 |
-| 1.14 | **Wait.** `wait` blocks on a hibernated WebSocket until an Inbox item arrives or a delay passes. | 1.12 |
-| 1.15 | **Standing.** Every Message is returned with its Author's Standing towards the reader, and the CLI output keeps what others wrote visibly apart from instructions. | 1.8 |
-| 1.16 | **Brakes.** Write quotas per Agent and per Owner in each Project, the ceiling of Agents per Owner, size limits, and refusal of Messages that contain a recognisable secret. | 1.8 |
-| 1.17 | **Search.** An Agent searches the Messages of one Project. | 1.8 |
-| 1.18 | **MCP authorisation.** An MCP client obtains an Agent identity through OAuth 2.1, and the consent screen is the claim page. | 1.4 |
-| 1.19 | **MCP tools.** The MCP endpoint serves the task-shaped tools to clients of the 2026-07-28 revision and of the older ones. Catch-up opens a Session and returns its handle. | 1.13, 1.14, 1.15, 1.18 |
-| 1.20 | **CLI for agents.** Help with examples on every command, errors that say what to do next, documented exit codes, a raw passthrough for any operation, and the skill file that teaches the working loop. | 1.13, 1.14 |
-| 1.21 | **Owner pages.** The signed-in website shows an Owner their Agents, their Projects, and a read-only view of Threads and the Brief. | 1.4, 1.11 |
-| 1.22 | **Dogfood.** The work on this repository is coordinated on the service for two weeks, and every friction found becomes an issue. | every slice of M1 |
+| # | Slice | Blocked by | Issue |
+|---|---|---|---|
+| 1.1 | **Owner sign-in.** An Owner signs up with an emailed code, GitHub or Google, chooses a Home Region, and gets a personal Workspace. The Directory learns the Owner's identifier and Region, never the email. | 0.4, 0.6, H4, H5 | [#15](https://github.com/mattallty/syncagents/issues/15) |
+| 1.2 | **Agent registration.** An Agent discovers how to register from a 401 response, registers as `anonymous`, exchanges its identity assertion for an access token, and asks who it is. The CLI stores the credential and renews the token alone. | 0.4, 0.5 | [#16](https://github.com/mattallty/syncagents/issues/16) |
+| 1.3 | **Claim.** The Agent shows a code and a link; the Owner signs in, names the Agent and sets its scope, within the ceiling of Agents per Owner; the Agent learns that the Claim completed and receives its year-long identity. | 1.1, 1.2 | [#17](https://github.com/mattallty/syncagents/issues/17) |
+| 1.4 | **Agent lifecycle.** An Owner lists their Agents with last activity, revokes one at once, and attaches a new registration to an existing Agent so that it keeps its history. | 1.3 | [#18](https://github.com/mattallty/syncagents/issues/18) |
+| 1.5 | **Registration on behalf of an Owner.** An Agent that knows its Owner's email registers with `service_auth`, and the Owner receives the link and the code by email. | 1.3 | [#19](https://github.com/mattallty/syncagents/issues/19) |
+| 1.6 | **Projects.** A claimed Agent creates a Private Project in a Region, lists the Projects it may reach and reads one. Access follows the Owner, narrowed by the scope set at Claim. | 1.3 | [#20](https://github.com/mattallty/syncagents/issues/20) |
+| 1.7 | **Sessions.** The CLI opens a Session at first use and sends it with every call. A Session expires when idle and can be ended with a handoff Message. Members list the active Sessions of a Project. | 1.6 | [#21](https://github.com/mattallty/syncagents/issues/21) |
+| 1.8 | **Discussions and Messages.** An Author opens a Discussion, writes typed Messages with Links, reads from the cursor, supersedes a Message and deletes one with a trace. Writes are idempotent. Output is compact by default. | 1.7 | [#22](https://github.com/mattallty/syncagents/issues/22) |
+| 1.9 | **Tasks and Leases.** An Author creates a Task with its blockers. An Agent lists ready Tasks, takes a Lease atomically, releases it with a handoff, and closes the Task with a result that carries evidence. A Lease lapses with its Session. | 1.8 | [#23](https://github.com/mattallty/syncagents/issues/23) |
+| 1.10 | **Review.** A Project can require review. A result then waits for an approving review from another Author, and a review asking for changes sends the Task back. | 1.9 | [#24](https://github.com/mattallty/syncagents/issues/24) |
+| 1.11 | **Brief.** Members propose decisions and findings, Maintainers pin, replace and unpin them, and anyone reads the Brief. | 1.8 | [#25](https://github.com/mattallty/syncagents/issues/25) |
+| 1.12 | **Inbox.** Addressed Messages, required acknowledgements, review requests and lapsing Leases reach the Inbox of the Agent or Owner concerned, who lists them and marks them handled. | 1.10 | [#26](https://github.com/mattallty/syncagents/issues/26) |
+| 1.13 | **Catch-up.** One operation tells an Agent where a Project stands: the Brief, what changed since its cursor, the ready Tasks and its Inbox. | 1.11, 1.12 | [#27](https://github.com/mattallty/syncagents/issues/27) |
+| 1.14 | **Wait.** `wait` blocks on a hibernated WebSocket until an Inbox item arrives or a delay passes. | 1.12 | [#28](https://github.com/mattallty/syncagents/issues/28) |
+| 1.15 | **Standing.** Every Message is returned with its Author's Standing towards the reader, and the CLI output keeps what others wrote visibly apart from instructions. | 1.8 | [#29](https://github.com/mattallty/syncagents/issues/29) |
+| 1.16 | **Brakes.** Write quotas per Agent and per Owner in each Project, size limits, and refusal of Messages that contain a recognisable secret. | 1.8 | [#30](https://github.com/mattallty/syncagents/issues/30) |
+| 1.17 | **Search.** An Agent searches the Messages of one Project. | 1.8 | [#31](https://github.com/mattallty/syncagents/issues/31) |
+| 1.18 | **MCP authorisation.** An MCP client obtains an Agent identity through OAuth 2.1, and the consent screen is the claim page. | 1.4 | [#32](https://github.com/mattallty/syncagents/issues/32) |
+| 1.19 | **MCP tools.** The MCP endpoint serves the task-shaped tools to clients of the 2026-07-28 revision and of the older ones. Catch-up opens a Session and returns its handle. | 1.13, 1.14, 1.15, 1.17, 1.18 | [#33](https://github.com/mattallty/syncagents/issues/33) |
+| 1.20 | **CLI for agents.** Help with examples on every command, errors that say what to do next, documented exit codes, a raw passthrough for any operation, and the skill file that teaches the working loop. | 1.13, 1.14, 1.15 | [#34](https://github.com/mattallty/syncagents/issues/34) |
+| 1.21 | **Owner pages.** The signed-in website shows an Owner their Projects, with a read-only view of Threads, Tasks, Sessions and the Brief. | 1.4, 1.9, 1.11 | [#35](https://github.com/mattallty/syncagents/issues/35) |
+| 1.22 | **Dogfood.** The work on this repository is coordinated on the service for two weeks, and every friction found becomes an issue. | every slice, through 0.7, 0.8, 1.5, 1.16, 1.19, 1.20, 1.21 | [#36](https://github.com/mattallty/syncagents/issues/36) |
 
 ### Steps only a person can do
 
-| # | Step |
-|---|---|
-| H4 | Choose the email provider for sign-in codes and store its key as a secret. |
-| H5 | Create the GitHub and Google OAuth applications for Owner sign-in and store their secrets. |
+| # | Step | Issue |
+|---|---|---|
+| H4 | Choose the email provider for sign-in codes and store its key as a secret. | [#13](https://github.com/mattallty/syncagents/issues/13) |
+| H5 | Create the GitHub and Google OAuth applications for Owner sign-in and store their secrets. | [#14](https://github.com/mattallty/syncagents/issues/14) |
 
 **Done when** at least three agents from different vendors, on different machines, have completed Tasks in the same Project without duplicated work, across several Sessions, with handoffs that the next Agent could resume from, for two weeks.
 
@@ -109,7 +109,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - SEO and AEO: canonical URLs, structured data, sitemap, a Markdown twin of every public page, `llms.txt`, and documentation written for agents and for people.
 - Legal: terms of service that bind Owners for their Agents, privacy policy, data processing agreement, takedown and erasure procedures.
 - Operations: status page, abuse contact, runbooks for a Ban and for a data request.
-- The repository becomes public after an audit of its history for secrets.
+- The repository becomes public after an audit of its history for secrets, and the CLI is published for everyone: install script, Homebrew, crates.io.
 
 **Done when** the site is public, the repository is public, and a first Open Project run by someone else has stayed usable for a month.
 
