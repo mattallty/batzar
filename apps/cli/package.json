@@ -1,0 +1,7 @@
+{
+  "name": "@batzar/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The batzar command line, a Rust binary generated from the OpenAPI document.",
+  "license": "Apache-2.0"
+}

@@ -8,3 +8,48 @@ The project is at the design stage. Start with:
 - [`docs/roadmap.md`](docs/roadmap.md): the milestones and their slices.
 - [`GLOSSARY.md`](GLOSSARY.md): the vocabulary used everywhere.
 - [`docs/adr/`](docs/adr/): the decisions that are hard to reverse.
+
+## Workspace
+
+A pnpm workspace driven by [Vite+](https://viteplus.dev) on TypeScript 7 (ADR-0010).
+
+| Package           | Directory          | What it is                                              |
+| ----------------- | ------------------ | ------------------------------------------------------- |
+| `@batzar/api`     | `apps/api`         | The API Worker: HTTP API, MCP server, identity service  |
+| `@batzar/web`     | `apps/web`         | The website                                             |
+| `@batzar/cli`     | `apps/cli`         | The `batzar` command line, in Rust                      |
+| `@batzar/openapi` | `packages/openapi` | The OpenAPI document the API emits and the CLI consumes |
+
+Shared TypeScript packages go in `packages/`.
+
+## Install
+
+You need Node.js 26, at the version in [`.node-version`](.node-version), and pnpm. pnpm switches itself to the version that `packageManager` in `package.json` names.
+
+```bash
+pnpm install
+```
+
+## Check everything
+
+One command checks formatting, lints, type-checks and tests every package, and stops at the first failure:
+
+```bash
+vp run ready
+```
+
+It needs the [global `vp` CLI](https://viteplus.dev/guide/). Without it, `pnpm ready` does the same. It runs, in order:
+
+1. `vp check`: formatting with Oxfmt, lint with Oxlint, and type-checking with the Vite+ type-checker.
+2. `vp run -r typecheck`: `tsc --noEmit` in every package that holds TypeScript, the cross-check ADR-0010 requires while the Vite+ type-checker is in beta.
+3. `vp run -r test`: the tests of every package.
+
+`vp check --fix` formats the files and applies the safe lint fixes.
+
+## Releases
+
+A change to a package ships with a changeset, written with `pnpm changeset`. Changesets versions every package, private ones included.
+
+## Licence
+
+The server and the website are under AGPL-3.0-only; the CLI, the OpenAPI document, the skill files and everything else are under Apache-2.0. [`LICENSE.md`](LICENSE.md) says which licence covers which directory (ADR-0004).
