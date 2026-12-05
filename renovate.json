@@ -6,7 +6,7 @@
     ":semanticCommits",
     ":maintainLockFilesWeekly"
   ],
-  "enabledManagers": ["npm", "cargo", "github-actions", "nodenv"],
+  "enabledManagers": ["npm", "cargo", "github-actions", "nodenv", "custom.regex"],
   "labels": ["dependencies"],
   "packageRules": [
     {
@@ -20,6 +20,33 @@
         "@voidzero-dev/**",
         "voidzero-dev/setup-vp"
       ]
+    },
+    {
+      "description": "dist and the actions in its workflow move together, followed by `dist generate`.",
+      "groupName": "dist",
+      "groupSlug": "dist",
+      "matchFileNames": ["dist-workspace.toml"]
+    }
+  ],
+  "ignorePaths": [".github/workflows/release.yml"],
+  "customManagers": [
+    {
+      "description": "dist writes .github/workflows/release.yml from dist-workspace.toml: an update here needs `dist generate` in the same pull request (docs/releases.md).",
+      "customType": "regex",
+      "managerFilePatterns": ["/^dist-workspace\\.toml$/"],
+      "matchStrings": ["cargo-dist-version = \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "axodotdev/cargo-dist",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "description": "The actions dist puts in its workflow, pinned by digest like the others.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^dist-workspace\\.toml$/"],
+      "matchStrings": [
+        "\"(?<depName>[^\"]+)\" = \"(?<currentDigest>[0-9a-f]{40})\" # (?<currentValue>v[^\\s]+)"
+      ],
+      "datasourceTemplate": "github-tags"
     }
   ]
 }

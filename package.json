@@ -8,7 +8,8 @@
     "ready": "vp check && vp run -r typecheck && vp run -r test",
     "typecheck": "tsc --noEmit",
     "test": "vp test",
-    "version-packages": "changeset version && pnpm --filter @batzar/cli sync-version"
+    "version-packages": "changeset version && pnpm --filter @batzar/cli sync-version",
+    "release": "node scripts/release.ts"
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",

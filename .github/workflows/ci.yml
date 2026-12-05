@@ -37,7 +37,8 @@ jobs:
 
   changeset:
     name: Changeset
-    if: github.event_name == 'pull_request'
+    # The version pull request consumes the changesets, so it has none of its own.
+    if: github.event_name == 'pull_request' && github.head_ref != 'changeset-release/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

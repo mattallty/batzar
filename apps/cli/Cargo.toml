@@ -35,3 +35,8 @@ tokio = { version = "1.54.1", features = ["macros", "rt"] }
 [dev-dependencies]
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
