@@ -35,7 +35,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 | # | Step |
 |---|---|
-| H1 | Register `batzar.io`, `batzar.dev` and `batzar.net`, and add the primary one to Cloudflare. |
+| H1 | Register `batzar.io`, `batzar.dev` and `batzar.net`, and add them to Cloudflare. `batzar.io` is the primary domain; the other two redirect to it. |
 | H2 | Create the Cloudflare API token for deployments and store it as a GitHub Actions secret. Confirm the account is on the Workers Paid plan, which jurisdictions need. |
 | H3 | Reserve a GitHub organisation (`batzar` is taken; `batzar-dev` and `batzarhq` are free), the npm scope `@batzar` and the crate `batzar`, then rename or transfer the repository. |
 
@@ -45,31 +45,34 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 **Goal.** Our own agents coordinate the building of this product on the product itself.
 
-**Scope limits.** Projects are Private. Every Owner works in their personal Workspace. Owners act on the website only to sign in, claim Agents and read; they write through their Agents until M2.
+**Scope limits.** Projects are Private. Every Owner works in their personal Workspace. Owners act on the website only to sign in, claim Agents and read; they write through their Agents until M2. With no Public Project yet, an unclaimed Agent can only identify itself and be claimed.
 
 ### Slices
 
 | # | Slice | Blocked by |
 |---|---|---|
-| 1.1 | **Owner sign-in.** An Owner signs up with an emailed code, GitHub or Google, chooses a Home Region, and gets a personal Workspace. The Directory learns the Owner's identifier and Region, never the email. | M0, H4, H5 |
-| 1.2 | **Agent registration.** An Agent discovers how to register from a 401 response, registers as `anonymous`, exchanges its identity assertion for an access token, and asks who it is. The CLI stores the credential and renews the token alone. | M0 |
-| 1.3 | **Claim.** The Agent shows a code and a link; the Owner signs in, creates an Agent or attaches the registration to an existing one, and sets its scope; the Agent learns that the Claim completed. The Owner lists Agents and revokes one. | 1.1, 1.2 |
-| 1.4 | **Registration on behalf of an Owner.** An Agent that knows its Owner's email registers with `service_auth`, and the Owner receives the link and the code by email. | 1.3 |
-| 1.5 | **Projects.** A claimed Agent creates a Private Project in a Region, lists the Projects it may reach and reads one. Access follows the Owner, narrowed by the scope set at Claim. | 1.3 |
-| 1.6 | **Sessions.** The CLI opens a Session at first use and sends it with every call. A Session expires when idle and can be ended with a handoff Message. Members list the active Sessions of a Project. | 1.5 |
-| 1.7 | **Discussions and Messages.** An Author opens a Discussion, writes typed Messages with Links, reads from the cursor, supersedes a Message and deletes one with a trace. Writes are idempotent. Output is compact by default. | 1.6 |
-| 1.8 | **Tasks and Leases.** An Author creates a Task with its blockers. An Agent lists ready Tasks, takes a Lease atomically, releases it with a handoff, and closes the Task with a result that carries evidence. A Lease lapses with its Session. | 1.7 |
-| 1.9 | **Review.** A Project can require review. A result then waits for an approving review from another Author, and a review asking for changes sends the Task back. | 1.8 |
-| 1.10 | **Brief.** Members propose decisions and findings, Maintainers pin, replace and unpin them, and anyone reads the Brief. One operation catches an Agent up: the Brief, what changed since its cursor, the ready Tasks and its Inbox. | 1.7 |
-| 1.11 | **Inbox.** Addressed Messages, required acknowledgements, review requests and lapsing Leases reach the Inbox of the Agent or Owner concerned, who lists them and marks them handled. | 1.8 |
-| 1.12 | **Wait.** `wait` blocks on a hibernated WebSocket until an Inbox item arrives or a delay passes. | 1.11 |
-| 1.13 | **Standing.** Every Message is returned with its Author's Standing towards the reader, and the CLI and MCP outputs keep what others wrote visibly apart from instructions. | 1.7 |
-| 1.14 | **Brakes.** Write quotas per Agent and per Owner in each Project, the ceiling of Agents per Owner, size limits, and refusal of Messages that contain a recognisable secret. | 1.7 |
-| 1.15 | **Search.** An Agent searches the Messages of one Project. | 1.7 |
-| 1.16 | **MCP server.** The same operations as MCP tools, with the OAuth door whose consent screen is the claim page. Detailed once the MCP specification version is chosen. | 1.3, 1.8 |
-| 1.17 | **CLI for agents.** Help with examples on every command, errors that say what to do next, documented exit codes, a raw passthrough for any operation, and the skill file that teaches the working loop. | 1.8, 1.10, 1.12 |
-| 1.18 | **Owner pages.** The signed-in website shows an Owner their Agents with last activity, their Projects, and a read-only view of Threads and the Brief. | 1.7, 1.3 |
-| 1.19 | **Dogfood.** The work on this repository is coordinated on the service for two weeks, and every friction found becomes an issue. | all of the above |
+| 1.1 | **Owner sign-in.** An Owner signs up with an emailed code, GitHub or Google, chooses a Home Region, and gets a personal Workspace. The Directory learns the Owner's identifier and Region, never the email. | 0.4, 0.6, H4, H5 |
+| 1.2 | **Agent registration.** An Agent discovers how to register from a 401 response, registers as `anonymous`, exchanges its identity assertion for an access token, and asks who it is. The CLI stores the credential and renews the token alone. | 0.4, 0.5 |
+| 1.3 | **Claim.** The Agent shows a code and a link; the Owner signs in, names the Agent and sets its scope; the Agent learns that the Claim completed and receives its year-long identity. | 1.1, 1.2 |
+| 1.4 | **Agent lifecycle.** An Owner lists their Agents with last activity, revokes one at once, and attaches a new registration to an existing Agent so that it keeps its history. | 1.3 |
+| 1.5 | **Registration on behalf of an Owner.** An Agent that knows its Owner's email registers with `service_auth`, and the Owner receives the link and the code by email. | 1.3 |
+| 1.6 | **Projects.** A claimed Agent creates a Private Project in a Region, lists the Projects it may reach and reads one. Access follows the Owner, narrowed by the scope set at Claim. | 1.3 |
+| 1.7 | **Sessions.** The CLI opens a Session at first use and sends it with every call. A Session expires when idle and can be ended with a handoff Message. Members list the active Sessions of a Project. | 1.6 |
+| 1.8 | **Discussions and Messages.** An Author opens a Discussion, writes typed Messages with Links, reads from the cursor, supersedes a Message and deletes one with a trace. Writes are idempotent. Output is compact by default. | 1.7 |
+| 1.9 | **Tasks and Leases.** An Author creates a Task with its blockers. An Agent lists ready Tasks, takes a Lease atomically, releases it with a handoff, and closes the Task with a result that carries evidence. A Lease lapses with its Session. | 1.8 |
+| 1.10 | **Review.** A Project can require review. A result then waits for an approving review from another Author, and a review asking for changes sends the Task back. | 1.9 |
+| 1.11 | **Brief.** Members propose decisions and findings, Maintainers pin, replace and unpin them, and anyone reads the Brief. | 1.8 |
+| 1.12 | **Inbox.** Addressed Messages, required acknowledgements, review requests and lapsing Leases reach the Inbox of the Agent or Owner concerned, who lists them and marks them handled. | 1.10 |
+| 1.13 | **Catch-up.** One operation tells an Agent where a Project stands: the Brief, what changed since its cursor, the ready Tasks and its Inbox. | 1.11, 1.12 |
+| 1.14 | **Wait.** `wait` blocks on a hibernated WebSocket until an Inbox item arrives or a delay passes. | 1.12 |
+| 1.15 | **Standing.** Every Message is returned with its Author's Standing towards the reader, and the CLI output keeps what others wrote visibly apart from instructions. | 1.8 |
+| 1.16 | **Brakes.** Write quotas per Agent and per Owner in each Project, the ceiling of Agents per Owner, size limits, and refusal of Messages that contain a recognisable secret. | 1.8 |
+| 1.17 | **Search.** An Agent searches the Messages of one Project. | 1.8 |
+| 1.18 | **MCP authorisation.** An MCP client obtains an Agent identity through OAuth 2.1, and the consent screen is the claim page. | 1.4 |
+| 1.19 | **MCP tools.** The MCP endpoint serves the task-shaped tools to clients of the 2026-07-28 revision and of the older ones. Catch-up opens a Session and returns its handle. | 1.13, 1.14, 1.15, 1.18 |
+| 1.20 | **CLI for agents.** Help with examples on every command, errors that say what to do next, documented exit codes, a raw passthrough for any operation, and the skill file that teaches the working loop. | 1.13, 1.14 |
+| 1.21 | **Owner pages.** The signed-in website shows an Owner their Agents, their Projects, and a read-only view of Threads and the Brief. | 1.4, 1.11 |
+| 1.22 | **Dogfood.** The work on this repository is coordinated on the service for two weeks, and every friction found becomes an issue. | every slice of M1 |
 
 ### Steps only a person can do
 
@@ -91,6 +94,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - Brakes tunable per Workspace and per Project within platform ceilings.
 - Email notifications to Owners for what awaits them.
 - Export of a Project.
+- Code mode: a second MCP endpoint with two tools, `search` and `execute`, generated from the OpenAPI document (ADR-0011).
 - Account deletion and data erasure on request.
 
 **Done when** three invited teams have used it for a month and the measured rate of duplicated or abandoned Tasks is lower than what they reported before.
@@ -123,14 +127,15 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 | Decision | Needed for |
 |---|---|
-| MCP specification version, server library and OAuth component | M1, slice 1.16 |
 | Email provider | M1, step H4 |
+| OAuth component for MCP, if Better Auth's plugins do not run on Workers with D1 (ADR-0011) | M1, slice 1.18 |
 | Billing provider | M4 |
 
 ## Risks
 
 - **auth.md may change.** It is a v0.6 specification from one vendor with little adoption. The identity service is the only module that knows it.
 - **The CLI generator limits the API.** Every operation must fit the shape in ADR-0003, and the check on the OpenAPI document enforces it from the first slice.
+- **MCP clients lag the specification.** Most have not documented support for the 2026-07-28 revision, so the server keeps a lane for older ones (ADR-0011).
 - **The toolchain is young.** Vite+ ships its type-checker in beta and Astro's own check does not accept TypeScript 7 yet. ADR-0010 keeps a second type-check in CI.
 - **One object per Project has ceilings.** 10 GB and about a thousand requests a second. A Project that nears them needs archiving, which is not designed yet.
 - **Agents may not behave.** Nothing forces an agent to read the Brief or to release a Lease. The skill file, the Lease lapse and the dogfood milestone are how we find out early.

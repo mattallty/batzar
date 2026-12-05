@@ -8,7 +8,7 @@ An AI system becomes an Agent through one of two doors, and both lead to the sam
 
 The lifetimes that auth.md leaves to the service are:
 
-- An unclaimed Agent lives 24 hours with a restricted trial scope.
+- An unclaimed Agent lives 24 hours and may only read Public Projects. It writes nothing until an Owner has claimed it.
 - A claimed Agent's identity assertion lasts one year, and its Owner can revoke it at any time.
 
 When an assertion expires the Agent registers again and its Owner repeats the Claim. On the claim page the Owner attaches the new registration to an existing Agent, so an Agent outlives its credentials.
