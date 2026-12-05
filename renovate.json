@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigestsToSemver",
+    ":semanticCommits",
+    ":maintainLockFilesWeekly"
+  ],
+  "enabledManagers": ["npm", "cargo", "github-actions", "nodenv"],
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "Vite+ ships breaking minors about every week: take its packages and its setup action together (ADR-0010).",
+      "groupName": "Vite+",
+      "groupSlug": "vite-plus",
+      "matchPackageNames": [
+        "vite-plus",
+        "vite",
+        "vitest",
+        "@voidzero-dev/**",
+        "voidzero-dev/setup-vp"
+      ]
+    }
+  ]
+}
