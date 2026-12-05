@@ -7,8 +7,11 @@ The CLI is a Rust binary generated from the OpenAPI document with progenitor, th
 - Request and response bodies are JSON only.
 - Request bodies are flat: scalars and enums, so that each property becomes a flag.
 - Unions are discriminated (`oneOf`), never `anyOf`.
+- Errors are declared as the `4XX` and `5XX` responses, never as `default`: progenitor reads `default` as a possible success too, and refuses an operation with two success types.
 - Lists return `{items, next_page}` and take `page_token` and `limit`.
 - No multipart bodies. Messages carry Links only in v1; if file uploads come later, they go through presigned URLs.
+
+The generated code is committed apart from the hand-written code, in `apps/cli/src/generated/`, and CI fails when it differs from what the committed document generates.
 
 Anything outside that shape, such as streaming or binary responses, is a hand-written CLI command. Authentication, configuration and output formatting are hand-written too.
 

@@ -15,11 +15,17 @@ export const ApiError = z
 
 export type ApiError = z.infer<typeof ApiError>;
 
-/** The error response that every operation declares in the OpenAPI document. */
-export const errorResponse = {
+const errorResponse = {
   description: "The request failed. The body says why and what to do next.",
   content: { "application/json": { schema: ApiError } },
 };
+
+/**
+ * The error responses that every operation declares in the OpenAPI document.
+ * They are the `4XX` and `5XX` ranges, never `default`: the CLI generator reads
+ * `default` as a possible success too, and refuses a second success type (ADR-0003).
+ */
+export const errorResponses = { "4XX": errorResponse, "5XX": errorResponse };
 
 export function routeNotFound(method: string): ApiError {
   return {
