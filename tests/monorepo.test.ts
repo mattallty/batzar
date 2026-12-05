@@ -98,7 +98,8 @@ describe.each(packages.filter(holdsTypeScript))("the TypeScript in $label", ({ d
   });
 
   test("is checked with TypeScript 7 from the pnpm catalog", () => {
-    expect(manifest.devDependencies?.typescript).toBe("catalog:");
+    // The default catalog, or a named one where ADR-0010 records why a package needs it.
+    expect(manifest.devDependencies?.typescript).toMatch(/^catalog:/);
     const installed = z
       .object({ version: z.string() })
       .parse(

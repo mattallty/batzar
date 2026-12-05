@@ -1,0 +1,11 @@
+{
+  // The parts of the website that run in Node.js: its configuration, its build integrations
+  // and its tests. `tsconfig.json` covers the code that runs in the Worker and the browser.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["esnext", "dom"],
+    "jsx": "react-jsx",
+    "types": ["node"]
+  },
+  "include": ["astro.config.ts", "integrations", "tests"]
+}
