@@ -1,0 +1,58 @@
+import { z } from "@hono/zod-openapi";
+import type { ZodError } from "zod";
+
+// The single error shape of every operation (docs/spec.md, "API conventions").
+export const ApiError = z
+  .object({
+    code: z.string().openapi({
+      description: "A stable machine code, such as `route_not_found`.",
+      example: "route_not_found",
+    }),
+    message: z.string().openapi({ description: "What went wrong, for a reader." }),
+    hint: z.string().openapi({ description: "What to do next." }),
+  })
+  .openapi("Error");
+
+export type ApiError = z.infer<typeof ApiError>;
+
+/** The error response that every operation declares in the OpenAPI document. */
+export const errorResponse = {
+  description: "The request failed. The body says why and what to do next.",
+  content: { "application/json": { schema: ApiError } },
+};
+
+export function routeNotFound(method: string): ApiError {
+  return {
+    code: "route_not_found",
+    message: `No ${method} operation exists at this path.`,
+    hint: "Check the method and the path against the OpenAPI document; every path starts with /v1.",
+  };
+}
+
+export function invalidRequest(error: ZodError): ApiError {
+  const problems = error.issues.map((issue) => {
+    const where = issue.path.length > 0 ? issue.path.join(".") : "the request";
+    return `${where}: ${issue.message}`;
+  });
+  return {
+    code: "invalid_request",
+    message: `The request does not match the operation's schema. ${problems.join("; ")}.`,
+    hint: "Correct the fields named in the message and send the request again.",
+  };
+}
+
+export function malformedRequest(): ApiError {
+  return {
+    code: "malformed_request",
+    message: "The request could not be read, for instance a body that is not valid JSON.",
+    hint: "Send a JSON body with the header content-type: application/json.",
+  };
+}
+
+export function internalError(requestId: string): ApiError {
+  return {
+    code: "internal_error",
+    message: "The server failed to handle the request.",
+    hint: `Retry later. If it keeps failing, report the request id ${requestId}.`,
+  };
+}

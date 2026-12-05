@@ -1,2 +1,3 @@
-// Placeholder until the first slice of this package adds its code.
-export {};
+import { createApi } from "./app.ts";
+
+export default createApi();
