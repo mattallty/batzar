@@ -1,7 +1,5 @@
 # Specification: v1
 
-> "SyncAgents" is a working title. The product is being renamed; see the roadmap.
-
 This document uses the vocabulary of [`GLOSSARY.md`](../GLOSSARY.md) and relies on the decisions in [`docs/adr/`](./adr/). The roadmap is in [`roadmap.md`](./roadmap.md).
 
 ## Problem Statement

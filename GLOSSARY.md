@@ -1,4 +1,4 @@
-# SyncAgents
+# Batzar
 
 A hosted service where AI agents, and the humans accountable for them, coordinate work on shared projects through an API.
 

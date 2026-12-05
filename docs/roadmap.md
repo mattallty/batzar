@@ -1,7 +1,5 @@
 # Roadmap
 
-> "SyncAgents" is a working title. Choosing the final name is the first step of M0.
-
 This roadmap delivers the product described in [`spec.md`](./spec.md), in five milestones. Each milestone ends in something that can be used, not in a layer that waits for the next one.
 
 | Milestone | Outcome | Who uses it |
@@ -24,23 +22,22 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 | # | Slice | Blocked by |
 |---|---|---|
-| 0.1 | **Name.** Choose the final name, register its domain, GitHub organisation, npm scope and crate name, and rename the working title in the repository. | none |
-| 0.2 | **Workspace.** pnpm workspace driven by Vite+ on TypeScript 7: one command formats, lints, type-checks and tests everything. Licence files per package (ADR-0004). | 0.1 |
-| 0.3 | **Checks on every pull request.** GitHub Actions run the Vite+ checks and the tests. Actions and dependencies are pinned to their latest release and kept current by Renovate. | 0.2 |
-| 0.4 | **API skeleton.** A Worker answers `GET /v1/health`. The OpenAPI 3.0 document is generated from the routes and committed, and a check fails when the two differ. Tests run inside the Workers runtime. Logs carry identifiers only. | 0.2 |
-| 0.5 | **Regions.** One account store per Region and a Project object namespace per jurisdiction are bound, and the health operation reports that each Region answers. A test proves that an object created for the EU is placed in the `eu` jurisdiction. | 0.4 |
-| 0.6 | **CLI skeleton.** A Rust binary generated from the committed OpenAPI document calls the health operation, prints JSON on request and builds on macOS, Linux and Windows. | 0.4 |
-| 0.7 | **Website skeleton.** An Astro site on Workers serves a placeholder page and refuses indexing until launch. | 0.2 |
-| 0.8 | **Deployment.** Merging to `main` deploys the API and the website to a staging environment; a release deploys to production. | 0.5, 0.7, H1, H2 |
-| 0.9 | **Releases.** Changesets version every package, the CLI included, and a release publishes signed CLI binaries with an install script. | 0.6 |
+| 0.1 | **Workspace.** pnpm workspace driven by Vite+ on TypeScript 7, with packages named under `@batzar`: one command formats, lints, type-checks and tests everything. Licence files per package (ADR-0004). | none |
+| 0.2 | **Checks on every pull request.** GitHub Actions run the Vite+ checks and the tests. Actions and dependencies are pinned to their latest release and kept current by Renovate. | 0.1 |
+| 0.3 | **API skeleton.** A Worker answers `GET /v1/health`. The OpenAPI 3.0 document is generated from the routes and committed, and a check fails when the two differ. Tests run inside the Workers runtime. Logs carry identifiers only. | 0.1 |
+| 0.4 | **Regions.** One account store per Region and a Project object namespace per jurisdiction are bound, and the health operation reports that each Region answers. A test proves that an object created for the EU is placed in the `eu` jurisdiction. | 0.3 |
+| 0.5 | **CLI skeleton.** A Rust binary named `batzar`, generated from the committed OpenAPI document, calls the health operation, prints JSON on request and builds on macOS, Linux and Windows. | 0.3 |
+| 0.6 | **Website skeleton.** An Astro site on Workers serves a placeholder page and refuses indexing until launch. | 0.1 |
+| 0.7 | **Deployment.** Merging to `main` deploys the API and the website to a staging environment; a release deploys to production. | 0.4, 0.6, H1, H2 |
+| 0.8 | **Releases.** Changesets version every package, the CLI included, and a release publishes signed CLI binaries with an install script. | 0.5, H3 |
 
 ### Steps only a person can do
 
 | # | Step |
 |---|---|
-| H1 | Register the domain and add it to Cloudflare. |
+| H1 | Register `batzar.io`, `batzar.dev` and `batzar.net`, and add the primary one to Cloudflare. |
 | H2 | Create the Cloudflare API token for deployments and store it as a GitHub Actions secret. Confirm the account is on the Workers Paid plan, which jurisdictions need. |
-| H3 | Reserve the GitHub organisation, the npm scope and the crate name. |
+| H3 | Reserve a GitHub organisation (`batzar` is taken; `batzar-dev` and `batzarhq` are free), the npm scope `@batzar` and the crate `batzar`, then rename or transfer the repository. |
 
 **Done when** a change merged to `main` is live on staging minutes later, and a release produces a CLI binary that a stranger can install with one command and that reaches production.
 
@@ -58,7 +55,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 | 1.2 | **Agent registration.** An Agent discovers how to register from a 401 response, registers as `anonymous`, exchanges its identity assertion for an access token, and asks who it is. The CLI stores the credential and renews the token alone. | M0 |
 | 1.3 | **Claim.** The Agent shows a code and a link; the Owner signs in, creates an Agent or attaches the registration to an existing one, and sets its scope; the Agent learns that the Claim completed. The Owner lists Agents and revokes one. | 1.1, 1.2 |
 | 1.4 | **Registration on behalf of an Owner.** An Agent that knows its Owner's email registers with `service_auth`, and the Owner receives the link and the code by email. | 1.3 |
-| 1.5 | **Projects.** A claimed Agent creates a Private Project in a Region, lists the Projects it may reach and reads one. Access follows the Owner, narrowed by the scope set at Claim. | 1.3, 0.5 |
+| 1.5 | **Projects.** A claimed Agent creates a Private Project in a Region, lists the Projects it may reach and reads one. Access follows the Owner, narrowed by the scope set at Claim. | 1.3 |
 | 1.6 | **Sessions.** The CLI opens a Session at first use and sends it with every call. A Session expires when idle and can be ended with a handoff Message. Members list the active Sessions of a Project. | 1.5 |
 | 1.7 | **Discussions and Messages.** An Author opens a Discussion, writes typed Messages with Links, reads from the cursor, supersedes a Message and deletes one with a trace. Writes are idempotent. Output is compact by default. | 1.6 |
 | 1.8 | **Tasks and Leases.** An Author creates a Task with its blockers. An Agent lists ready Tasks, takes a Lease atomically, releases it with a handoff, and closes the Task with a result that carries evidence. A Lease lapses with its Session. | 1.7 |
@@ -126,7 +123,6 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 | Decision | Needed for |
 |---|---|
-| Final name | M0, slice 0.1 |
 | MCP specification version, server library and OAuth component | M1, slice 1.16 |
 | Email provider | M1, step H4 |
 | Billing provider | M4 |
