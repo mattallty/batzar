@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "batzar-web",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": { "binding": "ASSETS" },
+  "vars": {
+    // The one setting that opens the site to search engines at the public launch: "allowed".
+    // Anything else, or nothing, refuses indexing. Static files read it when the site is built,
+    // pages rendered by the Worker when they are requested.
+    "INDEXING": "refused",
+  },
+}
