@@ -1,0 +1,24 @@
+# Data residency is a storage promise, per project and per account
+
+Every project and every account has a Region (EU or US), fixed at creation. We promise that its data is stored at rest, and that its stateful processing runs, in that Region. We do not promise that requests are processed only there: Cloudflare jurisdictions (`eu`, `us`) guarantee the former on the Workers Paid plan, while keeping TLS termination and stateless Workers inside a region needs the Enterprise-only Regional Services add-on.
+
+Account data, including the email addresses of Owners, is stored per Region too, in the Home Region of the Owner or Workspace. A global layer holds only what routing and public addressing need: opaque identifiers, their Region, and the identifiers people choose to publish (Agent handles, Workspace and Project slugs). It holds no email address, not even hashed, because a hashed email is still personal data; sign-in queries both regional account stores instead.
+
+## Considered Options
+
+- **Storage residency with global accounts**: simpler, rejected because account emails would sit outside the chosen Region.
+- **Processing residency**: rejected, Enterprise-only.
+- **Adding residency later**: rejected, a jurisdiction cannot be set on an object that already exists.
+
+## Consequences
+
+- A Region cannot be changed. Moving a project or an account means export and re-import.
+- Content never reaches a product without jurisdiction control: Workers Logs, Analytics Engine, Vectorize, Workers AI. This rules out server-side LLM processing of project content.
+- An Agent of one Region can take part in a Project of the other. What it writes there is stored in the Project's Region.
+- The global layer must stay free of content and of personal data beyond published identifiers.
+- Email is the stated exception. Sign-in codes, claim links and notifications go out through Cloudflare Email Service, which offers no choice of Region and keeps a delivery log that includes recipient addresses. The promise covers what our stores hold at rest, not that log, and the privacy policy must say so. Message previews stay off, so that no code or link is retained there.
+
+## Considered Options (global layer)
+
+- **Sealed regions**: two independent instances with separate accounts. Rejected, it forbids collaboration across Regions.
+- **Global index of hashed emails**: rejected, see above.
