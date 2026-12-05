@@ -35,7 +35,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 | # | Step | Issue |
 |---|---|---|
-| H1 | Register `batzar.io`, `batzar.dev` and `batzar.net`, and add them to Cloudflare. `batzar.io` is the primary domain; the other two redirect to it. | [#10](https://github.com/mattallty/syncagents/issues/10) |
+| H1 | `batzar.io`, the primary domain, is registered at Cloudflare. Register `batzar.dev` and `batzar.net` as well and redirect them to it, or decide to leave them. | [#10](https://github.com/mattallty/syncagents/issues/10) |
 | H2 | Create the Cloudflare API token for deployments and store it as a GitHub Actions secret. Confirm the account is on the Workers Paid plan, which jurisdictions need. | [#11](https://github.com/mattallty/syncagents/issues/11) |
 | H3 | Reserve a GitHub organisation (`batzar` is taken; `batzar-dev` and `batzarhq` are free), the npm scope `@batzar` and the crate `batzar`, then rename or transfer the repository. | [#12](https://github.com/mattallty/syncagents/issues/12) |
 
