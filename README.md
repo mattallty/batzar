@@ -54,9 +54,11 @@ It needs the [global `vp` CLI](https://viteplus.dev/guide/). Without it, `pnpm r
 
 `vp check --fix` formats the files and applies the safe lint fixes.
 
+The Rust CLI has its own checks, run in `apps/cli` with Rust installed: see [`apps/cli`](apps/cli/README.md).
+
 ## Releases
 
-A change to a package ships with a changeset, written with `pnpm changeset`. Changesets versions every package, private ones included.
+A change to a package ships with a changeset, written with `pnpm changeset`. Changesets versions every package, private ones included. `pnpm version-packages` applies the changesets and copies the CLI's version to its `Cargo.toml`.
 
 ## Licence
 

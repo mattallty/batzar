@@ -10,3 +10,4 @@ coverage
 .claude/worktrees/
 .astro
 .wrangler
+target

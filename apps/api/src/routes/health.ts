@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { errorResponse } from "../errors.ts";
+import { errorResponses } from "../errors.ts";
 import type { Api } from "../app.ts";
 
 const Health = z
@@ -20,7 +20,7 @@ export const healthGet = createRoute({
       description: "The API answers.",
       content: { "application/json": { schema: Health } },
     },
-    default: errorResponse,
+    ...errorResponses,
   },
 });
 

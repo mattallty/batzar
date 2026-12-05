@@ -7,7 +7,8 @@
   "scripts": {
     "ready": "vp check && vp run -r typecheck && vp run -r test",
     "typecheck": "tsc --noEmit",
-    "test": "vp test"
+    "test": "vp test",
+    "version-packages": "changeset version && pnpm --filter @batzar/cli sync-version"
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",
