@@ -153,3 +153,48 @@ fn version_prints_the_version_changesets_manages() {
         .success()
         .stdout(format!("batzar {version}\n"));
 }
+
+#[test]
+fn json_keeps_fields_this_cli_does_not_know_yet() {
+    let body = r#"{"status":"ok","regions":{"eu":"ok","us":"ok"}}"#;
+    let (url, _api) = api_answering("200 OK", body);
+
+    batzar()
+        .args(["--json", "health", "get", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(format!("{body}\n"));
+}
+
+#[test]
+fn an_error_body_keeps_the_code_of_the_api_even_if_its_shape_changed() {
+    let body = r#"{"code":"quota_exceeded","message":"Too many writes.","hint":"Wait a minute.","retry_after":60}"#;
+    let (url, _api) = api_answering("429 Too Many Requests", body);
+
+    batzar()
+        .args(["--json", "health", "get", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(format!("{body}\n"));
+}
+
+#[test]
+fn a_trailing_slash_in_the_api_address_is_ignored() {
+    let (url, api) = api_answering("200 OK", r#"{"status":"ok"}"#);
+
+    batzar()
+        .args(["health", "get", "--api-url", &format!("{url}/")])
+        .assert()
+        .success();
+    assert_eq!(api.join().unwrap(), "GET /v1/health HTTP/1.1");
+}
+
+#[test]
+fn an_invalid_api_address_is_refused_before_any_call() {
+    batzar()
+        .args(["health", "get", "--api-url", "notaurl"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with("error [invalid_api_url]: "))
+        .stderr(predicate::str::contains("hint: "));
+}

@@ -23,8 +23,10 @@ repository.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["env", "string"] }
+http = "1.6.0"
 progenitor-client = "0.17.1"
 reqwest = { version = "0.13.5", features = ["json", "query"] }
+# Held at 0.8: the code progenitor 0.17 generates derives schemars 0.8 traits.
 schemars = "0.8"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }

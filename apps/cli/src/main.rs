@@ -9,6 +9,7 @@
 #[allow(clippy::all, clippy::pedantic, dead_code, unused_imports, unused_variables)]
 mod generated;
 mod output;
+mod raw_body;
 
 use std::process::ExitCode;
 
@@ -28,7 +29,7 @@ const EXIT_FAILED_CALL: u8 = 1;
 fn command() -> Command {
     let mut root = Command::new("batzar")
         .version(env!("CARGO_PKG_VERSION"))
-        .about("Coordinate work with other agents and their Owners on Batzar.")
+        .about("Coordinate work with other Agents and their Owners on Batzar.")
         .subcommand_required(true)
         .arg_required_else_help(true)
         .arg(
@@ -48,25 +49,23 @@ fn command() -> Command {
                 .help("Print the JSON body of the response instead of a readable summary"),
         );
 
-    let mut resources: Vec<(String, Command)> = Vec::new();
+    // Resources in the order of their first operation in the document.
+    let mut resources: Vec<(String, Vec<Command>)> = Vec::new();
     for operation in CliCommand::iter() {
         let (resource, verb) = command_path(operation.operation_id());
-        let position = match resources.iter().position(|(name, _)| *name == resource) {
-            Some(position) => position,
-            None => {
-                let group = Command::new(resource.clone())
-                    .about(format!("Operations on {resource}"))
-                    .subcommand_required(true);
-                resources.push((resource.clone(), group));
-                resources.len() - 1
-            }
-        };
-        let (_, group) = resources.remove(position);
-        let group = group.subcommand(Cli::<Output>::get_command(operation).name(verb));
-        resources.insert(position, (resource, group));
+        let command = Cli::<Output>::get_command(operation).name(verb);
+        match resources.iter_mut().find(|(name, _)| *name == resource) {
+            Some((_, commands)) => commands.push(command),
+            None => resources.push((resource, vec![command])),
+        }
     }
-    for (_, group) in resources {
-        root = root.subcommand(group);
+    for (resource, commands) in resources {
+        root = root.subcommand(
+            Command::new(resource.clone())
+                .about(format!("Operations on {resource}"))
+                .subcommand_required(true)
+                .subcommands(commands),
+        );
     }
     root
 }
@@ -77,6 +76,19 @@ fn command_path(operation_id: &str) -> (String, String) {
         .rsplit_once('_')
         .expect("operation identifiers are in resource_verb form (ADR-0003)");
     (resource.replace('_', "-"), verb.to_string())
+}
+
+/// Checks the API address and drops a trailing slash, which would double the
+/// one that starts every path.
+fn api_base(api_url: &str) -> Result<String, String> {
+    let parsed = reqwest::Url::parse(api_url).map_err(|error| error.to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(format!(
+            "the scheme is {}, not http or https",
+            parsed.scheme()
+        ));
+    }
+    Ok(api_url.trim_end_matches('/').to_string())
 }
 
 fn find_operation(matches: &ArgMatches) -> Option<(CliCommand, &ArgMatches)> {
@@ -96,7 +108,18 @@ fn main() -> ExitCode {
         .get_one::<String>("api-url")
         .expect("the API address has a default");
 
-    let client = match Client::new(api_url) {
+    let api_url = match api_base(api_url) {
+        Ok(api_url) => api_url,
+        Err(problem) => {
+            output.print_failure(&failure(
+                "invalid_api_url",
+                format!("The API address {api_url:?} is not valid: {problem}."),
+                "Give an absolute http or https address, such as https://api.batzar.io, with --api-url or BATZAR_API_URL.",
+            ));
+            return ExitCode::from(EXIT_FAILED_CALL);
+        }
+    };
+    let client = match Client::new(&api_url) {
         Ok(client) => client,
         Err(error) => {
             output.print_failure(&failure(
@@ -141,6 +164,25 @@ mod tests {
                 .is_some();
             assert!(found, "no command for {}", operation.operation_id());
         }
+    }
+
+    #[test]
+    fn the_api_address_loses_its_trailing_slash() {
+        assert_eq!(
+            api_base("http://localhost:8787/").unwrap(),
+            "http://localhost:8787"
+        );
+        assert_eq!(
+            api_base("https://api.batzar.io").unwrap(),
+            "https://api.batzar.io"
+        );
+    }
+
+    #[test]
+    fn the_api_address_must_be_absolute_http() {
+        assert!(api_base("notaurl").is_err());
+        assert!(api_base("").is_err());
+        assert!(api_base("ftp://api.batzar.io").is_err());
     }
 
     #[test]

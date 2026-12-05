@@ -20,7 +20,7 @@ cargo run -- health get --api-url http://localhost:8787
 
 Each operation of the API is a command named after its `resource_verb` identifier: `health_get` is `batzar health get`, and a future `task_lease_take` would be `batzar task-lease take`.
 
-A failed call prints the error's machine code, message and hint on standard error, and exits with 1. A usage error exits with 2. Besides the codes of the API, the CLI uses `api_unreachable` when the API cannot be reached and `unexpected_response` when it answers something the document does not describe.
+Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears. The result goes to standard output. A failed call goes to standard error, with the error's machine code, message and hint (as the JSON the API sent, with `--json`), and exits with 1. A usage error exits with 2. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, and `unexpected_response` when it answers something that is not the error shape.
 
 ## Layout
 
@@ -51,4 +51,4 @@ CI runs `cargo fmt --check`, `cargo clippy` and the generation check, then tests
 
 ## Version
 
-The version belongs to Changesets, through this directory's private `package.json` (ADR-0010). `pnpm version-packages` at the root runs `changeset version` and then `cargo xtask sync-version`, so that `Cargo.toml`, and therefore `batzar --version`, carry the same number. A test fails when the two differ.
+The version belongs to Changesets, through this directory's private `package.json` (ADR-0010). `pnpm version-packages` at the root runs `changeset version` and then `cargo xtask sync-version`, so that `Cargo.toml`, and therefore `batzar --version`, carry the same number. A test fails when the two differ. The copy needs Rust and the crates already fetched (any earlier `cargo build` in `apps/cli` does that), because it updates `Cargo.lock` offline.

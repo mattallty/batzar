@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::generated::cli::CliConfig;
 use crate::generated::sdk::{Error, ResponseValue};
+use crate::raw_body;
 
 pub struct Output {
     pub json: bool,
@@ -59,22 +60,28 @@ fn to_json<T: Serialize>(value: &T) -> Value {
     serde_json::to_value(value).unwrap_or(Value::Null)
 }
 
+/// The error body the API sent, as sent, when it has the error shape.
+fn api_error() -> Option<Value> {
+    raw_body::last_json().filter(|body| body.get("code").is_some_and(Value::is_string))
+}
+
 /// Turns any failure of a call into the error shape of the API.
 fn describe<T: Serialize + std::fmt::Debug>(error: &Error<T>) -> Value {
     match error {
-        Error::ErrorResponse(response) => match to_json(&**response) {
-            Value::Object(fields) if fields.contains_key("code") => Value::Object(fields),
-            other => failure(
-                "unexpected_response",
-                format!("The API answered {} with {other}.", response.status()),
-                "Check that --api-url points at the Batzar API.",
-            ),
-        },
         Error::CommunicationError(error) | Error::ResponseBodyError(error) => failure(
             "api_unreachable",
             format!("The API could not be reached: {error}."),
             "Check the network and the address given with --api-url or BATZAR_API_URL, then try again.",
         ),
+        // The API answered with its error shape, even if this CLI's copy of it is older.
+        Error::ErrorResponse(_)
+        | Error::InvalidResponsePayload(..)
+        | Error::UnexpectedResponse(_)
+            if api_error().is_some() =>
+        {
+            api_error().expect("checked by the guard")
+        }
+        Error::ErrorResponse(response) => to_json(&**response),
         Error::UnexpectedResponse(response) => failure(
             "unexpected_response",
             format!(
@@ -101,7 +108,8 @@ impl CliConfig for Output {
     where
         T: schemars::JsonSchema + Serialize + std::fmt::Debug,
     {
-        self.print(&to_json(&**value));
+        // The body as the API sent it, so that fields newer than this CLI still show.
+        self.print(&raw_body::last_json().unwrap_or_else(|| to_json(&**value)));
     }
 
     fn success_no_item(&self, _value: &ResponseValue<()>) {
