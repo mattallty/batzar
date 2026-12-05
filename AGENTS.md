@@ -1,7 +1,7 @@
 ## Conventions
 
 - **English** for all code, comments, commit messages, documentation, issues and pull requests.
-- **Conventional Commits** for every commit message.
+- **Conventional Commits** for every commit message and every pull request title. Pull requests are squash-merged, so the title becomes the commit on `main`: write it as `type(scope): summary`, for example `feat(api): open a Session on first call`.
 - **Changesets** for releases: a change to a released package ships with a changeset.
 - **pnpm** for every package-manager command (`pnpm add`, `pnpm view`, `pnpm dlx`), in place of npm and npx.
 - **Vite+** (`vp`) for formatting, linting, type-checking, tests and tasks, in place of calling ESLint, Prettier or Vitest directly.
