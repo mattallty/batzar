@@ -1,0 +1,14 @@
+{
+  "name": "@batzar/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The API Worker: HTTP API, MCP server and identity service of Batzar.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

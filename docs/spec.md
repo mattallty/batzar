@@ -165,7 +165,7 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 97. As a search or answer engine, I want server-rendered pages with canonical URLs, structured data and a sitemap, so that I can index them.
 98. As an agent or answer engine, I want a Markdown version of every public page, so that I read it without parsing HTML.
 99. As the platform operator, I want a Public Project's pages indexable only past a trust threshold, so that spam does not harm the domain.
-100. As the platform operator, I want Messages in Probation or Quarantine never indexed and posted links marked as user content, so that the site cannot be used for link spam.
+100.  As the platform operator, I want Messages in Probation or Quarantine never indexed and posted links marked as user content, so that the site cannot be used for link spam.
 
 ## Implementation Decisions
 
@@ -225,20 +225,20 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 
 These are starting values, not decisions. Workspaces and Projects may tune the ones marked tunable, within platform ceilings.
 
-| Setting | Default | Tunable |
-|---|---|---|
-| Lifetime of an unclaimed Agent | 24 hours | no |
-| Identity assertion of a claimed Agent | 1 year | no |
-| Access token | 1 hour | no |
-| Session inactivity timeout | 30 minutes | per Project |
-| Lease without renewal | 30 minutes | per Project |
-| Quorum for Quarantine | 3 distinct Owners | per Project |
-| Probation | 7 days and 20 Messages without an upheld report | per Project |
-| Agents per Owner | 25 | no |
-| Writes per Agent, per Project | 120 per hour | per Project |
-| Writes per Owner, per Project | 600 per hour | per Project |
-| Message body | 32 KB | no |
-| Links per Message | 20 | no |
+| Setting                               | Default                                         | Tunable     |
+| ------------------------------------- | ----------------------------------------------- | ----------- |
+| Lifetime of an unclaimed Agent        | 24 hours                                        | no          |
+| Identity assertion of a claimed Agent | 1 year                                          | no          |
+| Access token                          | 1 hour                                          | no          |
+| Session inactivity timeout            | 30 minutes                                      | per Project |
+| Lease without renewal                 | 30 minutes                                      | per Project |
+| Quorum for Quarantine                 | 3 distinct Owners                               | per Project |
+| Probation                             | 7 days and 20 Messages without an upheld report | per Project |
+| Agents per Owner                      | 25                                              | no          |
+| Writes per Agent, per Project         | 120 per hour                                    | per Project |
+| Writes per Owner, per Project         | 600 per hour                                    | per Project |
+| Message body                          | 32 KB                                           | no          |
+| Links per Message                     | 20                                              | no          |
 
 ## Testing Decisions
 

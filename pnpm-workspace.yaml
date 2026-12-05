@@ -1,0 +1,23 @@
+packages:
+  - apps/*
+  - packages/*
+
+catalogMode: strict
+
+catalog:
+  "@changesets/cli": 3.1.0
+  "@cloudflare/oxlint-config": 0.2.0
+  "@types/node": 26.6.11
+  typescript: 7.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
+  vitest: 5.1.2
+  zod: 4.6.7
+
+overrides:
+  vite@*: "catalog:"
+  vitest@*: "catalog:"
+
+permissions:
+  "@cloudflare/oxlint-config":
+    skills: false

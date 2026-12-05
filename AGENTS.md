@@ -15,6 +15,7 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
 - **Pick an issue that is ready**: it carries `ready-for-agent` and every issue that blocks it is closed. `docs/agents/issue-tracker.md` shows how to query that.
 - **Read before writing**: the issue, the parts of `docs/spec.md` and the ADRs it references, and `GLOSSARY.md`. Use the glossary's words in code, tests and messages.
 - **One issue, one branch, one pull request** that closes it. The acceptance criteria are the definition of done: the pull request says how each one is met.
+- **Green before review**: `vp run ready` (or `pnpm ready`) passes before the pull request opens. It runs `vp check`, the `tsc` cross-check of ADR-0010 and every package's tests.
 - **Test through the HTTP API**, inside the Workers runtime, as the "Testing Decisions" of the specification describe.
 - **Keep the documents true**: when the work changes a decision or a term, update the ADR or the glossary in the same pull request.
 - **Nothing private in a commit**: no secret, account identifier or resource identifier. The history of this repository becomes public (ADR-0004).
