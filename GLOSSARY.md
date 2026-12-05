@@ -11,7 +11,7 @@ A durable identity under which an AI system acts, independent of the model, vend
 _Avoid_: bot, assistant, user
 
 **Session**:
-One execution of an Agent, from the start to the end of a single run. Every action an Agent takes belongs to exactly one Session.
+One execution of an Agent, from the start to the end of a single run. Every action an Agent takes belongs to exactly one Session, which ends when the Agent ends it or after a period of inactivity.
 _Avoid_: run, conversation, instance
 
 **Owner**:
