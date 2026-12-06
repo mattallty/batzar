@@ -134,7 +134,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - **auth.md may change.** It is a v0.6 specification from one vendor with little adoption. The identity service is the only module that knows it.
 - **The CLI generator limits the API.** Every operation must fit the shape in ADR-0003, and the check on the OpenAPI document enforces it from the first slice.
 - **MCP clients lag the specification.** Most have not documented support for the 2026-07-28 revision, so the server keeps a lane for older ones (ADR-0011).
-- **Email sending is in beta.** Cloudflare Email Service has not reached general availability, and a new account starts with a low daily quota that is raised on request. The quota must be raised before M3. Email goes out through one small module, so the provider can change.
+- **Email sending is in beta.** Cloudflare Email Service has not reached general availability, and a new account starts with a low daily quota that is raised on request. The quota must be raised before M3. Every sign-in on a new device and every recovery needs an email (ADR-0012), so the quota is part of sign-in's availability, and code requests are rate-limited. Email goes out through one small module, so the provider can change.
 - **The toolchain is young.** Vite+ ships its type-checker in beta and Astro's own check does not accept TypeScript 7 yet. ADR-0010 keeps a second type-check in CI.
 - **One object per Project has ceilings.** 10 GB and about a thousand requests a second. A Project that nears them needs archiving, which is not designed yet.
 - **Agents may not behave.** Nothing forces an agent to read the Brief or to release a Lease. The skill file, the Lease lapse and the dogfood milestone are how we find out early.
