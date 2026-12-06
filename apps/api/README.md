@@ -10,18 +10,19 @@ Licensed under AGPL-3.0-only (see [`LICENSE.md`](../../LICENSE.md)).
 pnpm --filter @batzar/api dev
 ```
 
-`wrangler dev` serves the Worker on <http://localhost:8787>; try `curl localhost:8787/v1/health`. It needs no Cloudflare account. Apply the D1 migrations to the local databases first with `pnpm --filter @batzar/api migrate`.
+`wrangler dev` serves the Worker on <http://localhost:8787>; try `curl localhost:8787/v1/health`. It needs no Cloudflare account. Apply the D1 migrations to the local databases first with `pnpm --filter @batzar/api migrate`. `dev` first writes the token signing keys of the local Worker to `.dev.vars` (`pnpm --filter @batzar/api keys`), unless they are there.
 
 ## Commands
 
-| Command                                | What it does                                                                                  |
-| -------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `pnpm --filter @batzar/api dev`        | Starts the Worker locally.                                                                    |
-| `pnpm --filter @batzar/api migrate`    | Applies the D1 migrations to the local databases; `migrate:remote` to the deployed ones.      |
-| `pnpm --filter @batzar/api run deploy` | Deploys the Worker to the environment named by `CLOUDFLARE_ENV`. The Deploy workflow runs it. |
-| `pnpm --filter @batzar/api types`      | Regenerates `worker-configuration.d.ts` from the bindings in `wrangler.jsonc`.                |
-| `pnpm --filter @batzar/api openapi`    | Regenerates the OpenAPI document committed in [`packages/openapi`](../../packages/openapi).   |
-| `pnpm --filter @batzar/api test`       | Runs the tests inside the Workers runtime, with `@cloudflare/vitest-plugin`.                  |
+| Command                                | What it does                                                                                    |
+| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `pnpm --filter @batzar/api dev`        | Starts the Worker locally.                                                                      |
+| `pnpm --filter @batzar/api migrate`    | Applies the D1 migrations to the local databases; `migrate:remote` to the deployed ones.        |
+| `pnpm --filter @batzar/api keys`       | Writes signing keys for the local Worker to `.dev.vars`, which Git ignores, unless it has them. |
+| `pnpm --filter @batzar/api run deploy` | Deploys the Worker to the environment named by `CLOUDFLARE_ENV`. The Deploy workflow runs it.   |
+| `pnpm --filter @batzar/api types`      | Regenerates `worker-configuration.d.ts` from the bindings in `wrangler.jsonc`.                  |
+| `pnpm --filter @batzar/api openapi`    | Regenerates the OpenAPI document committed in [`packages/openapi`](../../packages/openapi).     |
+| `pnpm --filter @batzar/api test`       | Runs the tests inside the Workers runtime, with `@cloudflare/vitest-plugin`.                    |
 
 ## Adding an operation
 
@@ -49,9 +50,31 @@ Data lives in two Regions, `eu` and `us`, each a Cloudflare jurisdiction (ADR-00
 - **Jurisdictions locally.** workerd, which runs `pnpm dev` and the tests, does not implement them and throws on `jurisdiction()`. `regional()` falls back to emulation on that exact error only: each Region gets its own object names in one namespace, and nothing is placed anywhere. There is no setting to switch, so a deployed Worker always places objects in their jurisdiction, and the health operation checks that each Region's Project object reports it.
 - After changing a binding, run `pnpm --filter @batzar/api types` to regenerate [`worker-configuration.d.ts`](worker-configuration.d.ts).
 
+## Identity
+
+The identity service implements the auth.md agentic-registration profile, v0.6, with the `anonymous` identity type (ADR-0005). Its code is in [`src/identity`](src/identity), the only module that knows auth.md.
+
+| Path                                               | What it is                                                                                                                                                                     |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/.well-known/oauth-protected-resource`            | Protected resource metadata (RFC 9728), named by the `WWW-Authenticate` header of every 401                                                                                    |
+| `/<region>/.well-known/oauth-authorization-server` | The authorization server metadata of a Region (RFC 8414), with the `agent_auth` block; also at `/.well-known/oauth-authorization-server/<region>` (RFC 8414); none at the root |
+| `/<region>/.well-known/jwks.json`                  | The public signing key of a Region                                                                                                                                             |
+| `/auth.md`                                         | How an Agent registers, filled in with this deployment's addresses                                                                                                             |
+| `POST /agent/identity`                             | Registration; `{"type":"anonymous","region":"eu"}`, the Region optional                                                                                                        |
+| `POST /agent/identity/claim`                       | The claim ceremony; answers `claim_not_available` until the Claim slice                                                                                                        |
+| `POST /oauth2/token`                               | The RFC 7523 exchange of an identity assertion for a one-hour access token. No refresh token                                                                                   |
+| `POST /oauth2/revoke`                              | RFC 7009 revocation of an access token                                                                                                                                         |
+
+- **Outside the OpenAPI document.** These paths, their form-encoded bodies and their OAuth error shape (`{error, error_description}`) are fixed by auth.md and do not fit ADR-0003, so they are hand-written Hono routes and the CLI's authentication is hand-written too. The operations under `/v1` keep the single error shape.
+- **One issuer per Region.** Each Region is an authorization server of its own, with the issuer `<origin>/<region>` and its own key. Tokens are signed with `jose` (ES256): the identity assertion (`typ: oauth-id-jag+jwt`, `sub` the registration, `aud` the issuer) and the access token (`typ: at+jwt`, `aud` the API). The API holds both keys, so it verifies the tokens of both Regions; a missing or malformed key stops its own Region only. The protected resource metadata lists the nearest Region first.
+- **Keys.** Each key is a private P-256 JSON Web Key with a `kid`, in the Worker secret `TOKEN_SIGNING_KEY_EU` or `TOKEN_SIGNING_KEY_US`. The tests make fresh ones at every run; `pnpm keys` writes local ones; the Deploy workflow creates those a deployed environment lacks ([`docs/deployment.md`](../../docs/deployment.md#token-signing-keys)).
+- **Storage.** A registration is stored in the account store of the Region the Agent names, or of the one nearest the request ([`src/identity/nearest.ts`](src/identity/nearest.ts)). It holds no personal data: no email, no network address, and the claim token as its SHA-256 only. A revoked access token is kept until it would have expired. The cron trigger purges expired registrations every 15 minutes; an expired one is refused before that.
+- **Rate limit.** Registrations are limited to 5 a minute per network address with Cloudflare's rate limiting binding, which counts at each location ([`src/identity/rate-limit.ts`](src/identity/rate-limit.ts)). An IPv6 address counts with its /64 network, and requests without an address share one count. The address goes to the rate limiter only and is stored nowhere (ADR-0001).
+- **Authenticated operations** declare the `bearer` security scheme and add the `authenticate` middleware ([`src/identity/authenticate.ts`](src/identity/authenticate.ts)), as `GET /v1/whoami` does. Without a valid token they answer 401 `unauthenticated` or `invalid_token`, with the `WWW-Authenticate` header that starts the discovery.
+
 ## Errors
 
-Every error has one shape: a stable machine `code`, a `message`, and a `hint` that says what to do next. The codes so far are `route_not_found`, `invalid_request`, `malformed_request`, `region_unavailable` and `internal_error` ([`src/errors.ts`](src/errors.ts)).
+Every error has one shape: a stable machine `code`, a `message`, and a `hint` that says what to do next. The codes so far are `route_not_found`, `invalid_request`, `malformed_request`, `region_unavailable`, `unauthenticated`, `invalid_token` and `internal_error` ([`src/errors.ts`](src/errors.ts)).
 
 ## Logs
 

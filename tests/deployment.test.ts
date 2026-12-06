@@ -5,7 +5,14 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { check, describe as describeError, judgeApi, judgeWeb } from "../scripts/smoke-check.ts";
+import { regionsWithoutKey, secretNamesIn } from "../apps/api/scripts/ensure-signing-keys.ts";
+import {
+  check,
+  describe as describeError,
+  judgeApi,
+  judgeKeySet,
+  judgeWeb,
+} from "../scripts/smoke-check.ts";
 
 const root = join(import.meta.dirname, "..");
 const environments = ["staging", "production"] as const;
@@ -60,6 +67,7 @@ const WorkerConfig = z.object({
     bindings: z.array(z.object({ name: z.string(), class_name: z.string() })),
   }),
   migrations: z.array(z.unknown()),
+  secrets: z.object({ required: z.array(z.string()).optional() }).optional(),
 });
 type WorkerConfig = z.infer<typeof WorkerConfig>;
 
@@ -70,6 +78,13 @@ function shape(databases: WorkerConfig["d1_databases"]): Array<Partial<z.infer<t
     jurisdiction,
     migrations_dir,
   }));
+}
+
+/** The secret names read from what `wrangler secret list --format json` prints for `names`. */
+function listed(names: Array<string>): Set<string> {
+  return secretNamesIn(
+    `⛅️ wrangler\n${JSON.stringify(names.map((name) => ({ name, type: "secret_text" })))}`,
+  );
 }
 
 function refusing(): Response {
@@ -140,6 +155,24 @@ describe("the API Worker", () => {
     });
   });
 
+  test("requires no secret at deployment, so that the Deploy workflow can create the signing keys", () => {
+    // With required secrets, `wrangler deploy` refuses a Worker that lacks them, before the
+    // workflow's next step could create them (docs/deployment.md, "Token signing keys").
+    for (const environment of environments) {
+      expect(readConfig("api", environment).secrets?.required ?? []).toEqual([]);
+    }
+  });
+
+  test("creates only the signing keys a Worker lacks, and never replaces one", () => {
+    expect(regionsWithoutKey(listed([]))).toEqual(["eu", "us"]);
+    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_EU"]))).toEqual(["us"]);
+    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_US", "OTHER"]))).toEqual(["eu"]);
+    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US"]))).toEqual([]);
+    // An answer it cannot read stops the script rather than count as "no keys".
+    expect(() => secretNamesIn("{}")).toThrow();
+    expect(() => secretNamesIn('[{"type":"secret_text"}]')).toThrow();
+  });
+
   test("staging and production share no storage", () => {
     const names = environments.flatMap((env) =>
       readConfig("api", env).d1_databases.map((database) => database.database_name),
@@ -200,6 +233,15 @@ describe("the smoke check", () => {
   test("fails on an answer that is not JSON", async () => {
     const verdict = await judgeApi(new Response("<html>Bad gateway</html>", { status: 502 }));
     expect(verdict).toEqual({ ok: false, reason: "GET /v1/health answered 502 without JSON." });
+  });
+
+  test("accepts a Region's key set only when it publishes its key", async () => {
+    const key = { kty: "EC", crv: "P-256", x: "x", y: "y", kid: "eu-2026-12-06-1a2b3c4d" };
+    expect(await judgeKeySet(Response.json({ keys: [key] }), "eu")).toMatchObject({ ok: true });
+    expect(await judgeKeySet(Response.json({ keys: [] }), "eu")).toMatchObject({ ok: false });
+    expect(await judgeKeySet(new Response("Internal Server Error", { status: 500 }), "us")).toEqual(
+      { ok: false, reason: "GET /us/.well-known/jwks.json answered 500 without JSON." },
+    );
   });
 
   test("names the cause of a failed request", () => {

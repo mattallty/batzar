@@ -14,12 +14,19 @@ impl<T: CliConfig> Cli<T> {
     pub fn get_command(cmd: CliCommand) -> ::clap::Command {
         match cmd {
             CliCommand::HealthGet => Self::cli_health_get(),
+            CliCommand::WhoamiGet => Self::cli_whoami_get(),
         }
     }
     pub fn cli_health_get() -> ::clap::Command {
         ::clap::Command::new("")
             .about(
                 "Check that the API and every Region answer\n\nReturns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
+            )
+    }
+    pub fn cli_whoami_get() -> ::clap::Command {
+        ::clap::Command::new("")
+            .about(
+                "Tell the caller who it is\n\nReturns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.",
             )
     }
     pub async fn execute(
@@ -29,6 +36,7 @@ impl<T: CliConfig> Cli<T> {
     ) -> anyhow::Result<()> {
         match cmd {
             CliCommand::HealthGet => self.execute_health_get(matches).await,
+            CliCommand::WhoamiGet => self.execute_whoami_get(matches).await,
         }
     }
     pub async fn execute_health_get(
@@ -37,6 +45,24 @@ impl<T: CliConfig> Cli<T> {
     ) -> anyhow::Result<()> {
         let mut request = self.client.health_get();
         self.config.execute_health_get(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_whoami_get(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.whoami_get();
+        self.config.execute_whoami_get(matches, &mut request)?;
         let result = request.send().await;
         match result {
             Ok(r) => {
@@ -80,18 +106,27 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_whoami_get(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::WhoamiGet,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 #[derive(Copy, Clone, Debug)]
 pub enum CliCommand {
     HealthGet,
+    WhoamiGet,
 }
 impl CliCommand {
     pub fn iter() -> impl Iterator<Item = CliCommand> {
-        vec![CliCommand::HealthGet,].into_iter()
+        vec![CliCommand::HealthGet, CliCommand::WhoamiGet,].into_iter()
     }
     pub fn operation_id(&self) -> &'static str {
         match self {
             CliCommand::HealthGet => "health_get",
+            CliCommand::WhoamiGet => "whoami_get",
         }
     }
 }

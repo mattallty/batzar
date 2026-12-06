@@ -70,3 +70,20 @@ export function regionUnavailable(parts: ReadonlyArray<string>): ApiError {
     hint: "Retry in a moment. If it keeps failing, the Region is down; check the status of Cloudflare D1 and Durable Objects.",
   };
 }
+
+export function unauthenticated(skill: string): ApiError {
+  return {
+    code: "unauthenticated",
+    message: "This operation needs an access token, and the request carries none.",
+    hint: `Register as an Agent and send the access token as "Authorization: Bearer <token>". ${skill} says how, and the WWW-Authenticate header of this response leads to the same place; with the CLI, run "batzar auth register".`,
+  };
+}
+
+export function invalidToken(): ApiError {
+  return {
+    code: "invalid_token",
+    message:
+      "The access token is not valid: it has expired, was revoked, or its registration has expired.",
+    hint: "Exchange your identity assertion for a new access token at the token endpoint. If that fails with invalid_grant, register again.",
+  };
+}

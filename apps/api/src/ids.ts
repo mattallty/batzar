@@ -3,7 +3,8 @@
 // epoch, then 16 random characters, both in Crockford's base 32.
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-export type IdKind = "req";
+/** `req` a request, `reg` an Agent registration, `tok` a signed token (its `jti`). */
+export type IdKind = "req" | "reg" | "tok";
 
 export function newId(kind: IdKind, now: number = Date.now()): string {
   let time = "";

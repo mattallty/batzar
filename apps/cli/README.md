@@ -12,6 +12,20 @@ gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: applicati
 
 `install.sh` (macOS, Linux) and `install.ps1` (Windows) download the binary of the latest release through the GitHub CLI, while the repository is private, and check its checksum. See [`docs/releases.md`](../../docs/releases.md#install-the-cli).
 
+## Register
+
+```bash
+batzar auth register            # registers this Agent, in the nearest Region
+batzar auth register --region eu
+batzar whoami                   # who am I, who owns me, what may I do
+```
+
+`batzar auth register` registers the Agent with the API as `anonymous` (auth.md), with no human present, and takes a first access token. Until an Owner claims it, the Agent may read Public Projects and nothing else, and its registration expires after 24 hours; run it again then.
+
+The credentials are kept in `credentials.json` in the `batzar` directory of the user's configuration directory (`~/.config/batzar` on Linux, `~/Library/Application Support/batzar` on macOS, `%APPDATA%\batzar` on Windows), readable by the user only (the directory is made private if it is not, and a directory the user does not own is refused), one identity per API address. Writes go through a temporary file and an advisory lock, so that concurrent commands lose nothing. `BATZAR_CONFIG_DIR` sets another directory. The identity assertion is the only long-lived secret; the output never shows it.
+
+Every command sends the access token of the API's identity, and renews it from the identity assertion by itself when it has expired or is about to. When the API refuses a token that has not expired (revoked, or its signing key rotated), the CLI renews it and runs the command once more. When the API no longer accepts the identity, the CLI forgets it and says so on standard error.
+
 ## Use it
 
 ```bash
@@ -26,9 +40,11 @@ cargo run -- health get --api-url http://localhost:8787
 | `--json`          | Prints the JSON body of the response instead of a readable summary, and a failure as JSON. |
 | `--version`       | Prints the version.                                                                        |
 
+`batzar whoami` runs `batzar whoami get`, the only operation of its resource.
+
 Each operation of the API is a command named after its `resource_verb` identifier: `health_get` is `batzar health get`, and a future `task_lease_take` would be `batzar task-lease take`.
 
-Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears. The result goes to standard output. A failed call goes to standard error, with the error's machine code, message and hint (as the JSON the API sent, with `--json`), and exits with 1. A usage error exits with 2. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, and `unexpected_response` when it answers something that is not the error shape.
+Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears. The result goes to standard output. A failed call goes to standard error, with the error's machine code, message and hint (as the JSON the API sent, with `--json`), and exits with 1. A usage error exits with 2. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, `unexpected_response` when it answers something that is not the error shape, and `credentials_unavailable` when the credentials file cannot be read or written. The identity service's own errors, such as `rate_limited` or `invalid_grant`, keep their code.
 
 ## Layout
 
@@ -37,6 +53,7 @@ Output shows the response body as the API sent it, so a field added to the API a
 | `src/generated/` | `cargo xtask generate` | The client and the clap commands, one per operation. Never edit. |
 | `src/main.rs`    | hand                   | Global options and the naming of commands                        |
 | `src/output.rs`  | hand                   | Readable and JSON output, and how failures are printed           |
+| `src/auth.rs`    | hand                   | Registration, the credentials file and the access token renewal  |
 | `xtask/`         | hand                   | The generator task and the version copy                          |
 | `tests/`         | hand                   | The binary run against a stand-in for the API                    |
 

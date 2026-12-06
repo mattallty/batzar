@@ -1,5 +1,6 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
+import { newSigningKey } from "./scripts/signing-key.ts";
 
 export default defineConfig({
   plugins: [
@@ -10,6 +11,9 @@ export default defineConfig({
         bindings: {
           ACCOUNT_MIGRATIONS: await readD1Migrations("./migrations/accounts"),
           DIRECTORY_MIGRATIONS: await readD1Migrations("./migrations/directory"),
+          // Fresh keys for every run: the tests never see a key that is used anywhere else.
+          TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),
+          TOKEN_SIGNING_KEY_US: newSigningKey("us"),
         },
       },
     })),

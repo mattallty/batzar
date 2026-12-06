@@ -1,6 +1,7 @@
 // The smoke check that follows each deployment (docs/deployment.md):
 //
 //   node scripts/smoke-check.ts api https://api.staging.batzar.io
+//     (the health report, then the signing key of each Region)
 //   node scripts/smoke-check.ts web https://staging.batzar.io refused
 //
 // The last argument of `web` is the `INDEXING` setting the site was built with: as on the site,
@@ -56,6 +57,30 @@ export async function judgeApi(response: Response): Promise<Verdict> {
   const error = ApiError.safeParse(body);
   const detail = error.success ? `${error.data.code}: ${error.data.message}` : text.slice(0, 500);
   return { ok: false, reason: `GET /v1/health answered ${response.status}. ${detail}` };
+}
+
+const KeySet = z.object({
+  keys: z.array(z.object({ kty: z.literal("EC"), kid: z.string().min(1) })).length(1),
+});
+
+/**
+ * `GET /<region>/.well-known/jwks.json` answers 200 with one key only when the Region's token
+ * signing key is set and loads (docs/deployment.md, "Token signing keys"): without it, the
+ * Region can neither register an Agent nor accept its tokens.
+ */
+export async function judgeKeySet(response: Response, region: string): Promise<Verdict> {
+  const path = `GET /${region}/.well-known/jwks.json`;
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: `${path} answered ${response.status} without JSON.` };
+  }
+  if (response.status === 200 && KeySet.safeParse(body).success) {
+    return { ok: true, summary: `${path}: the Region's signing key is published.` };
+  }
+  return { ok: false, reason: `${path} answered ${response.status}. ${text.slice(0, 500)}` };
 }
 
 export type Indexing = "allowed" | "refused";
@@ -126,18 +151,32 @@ async function main(args: ReadonlyArray<string>): Promise<number> {
     return 2;
   }
   const input = parsed.data;
-  const verdict =
+  const checks: Array<() => Promise<Verdict>> =
     input[0] === "api"
-      ? await check(new URL("/v1/health", input[1]), judgeApi)
-      : await check(new URL("/", input[1]), (response) =>
-          judgeWeb(response, input[2] === "allowed" ? "allowed" : "refused"),
-        );
-  if (verdict.ok) {
+      ? [
+          () => check(new URL("/v1/health", input[1]), judgeApi),
+          ...["eu", "us"].map(
+            (region) => () =>
+              check(new URL(`/${region}/.well-known/jwks.json`, input[1]), (response) =>
+                judgeKeySet(response, region),
+              ),
+          ),
+        ]
+      : [
+          () =>
+            check(new URL("/", input[1]), (response) =>
+              judgeWeb(response, input[2] === "allowed" ? "allowed" : "refused"),
+            ),
+        ];
+  for (const run of checks) {
+    const verdict = await run();
+    if (!verdict.ok) {
+      console.error(`Smoke check failed: ${verdict.reason}`);
+      return 1;
+    }
     console.log(verdict.summary);
-    return 0;
   }
-  console.error(`Smoke check failed: ${verdict.reason}`);
-  return 1;
+  return 0;
 }
 
 if (import.meta.main) {
