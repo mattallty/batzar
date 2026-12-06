@@ -52,15 +52,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
-      # Creates each secret the API makes for itself when the environment lacks it; never replaces one.
-      - name: Create the missing secrets (token signing keys, AUTH_SECRET, Turnstile widget)
-        run: pnpm --filter @batzar/api run keys:remote
+      - name: Apply the pending migrations of the account stores and the Directory
+        run: pnpm --filter @batzar/api run migrate:remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Apply the pending migrations of the account stores and the Directory
-        run: pnpm --filter @batzar/api run migrate:remote
+      # Creates each secret the API makes for itself when the environment lacks it, after the
+      # migrations, so that a failure here (Turnstile) leaves the schema up to date.
+      - name: Create the missing secrets (token signing keys, AUTH_SECRET, Turnstile widget)
+        run: pnpm --filter @batzar/api run keys:remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

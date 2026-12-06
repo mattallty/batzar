@@ -152,7 +152,8 @@
         },
       ],
       // Staging and production share the account's sending quota (1,000 a day): 150 and 800.
-      // TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are Worker secrets, set by hand.
+      // TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are Worker secrets, which the Deploy workflow
+      // creates with the environment's widget (docs/deployment.md).
       "vars": {
         "SITE_ORIGIN": "https://staging.batzar.io",
         "EMAIL_DELIVERY": "send",

@@ -8,7 +8,9 @@ import { z } from "zod";
 import {
   jsonIn,
   missingSecrets,
+  needsTurnstile,
   secretNamesIn,
+  siteHostname,
   turnstilePlan,
   widgetName,
 } from "../apps/api/scripts/ensure-secrets.ts";
@@ -202,21 +204,70 @@ describe("the API Worker", () => {
     expect(caps.reduce((total, cap) => total + cap, 0)).toBeLessThanOrEqual(1000);
   });
 
+  test("asks Turnstile nothing while the Worker has both of its keys", () => {
+    expect(needsTurnstile(new Set(["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"]))).toBe(false);
+    expect(needsTurnstile(new Set(["TURNSTILE_SITE_KEY"]))).toBe(true);
+    expect(needsTurnstile(new Set())).toBe(true);
+  });
+
   test("creates a Turnstile widget per environment once, and finds it again after a failed run", () => {
-    const keys = new Set(["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"]);
-    const widgets = [{ sitekey: "0x4AAAAAAAstaging", name: widgetName("staging") }];
-    expect(turnstilePlan(keys, widgets, widgetName("staging"))).toEqual({ action: "none" });
-    expect(turnstilePlan(new Set(), widgets, widgetName("staging"))).toEqual({
+    const hostname = siteHostname("staging");
+    const widget = {
+      sitekey: "0x4AAAAAAAstaging",
+      name: widgetName("staging"),
+      domains: [hostname],
+      mode: "managed",
+    };
+    expect(turnstilePlan([widget], widgetName("staging"), hostname)).toEqual({
       action: "reuse",
       sitekey: "0x4AAAAAAAstaging",
     });
-    expect(
-      turnstilePlan(new Set(["TURNSTILE_SITE_KEY"]), widgets, widgetName("production")),
-    ).toEqual({ action: "create" });
+    expect(turnstilePlan([widget], widgetName("production"), siteHostname("production"))).toEqual({
+      action: "create",
+    });
+  });
+
+  test("refuses a widget of that name that does not fit the website, or two of them", () => {
+    const hostname = siteHostname("staging");
+    const widget = {
+      sitekey: "a",
+      name: widgetName("staging"),
+      domains: [hostname],
+      mode: "managed",
+    };
+    expect(() =>
+      turnstilePlan([widget, { ...widget, sitekey: "b" }], widget.name, hostname),
+    ).toThrow(/Several/);
+    expect(() =>
+      turnstilePlan([{ ...widget, domains: ["elsewhere.test"] }], widget.name, hostname),
+    ).toThrow(/does not allow/);
+    expect(() => turnstilePlan([{ ...widget, mode: "invisible" }], widget.name, hostname)).toThrow(
+      /managed/,
+    );
+  });
+
+  test("gives each widget the hostname of its website", () => {
+    expect(siteHostname("staging")).toBe("staging.batzar.io");
+    expect(siteHostname("production")).toBe("batzar.io");
+  });
+
+  test("reads wrangler's JSON after a notice, as it prints it, and never quotes it in an error", () => {
     const listed = z.array(z.object({ sitekey: z.string(), name: z.string() }));
     expect(
       jsonIn('▲ [WARNING] Turnstile is in alpha\n[{"sitekey":"x","name":"y"}]', listed),
     ).toEqual([{ sitekey: "x", name: "y" }]);
+    const created = JSON.stringify({ sitekey: "x", secret: "S3CRET", name: "y" }, null, 2);
+    const withSecret = z.object({ sitekey: z.string(), secret: z.string() });
+    expect(jsonIn(created, withSecret)).toEqual({ sitekey: "x", secret: "S3CRET" });
+    const listedOnly = JSON.stringify({ sitekey: "x", name: "y" });
+    expect(() => jsonIn(listedOnly, withSecret)).toThrow(
+      "wrangler printed no JSON of the expected shape.",
+    );
+    try {
+      jsonIn(created, z.object({ other: z.string() }));
+    } catch (error) {
+      expect(String(error)).not.toContain("S3CRET");
+    }
   });
 
   test("staging and production share no storage", () => {
