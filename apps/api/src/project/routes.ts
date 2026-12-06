@@ -10,22 +10,16 @@ import {
   projectSlugTaken,
   workspaceNotFound,
 } from "../errors.ts";
-import { findAgent } from "../identity/agents.ts";
+import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { Access } from "../identity/scope.ts";
-import { personalWorkspace } from "../owners/workspaces.ts";
+import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
 import type { RegionalStorage } from "../regions.ts";
 import type { ProjectRecord } from "./object.ts";
-import {
-  createProject,
-  isMemberOf,
-  projectForAgent,
-  projectsForAgent,
-  workspaceAccess,
-} from "./projects.ts";
+import { createProject, projectForAgent, projectsForAgent, workspaceAccess } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 
 const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -43,7 +37,8 @@ const ProjectSummary = z
       description: "The Region that stores the Project's content. It cannot be changed.",
     }),
     visibility: z.enum(["private"]).openapi({
-      description: "`private`: only Members of the Project's Workspace, and their Agents, read it.",
+      description:
+        "`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.",
     }),
     access: Access.openapi({
       description: "What the caller may do in the Project: `read`, or `write` too.",
@@ -182,12 +177,10 @@ async function claimedCaller(
   caller: Caller,
 ): Promise<{ agent: Agent; home: RegionalStorage } | undefined> {
   const located = caller.registration.agent;
-  if (located === undefined) {
-    return undefined;
-  }
-  const home = regional(env, located);
-  const agent = await findAgent(home, located.id);
-  return agent === undefined || agent.revokedAt !== undefined ? undefined : { agent, home };
+  const agent = located === undefined ? undefined : await activeAgent(env, located);
+  return located === undefined || agent === undefined
+    ? undefined
+    : { agent, home: regional(env, located) };
 }
 
 function summary({ project, access }: ReachedProject) {

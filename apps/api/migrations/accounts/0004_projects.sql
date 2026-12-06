@@ -8,6 +8,5 @@ CREATE TABLE projects (
   workspace_id TEXT NOT NULL REFERENCES workspaces (id) ON DELETE CASCADE,
   slug TEXT NOT NULL,
   region TEXT NOT NULL CHECK (region IN ('eu', 'us')),
-  created_at INTEGER NOT NULL,
   UNIQUE (workspace_id, slug)
 ) STRICT;

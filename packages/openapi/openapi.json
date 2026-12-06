@@ -328,7 +328,7 @@
             "enum": [
               "private"
             ],
-            "description": "`private`: only Members of the Project's Workspace, and their Agents, read it."
+            "description": "`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim."
           },
           "access": {
             "type": "string",

@@ -21,7 +21,7 @@ pub struct CreatedProject {
     pub region: CreatedProjectRegion,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
-    ///`private`: only Members of the Project's Workspace, and their Agents, read it.
+    ///`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.
     pub visibility: CreatedProjectVisibility,
     ///The Workspace that holds the Project.
     pub workspace_id: ::std::string::String,
@@ -143,7 +143,7 @@ impl ::std::convert::TryFrom<::std::string::String> for CreatedProjectRegion {
         value.parse()
     }
 }
-///`private`: only Members of the Project's Workspace, and their Agents, read it.
+///`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -572,7 +572,7 @@ pub struct Project {
     pub region: ProjectRegion,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
-    ///`private`: only Members of the Project's Workspace, and their Agents, read it.
+    ///`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.
     pub visibility: ProjectVisibility,
     ///The Workspace that holds the Project.
     pub workspace_id: ::std::string::String,
@@ -785,7 +785,7 @@ pub struct ProjectSummary {
     pub region: ProjectSummaryRegion,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
-    ///`private`: only Members of the Project's Workspace, and their Agents, read it.
+    ///`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.
     pub visibility: ProjectSummaryVisibility,
     ///The Workspace that holds the Project.
     pub workspace_id: ::std::string::String,
@@ -907,7 +907,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectSummaryRegion {
         value.parse()
     }
 }
-///`private`: only Members of the Project's Workspace, and their Agents, read it.
+///`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -959,7 +959,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectSummaryVisibility
         value.parse()
     }
 }
-///`private`: only Members of the Project's Workspace, and their Agents, read it.
+///`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,

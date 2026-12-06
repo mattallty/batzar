@@ -216,19 +216,18 @@ describe("where a Project is stored", () => {
         workspace_id: agent.workspace.id,
         slug: project.slug,
         region: "us",
-        created_at: Date.parse(project.created_at),
       },
     ]);
   });
 });
 
 describe("a creation that fails halfway", () => {
-  test("leaves no trace in the Directory or in a Project object", async () => {
+  test("withdraws its slug from the Directory, and no list shows it", async () => {
     const agent = await claimedAgent({ region: "eu" });
     // The Workspace's index already holds the slug, as if the Directory had lost it.
     await regional(env, "eu")
       .accounts.prepare(
-        "INSERT INTO projects (id, workspace_id, slug, region, created_at) VALUES ('prj_00000000000000000000000000', ?1, 'stale', 'eu', 0)",
+        "INSERT INTO projects (id, workspace_id, slug, region) VALUES ('prj_00000000000000000000000000', ?1, 'stale', 'eu')",
       )
       .bind(agent.workspace.id)
       .run();

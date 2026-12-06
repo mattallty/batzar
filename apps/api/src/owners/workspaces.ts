@@ -1,7 +1,7 @@
 import { Directory } from "../directory.ts";
 import { newId } from "../ids.ts";
 import { regional } from "../regions.ts";
-import type { Region } from "../regions.ts";
+import type { Region, RegionalStorage } from "../regions.ts";
 
 interface PersonalWorkspace {
   id: string;
@@ -18,6 +18,19 @@ export async function personalWorkspace(
     .prepare("SELECT id, slug, name FROM workspaces WHERE personal_owner_id = ?1")
     .bind(ownerId)
     .first<PersonalWorkspace>();
+}
+
+/** Whether an Owner is a Member of a Workspace stored in `storage`. */
+export async function isMemberOf(
+  storage: RegionalStorage,
+  ownerId: string,
+  workspaceId: string,
+): Promise<boolean> {
+  const row = await storage.accounts
+    .prepare("SELECT 1 AS found FROM workspace_members WHERE workspace_id = ?1 AND owner_id = ?2")
+    .bind(workspaceId, ownerId)
+    .first<{ found: number }>();
+  return row !== null;
 }
 
 /**
