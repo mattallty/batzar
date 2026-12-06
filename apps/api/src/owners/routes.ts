@@ -13,7 +13,7 @@ import { addToCount, takeFromCount } from "./counters.ts";
 import { codeEmail } from "./messages.ts";
 import { personalWorkspace } from "./workspaces.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
-import { keyedHash, signedCookieValue } from "./signing.ts";
+import { authSecret, keyedHash, signedCookieValue } from "./signing.ts";
 import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
 
 /**
@@ -136,15 +136,6 @@ async function readJson<T>(c: OwnerContext, schema: z.ZodType<T>): Promise<T | u
   } catch {
     return undefined;
   }
-}
-
-/** `AUTH_SECRET`, which `ownerAuth` also refuses to run without. */
-function authSecret(env: Cloudflare.Env): string {
-  const secret = env.AUTH_SECRET;
-  if (typeof secret !== "string" || secret.length < 32) {
-    throw new Error("The secret AUTH_SECRET is not set, or shorter than 32 characters.");
-  }
-  return secret;
 }
 
 /** The key of an email address at the rate limiter: an HMAC, never the address (ADR-0001). */
@@ -682,6 +673,23 @@ export function registerOwners(api: Api): void {
     }
     return ownerAuth(c.env, region).handler(c.req.raw);
   });
+}
+
+/**
+ * The Owner signed in on this browser, with their Home Region and the cookies that extend the
+ * session, or `undefined` when nobody is.
+ */
+export async function currentOwner(
+  c: OwnerContext,
+): Promise<{ region: Region; ownerId: string; setCookies: Array<string> } | undefined> {
+  const jar = cookies(c.req.header("cookie"));
+  const found = await signedInOwner(
+    c,
+    regions.filter((candidate) => jar.has(cookieName(c, candidate, "session_token"))),
+  );
+  return (
+    found && { region: found.region, ownerId: found.session.user.id, setCookies: found.setCookies }
+  );
 }
 
 const SessionAnswer = z

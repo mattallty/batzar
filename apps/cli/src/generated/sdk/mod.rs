@@ -91,7 +91,7 @@ let response = client.health_get()
     }
     /**Tell the caller who it is
 
-Returns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.
+Returns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope with the Workspaces and Projects its Owner let it reach, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.
 
 Sends a `GET` request to `/v1/whoami`
 

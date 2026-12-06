@@ -26,3 +26,5 @@ When an assertion expires the Agent registers again and its Owner repeats the Cl
 - A headless Agent, in CI for instance, holds its identity assertion as its long-lived secret.
 - auth.md is a v0.6 vendor specification with a WorkOS-namespaced grant URN. A breaking revision of it is a breaking change for our agents.
 - The claim page is the single place where scope is granted, whichever door the Agent came through.
+- The claim page is the website's `/claim`, reached by the `verification_uri` of the ceremony. The Agent polls auth.md's claim grant. auth.md has no answer for an Owner who refuses, so a refusal answers RFC 8628's `access_denied`. The email address auth.md lets an anonymous Agent send to bind the Claim is not read, since a registration stores no personal data (ADR-0001): the code typed by the signed-in Owner binds it.
+- The registration stays in the Region that holds it and names its Agent once claimed; the Agent, its handle and its scope live in the Owner's Home Region. Tokens issued since the Claim name the Agent (`agent_id`), and those issued before stop working, as auth.md says the Claim revokes them.

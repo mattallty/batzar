@@ -220,6 +220,45 @@ describe("the sign-in area", () => {
     expect(html).toContain("Sign out");
   });
 
+  test("sends a visitor without a session from the claim page to sign-in, and back after it", async () => {
+    const response = await get(site, "/claim?attempt=clk_pending");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Fclaim%3Fattempt%3Dclk_pending");
+  });
+
+  test("shows a signed-in Owner the claim form: code, handle, and what the Agent may reach", async () => {
+    const response = await get(site, "/claim?attempt=clk_pending", {
+      headers: { cookie: "batzar-eu.session_token=signed-in" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Claim"[^>]*\bclient="load"/);
+    expect(html).toMatch(/<input[^>]*\bname="code"/);
+    expect(html).toMatch(/<input[^>]*\bname="handle"/);
+    expect(html).toContain("Workspace Ada&#x27;s Workspace (w-abcd2345)");
+    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"/);
+    expect(html).toMatch(/<input type="checkbox" name="public_write"/);
+    expect(html).toMatch(/You have (<!-- -->)?3(<!-- -->)? of the (<!-- -->)?25(<!-- -->)? Agents/);
+    expect(html).toContain("Claim this Agent");
+    expect(html).toContain("Refuse");
+  });
+
+  test("says when a claim is over, or when its link leads nowhere", async () => {
+    const cookie = { cookie: "batzar-eu.session_token=signed-in" };
+    const completed = await (
+      await get(site, "/claim?attempt=clk_completed", { headers: cookie })
+    ).text();
+    expect(completed).toContain("This Agent is claimed: the ceremony is over.");
+    expect(completed).not.toContain("Claim this Agent");
+    const unknown = await (
+      await get(site, "/claim?attempt=clk_unknown", { headers: cookie })
+    ).text();
+    expect(unknown).toContain("This link leads to no claim ceremony.");
+  });
+
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {
     const response = await get(site, "/auth/code", {
       method: "POST",

@@ -1,6 +1,6 @@
-//! Authentication, written by hand (ADR-0003): registration through auth.md, the credentials
-//! kept in the user's configuration directory, and the renewal of the access token before
-//! each command (ADR-0005).
+//! Authentication, written by hand (ADR-0003): registration and the claim ceremony through
+//! auth.md, the credentials kept in the user's configuration directory, and the renewal of the
+//! access token before each command (ADR-0005).
 //!
 //! The identity assertion is the Agent's only long-lived secret. The access token is renewed
 //! from it, by the RFC 7523 exchange, whenever it has expired: there is no refresh token.
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -18,6 +18,12 @@ use crate::output::failure;
 
 /// The grant of the token endpoint that exchanges an identity assertion for an access token.
 const JWT_BEARER: &str = "urn:ietf:params:oauth:grant-type:jwt-bearer";
+
+/// The grant of auth.md by which an Agent polls its claim ceremony at the token endpoint.
+const CLAIM_GRANT: &str = "urn:workos:agent-auth:grant-type:claim";
+
+/// What auth.md says to add to the interval when the API answers `slow_down`.
+const SLOW_DOWN_SECS: u64 = 5;
 
 /// An access token is renewed this long before it expires, so that none lapses during a call.
 const RENEW_MARGIN_SECS: u64 = 60;
@@ -210,6 +216,12 @@ fn hint_for(code: &str) -> &'static str {
             "Your identity has expired or is no longer valid: run `batzar auth register` again."
         }
         "invalid_request" => "Update the CLI: the API refused the form of its request.",
+        "claim_expired" | "expired_token" => {
+            "The registration and its claim token have expired: run `batzar auth register`, then `batzar auth claim`."
+        }
+        "already_claimed" => {
+            "An Owner claimed this Agent already: run `batzar auth claim --resume` to receive its identity."
+        }
         _ => "Read the auth.md document of the API (at /auth.md) for what this error means.",
     }
 }
@@ -337,6 +349,112 @@ pub async fn register(
         "identity_expires_at": credentials.identity_expires_at,
         "credentials": store.path().display().to_string(),
     }))
+}
+
+/// The credentials of this API, with the claim token they keep until the Claim.
+fn claimable(store: &Store, api: &str) -> Result<(Credentials, String), Value> {
+    let credentials = store.get(api)?.ok_or_else(|| {
+        failure(
+            "not_registered",
+            "This Agent has no identity with this API yet.",
+            "Run `batzar auth register` first, then `batzar auth claim`.",
+        )
+    })?;
+    let claim_token = credentials.claim_token.clone().ok_or_else(|| {
+        failure(
+            "not_claimable",
+            "The kept credentials hold no claim token: this Agent is claimed already.",
+            "Run `batzar whoami` to see who claimed it. To be claimed again, run `batzar auth register` first.",
+        )
+    })?;
+    Ok((credentials, claim_token))
+}
+
+/// Starts a claim ceremony: the code and the link the Agent shows its human, who claims it on
+/// the website. Returns the API's answer, whose `claim_attempt` holds them.
+pub async fn start_claim(store: &Store, http: &reqwest::Client, api: &str) -> Result<Value, Value> {
+    let (_, claim_token) = claimable(store, api)?;
+    let response = http
+        .post(format!("{api}/agent/identity/claim"))
+        .json(&json!({ "claim_token": claim_token }))
+        .send()
+        .await
+        .map_err(|error| unreachable(&error))?;
+    let body = answer(response).await?;
+    let ceremony = body.get("claim_attempt").cloned().unwrap_or(Value::Null);
+    for field in ["user_code", "verification_uri"] {
+        text(&ceremony, field)?;
+    }
+    Ok(body)
+}
+
+/// Polls the claim grant every `interval` seconds until the Claim completes, is refused or
+/// expires, or `patience` passes. On completion, keeps the new identity assertion, valid one
+/// year, and its first access token, and forgets the claim token. Returns the token response,
+/// without its secrets.
+pub async fn wait_for_claim(
+    store: &Store,
+    http: &reqwest::Client,
+    api: &str,
+    interval: u64,
+    patience: Duration,
+) -> Result<Value, Value> {
+    let (mut credentials, claim_token) = claimable(store, api)?;
+    let mut interval = interval;
+    let started = Instant::now();
+    loop {
+        if started.elapsed() > patience {
+            return Err(expired());
+        }
+        tokio::time::sleep(Duration::from_secs(interval)).await;
+        let response = http
+            .post(format!("{api}/oauth2/token"))
+            .form(&[
+                ("grant_type", CLAIM_GRANT),
+                ("claim_token", claim_token.as_str()),
+            ])
+            .send()
+            .await
+            .map_err(|error| unreachable(&error))?;
+        match answer(response).await {
+            Ok(body) => {
+                credentials.identity_assertion = text(&body, "identity_assertion")?;
+                credentials.identity_expires_at = text(&body, "assertion_expires")?;
+                credentials.access_token = Some(text(&body, "access_token")?);
+                let expires_in = body.get("expires_in").and_then(Value::as_u64).unwrap_or(0);
+                credentials.access_token_expires_at = Some(now_secs() + expires_in);
+                credentials.claim_token = None;
+                store.put(api, Some(credentials.clone()))?;
+                return Ok(json!({
+                    "claimed": true,
+                    "registration_id": credentials.registration_id,
+                    "scope": body.get("scope").cloned().unwrap_or(Value::Null),
+                    "identity_expires_at": credentials.identity_expires_at,
+                }));
+            }
+            Err(error) => match error.get("code").and_then(Value::as_str) {
+                Some("authorization_pending") => {}
+                Some("slow_down") => interval += SLOW_DOWN_SECS,
+                Some("access_denied") => {
+                    return Err(failure(
+                        "claim_refused",
+                        "The Owner refused to claim this Agent.",
+                        "Ask your human why. Run `batzar auth claim` to start a new ceremony.",
+                    ));
+                }
+                Some("expired_token") => return Err(expired()),
+                _ => return Err(error),
+            },
+        }
+    }
+}
+
+fn expired() -> Value {
+    failure(
+        "claim_expired",
+        "The claim ceremony expired before an Owner completed it: a code is valid ten minutes.",
+        "Run `batzar auth claim` again for a new code. If the registration itself has expired, run `batzar auth register` first.",
+    )
 }
 
 /// The access token to send with a command: the kept one while it is valid, else a new one

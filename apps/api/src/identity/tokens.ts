@@ -18,6 +18,8 @@ export const accessTokenType = "at+jwt";
 export interface IdentityAssertion {
   readonly region: Region;
   readonly registrationId: string;
+  /** The claimed Agent it was issued for (`agent_id`); `undefined` before the Claim. */
+  readonly agentId: string | undefined;
 }
 
 export interface AccessToken {
@@ -25,20 +27,37 @@ export interface AccessToken {
   readonly registrationId: string;
   readonly scope: ReadonlyArray<string>;
   readonly jti: string;
+  /** The claimed Agent it was issued for (`agent_id`); `undefined` before the Claim. */
+  readonly agentId: string | undefined;
   /** Milliseconds since the epoch. */
   readonly expiresAt: number;
 }
 
 const seconds = (ms: number): number => Math.floor(ms / 1000);
 
+/** The `agent_id` claim of the tokens issued once a registration is claimed. */
+function agentClaim(agentId: string | undefined): { agent_id?: string } {
+  return agentId === undefined ? {} : { agent_id: agentId };
+}
+
+function agentIdOf(payload: { agent_id?: unknown }): string | undefined {
+  return typeof payload.agent_id === "string" ? payload.agent_id : undefined;
+}
+
 export async function mintIdentityAssertion(
   env: SigningKeyBindings,
   origin: string,
-  claims: { region: Region; registrationId: string; issuedAt: number; expiresAt: number },
+  claims: {
+    region: Region;
+    registrationId: string;
+    agentId?: string | undefined;
+    issuedAt: number;
+    expiresAt: number;
+  },
 ): Promise<string> {
   const key = await regionKey(env, claims.region);
   const iss = issuer(origin, claims.region);
-  return new SignJWT({})
+  return new SignJWT(agentClaim(claims.agentId))
     .setProtectedHeader({ alg: signingAlgorithm, kid: key.kid, typ: identityAssertionType })
     .setIssuer(iss)
     .setAudience(iss)
@@ -55,6 +74,7 @@ export async function mintAccessToken(
   claims: {
     region: Region;
     registrationId: string;
+    agentId?: string | undefined;
     scope: ReadonlyArray<string>;
     issuedAt: number;
     expiresAt: number;
@@ -65,6 +85,7 @@ export async function mintAccessToken(
   const token = await new SignJWT({
     scope: claims.scope.join(" "),
     client_id: claims.registrationId,
+    ...agentClaim(claims.agentId),
   })
     .setProtectedHeader({ alg: signingAlgorithm, kid: key.kid, typ: accessTokenType })
     .setIssuer(issuer(origin, claims.region))
@@ -102,13 +123,17 @@ async function verify(
     return undefined;
   }
   try {
-    const { payload } = await jwtVerify<{ scope?: unknown }>(token, key.publicKey, {
-      algorithms: [signingAlgorithm],
-      typ: expected.typ,
-      issuer: issuer(origin, key.region),
-      audience: expected.audience(key.region),
-      requiredClaims: ["sub", "jti", "iat", "exp"],
-    });
+    const { payload } = await jwtVerify<{ scope?: unknown; agent_id?: unknown }>(
+      token,
+      key.publicKey,
+      {
+        algorithms: [signingAlgorithm],
+        typ: expected.typ,
+        issuer: issuer(origin, key.region),
+        audience: expected.audience(key.region),
+        requiredClaims: ["sub", "jti", "iat", "exp"],
+      },
+    );
     if (regionOfIssuer(origin, payload.iss ?? "") !== key.region || payload.sub === undefined) {
       return undefined;
     }
@@ -127,7 +152,13 @@ export async function verifyIdentityAssertion(
     typ: identityAssertionType,
     audience: (region) => issuer(origin, region),
   });
-  return verified && { region: verified.region, registrationId: verified.payload.sub };
+  return (
+    verified && {
+      region: verified.region,
+      registrationId: verified.payload.sub,
+      agentId: agentIdOf(verified.payload),
+    }
+  );
 }
 
 export async function verifyAccessToken(
@@ -149,6 +180,7 @@ export async function verifyAccessToken(
     registrationId: payload.sub,
     scope: scope.filter((item) => item !== ""),
     jti: String(payload.jti),
+    agentId: agentIdOf(payload),
     expiresAt: Number(payload.exp) * 1000,
   };
 }

@@ -5,6 +5,15 @@
 
 const encoder = new TextEncoder();
 
+/** `AUTH_SECRET`, which `ownerAuth` also refuses to run without. */
+export function authSecret(env: Pick<Cloudflare.Env, "AUTH_SECRET">): string {
+  const secret = env.AUTH_SECRET;
+  if (typeof secret !== "string" || secret.length < 32) {
+    throw new Error("The secret AUTH_SECRET is not set, or shorter than 32 characters.");
+  }
+  return secret;
+}
+
 function hmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "raw",

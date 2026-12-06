@@ -57,6 +57,62 @@ fn auth_command() -> Command {
                         .help("The Region that stores the registration; the nearest one if left out"),
                 ),
         )
+        .subcommand(
+            Command::new("claim")
+                .about("Have an Owner claim this Agent: show a code and a link, then wait")
+                .long_about(
+                    "Starts the claim ceremony, by which an Owner takes accountability for this \
+                     Agent and sets what it may reach. It shows a six-digit code and a link, on \
+                     standard error: give both to your human, who opens the link, signs in and \
+                     types the code. It then waits, polling the API, until the Claim completes, is \
+                     refused or expires (a code is valid ten minutes), and says which. Once claimed, \
+                     the Agent holds an identity valid one year, and `batzar whoami` shows its \
+                     Owner and scope.\n\n\
+                     If your shell shows a command's output only once it ends, run `batzar auth \
+                     claim --no-wait`, give your human the code and the link, then run `batzar \
+                     auth claim --resume` to wait for the Claim.",
+                )
+                .arg(
+                    Arg::new("no-wait")
+                        .long("no-wait")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("resume")
+                        .help("Show the code and the link, and return without waiting"),
+                )
+                .arg(
+                    Arg::new("resume")
+                        .long("resume")
+                        .action(ArgAction::SetTrue)
+                        .help("Wait for the ceremony already started, without a new code"),
+                ),
+        )
+}
+
+/// How long `batzar auth claim --resume` waits: the ten minutes a code is valid.
+const CLAIM_PATIENCE: Duration = Duration::from_secs(10 * 60);
+
+/// The poll interval of auth.md, when the API names none.
+const DEFAULT_CLAIM_INTERVAL: u64 = 5;
+
+/// What the human is told while the Agent waits, on standard error, so that it shows at once and
+/// the answer on standard output stays one document.
+fn claim_instructions(started: &serde_json::Value, json: bool) -> String {
+    if json {
+        return started.to_string();
+    }
+    let ceremony = &started["claim_attempt"];
+    let field = |name: &str| ceremony[name].as_str().unwrap_or_default().to_string();
+    let code = field("user_code");
+    let spaced = if code.len() == 6 {
+        format!("{} {}", &code[..3], &code[3..])
+    } else {
+        code
+    };
+    let minutes = ceremony["expires_in"].as_u64().unwrap_or(600).div_ceil(60);
+    format!(
+        "To claim this Agent, its Owner opens\n\n    {}\n\nsigns in, and types the code\n\n    {spaced}\n\nThe code is valid {minutes} minutes.",
+        field("verification_uri"),
+    )
 }
 
 /// The command line: global flags, then one subcommand per resource and one
@@ -222,6 +278,47 @@ async fn run(
                     .map(String::as_str);
                 let registered = auth::register(&store, &http, api_url, region).await?;
                 output.print(&registered);
+                Ok(())
+            }
+            Some(("claim", claim_matches)) => {
+                let (interval, patience) = if claim_matches.get_flag("resume") {
+                    (DEFAULT_CLAIM_INTERVAL, CLAIM_PATIENCE)
+                } else {
+                    let started = auth::start_claim(&store, &http, api_url).await?;
+                    if claim_matches.get_flag("no-wait") {
+                        output.print(&started);
+                        return Ok(());
+                    }
+                    eprintln!("{}", claim_instructions(&started, output.json));
+                    if !output.json {
+                        eprintln!("Waiting for the Claim…");
+                    }
+                    let ceremony = &started["claim_attempt"];
+                    let interval = ceremony["interval"]
+                        .as_u64()
+                        .unwrap_or(DEFAULT_CLAIM_INTERVAL);
+                    let expires_in = ceremony["expires_in"].as_u64().unwrap_or(600);
+                    // A little past the code's expiry, for the API to say that it expired.
+                    (interval, Duration::from_secs(expires_in + 2 * interval))
+                };
+                let claimed =
+                    auth::wait_for_claim(&store, &http, api_url, interval, patience).await?;
+                // Who claimed it and what it may reach, as `batzar whoami` says it.
+                let token = auth::access_token(&store, &http, api_url).await?;
+                let whoami = match token {
+                    Some(token) => http_client(Some(&token))?
+                        .get(format!("{api_url}/v1/whoami"))
+                        .send()
+                        .await
+                        .ok()
+                        .filter(|response| response.status().is_success()),
+                    None => None,
+                };
+                let shown = match whoami {
+                    Some(response) => response.json().await.unwrap_or(claimed),
+                    None => claimed,
+                };
+                output.print(&shown);
                 Ok(())
             }
             _ => unreachable!("clap only accepts the subcommands of auth"),

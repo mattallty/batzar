@@ -20,6 +20,41 @@ impl Error {
         Default::default()
     }
 }
+///The Workspaces and Projects the Agent may reach, once claimed; `null` before.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct Grants(pub ::std::option::Option<GrantsInner>);
+impl ::std::ops::Deref for Grants {
+    type Target = ::std::option::Option<GrantsInner>;
+    fn deref(&self) -> &::std::option::Option<GrantsInner> {
+        &self.0
+    }
+}
+impl ::std::convert::From<Grants> for ::std::option::Option<GrantsInner> {
+    fn from(value: Grants) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::option::Option<GrantsInner>> for Grants {
+    fn from(value: ::std::option::Option<GrantsInner>) -> Self {
+        Self(value)
+    }
+}
+///The Workspaces and Projects the Agent may reach, once claimed; `null` before.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct GrantsInner {
+    ///The Owner's Projects the Agent may reach, with read or with write.
+    pub projects: ::std::vec::Vec<ProjectGrant>,
+    ///Whether the Agent may write in Public Projects, where its Owner can.
+    pub public_write: bool,
+    ///The Owner's Workspaces the Agent may reach, with read or with write.
+    pub workspaces: ::std::vec::Vec<WorkspaceGrant>,
+}
+impl GrantsInner {
+    pub fn builder() -> builder::GrantsInner {
+        Default::default()
+    }
+}
 ///`Health`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct Health {
@@ -103,6 +138,7 @@ pub struct Identity {
     pub agent_id: ::std::option::Option<::std::string::String>,
     ///Whether an Owner has claimed the Agent.
     pub claimed: bool,
+    pub grants: Grants,
     ///The Agent's published handle, given by its Owner at Claim. `null` before.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub handle: ::std::option::Option<::std::string::String>,
@@ -111,6 +147,9 @@ pub struct Identity {
     ///The Owner accountable for the Agent, if it is claimed.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub owner_id: ::std::option::Option<::std::string::String>,
+    ///The name the Owner gave their account, if it is claimed; it may be empty.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub owner_name: ::std::option::Option<::std::string::String>,
     ///The Region that stores the registration and signed its tokens.
     pub region: IdentityRegion,
     ///The registration the caller's access token comes from.
@@ -174,6 +213,73 @@ impl ::std::convert::TryFrom<&str> for IdentityRegion {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for IdentityRegion {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`ProjectGrant`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ProjectGrant {
+    pub access: ProjectGrantAccess,
+    pub id: ::std::string::String,
+}
+impl ProjectGrant {
+    pub fn builder() -> builder::ProjectGrant {
+        Default::default()
+    }
+}
+///`ProjectGrantAccess`
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ProjectGrantAccess {
+    #[serde(rename = "read")]
+    Read,
+    #[serde(rename = "write")]
+    Write,
+}
+impl ::std::fmt::Display for ProjectGrantAccess {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Read => f.write_str("read"),
+            Self::Write => f.write_str("write"),
+        }
+    }
+}
+impl ::std::str::FromStr for ProjectGrantAccess {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "read" => Ok(Self::Read),
+            "write" => Ok(Self::Write),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ProjectGrantAccess {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ProjectGrantAccess {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -291,6 +397,78 @@ impl ::std::convert::TryFrom<&str> for RegionHealthProjectObject {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for RegionHealthProjectObject {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`WorkspaceGrant`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct WorkspaceGrant {
+    pub access: WorkspaceGrantAccess,
+    pub id: ::std::string::String,
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub name: ::std::option::Option<::std::string::String>,
+    ///The Workspace's slug, `null` if it no longer exists.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub slug: ::std::option::Option<::std::string::String>,
+}
+impl WorkspaceGrant {
+    pub fn builder() -> builder::WorkspaceGrant {
+        Default::default()
+    }
+}
+///`WorkspaceGrantAccess`
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum WorkspaceGrantAccess {
+    #[serde(rename = "read")]
+    Read,
+    #[serde(rename = "write")]
+    Write,
+}
+impl ::std::fmt::Display for WorkspaceGrantAccess {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Read => f.write_str("read"),
+            Self::Write => f.write_str("write"),
+        }
+    }
+}
+impl ::std::str::FromStr for WorkspaceGrantAccess {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "read" => Ok(Self::Read),
+            "write" => Ok(Self::Write),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for WorkspaceGrantAccess {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for WorkspaceGrantAccess {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,

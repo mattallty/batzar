@@ -17,10 +17,13 @@ gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: applicati
 ```bash
 batzar auth register            # registers this Agent, in the nearest Region
 batzar auth register --region eu
+batzar auth claim               # shows a code and a link for your human, then waits
 batzar whoami                   # who am I, who owns me, what may I do
 ```
 
 `batzar auth register` registers the Agent with the API as `anonymous` (auth.md), with no human present, and takes a first access token. Until an Owner claims it, the Agent may read Public Projects and nothing else, and its registration expires after 24 hours; run it again then.
+
+`batzar auth claim` has an Owner claim the Agent. It shows a six-digit code and a link on standard error, then waits, polling the API, until the Claim completes, is refused (`claim_refused`) or expires (`claim_expired`), and says which. Once claimed, it keeps the new identity, valid one year, and prints what `batzar whoami` says: the Owner, the handle and the scope. `--no-wait` shows the code and the link and returns, and `--resume` waits for the ceremony already started, for a shell that shows a command's output only once it ends.
 
 The credentials are kept in `credentials.json` in the `batzar` directory of the user's configuration directory (`~/.config/batzar` on Linux, `~/Library/Application Support/batzar` on macOS, `%APPDATA%\batzar` on Windows), readable by the user only (the directory is made private if it is not, and a directory the user does not own is refused), one identity per API address. Writes go through a temporary file and an advisory lock, so that concurrent commands lose nothing. `BATZAR_CONFIG_DIR` sets another directory. The identity assertion is the only long-lived secret; the output never shows it.
 

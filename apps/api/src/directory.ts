@@ -86,6 +86,23 @@ export class Directory {
     return result.meta.changes === 1 || (await this.resolve(kind, value))?.id === id;
   }
 
+  /**
+   * Withdraws a name published for `id`, and the record of `id` when nothing else names it: what
+   * an operation that published them and then failed undoes.
+   */
+  async withdraw(kind: PublishedKind, value: string, id: string): Promise<void> {
+    await this.#db.batch([
+      this.#db
+        .prepare("DELETE FROM published_identifiers WHERE kind = ?1 AND value = ?2 AND id = ?3")
+        .bind(kind, value, id),
+      this.#db
+        .prepare(
+          "DELETE FROM identifiers WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM published_identifiers WHERE id = ?1)",
+        )
+        .bind(id),
+    ]);
+  }
+
   /** Finds the identifier a published name points at, with its Region. */
   async resolve(kind: PublishedKind, value: string): Promise<Located | undefined> {
     const row = await this.#db
