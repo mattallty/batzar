@@ -165,13 +165,23 @@ function turnstileKeys(environment: string): TurnstileKeys {
  * turned off, since it copies everything printed, and a failure is reported without that output
  * (Node would print it with the error). Wrangler's own error goes to stderr, which is shown.
  */
+/**
+ * The environment wrangler runs in: no debug log file, and the `log` level, wrangler's default.
+ * `log` is the level at which wrangler prints the JSON this script reads (`secret list`, the
+ * Turnstile widget); `info` is quieter and prints none of it. `debug`, the only louder one, could
+ * print the keys, so an inherited `WRANGLER_LOG=debug` is overridden.
+ */
+export function wranglerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, WRANGLER_WRITE_LOGS: "false", WRANGLER_LOG: "log" };
+}
+
 function wrangler(args: Array<string>, input?: string): string {
   try {
     return execFileSync("pnpm", ["exec", "wrangler", ...args], {
       encoding: "utf8",
       input,
       stdio: ["pipe", "pipe", "inherit"],
-      env: { ...process.env, WRANGLER_WRITE_LOGS: "false", WRANGLER_LOG: "info" },
+      env: wranglerEnv(process.env),
     });
   } catch {
     throw new Error(`wrangler ${args.slice(0, 3).join(" ")} failed (see its error above).`);
