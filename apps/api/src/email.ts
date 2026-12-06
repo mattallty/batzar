@@ -11,25 +11,36 @@
 /** A sign-in code, or a notice about the account. */
 export type EmailKind = "code" | "notice";
 
-/** The share of the daily cap that codes may use; the rest is kept for notices. */
+/** The share of the cap kept for codes; notices have the rest, so neither spends the other's. */
 const codeShare = 0.9;
 
 /**
- * Takes one email from the day's budget (`EMAIL_DAILY_CAP`), or says no when the day's emails
- * of that kind are spent. Codes stop at 90% of the cap, so that notices about passkeys and
- * sign-ins still go out when someone asks for codes by the thousand.
+ * `EMAIL_DAILY_CAP`, the emails a deployment may send in 24 hours, or `undefined` when it is
+ * not a positive whole number: then no email goes out, and `/auth/code/options` says so.
+ */
+export function emailCap(env: Pick<Cloudflare.Env, "EMAIL_DAILY_CAP">): number | undefined {
+  const cap = Number(env.EMAIL_DAILY_CAP);
+  return Number.isSafeInteger(cap) && cap > 0 ? cap : undefined;
+}
+
+/**
+ * Takes one email of a kind from the budget of the last 24 hours, or says no when that kind's
+ * share is spent: 90% of `EMAIL_DAILY_CAP` for codes, 10% for notices. Notices about passkeys
+ * and sign-ins then still go out when someone asks for codes by the thousand, and notices,
+ * which a signed-in Owner can cause, never stop codes.
  */
 export async function takeFromBudget(
   env: Pick<Cloudflare.Env, "EMAIL_BUDGET" | "EMAIL_DAILY_CAP">,
   kind: EmailKind,
 ): Promise<boolean> {
-  const cap = Number.parseInt(env.EMAIL_DAILY_CAP, 10);
-  if (!(cap > 0)) {
+  const cap = emailCap(env);
+  if (cap === undefined) {
     return false;
   }
-  const limit = kind === "code" ? Math.floor(cap * codeShare) : cap;
+  const codes = Math.floor(cap * codeShare);
+  const limit = kind === "code" ? codes : cap - codes;
   const budget = env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget"));
-  return budget.take(new Date().toISOString().slice(0, 10), limit);
+  return budget.take(kind, limit);
 }
 
 export interface Email {

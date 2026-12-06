@@ -22,6 +22,9 @@ export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const cookie = request.headers.get("cookie") ?? "";
+    if (url.pathname === "/auth/code/options") {
+      return Response.json({ turnstile_site_key: "1x00000000000000000000AA" });
+    }
     if (url.pathname === "/auth/session") {
       // The session is extended, as Better Auth does once a day.
       return cookie.includes("batzar-eu.session_token=signed-in")

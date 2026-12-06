@@ -19,9 +19,14 @@ import type { AuthenticationOptions, RegistrationOptions } from "./authenticator
 // The website's origin in the tests (vite.config.ts): the relying party of passkeys.
 const site = "https://batzar.test";
 
-// Turnstile's verification, answered here rather than by Cloudflare: the token `human` passes
-// with the test secret key of wrangler.jsonc, any other token fails.
+// Turnstile's verification, answered here rather than by Cloudflare. The token `human` passes,
+// from the website's hostname, with the test secret key of wrangler.jsonc or with `realSecret`;
+// `elsewhere` passes from another hostname; any other token fails. With `downSecret`, Cloudflare
+// answers 500.
 const human = "XXXX.DUMMY.TOKEN.XXXX";
+const elsewhere = "token-from-another-site";
+const realSecret = "0x4AAAAAAAnotARealSecretKey";
+const downSecret = "0x4AAAAAAAdownSecretKey";
 const siteverify = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const realFetch = globalThis.fetch;
 const TurnstileCheck = z.object({ secret: z.string(), response: z.string() });
@@ -31,8 +36,14 @@ vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     return realFetch(request);
   }
   const check = TurnstileCheck.parse(await request.json());
+  if (check.secret === downSecret) {
+    return new Response("Internal Server Error", { status: 500 });
+  }
+  const known = check.secret === env.TURNSTILE_SECRET_KEY || check.secret === realSecret;
   return Response.json({
-    success: check.secret === env.TURNSTILE_SECRET_KEY && check.response === human,
+    success: known && (check.response === human || check.response === elsewhere),
+    hostname: check.response === human ? "batzar.test" : "elsewhere.test",
+    action: "sign-in-code",
   });
 });
 
@@ -77,21 +88,21 @@ function post(path: string, body: unknown, init: Call = {}): Promise<Response> {
   });
 }
 
-/** A request to the API with some of its bindings replaced. */
+/** A request to the API with some of its bindings replaced; a body makes it a POST. */
 async function postWith(
   bindings: Partial<Cloudflare.Env>,
   path: string,
-  body: unknown,
+  body?: unknown,
 ): Promise<Response> {
   return createApi().fetch(
     new Request(`${site}${path}`, {
-      method: "POST",
+      method: body === undefined ? "GET" : "POST",
       headers: {
         "content-type": "application/json",
         origin: site,
         "cf-connecting-ip": freshAddress(),
       },
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     }),
     { ...env, ...bindings },
   );
@@ -503,11 +514,61 @@ describe("the sending quota", () => {
     expect(emailsTo(email)).toHaveLength(0);
   });
 
-  test("codes stop at 90% of the daily cap, and notices go on to the cap", async () => {
-    const day = new Date().toISOString().slice(0, 10);
+  test("refuses Cloudflare's test keys where email really goes out, and a bad cap", async () => {
+    for (const bindings of [{ EMAIL_DELIVERY: "send" }, { EMAIL_DAILY_CAP: "many" }]) {
+      const options = await postWith(bindings, "/auth/code/options");
+      expect(options.status).toBe(503);
+      expect(await errorCode(options)).toBe("codes_unavailable");
+      const email = freshEmail();
+      const refused = await postWith(bindings, "/auth/code", {
+        email,
+        region: "eu",
+        turnstile_token: human,
+      });
+      expect(await errorCode(refused)).toBe("codes_unavailable");
+      expect(emailsTo(email)).toHaveLength(0);
+    }
+  });
+
+  test("with real keys, a token must come from the website's hostname", async () => {
+    const real = { TURNSTILE_SECRET_KEY: realSecret, TURNSTILE_SITE_KEY: "0x4AAAAAAAsiteKey" };
+    const email = freshEmail();
+    const foreign = await postWith(real, "/auth/code", {
+      email,
+      region: "eu",
+      turnstile_token: elsewhere,
+    });
+    expect(await errorCode(foreign)).toBe("challenge_failed");
+    const accepted = await postWith(real, "/auth/code", {
+      email,
+      region: "eu",
+      turnstile_token: human,
+    });
+    expect(accepted.status).toBe(200);
+  });
+
+  test("when Cloudflare cannot check a token, no code is sent and the answer says to retry", async () => {
+    const email = freshEmail();
+    const refused = await postWith({ TURNSTILE_SECRET_KEY: downSecret }, "/auth/code", {
+      email,
+      region: "eu",
+      turnstile_token: human,
+    });
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("Retry-After")).toBe("60");
+    expect(await errorCode(refused)).toBe("codes_unavailable");
+    expect(emailsTo(email)).toHaveLength(0);
+  });
+
+  test("codes have 90% of the cap over 24 hours, notices the rest, and neither spends the other's", async () => {
     const budget = env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget"));
+    const hour = new Date().toISOString().slice(0, 13);
+    const yesterday = new Date(Date.now() - 25 * 3600 * 1000).toISOString().slice(0, 13);
     await runInDurableObject(budget, async (_: EmailBudget, state) => {
-      await state.storage.put(day, 89);
+      await state.storage.deleteAll();
+      await state.storage.put(`code:${hour}`, 89);
+      // Out of the window: neither counted nor kept.
+      await state.storage.put(`code:${yesterday}`, 1000);
     });
     const capped = { EMAIL_DAILY_CAP: "100" };
     const email = freshEmail();
@@ -522,7 +583,29 @@ describe("the sending quota", () => {
       notices.push(await takeFromBudget({ ...env, ...capped }, "notice"));
     }
     expect(notices.filter(Boolean)).toHaveLength(10);
-    expect(await budget.sent(day)).toBe(100);
+    expect(await budget.sent("code")).toBe(90);
+    expect(await budget.sent("notice")).toBe(10);
+    await runInDurableObject(budget, async (_: EmailBudget, state) => {
+      expect(await state.storage.get(`code:${yesterday}`)).toBeUndefined();
+      await state.storage.deleteAll();
+    });
+  });
+
+  test("an Owner gets at most ten notices a day, however often passkeys come and go", async () => {
+    const email = freshEmail();
+    const { cookie, region } = await signIn(email, "eu");
+    const { owner } = await session(cookie);
+    await addPasskey(region, cookie);
+    expect(emailsTo(email).filter((message) => message.subject.includes("added"))).toHaveLength(1);
+    await regional(env, "eu")
+      .accounts.prepare("UPDATE verifications SET value = '10' WHERE identifier = ?1")
+      .bind(`notices-${owner.id}`)
+      .run();
+    await addPasskey(region, cookie, "Desktop");
+    expect(emailsTo(email).filter((message) => message.subject.includes("added"))).toHaveLength(1);
+    expect(
+      await countIn("eu", "SELECT count(*) AS n FROM passkeys WHERE owner_id = ?1", owner.id),
+    ).toBe(2);
   });
 });
 

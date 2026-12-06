@@ -10,6 +10,7 @@ import type { IdKind } from "../ids.ts";
 import { regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { codeEmail, noticeEmail } from "./messages.ts";
+import { addToCount, readCount } from "./counters.ts";
 import { keyedHash } from "./signing.ts";
 import { ensurePersonalWorkspace } from "./workspaces.ts";
 import {
@@ -22,6 +23,7 @@ import {
   workspaceModels,
 } from "./schema.ts";
 import {
+  noticesPerDay,
   passkeyCeiling,
   recentSignInSeconds,
   sessionLifetimeSeconds,
@@ -88,10 +90,27 @@ function kindOf(model: string): IdKind {
   }
 }
 
-/** A notice about the account, sent while the day's budget allows (`src/email.ts`). */
-async function sendNotice(env: OwnerAuthBindings, email: Email): Promise<void> {
-  if (await takeFromBudget(env, "notice")) {
-    await sendEmail(env, email);
+/**
+ * A notice about the account, sent while the Owner's own count and the deployment's budget allow
+ * (`src/email.ts`). A notice that cannot go out does not undo what it reports.
+ */
+async function sendNotice(
+  env: OwnerAuthBindings,
+  accounts: D1Database,
+  ownerId: string,
+  email: Email,
+): Promise<void> {
+  const counter = `notices-${ownerId}`;
+  try {
+    if ((await readCount(accounts, counter)) >= noticesPerDay) {
+      return;
+    }
+    await addToCount(accounts, counter, 24 * 60 * 60);
+    if (await takeFromBudget(env, "notice")) {
+      await sendEmail(env, email);
+    }
+  } catch {
+    // The change it reports is made; failing the request would only hide that.
   }
 }
 
@@ -245,10 +264,20 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         }
         const owner = ctx.context.session?.user;
         if (ctx.path === "/passkey/verify-registration" && owner !== undefined) {
-          await sendNotice(env, noticeEmail(owner.email, "passkey-added", origin));
+          await sendNotice(
+            env,
+            accounts,
+            owner.id,
+            noticeEmail(owner.email, "passkey-added", origin),
+          );
         }
         if (ctx.path === "/passkey/delete-passkey" && owner !== undefined) {
-          await sendNotice(env, noticeEmail(owner.email, "passkey-removed", origin));
+          await sendNotice(
+            env,
+            accounts,
+            owner.id,
+            noticeEmail(owner.email, "passkey-removed", origin),
+          );
         }
         if (ctx.path === "/sign-in/email-otp") {
           const signedIn = ctx.context.newSession?.user;
@@ -258,7 +287,12 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
               .bind(signedIn.id)
               .first<{ n: number }>();
             if ((row?.n ?? 0) > 0) {
-              await sendNotice(env, noticeEmail(signedIn.email, "signed-in-by-code", origin));
+              await sendNotice(
+                env,
+                accounts,
+                signedIn.id,
+                noticeEmail(signedIn.email, "signed-in-by-code", origin),
+              );
             }
           }
         }

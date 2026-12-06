@@ -5,14 +5,14 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
 import { locationOf, nearestRegion } from "../identity/nearest.ts";
 import { rateLimitKey } from "../identity/rate-limit.ts";
-import { newId } from "../ids.ts";
 import { takeFromBudget } from "../email.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { basePath, cookiePrefix, ownerAuth, passkeyChallengeCookie } from "./auth.ts";
+import { addToCount, readCount } from "./counters.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
 import { keyedHash, signedCookieValue } from "./signing.ts";
-import { passesTurnstile, turnstileSiteKey } from "./turnstile.ts";
+import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
 
 /**
  * Owner sign-in, as the website calls it (ADR-0012). These routes are outside `/v1` and
@@ -170,34 +170,11 @@ function wrongCodesKey(email: string): string {
 }
 
 async function wrongCodes(env: Cloudflare.Env, region: Region, email: string): Promise<number> {
-  const row = await regional(env, region)
-    .accounts.prepare("SELECT value FROM verifications WHERE identifier = ?1 AND expires_at > ?2")
-    .bind(wrongCodesKey(email), new Date().toISOString())
-    .first<{ value: string }>();
-  return row === null ? 0 : Number.parseInt(row.value, 10) || 0;
+  return readCount(regional(env, region).accounts, wrongCodesKey(email));
 }
 
 async function countWrongCode(env: Cloudflare.Env, region: Region, email: string): Promise<void> {
-  const { accounts } = regional(env, region);
-  const now = new Date();
-  const counted = await accounts
-    .prepare(
-      "UPDATE verifications SET value = CAST(value AS INTEGER) + 1, updated_at = ?2 WHERE identifier = ?1 AND expires_at > ?2",
-    )
-    .bind(wrongCodesKey(email), now.toISOString())
-    .run();
-  if (counted.meta.changes > 0) {
-    return;
-  }
-  const until = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
-  await accounts.batch([
-    accounts.prepare("DELETE FROM verifications WHERE identifier = ?1").bind(wrongCodesKey(email)),
-    accounts
-      .prepare(
-        "INSERT INTO verifications (id, identifier, value, expires_at, created_at, updated_at) VALUES (?1, ?2, '1', ?3, ?4, ?4)",
-      )
-      .bind(newId("ver"), wrongCodesKey(email), until, now.toISOString()),
-  ]);
+  await addToCount(regional(env, region).accounts, wrongCodesKey(email), 60 * 60);
 }
 
 /**
@@ -293,7 +270,18 @@ export function registerOwners(api: Api): void {
       );
     }
     // Before the rate limits, so that a script cannot spend someone else's share of them.
-    if (!(await passesTurnstile(c.env, body.turnstile_token))) {
+    const turnstile = await checkTurnstile(c.env, body.turnstile_token);
+    if (turnstile === "unavailable") {
+      c.header("Retry-After", "60");
+      return failure(
+        c,
+        503,
+        "codes_unavailable",
+        "The check that a person is asking could not be made right now.",
+        "Try again in a minute, or sign in with a passkey.",
+      );
+    }
+    if (turnstile === "failed") {
       return failure(
         c,
         403,
@@ -329,8 +317,8 @@ export function registerOwners(api: Api): void {
         c,
         503,
         "codes_paused",
-        "Too many sign-in codes were sent today, so sending them is paused until midnight UTC.",
-        "Sign in with a passkey, or try again tomorrow.",
+        "Too many sign-in codes were sent in the last 24 hours, so sending them is paused.",
+        "Sign in with a passkey, or try again in an hour.",
       );
     }
     const sent = await forward(c, region, "email-otp/send-verification-otp", {

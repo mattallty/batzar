@@ -60,7 +60,12 @@ export function SignIn() {
         appearance: "interaction-only",
         callback: setToken,
         "expired-callback": () => setToken(undefined),
-        "error-callback": () => setToken(undefined),
+        "error-callback": () => {
+          setToken(undefined);
+          setUnavailable(
+            "The check that you are a person failed. Reload the page, or sign in with a passkey.",
+          );
+        },
       });
       widget.current = { turnstile, id };
     })();
@@ -104,10 +109,12 @@ export function SignIn() {
         "/auth/code",
         region === "nearest" ? request : { ...request, region },
       );
-      renewToken();
       if (!sent.ok) {
+        renewToken();
         return sent.message;
       }
+      // Spent: the widget makes a new one when this browser goes back for another code.
+      setToken(undefined);
       setStep({ name: "code", email });
       return undefined;
     });
@@ -211,7 +218,14 @@ export function SignIn() {
             <button type="submit" disabled={busy}>
               Sign in
             </button>
-            <button type="button" disabled={busy} onClick={() => setStep({ name: "email" })}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                renewToken();
+                setStep({ name: "email" });
+              }}
+            >
               Use another address or send a new code
             </button>
           </form>

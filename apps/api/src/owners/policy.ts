@@ -10,6 +10,13 @@ export const signInCode = { digits: 6, lifetimeSeconds: 5 * 60, attempts: 3 } as
  */
 export const wrongCodesPerHour = 10;
 
+/**
+ * Notices (passkey added or removed, sign-in by code) one Owner may receive in 24 hours. Past
+ * it, they are dropped: otherwise an Owner adding and removing passkeys in a loop would spend
+ * the notices of everyone.
+ */
+export const noticesPerDay = 10;
+
 /** Passkeys per Owner. */
 export const passkeyCeiling = 20;
 

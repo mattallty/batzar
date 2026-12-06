@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { emailCap } from "../email.ts";
 
 /**
  * Turnstile, Cloudflare's challenge, in front of every sign-in code: a code costs an email from
@@ -8,32 +9,78 @@ import { z } from "@hono/zod-openapi";
 
 const siteverify = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
-/** What the website needs to show the widget, or `undefined` when Turnstile is not set up. */
+/** The action the sign-in page gives the widget, checked with the token. */
+export const turnstileAction = "sign-in-code";
+
+/** Cloudflare's Turnstile test keys, site and secret, which pass (or fail) every check. */
+const testKey = /^[1-3]x0+[A-F]{2}$/;
+
+/** Whether a deployment's keys are Cloudflare's test keys, allowed where no email goes out. */
+function usesTestKeys(env: Cloudflare.Env): boolean {
+  return testKey.test(env.TURNSTILE_SECRET_KEY ?? "") || testKey.test(env.TURNSTILE_SITE_KEY ?? "");
+}
+
+/**
+ * The site key the website shows the widget with, or `undefined` when codes cannot be sent:
+ * a key is missing, the test keys are set where email really goes out, or the email cap is not
+ * set.
+ */
 export function turnstileSiteKey(env: Cloudflare.Env): string | undefined {
   const key = env.TURNSTILE_SITE_KEY;
   const secret = env.TURNSTILE_SECRET_KEY;
-  return key === undefined || key === "" || secret === undefined || secret === "" ? undefined : key;
+  if (key === undefined || key === "" || secret === undefined || secret === "") {
+    return undefined;
+  }
+  if (env.EMAIL_DELIVERY === "send" && usesTestKeys(env)) {
+    return undefined;
+  }
+  return emailCap(env) === undefined ? undefined : key;
 }
 
-const Verdict = z.object({ success: z.boolean() });
+const Verdict = z.object({
+  success: z.boolean(),
+  hostname: z.string().optional(),
+  action: z.string().optional(),
+});
 
 /**
- * Whether Cloudflare accepts a token of the widget. The network address of the request is not
- * sent: the token is enough, and the address stays with the rate limiter only (ADR-0001).
+ * Cloudflare's verdict on a token of the widget: `passed`, `failed`, or `unavailable` when
+ * Cloudflare does not answer in time. The network address of the request is not sent: the token
+ * is enough, and the address stays with the rate limiter only (ADR-0001). The token must come
+ * from the website's hostname and the sign-in action; the test keys answer for any hostname.
  */
-export async function passesTurnstile(env: Cloudflare.Env, token: string): Promise<boolean> {
+export async function checkTurnstile(
+  env: Cloudflare.Env,
+  token: string,
+): Promise<"passed" | "failed" | "unavailable"> {
   const secret = env.TURNSTILE_SECRET_KEY;
   if (secret === undefined || secret === "") {
-    return false;
+    return "unavailable";
   }
-  const response = await fetch(siteverify, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ secret, response: token }),
-  });
-  if (!response.ok) {
-    throw new Error(`Turnstile answered ${response.status}.`);
+  let answer: unknown;
+  try {
+    const response = await fetch(siteverify, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ secret, response: token }),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) {
+      return "unavailable";
+    }
+    answer = await response.json();
+  } catch {
+    return "unavailable";
   }
-  const verdict = Verdict.safeParse(await response.json());
-  return verdict.success && verdict.data.success;
+  const verdict = Verdict.safeParse(answer);
+  if (!verdict.success || !verdict.data.success) {
+    return "failed";
+  }
+  if (usesTestKeys(env)) {
+    return "passed";
+  }
+  const { hostname, action } = verdict.data;
+  return hostname === new URL(env.SITE_ORIGIN).hostname && action === turnstileAction
+    ? "passed"
+    : "failed";
 }
