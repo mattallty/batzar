@@ -32,7 +32,10 @@ export interface Retry {
  */
 export const defaultRetry: Retry = { attempts: 40, delayMs: 5000, timeoutMs: 10_000 };
 
-export type Verdict = { ok: true; summary: string } | { ok: false; reason: string };
+/** A failure marked `final` will not change by trying again, so the check stops at once. */
+export type Verdict =
+  | { ok: true; summary: string }
+  | { ok: false; reason: string; final?: boolean };
 
 const Health = z.object({
   status: z.literal("ok"),
@@ -55,23 +58,43 @@ export function accessHeaders(env: NodeJS.ProcessEnv = process.env): Record<stri
 
 /**
  * Why Cloudflare Access stopped the request, or `undefined` when it did not. Access sends a
- * browser to its login page, and refuses other requests with 401 or 403. The Workers behind it
- * never answer 401 or 403 with anything but JSON.
+ * browser to its login page, and refuses other requests with 401 or 403 (always so with strict
+ * service token authentication). A 401 or 403 is not counted when it comes from the Workers
+ * themselves, whose errors are JSON with a `code`, or from a firewall or bot challenge, which
+ * Cloudflare marks with `cf-mitigated`.
  */
-export function accessRefusal(response: Response): string | undefined {
+export async function accessRefusal(response: Response): Promise<string | undefined> {
   const location = response.headers.get("location") ?? "";
-  if (
-    response.status >= 300 &&
-    response.status < 400 &&
-    (location.includes("cloudflareaccess.com") || location.includes("/cdn-cgi/access/"))
-  ) {
-    return `Cloudflare Access redirected the request to its login page (${response.status}).`;
+  if (response.status >= 300 && response.status < 400) {
+    let target: URL | undefined;
+    try {
+      target = new URL(location, response.url || "https://invalid.example");
+    } catch {
+      target = undefined;
+    }
+    const toAccess =
+      target !== undefined &&
+      (target.hostname.endsWith(".cloudflareaccess.com") ||
+        target.pathname.startsWith("/cdn-cgi/access/"));
+    return toAccess
+      ? `Cloudflare Access redirected the request to its login page (${response.status}).`
+      : undefined;
   }
-  const json = (response.headers.get("content-type") ?? "").includes("application/json");
-  if ((response.status === 401 || response.status === 403) && !json) {
-    return `Cloudflare Access refused the request (${response.status}).`;
+  if (response.status !== 401 && response.status !== 403) {
+    return undefined;
   }
-  return undefined;
+  if (response.headers.has("cf-mitigated")) {
+    return undefined;
+  }
+  const text = await response.clone().text();
+  try {
+    if (ApiError.safeParse(JSON.parse(text)).success) {
+      return undefined;
+    }
+  } catch {
+    // Not JSON: not an error of the Workers.
+  }
+  return `Cloudflare Access refused the request (${response.status}).`;
 }
 
 /** Stops at a refusal of Cloudflare Access, with what to check, before judging the answer. */
@@ -79,13 +102,14 @@ export function throughAccess(
   judge: (response: Response) => Promise<Verdict>,
 ): (response: Response) => Promise<Verdict> {
   return async (response) => {
-    const refusal = accessRefusal(response);
+    const refusal = await accessRefusal(response);
     if (refusal === undefined) {
       return judge(response);
     }
     await response.body?.cancel();
     return {
       ok: false,
+      final: true,
       reason: `${refusal} Check the secrets CLOUDFLARE_ACCESS_CLIENT_ID and CLOUDFLARE_ACCESS_CLIENT_SECRET, and that the Access application lets their service token in.`,
     };
   };
@@ -93,14 +117,14 @@ export function throughAccess(
 
 /** A request without a service token must be stopped by Cloudflare Access (staging only). */
 export async function judgeAnonymous(response: Response): Promise<Verdict> {
+  const refusal = await accessRefusal(response);
   await response.body?.cancel();
-  const refusal = accessRefusal(response);
   if (refusal !== undefined) {
     return { ok: true, summary: `Without a service token: ${refusal}` };
   }
   return {
     ok: false,
-    reason: `A request without a service token got ${response.status}: Cloudflare Access does not protect this hostname.`,
+    reason: `A request without a service token got ${response.status}${response.headers.has("cf-mitigated") ? ` (a Cloudflare challenge, ${response.headers.get("cf-mitigated")})` : ""}: Cloudflare Access does not protect this hostname.`,
   };
 }
 
@@ -197,7 +221,7 @@ export async function check(
     } catch (error) {
       verdict = { ok: false, reason: `${url.href} did not answer: ${describe(error)}` };
     }
-    if (verdict.ok) {
+    if (verdict.ok || verdict.final === true) {
       return verdict;
     }
     log(`Try ${attempt} of ${retry.attempts}: ${verdict.reason}`);

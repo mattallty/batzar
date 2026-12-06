@@ -303,6 +303,7 @@ describe("the smoke check", () => {
         judgeApi,
         { attempts: 5, delayMs: 0, timeoutMs: 1000 },
         (line) => lines.push(line),
+        {},
       );
       expect(verdict).toMatchObject({ ok: true });
       expect(lines).toHaveLength(2);
@@ -314,6 +315,7 @@ describe("the smoke check", () => {
         judgeApi,
         { attempts: 2, delayMs: 0, timeoutMs: 1000 },
         () => {},
+        {},
       );
       expect(verdict.ok).toBe(false);
     });
@@ -372,15 +374,23 @@ describe("the smoke check", () => {
       expect(verdict).toMatchObject({ ok: true });
     });
 
-    test("says that Access stopped it when the token is missing or wrong", async () => {
-      const verdict = await check(url, throughAccess(judgeApi), once, () => {}, {
-        "CF-Access-Client-Id": "id",
-        "CF-Access-Client-Secret": "wrong",
-      });
+    test("says that Access stopped it when the token is missing or wrong, and does not retry", async () => {
+      const lines: Array<string> = [];
+      const verdict = await check(
+        url,
+        throughAccess(judgeApi),
+        { ...once, attempts: 5 },
+        (line) => lines.push(line),
+        {
+          "CF-Access-Client-Id": "id",
+          "CF-Access-Client-Secret": "wrong",
+        },
+      );
       expect(verdict.ok).toBe(false);
       expect(verdict.ok ? "" : verdict.reason).toMatch(
         /^Cloudflare Access redirected the request to its login page \(302\)\. Check the secrets/,
       );
+      expect(lines).toEqual([]);
     });
 
     test("accepts that a request without a token is stopped", async () => {
@@ -396,16 +406,50 @@ describe("the smoke check", () => {
       });
     });
 
-    test("tells a refusal of Access from an error of the API", () => {
-      expect(accessRefusal(new Response("Forbidden", { status: 403 }))).toBe(
+    test("tells a refusal of Access from an error of the Workers or a challenge", async () => {
+      // Strict service token authentication answers 401 or 403, in whatever body.
+      expect(await accessRefusal(new Response("Forbidden", { status: 403 }))).toBe(
         "Cloudflare Access refused the request (403).",
       );
+      expect(await accessRefusal(Response.json({ error: "invalid_token" }, { status: 401 }))).toBe(
+        "Cloudflare Access refused the request (401).",
+      );
       expect(
-        accessRefusal(Response.json({ code: "forbidden", message: "No." }, { status: 403 })),
+        await accessRefusal(
+          new Response(null, { status: 302, headers: { location: "/cdn-cgi/access/login/x" } }),
+        ),
+      ).toBe("Cloudflare Access redirected the request to its login page (302).");
+      // The API's own errors, a firewall challenge and an ordinary redirect are not Access.
+      expect(
+        await accessRefusal(
+          Response.json({ code: "unauthorized", message: "No token." }, { status: 401 }),
+        ),
       ).toBeUndefined();
       expect(
-        accessRefusal(new Response(null, { status: 302, headers: { location: "/elsewhere" } })),
+        await accessRefusal(
+          new Response("Just a moment", { status: 403, headers: { "cf-mitigated": "challenge" } }),
+        ),
       ).toBeUndefined();
+      expect(
+        await accessRefusal(
+          new Response(null, { status: 302, headers: { location: "/elsewhere" } }),
+        ),
+      ).toBeUndefined();
+      expect(
+        await accessRefusal(
+          new Response(null, {
+            status: 302,
+            headers: { location: "https://cloudflareaccess.com.example.org/" },
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    test("does not take a challenge for protection", async () => {
+      const verdict = await judgeAnonymous(
+        new Response("Just a moment", { status: 403, headers: { "cf-mitigated": "challenge" } }),
+      );
+      expect(verdict.ok).toBe(false);
     });
   });
 });
