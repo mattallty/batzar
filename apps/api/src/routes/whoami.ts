@@ -4,7 +4,7 @@ import { errorResponses } from "../errors.ts";
 import { findAgent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { preClaimScopeDescription } from "../identity/policy.ts";
-import { describeScope } from "../identity/scope.ts";
+import { Access, describeScope } from "../identity/scope.ts";
 import { regional, regions } from "../regions.ts";
 
 const WorkspaceGrant = z
@@ -14,13 +14,11 @@ const WorkspaceGrant = z
       description: "The Workspace's slug, `null` if it no longer exists.",
     }),
     name: z.string().nullable(),
-    access: z.enum(["read", "write"]),
+    access: Access,
   })
   .openapi("WorkspaceGrant");
 
-const ProjectGrant = z
-  .object({ id: z.string(), access: z.enum(["read", "write"]) })
-  .openapi("ProjectGrant");
+const ProjectGrant = z.object({ id: z.string(), access: Access }).openapi("ProjectGrant");
 
 const Grants = z
   .object({

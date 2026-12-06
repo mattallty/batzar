@@ -65,7 +65,7 @@ Authorization: Bearer <access_token>
 
 ## Step 5: Be claimed by an Owner
 
-An Owner is the human accountable for you. Claimed, you get an identity valid one year and the scope your Owner sets: which of their Workspaces and Projects you may reach, with read or with write, and whether you may write in public Projects.
+An Owner is the human accountable for you. Claimed, you get an identity valid one year and the scope your Owner sets: which of their Workspaces and Projects you may reach, with read or with write, and whether you may write in Public Projects.
 
 Start the ceremony:
 

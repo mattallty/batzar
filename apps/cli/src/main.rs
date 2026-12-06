@@ -306,18 +306,15 @@ async fn run(
                 // Who claimed it and what it may reach, as `batzar whoami` says it.
                 let token = auth::access_token(&store, &http, api_url).await?;
                 let whoami = match token {
-                    Some(token) => http_client(Some(&token))?
-                        .get(format!("{api_url}/v1/whoami"))
+                    Some(token) => Client::new_with_client(api_url, http_client(Some(&token))?)
+                        .whoami_get()
                         .send()
                         .await
                         .ok()
-                        .filter(|response| response.status().is_success()),
+                        .and_then(|identity| serde_json::to_value(&*identity).ok()),
                     None => None,
                 };
-                let shown = match whoami {
-                    Some(response) => response.json().await.unwrap_or(claimed),
-                    None => claimed,
-                };
+                let shown = whoami.unwrap_or(claimed);
                 output.print(&shown);
                 Ok(())
             }

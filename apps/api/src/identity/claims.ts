@@ -2,7 +2,7 @@ import { newId } from "../ids.ts";
 import { regional, regions } from "../regions.ts";
 import type { RegionalBindings, RegionalStorage } from "../regions.ts";
 import { authSecret, keyedHash } from "../owners/signing.ts";
-import { claimCodeLifetimeMs, claimPollIntervalSeconds } from "./policy.ts";
+import { claimCodeLifetimeMs, claimPollIntervalSeconds, wrongCodesPerClaim } from "./policy.ts";
 import { newSecret, sha256Hex } from "./secrets.ts";
 
 /**
@@ -162,15 +162,30 @@ export async function isCode(
   return row !== null && row.code_hash === (await codeHash(env, attemptId, code));
 }
 
-/** Counts a wrong code against the ceremony, and returns how many it has had. */
-export async function countWrongCode(storage: RegionalStorage, attemptId: string): Promise<number> {
-  const row = await storage.accounts
+/**
+ * Counts an attempt at the ceremony's code before it is checked, unless the ceremony has had its
+ * share of wrong ones: the check and the count are one statement, so that attempts sent at once
+ * cannot pass the limit together. Returns `false` when the ceremony accepts no more attempts. An
+ * attempt that turns out right is given back.
+ */
+export async function takeAttempt(storage: RegionalStorage, attemptId: string): Promise<boolean> {
+  const result = await storage.accounts
     .prepare(
-      "UPDATE claim_attempts SET wrong_codes = wrong_codes + 1 WHERE id = ?1 RETURNING wrong_codes",
+      "UPDATE claim_attempts SET wrong_codes = wrong_codes + 1 WHERE id = ?1 AND wrong_codes < ?2",
+    )
+    .bind(attemptId, wrongCodesPerClaim)
+    .run();
+  return result.meta.changes === 1;
+}
+
+/** Gives back an attempt counted by `takeAttempt` whose code was right. */
+export async function giveBackAttempt(storage: RegionalStorage, attemptId: string): Promise<void> {
+  await storage.accounts
+    .prepare(
+      "UPDATE claim_attempts SET wrong_codes = wrong_codes - 1 WHERE id = ?1 AND wrong_codes > 0",
     )
     .bind(attemptId)
-    .first<{ wrong_codes: number }>();
-  return row?.wrong_codes ?? 0;
+    .run();
 }
 
 /**

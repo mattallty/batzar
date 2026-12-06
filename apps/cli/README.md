@@ -47,18 +47,18 @@ cargo run -- health get --api-url http://localhost:8787
 
 Each operation of the API is a command named after its `resource_verb` identifier: `health_get` is `batzar health get`, and a future `task_lease_take` would be `batzar task-lease take`.
 
-Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears. The result goes to standard output. A failed call goes to standard error, with the error's machine code, message and hint (as the JSON the API sent, with `--json`), and exits with 1. A usage error exits with 2. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, `unexpected_response` when it answers something that is not the error shape, and `credentials_unavailable` when the credentials file cannot be read or written. The identity service's own errors, such as `rate_limited` or `invalid_grant`, keep their code.
+Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears. The result goes to standard output. A failed call goes to standard error, with the error's machine code, message and hint (as the JSON the API sent, with `--json`), and exits with 1. A usage error exits with 2. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, `unexpected_response` when it answers something that is not the error shape, `credentials_unavailable` when the credentials file cannot be read or written, `not_registered` when `batzar auth claim` finds no identity, `not_claimable` when the kept identity is claimed already, and `claim_refused` or `claim_expired` when a claim ceremony ends without a Claim. The identity service's own errors, such as `rate_limited` or `invalid_grant`, keep their code.
 
 ## Layout
 
-| Path             | Written by             | What it holds                                                    |
-| ---------------- | ---------------------- | ---------------------------------------------------------------- |
-| `src/generated/` | `cargo xtask generate` | The client and the clap commands, one per operation. Never edit. |
-| `src/main.rs`    | hand                   | Global options and the naming of commands                        |
-| `src/output.rs`  | hand                   | Readable and JSON output, and how failures are printed           |
-| `src/auth.rs`    | hand                   | Registration, the credentials file and the access token renewal  |
-| `xtask/`         | hand                   | The generator task and the version copy                          |
-| `tests/`         | hand                   | The binary run against a stand-in for the API                    |
+| Path             | Written by             | What it holds                                                                       |
+| ---------------- | ---------------------- | ----------------------------------------------------------------------------------- |
+| `src/generated/` | `cargo xtask generate` | The client and the clap commands, one per operation. Never edit.                    |
+| `src/main.rs`    | hand                   | Global options and the naming of commands                                           |
+| `src/output.rs`  | hand                   | Readable and JSON output, and how failures are printed                              |
+| `src/auth.rs`    | hand                   | Registration, the claim ceremony, the credentials file and the access token renewal |
+| `xtask/`         | hand                   | The generator task and the version copy                                             |
+| `tests/`         | hand                   | The binary run against a stand-in for the API                                       |
 
 Regeneration rewrites `src/generated/` as a whole and touches nothing else, so hand-written code stays outside it.
 

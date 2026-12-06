@@ -10,14 +10,16 @@ import { currentOwner } from "../owners/routes.ts";
 import { regional } from "../regions.ts";
 import type { Located, RegionalStorage } from "../regions.ts";
 import { countAgents, createAgent, forgetAgent } from "./agents.ts";
-import { attemptForLink, countWrongCode, decide, isCode, undecide } from "./claims.ts";
-import type { ClaimAttempt } from "./claims.ts";
 import {
-  agentsPerOwner,
-  claimedLifetimeMs,
-  wrongClaimCodesPerHour,
-  wrongCodesPerClaim,
-} from "./policy.ts";
+  attemptForLink,
+  decide,
+  giveBackAttempt,
+  isCode,
+  takeAttempt,
+  undecide,
+} from "./claims.ts";
+import type { ClaimAttempt } from "./claims.ts";
+import { agentsPerOwner, claimedLifetimeMs, wrongClaimCodesPerHour } from "./policy.ts";
 import { markClaimed } from "./registrations.ts";
 import { Grant } from "./scope.ts";
 import type { AgentScope } from "./scope.ts";
@@ -129,8 +131,8 @@ async function ownerOfChange(c: ClaimContext): Promise<Checked<Owner>> {
 
 /**
  * Finds the ceremony a link names and checks the code typed for it. Each kind of wrong code has
- * its own error. Wrong codes are counted against the ceremony, which stops after a few, and
- * against the Owner, across ceremonies; the Owner's count is made before the check, so that
+ * its own error. Attempts are counted against the ceremony, which stops after a few wrong ones,
+ * and against the Owner, across ceremonies. Both counts are made before the check, so that
  * attempts sent at once each see the others, and taken back when the code is right.
  */
 async function checkCode(
@@ -194,23 +196,26 @@ async function checkCode(
           "Ask the Agent to run `batzar auth claim` again for a new code.",
         );
       default:
-        return attempt.wrongCodes >= wrongCodesPerClaim
-          ? failure(
-              c,
-              429,
-              "too_many_attempts",
-              "Too many wrong codes were typed for this claim ceremony, which no longer accepts any.",
-              "Ask the Agent to run `batzar auth claim` again for a new code.",
-            )
-          : undefined;
+        return undefined;
     }
   })();
   if (refusal !== undefined) {
     await takeFromCount(counts, wrongCodesKey(owner.ownerId));
     return refuse(refusal);
   }
+  if (!(await takeAttempt(storage, attempt.id))) {
+    await takeFromCount(counts, wrongCodesKey(owner.ownerId));
+    return refuse(
+      failure(
+        c,
+        429,
+        "too_many_attempts",
+        "Too many wrong codes were typed for this claim ceremony, which no longer accepts any.",
+        "Ask the Agent to run `batzar auth claim` again for a new code.",
+      ),
+    );
+  }
   if (!(await isCode(c.env, storage, attempt.id, code))) {
-    await countWrongCode(storage, attempt.id);
     return refuse(
       failure(
         c,
@@ -221,6 +226,7 @@ async function checkCode(
       ),
     );
   }
+  await giveBackAttempt(storage, attempt.id);
   await takeFromCount(counts, wrongCodesKey(owner.ownerId));
   return { ok: true, value: { storage, attempt } };
 }
@@ -376,44 +382,55 @@ export function registerClaimPage(api: Api): void {
       await directory.withdraw("agent_handle", handle, agent.id);
       return handleTaken(c, handle);
     }
+    // What was done so far, for a step that fails, by answering so or by throwing, to undo it.
+    const done = { agent: false, decided: false };
     const undo = async (): Promise<void> => {
-      await forgetAgent(home, agent);
+      if (done.decided) {
+        await undecide(storage, attempt.id);
+      }
+      if (done.agent) {
+        await forgetAgent(home, agent);
+      }
       await directory.withdraw("agent_handle", handle, agent.id);
     };
-    if (
-      !(await createAgent(home, {
+    try {
+      done.agent = await createAgent(home, {
         id: agent.id,
         ownerId: owner.ownerId,
         handle,
         scope,
         createdAt: now,
-      }))
-    ) {
-      await directory.withdraw("agent_handle", handle, agent.id);
-      return agentLimitReached(c);
-    }
-    if (!(await decide(storage, attempt.id, "completed", now))) {
+      });
+      if (!done.agent) {
+        await undo();
+        return agentLimitReached(c);
+      }
+      done.decided = await decide(storage, attempt.id, "completed", now);
+      if (!done.decided) {
+        await undo();
+        return failure(
+          c,
+          400,
+          "code_expired",
+          "This code expired, or was used, while the Claim was being made.",
+          "Ask the Agent to run `batzar auth claim` again for a new code.",
+        );
+      }
+      if (
+        !(await markClaimed(storage, attempt.registrationId, agent, now, now + claimedLifetimeMs))
+      ) {
+        await undo();
+        return failure(
+          c,
+          400,
+          "code_used",
+          "This Agent was claimed already.",
+          "Ask the Agent to run `batzar whoami`: it says who claimed it.",
+        );
+      }
+    } catch (error) {
       await undo();
-      return failure(
-        c,
-        400,
-        "code_expired",
-        "This code expired, or was used, while the Claim was being made.",
-        "Ask the Agent to run `batzar auth claim` again for a new code.",
-      );
-    }
-    if (
-      !(await markClaimed(storage, attempt.registrationId, agent, now, now + claimedLifetimeMs))
-    ) {
-      await undecide(storage, attempt.id);
-      await undo();
-      return failure(
-        c,
-        400,
-        "code_used",
-        "This Agent was claimed already.",
-        "Ask the Agent to run `batzar whoami`: it says who claimed it.",
-      );
+      throw error;
     }
     c.header("Cache-Control", "no-store");
     return c.json({ claimed: true, agent_id: agent.id, handle, region: agent.region });

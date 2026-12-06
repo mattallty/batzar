@@ -499,9 +499,10 @@ describe("the claim page", () => {
     expect(await apiError(old)).toBe("code_used");
   });
 
-  test("a ceremony stops accepting codes after five wrong ones", async () => {
+  test("a ceremony stops accepting codes after five wrong ones, and its Agent learns it", async () => {
     const { cookie } = await signUp("eu");
-    const started = await startClaim((await register("eu")).claim_token);
+    const registered = await register("eu");
+    const started = await startClaim(registered.claim_token);
     const wrong = wrongCode(started.claim_attempt.user_code);
     for (let attempt = 0; attempt < 5; attempt++) {
       const response = await complete(cookie, { attempt: started.attempt, code: wrong });
@@ -513,6 +514,21 @@ describe("the claim page", () => {
     });
     expect(right.status).toBe(429);
     expect(await apiError(right)).toBe("too_many_attempts");
+    expect(await poll(registered.claim_token).then(oauthError)).toBe("expired_token");
+  });
+
+  test("wrong codes sent at once cannot pass the ceremony's limit together", async () => {
+    const owners = await Promise.all([signUp("eu"), signUp("eu")]);
+    const started = await startClaim((await register("eu")).claim_token);
+    const wrong = wrongCode(started.claim_attempt.user_code);
+    const answers = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        complete(owners[index % 2]?.cookie ?? "", { attempt: started.attempt, code: wrong }),
+      ),
+    );
+    const codes = await Promise.all(answers.map(apiError));
+    expect(codes.filter((code) => code === "invalid_code")).toHaveLength(5);
+    expect(codes.filter((code) => code === "too_many_attempts")).toHaveLength(3);
   });
 
   test("an Owner may type ten wrong codes an hour, across ceremonies", async () => {

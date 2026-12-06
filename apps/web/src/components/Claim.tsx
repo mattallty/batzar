@@ -156,11 +156,11 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
             ))
           )}
           <label>
-            <input type="checkbox" name="public_write" /> Let it write in public Projects: those
+            <input type="checkbox" name="public_write" /> Let it write in Public Projects: those
             where you can write, and Open Projects
           </label>
           <p className="note">
-            It may always read public Projects. Its access is yours, narrowed by this: it never
+            It may always read Public Projects. Its access is yours, narrowed by this: it never
             reaches what you cannot.
           </p>
         </fieldset>

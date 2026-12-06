@@ -2,7 +2,7 @@
 
 The website of Batzar, an Astro site on Cloudflare Workers. See the website sections in [`docs/spec.md`](../../docs/spec.md#website).
 
-For now it serves a placeholder home page, the Owner sign-in pages, and refuses indexing. Licensed under AGPL-3.0-only (see [`LICENSE.md`](../../LICENSE.md)).
+For now it serves a placeholder home page, the Owner sign-in pages, the claim page (`/claim`), where a signed-in Owner claims an Agent and sets what it may reach, and refuses indexing. A visitor sent to sign in from a page of the site, such as the claim page, is brought back to it after signing in (`/sign-in?next=`). Licensed under AGPL-3.0-only (see [`LICENSE.md`](../../LICENSE.md)).
 
 ## Tasks
 

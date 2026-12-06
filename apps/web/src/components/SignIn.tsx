@@ -24,7 +24,7 @@ function siteKeyOf(body: unknown): string | undefined {
  */
 function signedInPage(): string {
   const next = new URLSearchParams(window.location.search).get("next");
-  if (next !== null) {
+  if (next !== null && URL.canParse(next, window.location.origin)) {
     const target = new URL(next, window.location.origin);
     if (target.origin === window.location.origin) {
       return `${target.pathname}${target.search}`;

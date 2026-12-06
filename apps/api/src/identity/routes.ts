@@ -20,6 +20,7 @@ import {
   preClaimScopeDescription,
   preClaimScopes,
   unclaimedLifetimeMs,
+  wrongCodesPerClaim,
 } from "./policy.ts";
 import { rateLimitKey } from "./rate-limit.ts";
 import {
@@ -211,6 +212,14 @@ async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
   }
   if (attempt.status === "refused") {
     return oauthError(c, 400, "access_denied", "The Owner refused to claim this Agent.");
+  }
+  if (attempt.status === "initiated" && attempt.wrongCodes >= wrongCodesPerClaim) {
+    return oauthError(
+      c,
+      400,
+      "expired_token",
+      "Too many wrong codes were typed for this claim ceremony, which no longer accepts any. Start a new ceremony at the claim endpoint.",
+    );
   }
   if (attempt.status === "initiated" && attempt.expiresAt <= now) {
     return oauthError(
