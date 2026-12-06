@@ -35,19 +35,20 @@ Send every finding in one review, so that the pull request shows one review rath
 
 ## Answer the review (the author)
 
-1. **List the threads still open** (`isResolved: false`), with the identifier of each thread and of its first comment:
+1. **List the threads still open**, with the identifier of each thread and of its first comment. `--paginate` follows `endCursor` from page to page, so that no thread past the hundredth is left out:
 
    ```bash
-   gh api graphql -F owner='{owner}' -F repo='{repo}' -F number=<number> -f query='
-     query($owner: String!, $repo: String!, $number: Int!) {
+   gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -F number=<number> -f query='
+     query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
        repository(owner: $owner, name: $repo) {
          pullRequest(number: $number) {
-           reviewThreads(first: 100) {
+           reviewThreads(first: 100, after: $endCursor) {
+             pageInfo { hasNextPage endCursor }
              nodes { id isResolved path line comments(first: 1) { nodes { databaseId body } } }
            }
          }
        }
-     }'
+     }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)'
    ```
 
 2. **Reply in each open thread**, once the fixes are pushed: `Fixed in <commit>:` and what changed, or `Set aside:` and the reason.
