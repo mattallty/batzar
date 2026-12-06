@@ -7,8 +7,9 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "deploy": "node ../../scripts/require-cloudflare-env.ts && wrangler deploy",
     "migrate": "wrangler d1 migrations apply ACCOUNTS_EU --local && wrangler d1 migrations apply ACCOUNTS_US --local && wrangler d1 migrations apply DIRECTORY --local",
-    "migrate:remote": "wrangler d1 migrations apply ACCOUNTS_EU --remote && wrangler d1 migrations apply ACCOUNTS_US --remote && wrangler d1 migrations apply DIRECTORY --remote",
+    "migrate:remote": "node ../../scripts/require-cloudflare-env.ts && wrangler d1 migrations apply ACCOUNTS_EU --remote && wrangler d1 migrations apply ACCOUNTS_US --remote && wrangler d1 migrations apply DIRECTORY --remote",
     "openapi": "node scripts/emit-openapi.ts",
     "test": "vp test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",

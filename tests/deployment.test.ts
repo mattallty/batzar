@@ -1,0 +1,260 @@
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { z } from "zod";
+import { check, judgeApi, judgeWeb } from "../scripts/smoke-check.ts";
+
+const root = join(import.meta.dirname, "..");
+const environments = ["staging", "production"] as const;
+type Environment = (typeof environments)[number];
+
+// Read through Wrangler itself, from the API's dependencies, so that environments are resolved as
+// a deployment resolves them (what is inherited and what is not).
+const wrangler = z
+  .object({
+    unstable_readConfig: z.function({
+      input: [z.object({ config: z.string(), env: z.string().optional() })],
+      output: z.unknown(),
+    }),
+  })
+  .parse(
+    await import(
+      pathToFileURL(createRequire(join(root, "apps/api/package.json")).resolve("wrangler")).href
+    ),
+  );
+
+const D1 = z.object({
+  binding: z.string(),
+  database_name: z.string().optional(),
+  database_id: z.string().optional(),
+  jurisdiction: z.string().optional(),
+  migrations_dir: z.string().optional(),
+});
+
+const WorkerConfig = z.object({
+  name: z.string(),
+  account_id: z.string().optional(),
+  workers_dev: z.boolean().optional(),
+  preview_urls: z.boolean().optional(),
+  routes: z.array(z.unknown()).optional(),
+  logpush: z.boolean().optional(),
+  tail_consumers: z.array(z.unknown()).optional(),
+  observability: z
+    .object({
+      enabled: z.boolean().optional(),
+      redact_query_string: z.boolean().optional(),
+      logs: z
+        .object({ enabled: z.boolean().optional(), invocation_logs: z.boolean().optional() })
+        .optional(),
+      traces: z.object({ enabled: z.boolean().optional() }).optional(),
+    })
+    .optional(),
+  vars: z.record(z.string(), z.unknown()),
+  d1_databases: z.array(D1),
+  durable_objects: z.object({
+    bindings: z.array(z.object({ name: z.string(), class_name: z.string() })),
+  }),
+  migrations: z.array(z.unknown()),
+});
+type WorkerConfig = z.infer<typeof WorkerConfig>;
+
+/** What a database binding must keep across environments: its name, jurisdiction and migrations. */
+function shape(databases: WorkerConfig["d1_databases"]): Array<Partial<z.infer<typeof D1>>> {
+  return databases.map(({ binding, jurisdiction, migrations_dir }) => ({
+    binding,
+    jurisdiction,
+    migrations_dir,
+  }));
+}
+
+function refusing(): Response {
+  return new Response("<html></html>", { headers: { "x-robots-tag": "noindex, nofollow" } });
+}
+
+function open(): Response {
+  return new Response("<html></html>");
+}
+
+function readConfig(app: "api" | "web", env?: Environment): WorkerConfig {
+  return WorkerConfig.parse(
+    wrangler.unstable_readConfig({ config: join(root, "apps", app, "wrangler.jsonc"), env }),
+  );
+}
+
+const hostnames: Record<"api" | "web", Record<Environment, string>> = {
+  api: { staging: "api.staging.batzar.io", production: "api.batzar.io" },
+  web: { staging: "staging.batzar.io", production: "batzar.io" },
+};
+
+describe.each(["api", "web"] as const)("the %s Worker", (app) => {
+  test("commits no account identifier and no database identifier (ADR-0004)", () => {
+    const source = readFileSync(join(root, "apps", app, "wrangler.jsonc"), "utf8");
+    expect(source).not.toMatch(/"(account_id|database_id|preview_database_id|zone_id)"\s*:/);
+  });
+
+  describe.each(environments)("in %s", (env) => {
+    const config = readConfig(app, env);
+
+    test("is its own Worker, reachable on its own hostname only", () => {
+      expect(config.name).toBe(`batzar-${app}-${env}`);
+      expect(config.routes).toEqual([{ pattern: hostnames[app][env], custom_domain: true }]);
+      expect(config.workers_dev).toBe(false);
+      expect(config.preview_urls).toBe(false);
+    });
+
+    test("sends no invocation log, trace or log export, which could carry content (ADR-0001)", () => {
+      expect(config.observability?.logs?.invocation_logs).toBe(false);
+      expect(config.observability?.traces?.enabled).toBe(false);
+      expect(config.observability?.redact_query_string).toBe(true);
+      expect(config.logpush ?? false).toBe(false);
+      expect(config.tail_consumers ?? []).toEqual([]);
+    });
+  });
+});
+
+describe("the API Worker", () => {
+  const local = readConfig("api");
+
+  describe.each(environments)("in %s", (env) => {
+    const config = readConfig("api", env);
+
+    test("binds the stores of the local Worker, in the same jurisdictions, under names of its own", () => {
+      expect(shape(config.d1_databases)).toEqual(shape(local.d1_databases));
+      for (const database of config.d1_databases) {
+        expect(database.database_name).toMatch(new RegExp(`^batzar-${env}-`));
+        expect(database.database_id).toBeUndefined();
+      }
+    });
+
+    test("binds the Project objects and their migrations", () => {
+      expect(config.durable_objects).toEqual(local.durable_objects);
+      expect(config.migrations).toEqual(local.migrations);
+    });
+  });
+
+  test("staging and production share no storage", () => {
+    const names = environments.flatMap((env) =>
+      readConfig("api", env).d1_databases.map((database) => database.database_name),
+    );
+    expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe("the website", () => {
+  test("refuses indexing on staging, for good", () => {
+    expect(readConfig("web", "staging").vars["INDEXING"]).toBe("refused");
+  });
+});
+
+describe("the smoke check", () => {
+  const healthy = {
+    status: "ok",
+    regions: {
+      eu: { account_store: "ok", project_object: "ok" },
+      us: { account_store: "ok", project_object: "ok" },
+    },
+  };
+
+  test("accepts a health report in which every Region answers", async () => {
+    expect(await judgeApi(Response.json(healthy))).toMatchObject({ ok: true });
+  });
+
+  test("fails on region_unavailable and says which part", async () => {
+    const verdict = await judgeApi(
+      Response.json(
+        {
+          code: "region_unavailable",
+          message: "Part of a Region does not answer: project_object in eu.",
+          hint: "Retry in a moment.",
+        },
+        { status: 503 },
+      ),
+    );
+    expect(verdict).toEqual({
+      ok: false,
+      reason:
+        "GET /v1/health answered 503. region_unavailable: Part of a Region does not answer: project_object in eu.",
+    });
+  });
+
+  test("fails on a report that leaves a Region out", async () => {
+    const verdict = await judgeApi(
+      Response.json({ status: "ok", regions: { eu: healthy.regions.eu } }),
+    );
+    expect(verdict.ok).toBe(false);
+  });
+
+  test("fails on an answer that is not JSON", async () => {
+    const verdict = await judgeApi(new Response("<html>Bad gateway</html>", { status: 502 }));
+    expect(verdict).toEqual({ ok: false, reason: "GET /v1/health answered 502 without JSON." });
+  });
+
+  test("checks the refusal of indexing on the website", async () => {
+    expect(await judgeWeb(refusing(), "refused")).toMatchObject({ ok: true });
+    expect(await judgeWeb(open(), "refused")).toMatchObject({ ok: false });
+    expect(await judgeWeb(open(), "allowed")).toMatchObject({ ok: true });
+    expect(await judgeWeb(refusing(), "allowed")).toMatchObject({ ok: false });
+    expect(await judgeWeb(new Response("", { status: 404 }), "refused")).toMatchObject({
+      ok: false,
+    });
+  });
+
+  describe("against a deployment that is not ready yet", () => {
+    let answered = 0;
+    const server = createServer((_request, response) => {
+      answered++;
+      // The first two requests find the new deployment still unavailable.
+      const ready = answered > 2;
+      response.writeHead(ready ? 200 : 503, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify(
+          ready
+            ? healthy
+            : { code: "region_unavailable", message: "Part of a Region does not answer." },
+        ),
+      );
+    });
+    let origin = "";
+
+    beforeAll(async () => {
+      await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", resolve);
+      });
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        throw new Error("The test server has no port.");
+      }
+      origin = `http://127.0.0.1:${address.port}`;
+    });
+    afterAll(async () => {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    });
+
+    test("retries until it answers", async () => {
+      const lines: Array<string> = [];
+      const verdict = await check(
+        new URL("/v1/health", origin),
+        judgeApi,
+        { attempts: 5, delayMs: 0, timeoutMs: 1000 },
+        (line) => lines.push(line),
+      );
+      expect(verdict).toMatchObject({ ok: true });
+      expect(lines).toHaveLength(2);
+    });
+
+    test("gives up after the last try", async () => {
+      const verdict = await check(
+        new URL("/v1/health", "http://127.0.0.1:9"),
+        judgeApi,
+        { attempts: 2, delayMs: 0, timeoutMs: 1000 },
+        () => {},
+      );
+      expect(verdict.ok).toBe(false);
+    });
+  });
+});

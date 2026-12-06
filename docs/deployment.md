@@ -1,0 +1,74 @@
+# Deployment
+
+The API and the website run on Cloudflare Workers in two environments, each with its own Workers and its own storage. Only the **Deploy** workflow ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) deploys them.
+
+| Environment | API                             | Website                     | Deployed when                                                      |
+| ----------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------ |
+| staging     | `https://api.staging.batzar.io` | `https://staging.batzar.io` | A change is merged to `main`: the API and the website              |
+| production  | `https://api.batzar.io`         | `https://batzar.io`         | A release of `@batzar/api` or `@batzar/web` is published: that one |
+
+A release is published by the Changesets workflow of [`docs/releases.md`](releases.md), with a tag such as `@batzar/api@1.2.0`; the production deployment runs the code of that tag. Staging always runs the head of `main`.
+
+The environments are the `staging` and `production` sections of each app's `wrangler.jsonc`. The top level of those files is the local Worker of `wrangler dev`, `astro dev` and the tests, and is never deployed. Wrangler picks the environment from the `CLOUDFLARE_ENV` variable, and the `deploy` and `migrate:remote` scripts refuse to run without it, so that nothing reaches the top level by mistake.
+
+## What a deployment does
+
+**API**, in `apps/api`:
+
+1. `wrangler deploy` uploads the Worker. At the first deployment of an environment it creates the storage, as described below; afterwards it finds it by name.
+2. `wrangler d1 migrations apply --remote` applies the pending migrations of the two account stores and of the Directory. The Worker is already live by then, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
+3. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for about five minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment.
+
+**Website**, in `apps/web`:
+
+1. `astro build` with `CLOUDFLARE_ENV` set builds the site for that environment, and writes its indexing policy into the static files (see [`apps/web`](../apps/web/README.md#indexing)).
+2. `wrangler deploy` uploads the Worker and the static files. It refuses a build made for another environment.
+3. The smoke check requests `/` and fails unless it answers 200 with the indexing policy the build was made with.
+
+One deployment of an app runs at a time in each environment; a newer one waits for it.
+
+## Storage
+
+Each environment has its own storage. Nothing is shared between staging and production, and a test fails if two environments name the same database.
+
+| Binding       | Staging                      | Production                      | Jurisdiction |
+| ------------- | ---------------------------- | ------------------------------- | ------------ |
+| `ACCOUNTS_EU` | `batzar-staging-accounts-eu` | `batzar-production-accounts-eu` | `eu`         |
+| `ACCOUNTS_US` | `batzar-staging-accounts-us` | `batzar-production-accounts-us` | `us`         |
+| `DIRECTORY`   | `batzar-staging-directory`   | `batzar-production-directory`   | none, global |
+| `PROJECTS`    | Worker `batzar-api-staging`  | Worker `batzar-api-production`  | per object   |
+
+**How it is created.** The procedure is the deployment itself, and it can be repeated as often as needed:
+
+- **Account stores and Directory.** For each D1 binding of the environment, `wrangler deploy` looks for a database with the configured name. When there is none, it creates it in the jurisdiction set in `wrangler.jsonc`. When there is one, it checks that its jurisdiction matches and fails otherwise: the jurisdiction of a database cannot be changed after creation. The Directory has no jurisdiction on purpose: it is the global layer of ADR-0001 and holds no content and no email address.
+- **Project objects.** The Durable Object namespace belongs to the Worker of the environment and is created by its first deployment, from the `migrations` of `wrangler.jsonc`. A namespace has no jurisdiction: each object is created in the jurisdiction of its Region by `regional()` in [`apps/api/src/regions.ts`](../apps/api/src/regions.ts) (ADR-0002), and the smoke check verifies it after every deployment.
+- **Nothing is committed.** No database carries a `database_id` and no file holds the account identifier (ADR-0004). Wrangler resolves every database by its name.
+
+To rebuild an environment from nothing, delete its Worker and its databases in the Cloudflare dashboard, then run the Deploy workflow again: re-run the last run of the workflow for staging, or publish a release for production. To rename a database, which also means moving its data, change `database_name` and copy the data with `wrangler d1 export` and `wrangler d1 execute`.
+
+## Logs
+
+Workers Logs receive what the Workers write to the console and nothing else:
+
+- **Invocation logs are off.** They record the URL and the headers of every request.
+- **Traces are off.** They record the URL of each request and the spans of its calls to storage and to other services.
+- **Query strings are redacted** from what remains.
+- **No Logpush and no Tail Worker** receives events from the Workers.
+
+In the API, the only module allowed to write to the console is the request log, which writes identifiers, the method, the route pattern and the status (see [`apps/api`](../apps/api/README.md#logs)). No request or response body can reach Workers Logs (ADR-0001). A test checks these settings in both environments of both Workers.
+
+## Hostnames
+
+Each Worker is reachable on its custom domain only: `workers_dev` and `preview_urls` are off. `wrangler deploy` creates the DNS record and the certificate of the custom domain at the first deployment; a hostname that already has a CNAME record must have it removed first. The smoke check waits for the new hostname to answer.
+
+Staging refuses indexing for good, including after the public launch: a test checks that its `INDEXING` stays `refused`. Production opens at the launch (M3), by setting `INDEXING` to `allowed` in its section of `apps/web/wrangler.jsonc` and releasing the website.
+
+## One-time setup (owner)
+
+These steps belong to the owner of the Cloudflare account and of the repository ([#10](https://github.com/mattallty/batzar/issues/10), [#11](https://github.com/mattallty/batzar/issues/11)):
+
+1. `batzar.io` is a zone of the Cloudflare account, which is on the Workers Paid plan (Durable Object jurisdictions need it).
+2. An API token with the **Edit Cloudflare Workers** template plus **Account → D1 → Edit**, limited to that account and to the `batzar.io` zone.
+3. The Actions secrets `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID` (the account identifier).
+
+GitHub creates the `staging` and `production` environments at the first run of the workflow, with a link to each deployment. Branch and tag rules can be added to them later in the repository settings, for instance to let only `main` deploy to staging and only the release tags to production.
