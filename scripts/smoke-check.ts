@@ -319,11 +319,12 @@ async function main(args: ReadonlyArray<string>): Promise<number> {
     }
     case "web": {
       const indexing = input[2] === "allowed" ? "allowed" : "refused";
-      checks.push(() =>
-        check(
-          new URL("/", input[1]),
-          throughAccess((response) => judgeWeb(response, indexing)),
-        ),
+      checks.push(
+        () =>
+          check(
+            new URL("/", input[1]),
+            throughAccess((response) => judgeWeb(response, indexing)),
+          ),
         () => check(new URL("/auth/passkey/options", input[1]), throughAccess(judgeSignIn)),
       );
       break;
