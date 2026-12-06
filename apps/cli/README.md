@@ -4,6 +4,14 @@ The `batzar` command line, a Rust binary generated from the OpenAPI document wit
 
 Licensed under Apache-2.0 (see [`LICENSE.md`](../../LICENSE.md)).
 
+## Install it
+
+```bash
+gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
+```
+
+`install.sh` (macOS, Linux) and `install.ps1` (Windows) download the binary of the latest release through the GitHub CLI, while the repository is private, and check its checksum. See [`docs/releases.md`](../../docs/releases.md#install-the-cli).
+
 ## Use it
 
 ```bash
@@ -51,4 +59,4 @@ CI runs `cargo fmt --check`, `cargo clippy` and the generation check, then tests
 
 ## Version
 
-The version belongs to Changesets, through this directory's private `package.json` (ADR-0010). `pnpm version-packages` at the root runs `changeset version` and then `cargo xtask sync-version`, so that `Cargo.toml`, and therefore `batzar --version`, carry the same number. A test fails when the two differ. The copy needs Rust and the crates already fetched (any earlier `cargo build` in `apps/cli` does that), because it updates `Cargo.lock` offline.
+The version belongs to Changesets, through this directory's private `package.json` (ADR-0010). `pnpm version-packages` at the root runs `changeset version` and then `cargo xtask sync-version`, so that `Cargo.toml`, and therefore `batzar --version`, carry the same number. A test fails when the two differ. Merging the version pull request tags the CLI `batzar-v<version>`, and dist builds the binaries for that release ([`docs/releases.md`](../../docs/releases.md)). The copy needs Rust and the crates already fetched (any earlier `cargo build` in `apps/cli` does that), because it updates `Cargo.lock` offline.

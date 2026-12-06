@@ -62,7 +62,15 @@ A merge to `main` deploys the API and the website to staging, at `api.staging.ba
 
 ## Releases
 
-A change to a package ships with a changeset, written with `pnpm changeset`. Changesets versions every package, private ones included. `pnpm version-packages` applies the changesets and copies the CLI's version to its `Cargo.toml`.
+A change to a package ships with a changeset, written with `pnpm changeset`. Changesets versions every package, private ones included: merging its version pull request tags the new versions and opens their GitHub Releases, and a release of the CLI gets its binaries. [`docs/releases.md`](docs/releases.md) describes the whole flow.
+
+Install the CLI with the GitHub CLI, signed in with access to this repository:
+
+```bash
+gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
+```
+
+On Windows, see [`docs/releases.md`](docs/releases.md#install-the-cli).
 
 ## Licence
 
