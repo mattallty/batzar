@@ -33,7 +33,9 @@ pub struct Credentials {
     pub identity_assertion: String,
     /// When the identity assertion expires, as the API said it (ISO 8601).
     pub identity_expires_at: String,
-    /// Kept for the claim ceremony, then dropped.
+    /// Kept for the claim ceremony, then dropped. auth.md asks to hold it in memory, but the
+    /// ceremony is a later command of its own (`batzar auth claim`), so it waits here, as
+    /// private as the identity assertion beside it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim_token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -113,8 +115,10 @@ impl Store {
         Ok(self.read()?.apis.remove(api))
     }
 
-    /// Keeps the credentials for this API, or forgets them with `None`.
+    /// Keeps the credentials for this API, or forgets them with `None`. Holds the store's lock
+    /// from the read to the write, so that two commands never lose each other's change.
     pub fn put(&self, api: &str, credentials: Option<Credentials>) -> Result<(), Value> {
+        let _lock = self.lock()?;
         let mut file = self.read()?;
         match credentials {
             Some(credentials) => file.apis.insert(api.to_string(), credentials),
@@ -123,68 +127,77 @@ impl Store {
         self.write(&file)
     }
 
-    /// Writes the whole file through a temporary file in the same directory, created readable
-    /// by the user only, then renamed over the old one, so that it is never half-written.
-    fn write(&self, file: &CredentialsFile) -> Result<(), Value> {
-        let fail = |error: std::io::Error| {
-            store_failure(format!(
-                "The credentials file {} cannot be written: {error}.",
-                self.path.display()
-            ))
-        };
-        let directory = self
-            .path
+    fn directory(&self) -> &Path {
+        self.path
             .parent()
-            .expect("the credentials file is inside a directory");
-        create_private_directory(directory).map_err(fail)?;
-        let temporary = directory.join(format!(".credentials.{}.tmp", std::process::id()));
+            .expect("the credentials file is inside a directory")
+    }
+
+    fn write_failure(&self, error: &std::io::Error) -> Value {
+        store_failure(format!(
+            "The credentials file {} cannot be written: {error}.",
+            self.path.display()
+        ))
+    }
+
+    /// An advisory lock on the store, held until the returned file is dropped. The directory is
+    /// made private first, since the lock file lives in it.
+    fn lock(&self) -> Result<fs::File, Value> {
+        let directory = self.directory();
+        create_private_directory(directory).map_err(|error| self.write_failure(&error))?;
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(directory.join(".credentials.lock"))
+            .and_then(|lock| lock.lock().map(|()| lock))
+            .map_err(|error| self.write_failure(&error))?;
+        Ok(lock)
+    }
+
+    /// Writes the whole file through a temporary file in the same directory, then renames it
+    /// over the old one, so that it is never half-written. The temporary file has a random name,
+    /// is created exclusively (never through a link someone left there) and is readable by the
+    /// user only.
+    fn write(&self, file: &CredentialsFile) -> Result<(), Value> {
         let contents = serde_json::to_vec_pretty(file).expect("credentials serialize to JSON");
-        let written = open_private(&temporary)
-            .and_then(|mut handle| handle.write_all(&contents).and_then(|()| handle.sync_all()))
-            .and_then(|()| fs::rename(&temporary, &self.path));
-        if written.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        written.map_err(fail)
+        let mut temporary = tempfile::Builder::new()
+            .prefix(".credentials.")
+            .suffix(".tmp")
+            .tempfile_in(self.directory())
+            .map_err(|error| self.write_failure(&error))?;
+        temporary
+            .write_all(&contents)
+            .and_then(|()| temporary.as_file().sync_all())
+            .map_err(|error| self.write_failure(&error))?;
+        temporary
+            .persist(&self.path)
+            .map_err(|error| self.write_failure(&error.error))?;
+        Ok(())
     }
 }
 
+/// Creates the directory readable by the user only, or makes an existing one so. Fails on a
+/// directory the user does not own, such as a shared one, rather than keep secrets there.
 #[cfg(unix)]
 fn create_private_directory(directory: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    if directory.is_dir() {
-        return Ok(());
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    if !directory.is_dir() {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(directory)?;
     }
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(directory)
+    if fs::metadata(directory)?.permissions().mode() & 0o077 != 0 {
+        fs::set_permissions(directory, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 #[cfg(not(unix))]
 fn create_private_directory(directory: &Path) -> std::io::Result<()> {
     // On Windows the user's configuration directory is already private to the user.
     fs::create_dir_all(directory)
-}
-
-#[cfg(unix)]
-fn open_private(path: &Path) -> std::io::Result<fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(path)
-}
-
-#[cfg(not(unix))]
-fn open_private(path: &Path) -> std::io::Result<fs::File> {
-    fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)
 }
 
 /// What to do after an error of the identity service, by its code.
@@ -361,6 +374,21 @@ pub async fn access_token(
     }
 }
 
+/// A new access token, for when the API refused the kept one before its expiry (revoked, or
+/// its signing key rotated): the kept one is dropped and the assertion exchanged again.
+pub async fn renew_access_token(
+    store: &Store,
+    http: &reqwest::Client,
+    api: &str,
+) -> Result<Option<String>, Value> {
+    if let Some(mut credentials) = store.get(api)? {
+        credentials.access_token = None;
+        credentials.access_token_expires_at = None;
+        store.put(api, Some(credentials))?;
+    }
+    access_token(store, http, api).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +435,57 @@ mod tests {
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(store.path()), 0o600);
         assert_eq!(mode(store.path().parent().unwrap()), 0o700);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_directory_open_to_others_is_made_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let shared = directory.path().join("shared");
+        fs::create_dir(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o777)).unwrap();
+        let store = Store {
+            path: shared.join("credentials.json"),
+        };
+        store.put("https://a", Some(credentials("reg_a"))).unwrap();
+
+        let mode = fs::metadata(&shared).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        // Only the credentials and the lock are left behind: no temporary file.
+        let mut names: Vec<_> = fs::read_dir(&shared)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names, [".credentials.lock", "credentials.json"]);
+    }
+
+    #[test]
+    fn concurrent_commands_lose_none_of_each_others_credentials() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("credentials.json");
+        let writers: Vec<_> = (0..8)
+            .map(|index| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let store = Store { path };
+                    store
+                        .put(
+                            &format!("https://{index}"),
+                            Some(credentials(&format!("reg_{index}"))),
+                        )
+                        .unwrap();
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer.join().unwrap();
+        }
+        let store = Store { path };
+        for index in 0..8 {
+            assert!(store.get(&format!("https://{index}")).unwrap().is_some());
+        }
     }
 
     #[test]

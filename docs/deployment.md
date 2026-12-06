@@ -20,7 +20,7 @@ The environments are the `staging` and `production` sections of each app's `wran
 1. `wrangler deploy` uploads the Worker. At the first deployment of an environment it creates the storage, as described below; afterwards it finds it by name.
 2. `pnpm --filter @batzar/api run keys:remote` creates the token signing keys the environment lacks (see [Token signing keys](#token-signing-keys)).
 3. `wrangler d1 migrations apply --remote` applies the pending migrations of the two account stores and of the Directory. The Worker is already live by then, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
-4. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most ten minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment.
+4. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most ten minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment. It then requests `/eu/.well-known/jwks.json` and `/us/.well-known/jwks.json`, which publish a key only when the Region's signing key is set and loads.
 
 **Website**, in `apps/web`:
 
@@ -51,9 +51,9 @@ To rebuild an environment from nothing, delete its Worker and its databases in t
 
 ## Token signing keys
 
-The identity service signs its tokens with one key per Region (ADR-0005), held in the Worker secrets `TOKEN_SIGNING_KEY_EU` and `TOKEN_SIGNING_KEY_US` of each environment, each a private P-256 JSON Web Key with a `kid`. Nobody handles them: after each deployment, [`apps/api/scripts/ensure-signing-keys.ts`](../apps/api/scripts/ensure-signing-keys.ts) lists the Worker's secrets and creates, with `wrangler secret bulk`, the key of each Region that has none. It never replaces a key that exists, and the keys never leave the runner's memory except to Cloudflare. The deployment token already allows it (Workers Scripts, Edit).
+The identity service signs its tokens with one key per Region (ADR-0005), held in the Worker secrets `TOKEN_SIGNING_KEY_EU` and `TOKEN_SIGNING_KEY_US` of each environment, each a private P-256 JSON Web Key with a `kid`. Nobody handles them: after each deployment, [`apps/api/scripts/ensure-signing-keys.ts`](../apps/api/scripts/ensure-signing-keys.ts) lists the Worker's secrets and creates, with `wrangler secret bulk`, the key of each Region that has none. It never replaces a key that exists, and the keys never leave the runner's memory except to Cloudflare. The deployment token already allows it (Workers Scripts, Edit). The keys are deliberately not listed as required secrets in `wrangler.jsonc`: Wrangler would then refuse to deploy a Worker that lacks them, before this step could create them.
 
-To rotate a key, which invalidates every identity assertion and access token of its Region, delete its secret in the Cloudflare dashboard (the Worker's Settings, Variables and Secrets) and re-run the Deploy workflow. Until the key exists, registration and token exchange fail in that environment.
+To rotate a key, which invalidates every identity assertion and access token of its Region, delete its secret in the Cloudflare dashboard (the Worker's Settings, Variables and Secrets) and re-run the Deploy workflow. Until the key exists, that Region of that environment can neither register an Agent nor accept its tokens (the requests fail with 500), and the smoke check fails; the other Region keeps working.
 
 ## Logs
 

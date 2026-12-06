@@ -40,7 +40,8 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectObject"] }],
   // The private keys that sign identity assertions and access tokens, one per Region (ADR-0005),
   // each a JSON Web Key. They are Worker secrets: `.dev.vars` locally (`pnpm keys`), and created
-  // by the Deploy workflow in an environment that lacks them (docs/deployment.md).
+  // by the Deploy workflow in an environment that lacks them (docs/deployment.md). Not required
+  // in staging and production: Wrangler would refuse to deploy before the workflow creates them.
   "secrets": { "required": ["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US"] },
   // Registrations per network address, counted by Cloudflare at each location. The address is
   // given to the rate limiter only, never stored (apps/api/README.md, "Identity").
@@ -94,7 +95,6 @@
       "durable_objects": {
         "bindings": [{ "name": "PROJECTS", "class_name": "ProjectObject" }],
       },
-      "secrets": { "required": ["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US"] },
       // Each environment counts in its own namespace.
       "ratelimits": [
         {
@@ -138,7 +138,6 @@
       "durable_objects": {
         "bindings": [{ "name": "PROJECTS", "class_name": "ProjectObject" }],
       },
-      "secrets": { "required": ["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US"] },
       // Each environment counts in its own namespace.
       "ratelimits": [
         {

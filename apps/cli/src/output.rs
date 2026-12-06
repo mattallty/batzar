@@ -2,6 +2,9 @@
 //! JSON body with `--json`. A failure goes to standard error with the machine
 //! code, the message and the hint of the API error.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -11,6 +14,9 @@ use crate::raw_body;
 
 pub struct Output {
     pub json: bool,
+    /// When set, an access token the API refused (`invalid_token`) is noted here instead of
+    /// printed, so that the command can renew the token and run once more.
+    pub token_refused: Option<Arc<AtomicBool>>,
 }
 
 /// A failure in the single error shape of the API: `code`, `message`, `hint`.
@@ -122,7 +128,14 @@ impl CliConfig for Output {
     where
         T: schemars::JsonSchema + Serialize + std::fmt::Debug,
     {
-        self.print_failure(&describe(value));
+        let failure = describe(value);
+        if let Some(refused) = &self.token_refused
+            && failure.get("code").and_then(Value::as_str) == Some("invalid_token")
+        {
+            refused.store(true, Ordering::SeqCst);
+            return;
+        }
+        self.print_failure(&failure);
     }
 
     // No list operation exists yet; these print each item as it comes.

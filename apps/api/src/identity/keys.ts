@@ -86,11 +86,27 @@ export function regionKey(env: SigningKeyBindings, region: Region): Promise<Regi
   return key;
 }
 
-/** The key that a token names in its `kid`, among the keys of every Region. */
+/**
+ * The key that a token names in its `kid`, among the keys of every Region. A Region whose key
+ * is missing or malformed does not stop the other from verifying its own tokens: only a token
+ * whose key could not be found while some key failed to load is an error, since that token may
+ * belong to the broken Region.
+ */
 export async function keyById(
   env: SigningKeyBindings,
   kid: string,
 ): Promise<RegionKey | undefined> {
-  const keys = await Promise.all(regions.map((region) => regionKey(env, region)));
-  return keys.find((key) => key.kid === kid);
+  const loaded = await Promise.allSettled(regions.map((region) => regionKey(env, region)));
+  const failures: Array<unknown> = [];
+  for (const result of loaded) {
+    if (result.status === "rejected") {
+      failures.push(result.reason);
+    } else if (result.value.kid === kid) {
+      return result.value;
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, "A token signing key could not be loaded.");
+  }
+  return undefined;
 }

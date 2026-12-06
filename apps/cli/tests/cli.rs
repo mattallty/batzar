@@ -419,6 +419,43 @@ fn every_command_renews_an_expired_access_token_by_itself() {
 }
 
 #[test]
+fn a_refused_access_token_is_renewed_and_the_command_runs_once_more() {
+    let config = tempfile::tempdir().unwrap();
+    let refused = r#"{"code":"invalid_token","message":"The access token is not valid.","hint":"Exchange your identity assertion for a new access token."}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("revoked-token", 3600)),
+        // Valid for an hour by its expiry, yet refused: revoked, or its key rotated.
+        ("401 Unauthorized", refused.to_string()),
+        ("200 OK", token("renewed-token", 3600)),
+        ("200 OK", IDENTITY.to_string()),
+    ]);
+    batzar_with_config(config.path())
+        .args(["auth", "register", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("claimed: false\n"))
+        .stderr(predicate::str::is_empty());
+
+    let requests = api.join().unwrap();
+    assert_eq!(
+        requests[2].authorization.as_deref(),
+        Some("Bearer revoked-token")
+    );
+    assert_eq!(requests[3].line, "POST /oauth2/token HTTP/1.1");
+    assert_eq!(
+        requests[4].authorization.as_deref(),
+        Some("Bearer renewed-token")
+    );
+    assert_eq!(kept(config.path(), &url)["access_token"], "renewed-token");
+}
+
+#[test]
 fn an_identity_the_api_refuses_is_forgotten_with_a_note() {
     let config = tempfile::tempdir().unwrap();
     let (url, api) = api_serving(vec![

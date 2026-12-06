@@ -4,12 +4,22 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { createLocalJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify } from "jose";
+import {
+  SignJWT,
+  createLocalJWKSet,
+  decodeJwt,
+  decodeProtectedHeader,
+  generateKeyPair,
+  importJWK,
+  jwtVerify,
+} from "jose";
+import type { CryptoKey } from "jose";
 import type { JSONWebKeySet } from "jose";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { createApi } from "../src/app.ts";
 import worker from "../src/index.ts";
+import { rateLimitKey } from "../src/identity/rate-limit.ts";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 
@@ -41,9 +51,21 @@ interface RegistrationRequest {
   assertion?: string;
 }
 
-function register(body: RegistrationRequest = { type: "anonymous" }, address?: string) {
+let addresses = 0;
+
+/** A network address that no other registration of the tests comes from. */
+function freshAddress(): string {
+  addresses++;
+  return `10.${(addresses >> 16) & 255}.${(addresses >> 8) & 255}.${addresses & 255}`;
+}
+
+/** A registration, from a network address of its own unless one is given (null for none). */
+function register(
+  body: RegistrationRequest = { type: "anonymous" },
+  address: string | null = freshAddress(),
+) {
   const headers = new Headers({ "content-type": "application/json" });
-  if (address !== undefined) {
+  if (address !== null) {
     headers.set("cf-connecting-ip", address);
   }
   return call("/agent/identity", { method: "POST", headers, body: JSON.stringify(body) });
@@ -92,7 +114,7 @@ const TokenResponse = z.looseObject({
 });
 
 /** A registration in the EU from one network address, as the rate limiter sees it. */
-function registerFrom(address: string): Promise<Response> {
+function registerFrom(address: string | null): Promise<Response> {
   return register({ type: "anonymous", region: "eu" }, address);
 }
 
@@ -125,7 +147,7 @@ async function servers(location: Location): Promise<Array<string>> {
 async function regionRegisteredFrom(location: Location): Promise<string> {
   const response = await callFrom(location, "/agent/identity", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
     body: JSON.stringify({ type: "anonymous" }),
   });
   return Registered.parse(await response.json()).region;
@@ -150,6 +172,41 @@ function revoke(token: string): Promise<Response> {
 async function count(region: Region, sql: string, id: string): Promise<number | undefined> {
   const row = await regional(env, region).accounts.prepare(sql).bind(id).first<{ n: number }>();
   return row?.n;
+}
+
+/** The kid and private key of a Region's signing key, as the tests' bindings hold it. */
+async function signingKey(region: Region): Promise<{ kid: string; key: CryptoKey }> {
+  const secret = region === "eu" ? env.TOKEN_SIGNING_KEY_EU : env.TOKEN_SIGNING_KEY_US;
+  const jwk = z
+    .object({ kid: z.string() })
+    .loose()
+    .parse(JSON.parse(secret ?? ""));
+  const key = await importJWK({ ...jwk, alg: "ES256" }, "ES256");
+  if (ArrayBuffer.isView(key)) {
+    throw new Error("An EC key imports as a CryptoKey.");
+  }
+  return { kid: jwk.kid, key };
+}
+
+/**
+ * An identity assertion shaped as a Region issues it for a registration, but signed with `key`
+ * under `kid` and naming `iss` as its issuer.
+ */
+function assertionSignedWith(
+  key: CryptoKey,
+  kid: string,
+  iss: string,
+  registrationId: string,
+): Promise<string> {
+  return new SignJWT({})
+    .setProtectedHeader({ alg: "ES256", typ: "oauth-id-jag+jwt", kid })
+    .setIssuer(iss)
+    .setAudience(iss)
+    .setSubject(registrationId)
+    .setJti(crypto.randomUUID())
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(key);
 }
 
 describe("discovery from a 401", () => {
@@ -188,6 +245,7 @@ describe("discovery from a 401", () => {
           revocation_endpoint: `${origin}/oauth2/revoke`,
           jwks_uri: `${server}/.well-known/jwks.json`,
           grant_types_supported: [jwtBearer],
+          response_types_supported: [],
           agent_auth: {
             skill: `${origin}/auth.md`,
             identity_endpoint: `${origin}/agent/identity`,
@@ -197,6 +255,8 @@ describe("discovery from a 401", () => {
         });
       }
     }
+    // No metadata at the root: its issuer would have to be the bare origin (RFC 8414).
+    expect((await call("/.well-known/oauth-authorization-server")).status).toBe(404);
   });
 
   test("lists the Region nearest the request first", async () => {
@@ -313,7 +373,7 @@ describe("POST /agent/identity", () => {
       await oauthError(
         await call("/agent/identity", {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
           body: "{not json",
         }),
       ),
@@ -331,6 +391,42 @@ describe("POST /agent/identity", () => {
     expect(await limited.json()).toMatchObject({ error: "rate_limited" });
     // Another address is counted apart.
     expect((await registerFrom("198.51.100.4")).status).toBe(200);
+  });
+
+  test("counts an IPv6 address with the rest of its /64 network", async () => {
+    const statuses = [];
+    for (let host = 1; host <= 6; host++) {
+      statuses.push((await registerFrom(`2001:db8:7:1::${host}`)).status);
+    }
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+    expect((await registerFrom("2001:0db8:0007:0001:ffff::9")).status).toBe(429);
+    // The next /64 is counted apart.
+    expect((await registerFrom("2001:db8:7:2::1")).status).toBe(200);
+  });
+
+  test("counts every request without a network address together, rather than not at all", async () => {
+    const statuses = [];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      statuses.push((await registerFrom(null)).status);
+    }
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+});
+
+describe("the rate limiter's key", () => {
+  test("is the address for IPv4, the /64 network for IPv6, and one shared key without an address", () => {
+    expect(rateLimitKey("203.0.113.7")).toBe("v4:203.0.113.7");
+    expect(rateLimitKey("2001:db8:7:1::1")).toBe(
+      rateLimitKey("2001:0db8:0007:0001:abcd:ef01:2345:6789"),
+    );
+    expect(rateLimitKey("2001:db8:7:1::1")).toBe("v6:2001:db8:7:1::/64");
+    expect(rateLimitKey("2001:db8:7:2::1")).not.toBe(rateLimitKey("2001:db8:7:1::1"));
+    expect(rateLimitKey("::1")).toBe("v6:0:0:0:0::/64");
+    expect(rateLimitKey("::ffff:192.0.2.1")).toBe("v6:0:0:0:0::/64");
+    expect(rateLimitKey("fe80::1%eth0")).toBe("v6:fe80:0:0:0::/64");
+    expect(rateLimitKey(undefined)).toBe("unknown");
+    expect(rateLimitKey("")).toBe("unknown");
+    expect(rateLimitKey("1:2:3")).toBe("other:1:2:3");
   });
 });
 
@@ -394,6 +490,59 @@ describe("POST /oauth2/token", () => {
 
     await expireRegistration("us", body.registration_id);
     expect(await grantError(body.identity_assertion)).toBe("invalid_grant");
+  });
+
+  test("refuses an assertion signed with a key that is not a Region's, under a Region's kid", async () => {
+    const body = await registered("eu");
+    const { kid } = await signingKey("eu");
+    const { privateKey } = await generateKeyPair("ES256");
+    const foreign = await assertionSignedWith(
+      privateKey,
+      kid,
+      `${origin}/eu`,
+      body.registration_id,
+    );
+    expect(await grantError(foreign)).toBe("invalid_grant");
+  });
+
+  test("refuses an assertion that one Region signed and the other names as issuer", async () => {
+    const body = await registered("us");
+    const eu = await signingKey("eu");
+    const us = await signingKey("us");
+    // Signed by the EU, issued in the name of the US.
+    expect(
+      await grantError(
+        await assertionSignedWith(eu.key, eu.kid, `${origin}/us`, body.registration_id),
+      ),
+    ).toBe("invalid_grant");
+    // Signed by the EU under the kid of the US.
+    expect(
+      await grantError(
+        await assertionSignedWith(eu.key, us.kid, `${origin}/us`, body.registration_id),
+      ),
+    ).toBe("invalid_grant");
+    // The same assertion, signed by the US as it should be, is accepted.
+    expect(
+      (
+        await exchange(
+          await assertionSignedWith(us.key, us.kid, `${origin}/us`, body.registration_id),
+        )
+      ).status,
+    ).toBe(200);
+  });
+
+  test("keeps one Region working when the key of the other is missing or malformed", async () => {
+    const body = await registered("eu");
+    const token = await accessToken(body.identity_assertion);
+    for (const broken of ["", "{not json"]) {
+      const partial = { ...env, TOKEN_SIGNING_KEY_US: broken };
+      const fetchWith = (path: string, init?: RequestInit) =>
+        createApi().fetch(new Request(`${origin}${path}`, init), partial);
+      const who = await fetchWith("/v1/whoami", { headers: { authorization: `Bearer ${token}` } });
+      expect(who.status).toBe(200);
+      expect((await fetchWith("/eu/.well-known/jwks.json")).status).toBe(200);
+      expect((await fetchWith("/us/.well-known/jwks.json")).status).toBe(500);
+    }
   });
 
   test("refuses other grants, another resource and non-form bodies", async () => {

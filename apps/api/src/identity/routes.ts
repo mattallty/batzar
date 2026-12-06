@@ -16,6 +16,7 @@ import {
   preClaimScopes,
   unclaimedLifetimeMs,
 } from "./policy.ts";
+import { rateLimitKey } from "./rate-limit.ts";
 import { createRegistration, liveRegistration, revokeAccessToken } from "./registrations.ts";
 import { newClaimToken, sha256Hex } from "./secrets.ts";
 import { authSkill } from "./skill.ts";
@@ -63,6 +64,9 @@ function authorizationServerMetadata(origin: string, region: Region) {
     revocation_endpoint_auth_methods_supported: ["none"],
     jwks_uri: jwksUri(origin, region),
     grant_types_supported: [jwtBearerGrant],
+    // Required by RFC 8414; empty, since there is no authorization endpoint: tokens come from
+    // the jwt-bearer grant only.
+    response_types_supported: [],
     agent_auth: {
       skill: at.skill,
       identity_endpoint: at.identityEndpoint,
@@ -120,16 +124,14 @@ export function registerIdentity(api: Api): void {
     });
   });
 
-  // Each Region's metadata, where RFC 8414 puts it and where auth.md's agents look for it;
-  // the root document, for clients that skip the protected resource metadata, is the nearest Region's.
+  // Each Region's metadata, where RFC 8414 puts it and where auth.md's agents look for it.
+  // There is no document at the root: its issuer would have to be the bare origin (RFC 8414
+  // section 3.3), which issues no token; clients start from the protected resource metadata.
   api.get("/.well-known/oauth-authorization-server/:region{eu|us}", (c) =>
     c.json(authorizationServerMetadata(originOf(c.req.url), regionParam(c))),
   );
   api.get("/:region{eu|us}/.well-known/oauth-authorization-server", (c) =>
     c.json(authorizationServerMetadata(originOf(c.req.url), regionParam(c))),
-  );
-  api.get("/.well-known/oauth-authorization-server", (c) =>
-    c.json(authorizationServerMetadata(originOf(c.req.url), nearestRegion(locationOf(c.req.raw)))),
   );
 
   api.get("/:region{eu|us}/.well-known/jwks.json", async (c) => {
@@ -145,18 +147,16 @@ export function registerIdentity(api: Api): void {
   // Registration (auth.md "type: anonymous"). Rate-limited per network address first; the
   // address goes to Cloudflare's rate limiter and is stored nowhere.
   api.post("/agent/identity", async (c) => {
-    const address = c.req.header("cf-connecting-ip");
-    if (address !== undefined) {
-      const { success } = await c.env.REGISTRATION_RATE_LIMIT.limit({ key: address });
-      if (!success) {
-        c.header("Retry-After", "60");
-        return oauthError(
-          c,
-          429,
-          "rate_limited",
-          "Too many registrations from this network address. Wait a minute, then retry.",
-        );
-      }
+    const key = rateLimitKey(c.req.header("cf-connecting-ip"));
+    const { success } = await c.env.REGISTRATION_RATE_LIMIT.limit({ key });
+    if (!success) {
+      c.header("Retry-After", "60");
+      return oauthError(
+        c,
+        429,
+        "rate_limited",
+        "Too many registrations from this network address. Wait a minute, then retry.",
+      );
     }
 
     const body = await readRegistration(c);

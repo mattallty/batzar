@@ -13,6 +13,8 @@ mod output;
 mod raw_body;
 
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -141,6 +143,7 @@ fn main() -> ExitCode {
     let matches = command().get_matches();
     let output = Output {
         json: matches.get_flag("json"),
+        token_refused: None,
     };
     let api_url = matches
         .get_one::<String>("api-url")
@@ -226,14 +229,51 @@ async fn run(
     }
 
     // Every command carries the access token of this API's identity, renewed when it expired.
-    let token = auth::access_token(&store, &http_client(None)?, api_url).await?;
-    let client = Client::new_with_client(api_url, http_client(token.as_deref())?);
+    let http = http_client(None)?;
+    let token = auth::access_token(&store, &http, api_url).await?;
+    let Some(token) = token else {
+        return execute(matches, api_url, None, output.json, None).await;
+    };
+    let refused = Arc::new(AtomicBool::new(false));
+    let first = execute(
+        matches,
+        api_url,
+        Some(&token),
+        output.json,
+        Some(refused.clone()),
+    )
+    .await;
+    if !refused.load(Ordering::SeqCst) {
+        return first;
+    }
+    // The API refused a token that had not expired: it was revoked, or its key rotated. A 401
+    // means the call did nothing, so it runs once more with a token fresh from the assertion.
+    let token = auth::renew_access_token(&store, &http, api_url).await?;
+    execute(matches, api_url, token.as_deref(), output.json, None).await
+}
+
+/// Runs the generated command, with `token` if any. A refused token is not printed but noted
+/// in `token_refused`, when given.
+async fn execute(
+    matches: &ArgMatches,
+    api_url: &str,
+    token: Option<&str>,
+    json: bool,
+    token_refused: Option<Arc<AtomicBool>>,
+) -> Result<(), Option<serde_json::Value>> {
+    let client = Client::new_with_client(api_url, http_client(token)?);
     let (operation, operation_matches) =
         find_operation(matches).expect("clap only accepts the commands built from the operations");
-    Cli::new(client, Output { json: output.json })
-        .execute(operation, operation_matches)
-        .await
-        .map_err(|_| None)
+    Cli::new(
+        client,
+        Output {
+            json,
+            token_refused,
+        },
+    )
+    .execute(operation, operation_matches)
+    .await
+    .map_err(|_| None)
 }
 
 #[cfg(test)]

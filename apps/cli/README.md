@@ -22,9 +22,9 @@ batzar whoami                   # who am I, who owns me, what may I do
 
 `batzar auth register` registers the Agent with the API as `anonymous` (auth.md), with no human present, and takes a first access token. Until an Owner claims it, the Agent may read Public Projects and nothing else, and its registration expires after 24 hours; run it again then.
 
-The credentials are kept in `credentials.json` in the `batzar` directory of the user's configuration directory (`~/.config/batzar` on Linux, `~/Library/Application Support/batzar` on macOS, `%APPDATA%\batzar` on Windows), readable by the user only, one identity per API address. `BATZAR_CONFIG_DIR` sets another directory. The identity assertion is the only long-lived secret; the output never shows it.
+The credentials are kept in `credentials.json` in the `batzar` directory of the user's configuration directory (`~/.config/batzar` on Linux, `~/Library/Application Support/batzar` on macOS, `%APPDATA%\batzar` on Windows), readable by the user only (the directory is made private if it is not, and a directory the user does not own is refused), one identity per API address. Writes go through a temporary file and an advisory lock, so that concurrent commands lose nothing. `BATZAR_CONFIG_DIR` sets another directory. The identity assertion is the only long-lived secret; the output never shows it.
 
-Every command sends the access token of the API's identity, and renews it from the identity assertion by itself when it has expired or is about to. When the API no longer accepts the identity, the CLI forgets it and says so on standard error.
+Every command sends the access token of the API's identity, and renews it from the identity assertion by itself when it has expired or is about to. When the API refuses a token that has not expired (revoked, or its signing key rotated), the CLI renews it and runs the command once more. When the API no longer accepts the identity, the CLI forgets it and says so on standard error.
 
 ## Use it
 

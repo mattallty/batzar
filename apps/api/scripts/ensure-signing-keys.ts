@@ -10,22 +10,8 @@ import { execFileSync } from "node:child_process";
 import { newSigningKey, secretName } from "./signing-key.ts";
 import type { KeyRegion } from "./signing-key.ts";
 
-const environment = process.env.CLOUDFLARE_ENV ?? "";
-if (environment !== "staging" && environment !== "production") {
-  throw new Error("Set CLOUDFLARE_ENV to staging or production.");
-}
-
-function wrangler(args: Array<string>, input?: string): string {
-  return execFileSync("pnpm", ["exec", "wrangler", ...args], {
-    encoding: "utf8",
-    input,
-    stdio: ["pipe", "pipe", "inherit"],
-  });
-}
-
-/** The names of the Worker's secrets. Fails rather than guess, so that a key is never replaced by mistake. */
-function secretNames(): Set<string> {
-  const output = wrangler(["secret", "list", "--format", "json"]);
+/** The names in the output of `wrangler secret list --format json`. Fails rather than guess. */
+export function secretNamesIn(output: string): Set<string> {
   const listed: unknown = JSON.parse(output.slice(output.indexOf("[")));
   if (!Array.isArray(listed)) {
     throw new Error("wrangler secret list did not answer a list.");
@@ -40,18 +26,41 @@ function secretNames(): Set<string> {
   );
 }
 
-const existing = secretNames();
-const missing = (["eu", "us"] as const satisfies ReadonlyArray<KeyRegion>).filter(
-  (region) => !existing.has(secretName(region)),
-);
+/** The Regions whose key the Worker lacks: only those get a new key, so none is ever replaced. */
+export function regionsWithoutKey(existing: ReadonlySet<string>): Array<KeyRegion> {
+  return (["eu", "us"] as const satisfies ReadonlyArray<KeyRegion>).filter(
+    (region) => !existing.has(secretName(region)),
+  );
+}
 
-if (missing.length === 0) {
-  console.log(`The ${environment} Worker has its signing keys.`);
-} else {
+function wrangler(args: Array<string>, input?: string): string {
+  return execFileSync("pnpm", ["exec", "wrangler", ...args], {
+    encoding: "utf8",
+    input,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+}
+
+function main(): void {
+  const environment = process.env.CLOUDFLARE_ENV ?? "";
+  if (environment !== "staging" && environment !== "production") {
+    throw new Error("Set CLOUDFLARE_ENV to staging or production.");
+  }
+  const missing = regionsWithoutKey(
+    secretNamesIn(wrangler(["secret", "list", "--format", "json"])),
+  );
+  if (missing.length === 0) {
+    console.log(`The ${environment} Worker has its signing keys.`);
+    return;
+  }
   const secrets: Record<string, string> = {};
   for (const region of missing) {
     secrets[secretName(region)] = newSigningKey(region);
   }
   wrangler(["secret", "bulk"], JSON.stringify(secrets));
   console.log(`Created ${missing.map(secretName).join(" and ")} on the ${environment} Worker.`);
+}
+
+if (process.argv[1] === import.meta.filename) {
+  main();
 }
