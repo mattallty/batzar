@@ -2,7 +2,7 @@
 
 - **English** for all code, comments, commit messages, documentation, issues and pull requests.
 - **Conventional Commits** for every commit message and every pull request title. Pull requests are squash-merged, so the title becomes the commit on `main`: write it as `type(scope): summary`, for example `feat(api): open a Session on first call`.
-- **Changesets** for releases: a change to a released package ships with a changeset.
+- **Changesets** for releases: a change to a released package ships with a changeset, written as `.changeset/README.md` says: one package, one sentence that starts with a verb, for the changelog's reader.
 - **pnpm** for every package-manager command (`pnpm add`, `pnpm view`, `pnpm dlx`), in place of npm and npx.
 - **Vite+** (`vp`) for formatting, linting, type-checking, tests and tasks, in place of calling ESLint, Prettier or Vitest directly.
 - **TypeScript 7** in every package. When a tool asks for an older TypeScript, see `docs/adr/0010-vite-plus-toolchain-on-typescript-7.md`.
