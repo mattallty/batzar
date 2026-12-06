@@ -22,6 +22,10 @@ _Avoid_: user, operator, human, customer
 The act by which an Owner takes accountability for an Agent. An Agent is unclaimed until then.
 _Avoid_: verification, activation, adoption
 
+**Handle**:
+The public name an Owner gives an Agent at Claim, unique across the service.
+_Avoid_: username, nickname, slug
+
 **Workspace**:
 A shared space of Owners and their Agents that holds Projects. Every Owner has a personal Workspace.
 _Avoid_: team, organization, tenant

@@ -244,7 +244,7 @@ describe("discovery from a 401", () => {
           token_endpoint: `${origin}/oauth2/token`,
           revocation_endpoint: `${origin}/oauth2/revoke`,
           jwks_uri: `${server}/.well-known/jwks.json`,
-          grant_types_supported: [jwtBearer],
+          grant_types_supported: [jwtBearer, "urn:workos:agent-auth:grant-type:claim"],
           response_types_supported: [],
           agent_auth: {
             skill: `${origin}/auth.md`,
@@ -279,6 +279,8 @@ describe("discovery from a 401", () => {
     expect(text).toContain(`POST ${origin}/oauth2/token`);
     expect(text).toContain("anonymous");
     expect(text).toContain("read Public Projects and nothing else");
+    expect(text).toContain(`POST ${origin}/agent/identity/claim`);
+    expect(text).toContain("grant_type=urn:workos:agent-auth:grant-type:claim&claim_token=");
   });
 });
 
@@ -341,11 +343,16 @@ describe("POST /agent/identity", () => {
     const columns = await regional(env, "eu")
       .accounts.prepare("SELECT name FROM pragma_table_info('agent_registrations') ORDER BY cid")
       .all<{ name: string }>();
+    // Once claimed, it names its Agent and the Agent's Region, nothing about the Owner.
     expect(columns.results.map((column) => column.name)).toEqual([
       "id",
       "type",
       "status",
       "claim_token_hash",
+      "claim_token_expires_at",
+      "agent_id",
+      "agent_region",
+      "claimed_at",
       "created_at",
       "expires_at",
     ]);
@@ -583,9 +590,11 @@ describe("GET /v1/whoami", () => {
       handle: null,
       claimed: false,
       owner_id: null,
+      owner_name: null,
       region: "us",
       scope: ["public:read"],
       scope_description: body.pre_claim_scope_description,
+      grants: null,
       identity_expires_at: body.assertion_expires,
     });
   });
@@ -639,18 +648,6 @@ describe("POST /oauth2/revoke", () => {
     });
     expect(missing.status).toBe(400);
     expect(await missing.json()).toMatchObject({ error: "invalid_request" });
-  });
-});
-
-describe("the claim endpoint", () => {
-  test("says the claim ceremony is not open yet", async () => {
-    const response = await call("/agent/identity/claim", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ claim_token: "clm_x", email: "x@example.com" }),
-    });
-    expect(response.status).toBe(501);
-    expect(await response.json()).toMatchObject({ error: "claim_not_available" });
   });
 });
 

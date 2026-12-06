@@ -3,21 +3,34 @@ import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
 import { newId } from "../ids.ts";
-import { isRegion, regional } from "../regions.ts";
+import { siteOrigin } from "../owners/auth.ts";
+import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
+import { findAgent } from "./agents.ts";
+import { latestAttempt, recordPoll, startClaim } from "./claims.ts";
 import { addresses, issuer, jwksUri, originOf, regionsFrom } from "./issuers.ts";
 import { regionKey } from "./keys.ts";
 import { locationOf, nearestRegion } from "./nearest.ts";
 import {
   accessTokenLifetimeMs,
+  claimGrant,
+  claimPollIntervalSeconds,
   identityTypesSupported,
   postClaimScopes,
   preClaimScopeDescription,
   preClaimScopes,
   unclaimedLifetimeMs,
+  wrongCodesPerClaim,
 } from "./policy.ts";
 import { rateLimitKey } from "./rate-limit.ts";
-import { createRegistration, liveRegistration, revokeAccessToken } from "./registrations.ts";
+import {
+  createRegistration,
+  liveRegistration,
+  registrationForClaimToken,
+  revokeAccessToken,
+} from "./registrations.ts";
+import type { Registration } from "./registrations.ts";
+import { tokenScope } from "./scope.ts";
 import { newClaimToken, sha256Hex } from "./secrets.ts";
 import { authSkill } from "./skill.ts";
 import {
@@ -63,7 +76,7 @@ function authorizationServerMetadata(origin: string, region: Region) {
     revocation_endpoint: at.revocationEndpoint,
     revocation_endpoint_auth_methods_supported: ["none"],
     jwks_uri: jwksUri(origin, region),
-    grant_types_supported: [jwtBearerGrant],
+    grant_types_supported: [jwtBearerGrant, claimGrant],
     // Required by RFC 8414; empty, since there is no authorization endpoint: tokens come from
     // the jwt-bearer grant only.
     response_types_supported: [],
@@ -79,18 +92,157 @@ function authorizationServerMetadata(origin: string, region: Region) {
 /** The body of a registration, before its values are checked one by one. */
 const RegistrationBody = z.object({ type: z.string(), region: z.string().optional() });
 
-async function readRegistration(
-  c: IdentityContext,
-): Promise<z.infer<typeof RegistrationBody> | undefined> {
+/**
+ * The body of a claim ceremony's start. auth.md lets the Agent name its human's email address,
+ * to bind the Claim to them; this service stores no personal data with a registration
+ * (ADR-0001), so the address is not read: the code the human types is what binds the Claim.
+ */
+const ClaimStartBody = z.object({ claim_token: z.string().min(1).max(128) });
+
+async function readJson<T>(c: IdentityContext, schema: z.ZodType<T>): Promise<T | undefined> {
   if (!/^application\/json\b/i.test(c.req.header("content-type") ?? "")) {
     return undefined;
   }
   try {
-    const parsed = RegistrationBody.safeParse(await c.req.json());
+    const parsed = schema.safeParse(await c.req.json());
     return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The scope of the access tokens a registration gets: the pre-claim scope while unclaimed, else
+ * the one its Owner set. `undefined` when its Agent is gone or revoked.
+ */
+async function scopeOf(
+  env: Cloudflare.Env,
+  registration: Registration,
+): Promise<Array<string> | undefined> {
+  if (registration.agent === undefined) {
+    return [...preClaimScopes];
+  }
+  const agent = await findAgent(regional(env, registration.agent), registration.agent.id);
+  return agent === undefined || agent.revokedAt !== undefined ? undefined : tokenScope(agent.scope);
+}
+
+/** An access token for a registration, and the fields of the token response that describe it. */
+async function accessTokenFor(
+  c: IdentityContext,
+  registration: Registration,
+  region: Region,
+  scope: Array<string>,
+  now: number,
+) {
+  const expiresAt = Math.min(now + accessTokenLifetimeMs, registration.expiresAt);
+  const { token } = await mintAccessToken(c.env, originOf(c.req.url), {
+    region,
+    registrationId: registration.id,
+    agentId: registration.agent?.id,
+    scope,
+    issuedAt: now,
+    expiresAt,
+  });
+  return {
+    access_token: token,
+    token_type: "Bearer",
+    expires_in: Math.floor((expiresAt - now) / 1000),
+    scope: scope.join(" "),
+  };
+}
+
+/**
+ * The claim grant of auth.md: the Agent polls with its claim token until its Owner has completed
+ * the ceremony, refused it, or let it expire. On completion it receives its new identity
+ * assertion, valid one year, and an access token with the scope its Owner set. It may poll
+ * again until the claim token expires, should an answer be lost.
+ */
+async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
+  const claimToken = form.get("claim_token");
+  if (claimToken === null || claimToken === "") {
+    return oauthError(c, 400, "invalid_request", "The parameter claim_token is missing.");
+  }
+  const now = Date.now();
+  const found = await registrationForClaimToken(
+    regions.map((region) => regional(c.env, region)),
+    await sha256Hex(claimToken),
+    now,
+  );
+  if (found === undefined) {
+    return oauthError(
+      c,
+      400,
+      "expired_token",
+      "The claim token is unknown or has expired. Register again at the identity endpoint.",
+    );
+  }
+  const { storage, registration } = found;
+  if (registration.status === "claimed") {
+    const scope = await scopeOf(c.env, registration);
+    if (scope === undefined) {
+      return oauthError(
+        c,
+        400,
+        "invalid_grant",
+        "The Agent this registration was claimed for has been revoked. Register again.",
+      );
+    }
+    const identityAssertion = await mintIdentityAssertion(c.env, originOf(c.req.url), {
+      region: storage.region,
+      registrationId: registration.id,
+      agentId: registration.agent?.id,
+      issuedAt: now,
+      expiresAt: registration.expiresAt,
+    });
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      ...(await accessTokenFor(c, registration, storage.region, scope, now)),
+      identity_assertion: identityAssertion,
+      assertion_expires: iso(registration.expiresAt),
+    });
+  }
+  const attempt = await latestAttempt(storage, registration.id);
+  if (attempt === undefined) {
+    return oauthError(
+      c,
+      400,
+      "invalid_grant",
+      "No claim ceremony is in progress for this claim token. Start one at the claim endpoint.",
+    );
+  }
+  if (attempt.status === "refused") {
+    return oauthError(c, 400, "access_denied", "The Owner refused to claim this Agent.");
+  }
+  if (attempt.status === "initiated" && attempt.wrongCodes >= wrongCodesPerClaim) {
+    return oauthError(
+      c,
+      400,
+      "expired_token",
+      "Too many wrong codes were typed for this claim ceremony, which no longer accepts any. Start a new ceremony at the claim endpoint.",
+    );
+  }
+  if (attempt.status === "initiated" && attempt.expiresAt <= now) {
+    return oauthError(
+      c,
+      400,
+      "expired_token",
+      "The claim ceremony's code expired before an Owner used it. Start a new ceremony at the claim endpoint.",
+    );
+  }
+  if (!(await recordPoll(storage, attempt.id, now))) {
+    return oauthError(
+      c,
+      400,
+      "slow_down",
+      `Poll at most every ${claimPollIntervalSeconds} seconds. Add 5 seconds to the interval.`,
+    );
+  }
+  return oauthError(
+    c,
+    400,
+    "authorization_pending",
+    "The Owner has not completed the claim ceremony yet.",
+  );
 }
 
 /** The Region named in the path, which the route pattern limits to `eu` or `us`. */
@@ -159,7 +311,7 @@ export function registerIdentity(api: Api): void {
       );
     }
 
-    const body = await readRegistration(c);
+    const body = await readJson(c, RegistrationBody);
     if (body === undefined) {
       return oauthError(
         c,
@@ -217,7 +369,6 @@ export function registerIdentity(api: Api): void {
     await createRegistration(regional(c.env, region), {
       id,
       type: "anonymous",
-      status: "unclaimed",
       claimTokenHash: await sha256Hex(claimToken),
       createdAt: now,
       expiresAt,
@@ -242,15 +393,69 @@ export function registerIdentity(api: Api): void {
     );
   });
 
-  // The claim ceremony arrives with the Claim slice; until then the endpoint says so.
-  api.post("/agent/identity/claim", (c) =>
-    oauthError(
-      c,
-      501,
-      "claim_not_available",
-      "The claim ceremony is not open yet on this service. Keep working with the pre-claim scope.",
-    ),
-  );
+  // The start of a claim ceremony: a code and a link for the Agent's human, who claims it on the
+  // website. The Agent then polls the claim grant at the token endpoint.
+  api.post("/agent/identity/claim", async (c) => {
+    const key = `claim:${rateLimitKey(c.req.header("cf-connecting-ip"))}`;
+    const { success } = await c.env.REGISTRATION_RATE_LIMIT.limit({ key });
+    if (!success) {
+      c.header("Retry-After", "60");
+      return oauthError(
+        c,
+        429,
+        "rate_limited",
+        "Too many claim ceremonies were started from this network address. Wait a minute, then retry.",
+      );
+    }
+    const body = await readJson(c, ClaimStartBody);
+    if (body === undefined) {
+      return oauthError(
+        c,
+        400,
+        "invalid_request",
+        'Send a JSON object with the field claim_token and the header content-type: application/json, such as {"claim_token":"clm_…"}.',
+      );
+    }
+    const now = Date.now();
+    const found = await registrationForClaimToken(
+      regions.map((region) => regional(c.env, region)),
+      await sha256Hex(body.claim_token),
+      now,
+    );
+    if (found === undefined) {
+      return oauthError(
+        c,
+        410,
+        "claim_expired",
+        "The claim token is unknown or has expired, with its registration. Register again at the identity endpoint.",
+      );
+    }
+    const { storage, registration } = found;
+    if (registration.status === "claimed") {
+      return oauthError(
+        c,
+        400,
+        "already_claimed",
+        "An Owner has claimed this Agent already. Poll the claim grant at the token endpoint to receive its identity.",
+      );
+    }
+    const attempt = await startClaim(c.env, storage, registration, now);
+    const link = new URL("/claim", siteOrigin(c.env));
+    link.searchParams.set("attempt", attempt.linkToken);
+    c.header("Cache-Control", "no-store");
+    return c.json({
+      registration_id: registration.id,
+      claim_attempt_id: attempt.id,
+      status: "initiated",
+      expires_at: iso(attempt.expiresAt),
+      claim_attempt: {
+        user_code: attempt.userCode,
+        verification_uri: link.toString(),
+        expires_in: Math.floor((attempt.expiresAt - now) / 1000),
+        interval: claimPollIntervalSeconds,
+      },
+    });
+  });
 
   // The RFC 7523 exchange of an identity assertion for an access token. No refresh token.
   api.post("/oauth2/token", async (c) => {
@@ -267,12 +472,15 @@ export function registerIdentity(api: Api): void {
     if (grantType === null) {
       return oauthError(c, 400, "invalid_request", "The parameter grant_type is missing.");
     }
+    if (grantType === claimGrant) {
+      return claimGrantAnswer(c, form);
+    }
     if (grantType !== jwtBearerGrant) {
       return oauthError(
         c,
         400,
         "unsupported_grant_type",
-        `The grant type must be ${jwtBearerGrant}.`,
+        `The grant type must be ${jwtBearerGrant}, or ${claimGrant} to poll a claim ceremony.`,
       );
     }
     const assertion = form.get("assertion");
@@ -295,8 +503,9 @@ export function registerIdentity(api: Api): void {
     const registration =
       verified === undefined
         ? undefined
-        : await liveRegistration(regional(c.env, verified.region), verified.registrationId, now);
-    if (verified === undefined || registration === undefined) {
+        : await liveRegistration(regional(c.env, verified.region), verified, now);
+    const scope = registration === undefined ? undefined : await scopeOf(c.env, registration);
+    if (verified === undefined || registration === undefined || scope === undefined) {
       return oauthError(
         c,
         400,
@@ -305,22 +514,8 @@ export function registerIdentity(api: Api): void {
       );
     }
 
-    const expiresAt = Math.min(now + accessTokenLifetimeMs, registration.expiresAt);
-    const scope = [...preClaimScopes];
-    const { token } = await mintAccessToken(c.env, origin, {
-      region: verified.region,
-      registrationId: registration.id,
-      scope,
-      issuedAt: now,
-      expiresAt,
-    });
     c.header("Cache-Control", "no-store");
-    return c.json({
-      access_token: token,
-      token_type: "Bearer",
-      expires_in: Math.floor((expiresAt - now) / 1000),
-      scope: scope.join(" "),
-    });
+    return c.json(await accessTokenFor(c, registration, verified.region, scope, now));
   });
 
   // RFC 7009: answers 200 whatever the token, so that nothing can be learnt from it.

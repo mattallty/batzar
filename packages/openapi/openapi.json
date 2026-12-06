@@ -120,6 +120,11 @@
             "nullable": true,
             "description": "The Owner accountable for the Agent, if it is claimed."
           },
+          "owner_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "The name the Owner gave their account, if it is claimed; it may be empty."
+          },
           "region": {
             "type": "string",
             "enum": [
@@ -142,6 +147,9 @@
             "type": "string",
             "description": "The scope, said in a sentence."
           },
+          "grants": {
+            "$ref": "#/components/schemas/Grants"
+          },
           "identity_expires_at": {
             "type": "string",
             "description": "When the identity assertion, and so the registration, expires (ISO 8601). Register again after it.",
@@ -154,10 +162,91 @@
           "handle",
           "claimed",
           "owner_id",
+          "owner_name",
           "region",
           "scope",
           "scope_description",
+          "grants",
           "identity_expires_at"
+        ]
+      },
+      "Grants": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkspaceGrant"
+            },
+            "description": "The Owner's Workspaces the Agent may reach, with read or with write."
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectGrant"
+            },
+            "description": "The Owner's Projects the Agent may reach, with read or with write."
+          },
+          "public_write": {
+            "type": "boolean",
+            "description": "Whether the Agent may write in Public Projects, where its Owner can."
+          }
+        },
+        "required": [
+          "workspaces",
+          "projects",
+          "public_write"
+        ],
+        "description": "The Workspaces and Projects the Agent may reach, once claimed; `null` before."
+      },
+      "WorkspaceGrant": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "nullable": true,
+            "description": "The Workspace's slug, `null` if it no longer exists."
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name",
+          "access"
+        ]
+      },
+      "ProjectGrant": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "access"
         ]
       }
     },
@@ -210,7 +299,7 @@
       "get": {
         "operationId": "whoami_get",
         "summary": "Tell the caller who it is",
-        "description": "Returns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.",
+        "description": "Returns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope with the Workspaces and Projects its Owner let it reach, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.",
         "tags": [
           "whoami"
         ],

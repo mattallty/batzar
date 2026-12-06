@@ -18,8 +18,20 @@ function siteKeyOf(body: unknown): string | undefined {
     : undefined;
 }
 
-/** Where a signed-in Owner lands. */
-const signedInPage = "/account";
+/**
+ * Where a signed-in Owner lands: the page of this site that sent them to sign in, such as the
+ * claim page, named by `next`; otherwise their account.
+ */
+function signedInPage(): string {
+  const next = new URLSearchParams(window.location.search).get("next");
+  if (next !== null && URL.canParse(next, window.location.origin)) {
+    const target = new URL(next, window.location.origin);
+    if (target.origin === window.location.origin) {
+      return `${target.pathname}${target.search}`;
+    }
+  }
+  return "/account";
+}
 
 /**
  * Sign-in and sign-up: a passkey when the device has one, otherwise a code sent by email. A new
@@ -128,7 +140,7 @@ export function SignIn() {
       if (!verified.ok) {
         return verified.message;
       }
-      window.location.assign(signedInPage);
+      window.location.assign(signedInPage());
       return undefined;
     });
   }
@@ -155,7 +167,7 @@ export function SignIn() {
       if (!verified.ok) {
         return verified.message;
       }
-      window.location.assign(signedInPage);
+      window.location.assign(signedInPage());
       return undefined;
     });
   }

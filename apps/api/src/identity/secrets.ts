@@ -14,9 +14,17 @@ function randomBase62(length: number): string {
   return out;
 }
 
-/** A claim token: `clm_` and 32 base 62 characters, about 190 bits. Its plaintext is returned once. */
+/**
+ * A bearer secret: a prefix, `_` and 32 base 62 characters, about 190 bits. Its plaintext is
+ * returned once, and its SHA-256 stored in its place.
+ */
+export function newSecret(prefix: "clm" | "clk"): string {
+  return `${prefix}_${randomBase62(32)}`;
+}
+
+/** A claim token: `clm_` and 32 base 62 characters. */
 export function newClaimToken(): string {
-  return `clm_${randomBase62(32)}`;
+  return newSecret("clm");
 }
 
 /** The SHA-256 of a bearer secret, in hexadecimal: what is stored in its place. */

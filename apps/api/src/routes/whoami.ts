@@ -1,9 +1,41 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
 import { errorResponses } from "../errors.ts";
+import { findAgent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { preClaimScopeDescription } from "../identity/policy.ts";
-import { regions } from "../regions.ts";
+import { Access, describeScope } from "../identity/scope.ts";
+import { regional, regions } from "../regions.ts";
+
+const WorkspaceGrant = z
+  .object({
+    id: z.string(),
+    slug: z.string().nullable().openapi({
+      description: "The Workspace's slug, `null` if it no longer exists.",
+    }),
+    name: z.string().nullable(),
+    access: Access,
+  })
+  .openapi("WorkspaceGrant");
+
+const ProjectGrant = z.object({ id: z.string(), access: Access }).openapi("ProjectGrant");
+
+const Grants = z
+  .object({
+    workspaces: z.array(WorkspaceGrant).openapi({
+      description: "The Owner's Workspaces the Agent may reach, with read or with write.",
+    }),
+    projects: z.array(ProjectGrant).openapi({
+      description: "The Owner's Projects the Agent may reach, with read or with write.",
+    }),
+    public_write: z.boolean().openapi({
+      description: "Whether the Agent may write in Public Projects, where its Owner can.",
+    }),
+  })
+  .openapi("Grants", {
+    description:
+      "What the Owner let the Agent reach at Claim (ADR-0008). Its access is the Owner's, narrowed by this.",
+  });
 
 const Identity = z
   .object({
@@ -23,6 +55,9 @@ const Identity = z
       .string()
       .nullable()
       .openapi({ description: "The Owner accountable for the Agent, if it is claimed." }),
+    owner_name: z.string().nullable().openapi({
+      description: "The name the Owner gave their account, if it is claimed; it may be empty.",
+    }),
     region: z.enum(regions).openapi({
       description: "The Region that stores the registration and signed its tokens.",
     }),
@@ -31,6 +66,9 @@ const Identity = z
       example: ["public:read"],
     }),
     scope_description: z.string().openapi({ description: "The scope, said in a sentence." }),
+    grants: Grants.nullable().openapi({
+      description: "The Workspaces and Projects the Agent may reach, once claimed; `null` before.",
+    }),
     identity_expires_at: z.string().openapi({
       description:
         "When the identity assertion, and so the registration, expires (ISO 8601). Register again after it.",
@@ -45,7 +83,7 @@ export const whoamiGet = createRoute({
   operationId: "whoami_get",
   summary: "Tell the caller who it is",
   description:
-    "Returns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.",
+    "Returns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope with the Workspaces and Projects its Owner let it reach, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.",
   tags: ["whoami"],
   security: [{ bearer: [] }],
   middleware: [authenticate] as const,
@@ -59,19 +97,67 @@ export const whoamiGet = createRoute({
 });
 
 export function registerWhoami(api: Api): void {
-  api.openapi(whoamiGet, (c) => {
+  api.openapi(whoamiGet, async (c) => {
     const { region, registration, scope } = c.get("caller");
+    const identity = {
+      registration_id: registration.id,
+      region,
+      scope: [...scope],
+      identity_expires_at: new Date(registration.expiresAt).toISOString(),
+    };
+    const agent =
+      registration.agent === undefined
+        ? undefined
+        : await findAgent(regional(c.env, registration.agent), registration.agent.id);
+    if (registration.agent === undefined || agent === undefined) {
+      return c.json(
+        {
+          ...identity,
+          agent_id: null,
+          handle: null,
+          claimed: false,
+          owner_id: null,
+          owner_name: null,
+          scope_description: preClaimScopeDescription,
+          grants: null,
+        },
+        200,
+      );
+    }
+    // The Agent, its Owner and its Workspaces are all in the Owner's Home Region.
+    const home = regional(c.env, registration.agent).accounts;
+    const owner = await home
+      .prepare("SELECT name FROM owners WHERE id = ?1")
+      .bind(agent.ownerId)
+      .first<{ name: string }>();
+    const workspaces = await Promise.all(
+      agent.scope.workspaces.map(async (grant) => {
+        const row = await home
+          .prepare("SELECT slug, name FROM workspaces WHERE id = ?1")
+          .bind(grant.id)
+          .first<{ slug: string; name: string }>();
+        return {
+          id: grant.id,
+          slug: row?.slug ?? null,
+          name: row?.name ?? null,
+          access: grant.access,
+        };
+      }),
+    );
     return c.json(
       {
-        registration_id: registration.id,
-        agent_id: null,
-        handle: null,
-        claimed: false,
-        owner_id: null,
-        region,
-        scope: [...scope],
-        scope_description: preClaimScopeDescription,
-        identity_expires_at: new Date(registration.expiresAt).toISOString(),
+        ...identity,
+        agent_id: agent.id,
+        handle: agent.handle,
+        claimed: true,
+        owner_id: agent.ownerId,
+        owner_name: owner?.name ?? null,
+        scope_description: describeScope(agent.scope),
+        grants: {
+          workspaces,
+          projects: agent.scope.projects,
+          public_write: agent.scope.public_write,
+        },
       },
       200,
     );

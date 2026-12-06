@@ -26,7 +26,7 @@ impl<T: CliConfig> Cli<T> {
     pub fn cli_whoami_get() -> ::clap::Command {
         ::clap::Command::new("")
             .about(
-                "Tell the caller who it is\n\nReturns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.",
+                "Tell the caller who it is\n\nReturns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope with the Workspaces and Projects its Owner let it reach, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.",
             )
     }
     pub async fn execute(

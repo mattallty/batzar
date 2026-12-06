@@ -4,6 +4,7 @@ import { internalError, invalidRequest, malformedRequest, routeNotFound } from "
 import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
+import { registerClaimPage } from "./identity/claim-page.ts";
 import { registerIdentity } from "./identity/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
 import { registerHealth } from "./routes/health.ts";
@@ -61,6 +62,7 @@ export function createApi(): Api {
   registerWhoami(api);
   registerIdentity(api);
   registerOwners(api);
+  registerClaimPage(api);
 
   return api;
 }

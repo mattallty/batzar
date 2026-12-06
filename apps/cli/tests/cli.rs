@@ -287,7 +287,7 @@ fn token(access_token: &str, expires_in: u64) -> String {
     )
 }
 
-const IDENTITY: &str = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":null,"handle":null,"claimed":false,"owner_id":null,"region":"us","scope":["public:read"],"scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","identity_expires_at":"2026-12-07T08:00:00.000Z"}"#;
+const IDENTITY: &str = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":null,"handle":null,"claimed":false,"owner_id":null,"owner_name":null,"region":"us","scope":["public:read"],"scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","grants":null,"identity_expires_at":"2026-12-07T08:00:00.000Z"}"#;
 
 fn kept(config: &Path, url: &str) -> serde_json::Value {
     let file: serde_json::Value =
@@ -505,4 +505,161 @@ fn a_refused_registration_prints_the_error_of_the_identity_service() {
             "error [rate_limited]: Too many registrations from this network address.\nhint: ",
         ));
     assert!(!config.path().join("credentials.json").exists());
+}
+
+const CLAIM_STARTED: &str = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","claim_attempt_id":"cla_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","status":"initiated","expires_at":"2026-12-06T20:10:00.000Z","claim_attempt":{"user_code":"123456","verification_uri":"https://batzar.test/claim?attempt=clk_link","expires_in":600,"interval":0}}"#;
+
+const PENDING: &str = r#"{"error":"authorization_pending","error_description":"The Owner has not completed the claim ceremony yet."}"#;
+
+const CLAIMED: &str = r#"{"access_token":"claimed-token","token_type":"Bearer","expires_in":3600,"scope":"public:read projects:read","identity_assertion":"the-year-long-assertion","assertion_expires":"2027-12-06T20:05:00.000Z"}"#;
+
+const CLAIMED_IDENTITY: &str = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","claimed":true,"owner_id":"own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","owner_name":"Ada","region":"us","scope":["public:read","projects:read"],"scope_description":"It may read 1 Workspace of its Owner, as its Owner can.","grants":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"w-abcd2345","name":"Ada's Workspace","access":"read"}],"projects":[],"public_write":false},"identity_expires_at":"2027-12-06T20:05:00.000Z"}"#;
+
+/// Registers with the stand-in API, whose first two answers must be the registration's.
+fn registered(config: &Path, url: &str) {
+    batzar_with_config(config)
+        .args(["auth", "register", "--api-url", url])
+        .assert()
+        .success();
+}
+
+#[test]
+fn auth_claim_shows_the_code_and_link_waits_and_keeps_the_new_identity() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("200 OK", CLAIM_STARTED.to_string()),
+        ("400 Bad Request", PENDING.to_string()),
+        ("200 OK", CLAIMED.to_string()),
+        ("200 OK", CLAIMED_IDENTITY.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["auth", "claim", "--api-url", &url])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "https://batzar.test/claim?attempt=clk_link",
+        ))
+        .stderr(predicate::str::contains("123 456"))
+        .stderr(predicate::str::contains("valid 10 minutes"))
+        .stdout(predicate::str::contains("claimed: true\n"))
+        .stdout(predicate::str::contains("handle: build-bot\n"))
+        .stdout(predicate::str::contains("owner_name: Ada\n"))
+        .stdout(predicate::str::contains("the-year-long-assertion").not());
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[2].line, "POST /agent/identity/claim HTTP/1.1");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&requests[2].body).unwrap(),
+        serde_json::json!({ "claim_token": "clm_secret" })
+    );
+    for poll in &requests[3..5] {
+        assert_eq!(poll.line, "POST /oauth2/token HTTP/1.1");
+        assert_eq!(
+            poll.body,
+            "grant_type=urn%3Aworkos%3Aagent-auth%3Agrant-type%3Aclaim&claim_token=clm_secret"
+        );
+    }
+    assert_eq!(
+        requests[5].authorization.as_deref(),
+        Some("Bearer claimed-token")
+    );
+
+    let credentials = kept(config.path(), &url);
+    assert_eq!(credentials["identity_assertion"], "the-year-long-assertion");
+    assert_eq!(
+        credentials["identity_expires_at"],
+        "2027-12-06T20:05:00.000Z"
+    );
+    assert_eq!(credentials["access_token"], "claimed-token");
+    assert!(credentials["claim_token"].is_null());
+}
+
+#[test]
+fn auth_claim_says_when_the_owner_refuses() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, _api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("200 OK", CLAIM_STARTED.to_string()),
+        (
+            "400 Bad Request",
+            r#"{"error":"access_denied","error_description":"The Owner refused to claim this Agent."}"#.to_string(),
+        ),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["auth", "claim", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "error [claim_refused]: The Owner refused to claim this Agent.",
+        ));
+    // The Agent keeps its unclaimed identity, and may start again.
+    assert_eq!(kept(config.path(), &url)["claim_token"], "clm_secret");
+}
+
+#[test]
+fn auth_claim_says_when_the_code_expires() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, _api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("200 OK", CLAIM_STARTED.to_string()),
+        (
+            "400 Bad Request",
+            r#"{"error":"expired_token","error_description":"The claim ceremony's code expired."}"#
+                .to_string(),
+        ),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["auth", "claim", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("error [claim_expired]"))
+        .stderr(predicate::str::contains("batzar auth claim"));
+}
+
+#[test]
+fn auth_claim_no_wait_returns_the_code_and_resume_waits_for_the_claim() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("200 OK", CLAIM_STARTED.to_string()),
+        ("200 OK", CLAIMED.to_string()),
+        ("200 OK", CLAIMED_IDENTITY.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    let assert = batzar_with_config(config.path())
+        .args(["--json", "auth", "claim", "--no-wait", "--api-url", &url])
+        .assert()
+        .success();
+    let printed: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(printed["claim_attempt"]["user_code"], "123456");
+
+    batzar_with_config(config.path())
+        .args(["--json", "auth", "claim", "--resume", "--api-url", &url])
+        .timeout(std::time::Duration::from_secs(30))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""claimed":true"#));
+    let requests = api.join().unwrap();
+    assert_eq!(requests[3].line, "POST /oauth2/token HTTP/1.1");
+}
+
+#[test]
+fn auth_claim_needs_a_registration() {
+    batzar()
+        .args(["auth", "claim", "--api-url", "http://127.0.0.1:9"])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with("error [not_registered]"));
 }

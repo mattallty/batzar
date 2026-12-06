@@ -70,6 +70,82 @@ impl ::std::convert::From<super::Error> for Error {
     }
 }
 #[derive(Clone, Debug)]
+pub struct GrantsInner {
+    projects: ::std::result::Result<
+        ::std::vec::Vec<super::ProjectGrant>,
+        ::std::string::String,
+    >,
+    public_write: ::std::result::Result<bool, ::std::string::String>,
+    workspaces: ::std::result::Result<
+        ::std::vec::Vec<super::WorkspaceGrant>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for GrantsInner {
+    fn default() -> Self {
+        Self {
+            projects: Err("no value supplied for projects".to_string()),
+            public_write: Err("no value supplied for public_write".to_string()),
+            workspaces: Err("no value supplied for workspaces".to_string()),
+        }
+    }
+}
+impl GrantsInner {
+    pub fn projects<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::ProjectGrant>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.projects = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for projects: {e}"));
+        self
+    }
+    pub fn public_write<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<bool>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.public_write = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for public_write: {e}")
+            });
+        self
+    }
+    pub fn workspaces<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::WorkspaceGrant>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.workspaces = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for workspaces: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<GrantsInner> for super::GrantsInner {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: GrantsInner,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            projects: value.projects?,
+            public_write: value.public_write?,
+            workspaces: value.workspaces?,
+        })
+    }
+}
+impl ::std::convert::From<super::GrantsInner> for GrantsInner {
+    fn from(value: super::GrantsInner) -> Self {
+        Self {
+            projects: Ok(value.projects),
+            public_write: Ok(value.public_write),
+            workspaces: Ok(value.workspaces),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct Health {
     regions: ::std::result::Result<super::HealthRegions, ::std::string::String>,
     status: ::std::result::Result<super::HealthStatus, ::std::string::String>,
@@ -184,6 +260,7 @@ pub struct Identity {
         ::std::string::String,
     >,
     claimed: ::std::result::Result<bool, ::std::string::String>,
+    grants: ::std::result::Result<super::Grants, ::std::string::String>,
     handle: ::std::result::Result<
         ::std::option::Option<::std::string::String>,
         ::std::string::String,
@@ -193,6 +270,10 @@ pub struct Identity {
         ::std::string::String,
     >,
     owner_id: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    owner_name: ::std::result::Result<
         ::std::option::Option<::std::string::String>,
         ::std::string::String,
     >,
@@ -212,11 +293,13 @@ impl ::std::default::Default for Identity {
         Self {
             agent_id: Err("no value supplied for agent_id".to_string()),
             claimed: Err("no value supplied for claimed".to_string()),
+            grants: Err("no value supplied for grants".to_string()),
             handle: Err("no value supplied for handle".to_string()),
             identity_expires_at: Err(
                 "no value supplied for identity_expires_at".to_string(),
             ),
             owner_id: Err("no value supplied for owner_id".to_string()),
+            owner_name: Err("no value supplied for owner_name".to_string()),
             region: Err("no value supplied for region".to_string()),
             registration_id: Err("no value supplied for registration_id".to_string()),
             scope: Err("no value supplied for scope".to_string()),
@@ -243,6 +326,16 @@ impl Identity {
         self.claimed = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for claimed: {e}"));
+        self
+    }
+    pub fn grants<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::Grants>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.grants = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for grants: {e}"));
         self
     }
     pub fn handle<T>(mut self, value: T) -> Self
@@ -275,6 +368,16 @@ impl Identity {
         self.owner_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for owner_id: {e}"));
+        self
+    }
+    pub fn owner_name<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.owner_name = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for owner_name: {e}"));
         self
     }
     pub fn region<T>(mut self, value: T) -> Self
@@ -330,9 +433,11 @@ impl ::std::convert::TryFrom<Identity> for super::Identity {
         Ok(Self {
             agent_id: value.agent_id?,
             claimed: value.claimed?,
+            grants: value.grants?,
             handle: value.handle?,
             identity_expires_at: value.identity_expires_at?,
             owner_id: value.owner_id?,
+            owner_name: value.owner_name?,
             region: value.region?,
             registration_id: value.registration_id?,
             scope: value.scope?,
@@ -345,13 +450,69 @@ impl ::std::convert::From<super::Identity> for Identity {
         Self {
             agent_id: Ok(value.agent_id),
             claimed: Ok(value.claimed),
+            grants: Ok(value.grants),
             handle: Ok(value.handle),
             identity_expires_at: Ok(value.identity_expires_at),
             owner_id: Ok(value.owner_id),
+            owner_name: Ok(value.owner_name),
             region: Ok(value.region),
             registration_id: Ok(value.registration_id),
             scope: Ok(value.scope),
             scope_description: Ok(value.scope_description),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProjectGrant {
+    access: ::std::result::Result<super::ProjectGrantAccess, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for ProjectGrant {
+    fn default() -> Self {
+        Self {
+            access: Err("no value supplied for access".to_string()),
+            id: Err("no value supplied for id".to_string()),
+        }
+    }
+}
+impl ProjectGrant {
+    pub fn access<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectGrantAccess>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.access = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for access: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProjectGrant> for super::ProjectGrant {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProjectGrant,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            access: value.access?,
+            id: value.id?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProjectGrant> for ProjectGrant {
+    fn from(value: super::ProjectGrant) -> Self {
+        Self {
+            access: Ok(value.access),
+            id: Ok(value.id),
         }
     }
 }
@@ -416,6 +577,94 @@ impl ::std::convert::From<super::RegionHealth> for RegionHealth {
         Self {
             account_store: Ok(value.account_store),
             project_object: Ok(value.project_object),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct WorkspaceGrant {
+    access: ::std::result::Result<super::WorkspaceGrantAccess, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    name: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    slug: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for WorkspaceGrant {
+    fn default() -> Self {
+        Self {
+            access: Err("no value supplied for access".to_string()),
+            id: Err("no value supplied for id".to_string()),
+            name: Err("no value supplied for name".to_string()),
+            slug: Err("no value supplied for slug".to_string()),
+        }
+    }
+}
+impl WorkspaceGrant {
+    pub fn access<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::WorkspaceGrantAccess>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.access = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for access: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn name<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.name = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for name: {e}"));
+        self
+    }
+    pub fn slug<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.slug = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for slug: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<WorkspaceGrant> for super::WorkspaceGrant {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: WorkspaceGrant,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            access: value.access?,
+            id: value.id?,
+            name: value.name?,
+            slug: value.slug?,
+        })
+    }
+}
+impl ::std::convert::From<super::WorkspaceGrant> for WorkspaceGrant {
+    fn from(value: super::WorkspaceGrant) -> Self {
+        Self {
+            access: Ok(value.access),
+            id: Ok(value.id),
+            name: Ok(value.name),
+            slug: Ok(value.slug),
         }
     }
 }

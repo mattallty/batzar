@@ -1,14 +1,20 @@
-import type { RegionalStorage } from "../regions.ts";
+import { isRegion } from "../regions.ts";
+import type { Located, RegionalStorage } from "../regions.ts";
 
 /**
  * The registrations of one Region's account store, and the access tokens revoked before their
- * expiry. Reached through `regional()` only. An unclaimed registration holds no personal data.
+ * expiry. Reached through `regional()` only. A registration holds no personal data: once claimed,
+ * it names its Agent and the Agent's Region, whose account store holds the rest.
  */
 export interface Registration {
   readonly id: string;
   readonly type: "anonymous";
-  readonly status: "unclaimed";
+  readonly status: "unclaimed" | "claimed";
+  /** The claimed Agent, with the Region that stores it; `undefined` while unclaimed. */
+  readonly agent: Located | undefined;
   /** Milliseconds since the epoch. */
+  readonly claimedAt: number | undefined;
+  readonly claimTokenExpiresAt: number;
   readonly createdAt: number;
   readonly expiresAt: number;
 }
@@ -16,33 +22,60 @@ export interface Registration {
 interface RegistrationRow {
   id: string;
   type: "anonymous";
-  status: "unclaimed";
+  status: "unclaimed" | "claimed";
+  agent_id: string | null;
+  agent_region: string | null;
+  claimed_at: number | null;
+  claim_token_expires_at: number | null;
   created_at: number;
   expires_at: number;
 }
+
+const columns =
+  "id, type, status, agent_id, agent_region, claimed_at, claim_token_expires_at, created_at, expires_at";
 
 function fromRow(row: RegistrationRow): Registration {
   return {
     id: row.id,
     type: row.type,
     status: row.status,
+    agent:
+      row.agent_id !== null && isRegion(row.agent_region)
+        ? { id: row.agent_id, region: row.agent_region }
+        : undefined,
+    claimedAt: row.claimed_at ?? undefined,
+    claimTokenExpiresAt: row.claim_token_expires_at ?? row.expires_at,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
   };
 }
 
+/**
+ * Whether a token names the Agent its registration is claimed for. Tokens issued before the
+ * Claim name none, and stop working at the Claim, as auth.md says it revokes them; tokens issued
+ * since name the Agent in their `agent_id` claim.
+ */
+function namesItsAgent(registration: Registration, agentId: string | undefined): boolean {
+  return registration.agent?.id === agentId;
+}
+
 export async function createRegistration(
   storage: RegionalStorage,
-  registration: Registration & { claimTokenHash: string },
+  registration: {
+    id: string;
+    type: "anonymous";
+    claimTokenHash: string;
+    createdAt: number;
+    expiresAt: number;
+  },
 ): Promise<void> {
   await storage.accounts
     .prepare(
-      "INSERT INTO agent_registrations (id, type, status, claim_token_hash, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+      "INSERT INTO agent_registrations (id, type, status, claim_token_hash, claim_token_expires_at, created_at, expires_at) VALUES (?1, ?2, 'unclaimed', ?3, ?5, ?4, ?5)",
     )
     .bind(
       registration.id,
       registration.type,
-      registration.status,
       registration.claimTokenHash,
       registration.createdAt,
       registration.expiresAt,
@@ -50,37 +83,41 @@ export async function createRegistration(
     .run();
 }
 
-/** A registration that has not expired at `now`, or `undefined`. */
+/**
+ * The registration of an identity assertion, when it has not expired at `now` and the assertion
+ * names the Agent it is claimed for, if any: the Claim issues a new assertion and retires the old.
+ */
 export async function liveRegistration(
   storage: RegionalStorage,
-  id: string,
+  assertion: { registrationId: string; agentId: string | undefined },
   now: number,
 ): Promise<Registration | undefined> {
   const row = await storage.accounts
-    .prepare(
-      "SELECT id, type, status, created_at, expires_at FROM agent_registrations WHERE id = ?1 AND expires_at > ?2",
-    )
-    .bind(id, now)
+    .prepare(`SELECT ${columns} FROM agent_registrations WHERE id = ?1 AND expires_at > ?2`)
+    .bind(assertion.registrationId, now)
     .first<RegistrationRow>();
-  return row === null ? undefined : fromRow(row);
+  const registration = row === null ? undefined : fromRow(row);
+  return registration && namesItsAgent(registration, assertion.agentId) ? registration : undefined;
 }
 
 /**
  * The registration behind an access token, when the token may still be used: the registration
- * has not expired and the token has not been revoked. One query, on every authenticated call.
+ * has not expired, the token has not been revoked, and it names the Agent the registration is
+ * claimed for, if any. One query, on every authenticated call.
  */
 export async function registrationForToken(
   storage: RegionalStorage,
-  token: { registrationId: string; jti: string },
+  token: { registrationId: string; jti: string; agentId: string | undefined },
   now: number,
 ): Promise<Registration | undefined> {
   const row = await storage.accounts
     .prepare(
-      "SELECT id, type, status, created_at, expires_at FROM agent_registrations WHERE id = ?1 AND expires_at > ?2 AND NOT EXISTS (SELECT 1 FROM revoked_access_tokens WHERE jti = ?3)",
+      `SELECT ${columns} FROM agent_registrations WHERE id = ?1 AND expires_at > ?2 AND NOT EXISTS (SELECT 1 FROM revoked_access_tokens WHERE jti = ?3)`,
     )
     .bind(token.registrationId, now, token.jti)
     .first<RegistrationRow>();
-  return row === null ? undefined : fromRow(row);
+  const registration = row === null ? undefined : fromRow(row);
+  return registration && namesItsAgent(registration, token.agentId) ? registration : undefined;
 }
 
 /** Records the revocation of an access token, kept until the token would have expired. Idempotent. */
@@ -94,6 +131,49 @@ export async function revokeAccessToken(
     )
     .bind(token.jti, token.registrationId, token.expiresAt)
     .run();
+}
+
+/**
+ * The registration whose claim token this is, while the token works, in whichever Region holds
+ * it. A claim token carries no Region, so both are asked.
+ */
+export async function registrationForClaimToken(
+  stores: ReadonlyArray<RegionalStorage>,
+  claimTokenHash: string,
+  now: number,
+): Promise<{ storage: RegionalStorage; registration: Registration } | undefined> {
+  const found = await Promise.all(
+    stores.map(async (storage) => {
+      const row = await storage.accounts
+        .prepare(
+          `SELECT ${columns} FROM agent_registrations WHERE claim_token_hash = ?1 AND expires_at > ?2 AND coalesce(claim_token_expires_at, expires_at) > ?2`,
+        )
+        .bind(claimTokenHash, now)
+        .first<RegistrationRow>();
+      return row === null ? undefined : { storage, registration: fromRow(row) };
+    }),
+  );
+  return found.find((entry) => entry !== undefined);
+}
+
+/**
+ * Marks an unclaimed registration as claimed by `agent`, for one year from `now`. Returns
+ * `false` when it was claimed already.
+ */
+export async function markClaimed(
+  storage: RegionalStorage,
+  registrationId: string,
+  agent: Located,
+  now: number,
+  expiresAt: number,
+): Promise<boolean> {
+  const result = await storage.accounts
+    .prepare(
+      "UPDATE agent_registrations SET status = 'claimed', agent_id = ?2, agent_region = ?3, claimed_at = ?4, expires_at = ?5 WHERE id = ?1 AND status = 'unclaimed'",
+    )
+    .bind(registrationId, agent.id, agent.region, now, expiresAt)
+    .run();
+  return result.meta.changes === 1;
 }
 
 /**
