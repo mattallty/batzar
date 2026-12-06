@@ -7,11 +7,15 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { regionsWithoutKey, secretNamesIn } from "../apps/api/scripts/ensure-signing-keys.ts";
 import {
+  accessHeaders,
+  accessRefusal,
   check,
   describe as describeError,
+  judgeAnonymous,
   judgeApi,
   judgeKeySet,
   judgeWeb,
+  throughAccess,
 } from "../scripts/smoke-check.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -299,6 +303,7 @@ describe("the smoke check", () => {
         judgeApi,
         { attempts: 5, delayMs: 0, timeoutMs: 1000 },
         (line) => lines.push(line),
+        {},
       );
       expect(verdict).toMatchObject({ ok: true });
       expect(lines).toHaveLength(2);
@@ -310,6 +315,139 @@ describe("the smoke check", () => {
         judgeApi,
         { attempts: 2, delayMs: 0, timeoutMs: 1000 },
         () => {},
+        {},
+      );
+      expect(verdict.ok).toBe(false);
+    });
+  });
+
+  describe("behind Cloudflare Access", () => {
+    const login = "https://batzar.cloudflareaccess.com/cdn-cgi/access/login/api.staging.batzar.io";
+    // Lets through only the service token `id` / `secret`, as an Access application would.
+    const server = createServer((request, response) => {
+      const allowed =
+        request.headers["cf-access-client-id"] === "id" &&
+        request.headers["cf-access-client-secret"] === "secret";
+      if (!allowed) {
+        response.writeHead(302, { location: login });
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify(healthy));
+    });
+    let url = new URL("http://127.0.0.1");
+    const once = { attempts: 1, delayMs: 0, timeoutMs: 1000 };
+
+    beforeAll(async () => {
+      await new Promise<void>((resolve) => {
+        server.listen(0, "127.0.0.1", resolve);
+      });
+      const address = server.address();
+      if (address === null || typeof address === "string") {
+        throw new Error("The test server has no port.");
+      }
+      url = new URL(`http://127.0.0.1:${address.port}/v1/health`);
+    });
+    afterAll(async () => {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+      });
+    });
+
+    test("reads the service token from the environment, only when both halves are set", () => {
+      expect(
+        accessHeaders({
+          CLOUDFLARE_ACCESS_CLIENT_ID: "id",
+          CLOUDFLARE_ACCESS_CLIENT_SECRET: "secret",
+        }),
+      ).toEqual({ "CF-Access-Client-Id": "id", "CF-Access-Client-Secret": "secret" });
+      expect(accessHeaders({ CLOUDFLARE_ACCESS_CLIENT_ID: "id" })).toEqual({});
+      expect(accessHeaders({})).toEqual({});
+    });
+
+    test("gets through with the service token", async () => {
+      const verdict = await check(url, throughAccess(judgeApi), once, () => {}, {
+        "CF-Access-Client-Id": "id",
+        "CF-Access-Client-Secret": "secret",
+      });
+      expect(verdict).toMatchObject({ ok: true });
+    });
+
+    test("says that Access stopped it when the token is missing or wrong, and does not retry", async () => {
+      const lines: Array<string> = [];
+      const verdict = await check(
+        url,
+        throughAccess(judgeApi),
+        { ...once, attempts: 5 },
+        (line) => lines.push(line),
+        {
+          "CF-Access-Client-Id": "id",
+          "CF-Access-Client-Secret": "wrong",
+        },
+      );
+      expect(verdict.ok).toBe(false);
+      expect(verdict.ok ? "" : verdict.reason).toMatch(
+        /^Cloudflare Access redirected the request to its login page \(302\)\. Check the secrets/,
+      );
+      expect(lines).toEqual([]);
+    });
+
+    test("accepts that a request without a token is stopped", async () => {
+      expect(await check(url, judgeAnonymous, once, () => {}, {})).toMatchObject({ ok: true });
+    });
+
+    test("fails when a request without a token gets through", async () => {
+      const verdict = await judgeAnonymous(Response.json(healthy));
+      expect(verdict).toEqual({
+        ok: false,
+        reason:
+          "A request without a service token got 200: Cloudflare Access does not protect this hostname.",
+      });
+    });
+
+    test("tells a refusal of Access from an error of the Workers or a challenge", async () => {
+      // Strict service token authentication answers 401 or 403, in whatever body.
+      expect(await accessRefusal(new Response("Forbidden", { status: 403 }))).toBe(
+        "Cloudflare Access refused the request (403).",
+      );
+      expect(await accessRefusal(Response.json({ error: "invalid_token" }, { status: 401 }))).toBe(
+        "Cloudflare Access refused the request (401).",
+      );
+      expect(
+        await accessRefusal(
+          new Response(null, { status: 302, headers: { location: "/cdn-cgi/access/login/x" } }),
+        ),
+      ).toBe("Cloudflare Access redirected the request to its login page (302).");
+      // The API's own errors, a firewall challenge and an ordinary redirect are not Access.
+      expect(
+        await accessRefusal(
+          Response.json({ code: "unauthorized", message: "No token." }, { status: 401 }),
+        ),
+      ).toBeUndefined();
+      expect(
+        await accessRefusal(
+          new Response("Just a moment", { status: 403, headers: { "cf-mitigated": "challenge" } }),
+        ),
+      ).toBeUndefined();
+      expect(
+        await accessRefusal(
+          new Response(null, { status: 302, headers: { location: "/elsewhere" } }),
+        ),
+      ).toBeUndefined();
+      expect(
+        await accessRefusal(
+          new Response(null, {
+            status: 302,
+            headers: { location: "https://cloudflareaccess.com.example.org/" },
+          }),
+        ),
+      ).toBeUndefined();
+    });
+
+    test("does not take a challenge for protection", async () => {
+      const verdict = await judgeAnonymous(
+        new Response("Just a moment", { status: 403, headers: { "cf-mitigated": "challenge" } }),
       );
       expect(verdict.ok).toBe(false);
     });

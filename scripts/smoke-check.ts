@@ -4,8 +4,13 @@
 //     (the health report, then the signing key of each Region)
 //   node scripts/smoke-check.ts web https://staging.batzar.io refused
 //
+//   node scripts/smoke-check.ts anonymous https://api.staging.batzar.io/v1/health
+//     (staging only: a request without a service token is refused by Cloudflare Access)
+//
 // The last argument of `web` is the `INDEXING` setting the site was built with: as on the site,
-// only `allowed` opens it to search engines.
+// only `allowed` opens it to search engines. When `CLOUDFLARE_ACCESS_CLIENT_ID` and
+// `CLOUDFLARE_ACCESS_CLIENT_SECRET` are set, every request but the anonymous one carries them, so
+// that Cloudflare Access lets the smoke check through to staging.
 // It retries for a few minutes, because a new hostname needs its DNS record and certificate,
 // and exits with 1 when the deployment still does not answer as it should.
 import { setTimeout as sleep } from "node:timers/promises";
@@ -27,7 +32,10 @@ export interface Retry {
  */
 export const defaultRetry: Retry = { attempts: 40, delayMs: 5000, timeoutMs: 10_000 };
 
-export type Verdict = { ok: true; summary: string } | { ok: false; reason: string };
+/** A failure marked `final` will not change by trying again, so the check stops at once. */
+export type Verdict =
+  | { ok: true; summary: string }
+  | { ok: false; reason: string; final?: boolean };
 
 const Health = z.object({
   status: z.literal("ok"),
@@ -38,6 +46,90 @@ const Health = z.object({
 });
 
 const ApiError = z.object({ code: z.string(), message: z.string() });
+
+/** The headers of the Cloudflare Access service token, when the environment provides one. */
+export function accessHeaders(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const id = env["CLOUDFLARE_ACCESS_CLIENT_ID"] ?? "";
+  const secret = env["CLOUDFLARE_ACCESS_CLIENT_SECRET"] ?? "";
+  return id === "" || secret === ""
+    ? {}
+    : { "CF-Access-Client-Id": id, "CF-Access-Client-Secret": secret };
+}
+
+/**
+ * Why Cloudflare Access stopped the request, or `undefined` when it did not. Access sends a
+ * browser to its login page, and refuses other requests with 401 or 403 (always so with strict
+ * service token authentication). A 401 or 403 is not counted when it comes from the Workers
+ * themselves, whose errors are JSON with a `code`, or from a firewall or bot challenge, which
+ * Cloudflare marks with `cf-mitigated`.
+ */
+export async function accessRefusal(response: Response): Promise<string | undefined> {
+  const location = response.headers.get("location") ?? "";
+  if (response.status >= 300 && response.status < 400) {
+    let target: URL | undefined;
+    try {
+      target = new URL(location, response.url || "https://invalid.example");
+    } catch {
+      target = undefined;
+    }
+    const toAccess =
+      target !== undefined &&
+      (target.hostname.endsWith(".cloudflareaccess.com") ||
+        target.pathname.startsWith("/cdn-cgi/access/"));
+    return toAccess
+      ? `Cloudflare Access redirected the request to its login page (${response.status}).`
+      : undefined;
+  }
+  if (response.status !== 401 && response.status !== 403) {
+    return undefined;
+  }
+  if (response.headers.has("cf-mitigated")) {
+    return undefined;
+  }
+  const text = await response.clone().text();
+  try {
+    if (ApiError.safeParse(JSON.parse(text)).success) {
+      return undefined;
+    }
+  } catch {
+    // Not JSON: not an error of the Workers.
+  }
+  return `Cloudflare Access refused the request (${response.status}).`;
+}
+
+/** Stops at a refusal of Cloudflare Access, with what to check, before judging the answer. */
+export function throughAccess(
+  judge: (response: Response) => Promise<Verdict>,
+): (response: Response) => Promise<Verdict> {
+  return async (response) => {
+    const refusal = await accessRefusal(response);
+    if (refusal === undefined) {
+      return judge(response);
+    }
+    await response.body?.cancel();
+    return {
+      ok: false,
+      final: true,
+      reason: `${refusal} Check the secrets CLOUDFLARE_ACCESS_CLIENT_ID and CLOUDFLARE_ACCESS_CLIENT_SECRET, and that the Access application lets their service token in.`,
+    };
+  };
+}
+
+/** A request without a service token must be stopped by Cloudflare Access (staging only). */
+export async function judgeAnonymous(response: Response): Promise<Verdict> {
+  const refusal = await accessRefusal(response);
+  await response.body?.cancel();
+  if (refusal !== undefined) {
+    return { ok: true, summary: `Without a service token: ${refusal}` };
+  }
+  return {
+    ok: false,
+    reason: `A request without a service token got ${response.status}${response.headers.has("cf-mitigated") ? ` (a Cloudflare challenge, ${response.headers.get("cf-mitigated")})` : ""}: Cloudflare Access does not protect this hostname.`,
+  };
+}
+
+/** Access needs no time to apply: a few tries are enough. */
+const anonymousRetry: Retry = { attempts: 3, delayMs: 5000, timeoutMs: 10_000 };
 
 /**
  * `GET /v1/health` answers 200 only when, in each Region, the account store answers and a Project
@@ -115,6 +207,7 @@ export async function check(
   judge: (response: Response) => Promise<Verdict>,
   retry: Retry = defaultRetry,
   log: (line: string) => void = console.log,
+  headers: Record<string, string> = accessHeaders(),
 ): Promise<Verdict> {
   let verdict: Verdict = { ok: false, reason: "No request was made." };
   for (let attempt = 1; attempt <= retry.attempts; attempt++) {
@@ -122,13 +215,13 @@ export async function check(
       const response = await fetch(url, {
         redirect: "manual",
         signal: AbortSignal.timeout(retry.timeoutMs),
-        headers: { "cache-control": "no-cache" },
+        headers: { "cache-control": "no-cache", ...headers },
       });
       verdict = await judge(response);
     } catch (error) {
       verdict = { ok: false, reason: `${url.href} did not answer: ${describe(error)}` };
     }
-    if (verdict.ok) {
+    if (verdict.ok || verdict.final === true) {
       return verdict;
     }
     log(`Try ${attempt} of ${retry.attempts}: ${verdict.reason}`);
@@ -142,32 +235,49 @@ export async function check(
 const Arguments = z.union([
   z.tuple([z.literal("api"), z.url({ protocol: /^https?$/ })]),
   z.tuple([z.literal("web"), z.url({ protocol: /^https?$/ }), z.string()]),
+  z.tuple([z.literal("anonymous"), z.url({ protocol: /^https?$/ })]),
 ]);
 
 async function main(args: ReadonlyArray<string>): Promise<number> {
   const parsed = Arguments.safeParse(args);
   if (!parsed.success) {
-    console.error("Usage: smoke-check.ts api <origin> | web <origin> <INDEXING setting>");
+    console.error(
+      "Usage: smoke-check.ts api <origin> | web <origin> <INDEXING setting> | anonymous <url>",
+    );
     return 2;
   }
   const input = parsed.data;
-  const checks: Array<() => Promise<Verdict>> =
-    input[0] === "api"
-      ? [
-          () => check(new URL("/v1/health", input[1]), judgeApi),
-          ...["eu", "us"].map(
-            (region) => () =>
-              check(new URL(`/${region}/.well-known/jwks.json`, input[1]), (response) =>
-                judgeKeySet(response, region),
-              ),
-          ),
-        ]
-      : [
-          () =>
-            check(new URL("/", input[1]), (response) =>
-              judgeWeb(response, input[2] === "allowed" ? "allowed" : "refused"),
+  const checks: Array<() => Promise<Verdict>> = [];
+  switch (input[0]) {
+    case "api": {
+      const origin = input[1];
+      checks.push(
+        () => check(new URL("/v1/health", origin), throughAccess(judgeApi)),
+        ...["eu", "us"].map(
+          (region) => () =>
+            check(
+              new URL(`/${region}/.well-known/jwks.json`, origin),
+              throughAccess((response) => judgeKeySet(response, region)),
             ),
-        ];
+        ),
+      );
+      break;
+    }
+    case "web": {
+      const indexing = input[2] === "allowed" ? "allowed" : "refused";
+      checks.push(() =>
+        check(
+          new URL("/", input[1]),
+          throughAccess((response) => judgeWeb(response, indexing)),
+        ),
+      );
+      break;
+    }
+    case "anonymous": {
+      checks.push(() => check(new URL(input[1]), judgeAnonymous, anonymousRetry, console.log, {}));
+      break;
+    }
+  }
   for (const run of checks) {
     const verdict = await run();
     if (!verdict.ok) {

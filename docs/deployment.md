@@ -28,6 +28,8 @@ The environments are the `staging` and `production` sections of each app's `wran
 2. `wrangler deploy` uploads the Worker and the static files. It refuses a build made for another environment.
 3. The smoke check requests `/` and fails unless it answers 200 with the indexing policy the build was made with.
 
+On staging, both smoke checks carry the Cloudflare Access service token, and a last step checks that a request without it is stopped by Access (see [Staging behind Cloudflare Access](#staging-behind-cloudflare-access)).
+
 One deployment of an app runs at a time in each environment. A running deployment is never cancelled; of the ones waiting behind it, only the newest runs.
 
 ## Storage
@@ -72,6 +74,23 @@ Each Worker is reachable on its custom domain only: `workers_dev` and `preview_u
 
 Staging refuses indexing for good, including after the public launch: a test checks that its `INDEXING` stays `refused`. The API refuses indexing on every hostname: each of its responses carries `X-Robots-Tag: noindex, nofollow`. Production opens at the launch (M3), by setting `INDEXING` to `allowed` in its section of `apps/web/wrangler.jsonc` and releasing the website.
 
+## Staging behind Cloudflare Access
+
+Staging is private: Cloudflare Access stands in front of `staging.batzar.io` and `api.staging.batzar.io`, so only the owner, signed in, and holders of the staging service token reach them. Production stays public.
+
+- **People** open staging in a browser and sign in with Access (a one-time code sent by email).
+- **Scripts and agents** send the two headers of the service token with every request:
+
+  ```bash
+  curl https://api.staging.batzar.io/v1/health \
+    -H "CF-Access-Client-Id: $CLOUDFLARE_ACCESS_CLIENT_ID" \
+    -H "CF-Access-Client-Secret: $CLOUDFLARE_ACCESS_CLIENT_SECRET"
+  ```
+
+- **The Deploy workflow** reads them from the secrets `CLOUDFLARE_ACCESS_CLIENT_ID` and `CLOUDFLARE_ACCESS_CLIENT_SECRET` of the GitHub `staging` environment, and gives them only to the smoke checks of staging. A refusal by Access fails the smoke check at once, without retrying, and names the secrets to check. After the smoke checks, it requests each staging hostname without them and fails unless Access stops the request (a redirect to its login page, or a 401 or 403 that is neither an error of the Workers nor a Cloudflare challenge): staging cannot become public by mistake.
+
+The Access application and the service token live in the Cloudflare account, not in this repository; they are set up once by hand (below). The service token expires after the duration chosen at its creation: renew it in Cloudflare and update the two secrets before then, or the staging deployments fail at the smoke check with a message that names Access.
+
 ## One-time setup (owner)
 
 These steps belong to the owner of the Cloudflare account and of the repository ([#10](https://github.com/mattallty/batzar/issues/10), [#11](https://github.com/mattallty/batzar/issues/11)):
@@ -79,6 +98,12 @@ These steps belong to the owner of the Cloudflare account and of the repository 
 1. `batzar.io` is a zone of the Cloudflare account, which is on the Workers Paid plan (Durable Object jurisdictions need it).
 2. An API token with the **Edit Cloudflare Workers** template plus **Account → D1 → Edit**, limited to that account and to the `batzar.io` zone.
 3. The Actions secret `CLOUDFLARE_API_TOKEN` (the token) and the Actions variable `CLOUDFLARE_ACCOUNT_ID` (the account identifier). A variable is not masked in the logs of the workflow, which become public with the repository (ADR-0004); the account identifier is not a credential, but it can be made a secret again: create the secret, then change `vars.` to `secrets.` in the workflow. Logs already written keep the value until their runs are deleted.
+
+4. Cloudflare Access in front of staging, set up before the Deploy workflow starts checking it:
+   1. The first time Zero Trust is opened, choose a team name and the Free plan. In **Zero Trust → Settings → Authentication → Login methods**, make sure **One-time PIN** is on.
+   2. In **Zero Trust → Access controls → Service credentials → Service Tokens**, create a service token named `batzar-staging-ci`, and copy its Client ID and Client Secret (the secret is shown once).
+   3. In **Zero Trust → Access controls → Applications**, **Create new application → Self-hosted and private**, named `Batzar staging`. **Add public hostname** twice: `staging.batzar.io` and `api.staging.batzar.io`. Add two policies: **Owner**, action **Allow**, selector _Emails_ with the owner's address; and **CI**, action **Service Auth**, selector _Service Token_ `batzar-staging-ci`.
+   4. In **GitHub → Settings → Environments → staging**, add the environment secrets `CLOUDFLARE_ACCESS_CLIENT_ID` and `CLOUDFLARE_ACCESS_CLIENT_SECRET` with the two values. Kept in the `staging` environment, they cannot reach a production job.
 
 GitHub creates the `staging` and `production` environments at the first run of the workflow, with a link to each deployment.
 
