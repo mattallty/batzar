@@ -1,13 +1,15 @@
 import {
   createExecutionContext,
   createScheduledController,
+  runInDurableObject,
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { describe, expect, test } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { createApi } from "../src/app.ts";
-import { captured } from "../src/email.ts";
+import { captured, takeFromBudget } from "../src/email.ts";
+import type { EmailBudget } from "../src/email-budget.ts";
 import worker from "../src/index.ts";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
@@ -16,6 +18,23 @@ import type { AuthenticationOptions, RegistrationOptions } from "./authenticator
 
 // The website's origin in the tests (vite.config.ts): the relying party of passkeys.
 const site = "https://batzar.test";
+
+// Turnstile's verification, answered here rather than by Cloudflare: the token `human` passes
+// with the test secret key of wrangler.jsonc, any other token fails.
+const human = "XXXX.DUMMY.TOKEN.XXXX";
+const siteverify = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const realFetch = globalThis.fetch;
+const TurnstileCheck = z.object({ secret: z.string(), response: z.string() });
+vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+  const request = new Request(input, init);
+  if (request.url !== siteverify) {
+    return realFetch(request);
+  }
+  const check = TurnstileCheck.parse(await request.json());
+  return Response.json({
+    success: check.secret === env.TURNSTILE_SECRET_KEY && check.response === human,
+  });
+});
 
 let addresses = 0;
 let mailboxes = 0;
@@ -56,6 +75,26 @@ function post(path: string, body: unknown, init: Call = {}): Promise<Response> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+/** A request to the API with some of its bindings replaced. */
+async function postWith(
+  bindings: Partial<Cloudflare.Env>,
+  path: string,
+  body: unknown,
+): Promise<Response> {
+  return createApi().fetch(
+    new Request(`${site}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin: site,
+        "cf-connecting-ip": freshAddress(),
+      },
+      body: JSON.stringify(body),
+    }),
+    { ...env, ...bindings },
+  );
 }
 
 /** Where Cloudflare says a request comes from, which `exports.default` cannot set. */
@@ -106,7 +145,12 @@ async function errorCode(response: Response): Promise<string> {
 
 /** Signs up (or in) with an emailed code, and returns the session cookie. */
 async function signIn(email: string, region?: Region): Promise<{ cookie: string; region: string }> {
-  const sent = await post("/auth/code", region === undefined ? { email } : { email, region });
+  const sent = await post(
+    "/auth/code",
+    region === undefined
+      ? { email, turnstile_token: human }
+      : { email, region, turnstile_token: human },
+  );
   expect(sent.status).toBe(200);
   const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
   expect(signedIn.status).toBe(200);
@@ -249,7 +293,9 @@ describe("sign-up with an emailed code", () => {
 
   test("goes to the Region nearest the request when none is named", async () => {
     const email = freshEmail();
-    expect((await postFrom("NA", "/auth/code", { email })).status).toBe(200);
+    expect((await postFrom("NA", "/auth/code", { email, turnstile_token: human })).status).toBe(
+      200,
+    );
     const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
     expect(await signedIn.json()).toMatchObject({ region: "us" });
   });
@@ -265,22 +311,34 @@ describe("sign-up with an emailed code", () => {
   test("answers the same whether the address has an account or not", async () => {
     const known = freshEmail();
     await signIn(known, "eu");
-    const first = await post("/auth/code", { email: known, region: "us" });
-    const second = await post("/auth/code", { email: freshEmail(), region: "us" });
+    const first = await post("/auth/code", { turnstile_token: human, email: known, region: "us" });
+    const second = await post("/auth/code", {
+      turnstile_token: human,
+      email: freshEmail(),
+      region: "us",
+    });
     expect(first.headers.getSetCookie()).toEqual(second.headers.getSetCookie());
     expect(await first.json()).toEqual(await second.json());
-    const wrongRegion = await post("/auth/code", { email: known, region: "ap" });
-    const wrongRegionToo = await post("/auth/code", { email: freshEmail(), region: "ap" });
+    const wrongRegion = await post("/auth/code", {
+      turnstile_token: human,
+      email: known,
+      region: "ap",
+    });
+    const wrongRegionToo = await post("/auth/code", {
+      turnstile_token: human,
+      email: freshEmail(),
+      region: "ap",
+    });
     expect(wrongRegion.status).toBe(400);
     expect(await wrongRegion.json()).toEqual(await wrongRegionToo.json());
   });
 
   test("makes the account in the Region this browser asked for, whatever codes others ask for", async () => {
     const email = freshEmail();
-    const mine = await post("/auth/code", { email, region: "eu" });
+    const mine = await post("/auth/code", { turnstile_token: human, email, region: "eu" });
     const euCode = lastCode(email);
     // Someone else asks for a code for the same address, for the other Region.
-    await post("/auth/code", { email, region: "us" });
+    await post("/auth/code", { turnstile_token: human, email, region: "us" });
     const usCode = lastCode(email);
     const cookie = cookiesOf(mine);
     const refused = await post("/auth/code/verify", { email, code: usCode }, { cookie });
@@ -298,8 +356,8 @@ describe("sign-up with an emailed code", () => {
 
   test("refuses to guess the Region when codes are pending in both and the browser asked none", async () => {
     const email = freshEmail();
-    await post("/auth/code", { email, region: "eu" });
-    await post("/auth/code", { email, region: "us" });
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
+    await post("/auth/code", { turnstile_token: human, email, region: "us" });
     const refused = await post("/auth/code/verify", { email, code: lastCode(email) });
     expect(await errorCode(refused)).toBe("invalid_code");
     expect(await countIn("eu", "SELECT count(*) AS n FROM owners WHERE email = ?1", email)).toBe(0);
@@ -322,19 +380,23 @@ describe("sign-up with an emailed code", () => {
   });
 
   test("refuses a malformed request or an unknown Region", async () => {
-    expect(await errorCode(await post("/auth/code", { email: "not-an-address" }))).toBe(
-      "invalid_request",
-    );
-    expect(await errorCode(await post("/auth/code", { email: freshEmail(), region: "ap" }))).toBe(
-      "invalid_request",
-    );
+    expect(
+      await errorCode(
+        await post("/auth/code", { turnstile_token: human, email: "not-an-address" }),
+      ),
+    ).toBe("invalid_request");
+    expect(
+      await errorCode(
+        await post("/auth/code", { turnstile_token: human, email: freshEmail(), region: "ap" }),
+      ),
+    ).toBe("invalid_request");
   });
 });
 
 describe("the emailed code", () => {
   test("is six digits, works once, and is refused when wrong", async () => {
     const email = freshEmail();
-    await post("/auth/code", { email, region: "eu" });
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
     const code = lastCode(email);
     const wrong = code === "000000" ? "111111" : "000000";
     expect(await errorCode(await post("/auth/code/verify", { email, code: wrong }))).toBe(
@@ -346,7 +408,7 @@ describe("the emailed code", () => {
 
   test("allows three attempts", async () => {
     const email = freshEmail();
-    await post("/auth/code", { email, region: "eu" });
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
     const code = lastCode(email);
     const wrong = code === "000000" ? "111111" : "000000";
     const codes = [];
@@ -360,7 +422,7 @@ describe("the emailed code", () => {
 
   test("expires after five minutes", async () => {
     const email = freshEmail();
-    await post("/auth/code", { email, region: "us" });
+    await post("/auth/code", { turnstile_token: human, email, region: "us" });
     await regional(env, "us")
       .accounts.prepare("UPDATE verifications SET expires_at = ?1 WHERE identifier = ?2")
       .bind(new Date(Date.now() - 1000).toISOString(), `sign-in-otp-${email}`)
@@ -372,7 +434,7 @@ describe("the emailed code", () => {
 
   test("is stored hashed, not as sent", async () => {
     const email = freshEmail();
-    await post("/auth/code", { email, region: "eu" });
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
     const row = await regional(env, "eu")
       .accounts.prepare("SELECT value FROM verifications WHERE identifier = ?1")
       .bind(`sign-in-otp-${email}`)
@@ -384,27 +446,90 @@ describe("the emailed code", () => {
     const email = freshEmail();
     const statuses = [];
     for (let attempt = 0; attempt < 4; attempt++) {
-      statuses.push((await post("/auth/code", { email, region: "eu" })).status);
+      statuses.push(
+        (await post("/auth/code", { turnstile_token: human, email, region: "eu" })).status,
+      );
     }
     expect(statuses).toEqual([200, 200, 200, 429]);
 
     const address = freshAddress();
     const fromOneNetwork = [];
     for (let attempt = 0; attempt < 11; attempt++) {
-      fromOneNetwork.push((await post("/auth/code", { email: freshEmail() }, { address })).status);
+      fromOneNetwork.push(
+        (await post("/auth/code", { turnstile_token: human, email: freshEmail() }, { address }))
+          .status,
+      );
     }
     expect(fromOneNetwork.at(-1)).toBe(429);
     expect(fromOneNetwork.slice(0, 10).every((status) => status === 200)).toBe(true);
-    const limited = await post("/auth/code", { email: freshEmail() }, { address });
+    const limited = await post(
+      "/auth/code",
+      { turnstile_token: human, email: freshEmail() },
+      { address },
+    );
     expect(limited.headers.get("retry-after")).toBe("60");
     expect(await errorCode(limited)).toBe("rate_limited");
+  });
+});
+
+describe("the sending quota", () => {
+  test("a code needs a Turnstile token that Cloudflare accepts", async () => {
+    const email = freshEmail();
+    expect(await errorCode(await post("/auth/code", { email, region: "eu" }))).toBe(
+      "invalid_request",
+    );
+    const refused = await post("/auth/code", { email, region: "eu", turnstile_token: "bot" });
+    expect(refused.status).toBe(403);
+    expect(await errorCode(refused)).toBe("challenge_failed");
+    expect(emailsTo(email)).toHaveLength(0);
+  });
+
+  test("the sign-in page gets the Turnstile site key", async () => {
+    const options = await call("/auth/code/options");
+    expect(options.status).toBe(200);
+    expect(options.headers.get("Cache-Control")).toBe("no-store");
+    expect(await options.json()).toEqual({ turnstile_site_key: env.TURNSTILE_SITE_KEY });
+  });
+
+  test("without Turnstile keys, no code is sent", async () => {
+    const email = freshEmail();
+    const refused = await postWith({ TURNSTILE_SECRET_KEY: "" }, "/auth/code", {
+      email,
+      region: "eu",
+      turnstile_token: human,
+    });
+    expect(refused.status).toBe(503);
+    expect(await errorCode(refused)).toBe("codes_unavailable");
+    expect(emailsTo(email)).toHaveLength(0);
+  });
+
+  test("codes stop at 90% of the daily cap, and notices go on to the cap", async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const budget = env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget"));
+    await runInDurableObject(budget, async (_: EmailBudget, state) => {
+      await state.storage.put(day, 89);
+    });
+    const capped = { EMAIL_DAILY_CAP: "100" };
+    const email = freshEmail();
+    const body = { email, region: "eu", turnstile_token: human };
+    expect((await postWith(capped, "/auth/code", body)).status).toBe(200);
+    const paused = await postWith(capped, "/auth/code", body);
+    expect(paused.status).toBe(503);
+    expect(await errorCode(paused)).toBe("codes_paused");
+    expect(emailsTo(email)).toHaveLength(1);
+    const notices = [];
+    for (let index = 0; index < 11; index++) {
+      notices.push(await takeFromBudget({ ...env, ...capped }, "notice"));
+    }
+    expect(notices.filter(Boolean)).toHaveLength(10);
+    expect(await budget.sent(day)).toBe(100);
   });
 });
 
 describe("guessing codes", () => {
   test("stops after ten wrong codes in an hour, across new codes", async () => {
     const email = freshEmail();
-    await post("/auth/code", { email, region: "eu" });
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
     expect(await errorCode(await post("/auth/code/verify", { email, code: "000000" }))).toMatch(
       /invalid_code|too_many_attempts/,
     );
@@ -414,7 +539,7 @@ describe("guessing codes", () => {
       .bind(`sign-in-wrong-codes-${email}`)
       .run();
     await post("/auth/code/verify", { email, code: "000001" });
-    await post("/auth/code", { email, region: "eu" });
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
     const refused = await post("/auth/code/verify", { email, code: lastCode(email) });
     expect(refused.status).toBe(429);
     expect(await errorCode(refused)).toBe("too_many_attempts");
@@ -424,7 +549,7 @@ describe("guessing codes", () => {
     const owner = await signIn(freshEmail(), "eu");
     const authenticator = await addPasskey(owner.region, owner.cookie);
     const victim = freshEmail();
-    await post("/auth/code", { email: victim, region: "eu" });
+    await post("/auth/code", { turnstile_token: human, email: victim, region: "eu" });
     const options = await call("/auth/passkey/options");
     const assertion = await authenticator.get(await options.json<AuthenticationOptions>());
     await post(
@@ -440,7 +565,7 @@ describe("guessing codes", () => {
 describe("the session", () => {
   test("is a host-only, HTTP-only, secure cookie of the account's Region", async () => {
     const email = freshEmail();
-    await post("/auth/code", { email, region: "us" });
+    await post("/auth/code", { turnstile_token: human, email, region: "us" });
     const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
     const cookie = signedIn.headers
       .getSetCookie()
@@ -674,7 +799,7 @@ describe("the purge of expired sign-ins", () => {
   test("deletes expired codes and sessions, and keeps live ones", async () => {
     const { cookie } = await signIn(freshEmail(), "eu");
     const pending = freshEmail();
-    await post("/auth/code", { email: pending, region: "eu" });
+    await post("/auth/code", { turnstile_token: human, email: pending, region: "eu" });
     const past = new Date(Date.now() - 1000).toISOString();
     await regional(env, "eu")
       .accounts.prepare("UPDATE verifications SET expires_at = ?1 WHERE identifier = ?2")

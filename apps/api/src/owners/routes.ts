@@ -6,11 +6,13 @@ import type { Api, ApiEnv } from "../app.ts";
 import { locationOf, nearestRegion } from "../identity/nearest.ts";
 import { rateLimitKey } from "../identity/rate-limit.ts";
 import { newId } from "../ids.ts";
+import { takeFromBudget } from "../email.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { basePath, cookiePrefix, ownerAuth, passkeyChallengeCookie } from "./auth.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
 import { keyedHash, signedCookieValue } from "./signing.ts";
+import { passesTurnstile, turnstileSiteKey } from "./turnstile.ts";
 
 /**
  * Owner sign-in, as the website calls it (ADR-0012). These routes are outside `/v1` and
@@ -113,7 +115,11 @@ function cookieName(c: OwnerContext, region: Region, name: string): string {
   return `${secure ? "__Secure-" : ""}${cookiePrefix(region)}.${name}`;
 }
 
-const CodeRequest = z.object({ email: z.email().max(254), region: z.string().optional() });
+const CodeRequest = z.object({
+  email: z.email().max(254),
+  region: z.string().optional(),
+  turnstile_token: z.string().min(1).max(4096),
+});
 const CodeVerification = z.object({ email: z.email().max(254), code: z.string().regex(/^\d{6}$/) });
 
 async function readJson<T>(c: OwnerContext, schema: z.ZodType<T>): Promise<T | undefined> {
@@ -261,8 +267,8 @@ export function registerOwners(api: Api): void {
         c,
         400,
         "invalid_request",
-        "Send a JSON object with a field email, and region (eu or us) for a new account.",
-        'For example {"email":"ada@example.com","region":"eu"}.',
+        "Send a JSON object with the fields email and turnstile_token, and region (eu or us) for a new account.",
+        'For example {"email":"ada@example.com","region":"eu","turnstile_token":"…"}.',
       );
     }
     const email = body.email.toLowerCase();
@@ -275,6 +281,25 @@ export function registerOwners(api: Api): void {
         "invalid_request",
         "The field region must be eu or us.",
         "Choose the Region where a new account is stored. It cannot be changed later.",
+      );
+    }
+    if (turnstileSiteKey(c.env) === undefined) {
+      return failure(
+        c,
+        503,
+        "codes_unavailable",
+        "Sign-in codes are not set up on this server.",
+        "Sign in with a passkey.",
+      );
+    }
+    // Before the rate limits, so that a script cannot spend someone else's share of them.
+    if (!(await passesTurnstile(c.env, body.turnstile_token))) {
+      return failure(
+        c,
+        403,
+        "challenge_failed",
+        "The check that a person is asking failed or expired.",
+        "Reload the page and try again.",
       );
     }
     const network = await c.env.CODE_NETWORK_RATE_LIMIT.limit({
@@ -298,6 +323,16 @@ export function registerOwners(api: Api): void {
     const existing = await regionHolding(c.env, "SELECT 1 FROM owners WHERE email = ?1", email);
     const chosen = named ?? nearestRegion(locationOf(c.req.raw));
     const region = existing ?? chosen;
+    if (!(await takeFromBudget(c.env, "code"))) {
+      c.header("Retry-After", "3600");
+      return failure(
+        c,
+        503,
+        "codes_paused",
+        "Too many sign-in codes were sent today, so sending them is paused until midnight UTC.",
+        "Sign in with a passkey, or try again tomorrow.",
+      );
+    }
     const sent = await forward(c, region, "email-otp/send-verification-otp", {
       method: "POST",
       body: JSON.stringify({ email, type: "sign-in" }),
@@ -323,6 +358,22 @@ export function registerOwners(api: Api): void {
     });
     c.header("Cache-Control", "no-store");
     return c.json({ sent: true, expires_in: 300 });
+  });
+
+  // What the sign-in page needs before asking for a code: the Turnstile site key.
+  api.get("/auth/code/options", (c) => {
+    const key = turnstileSiteKey(c.env);
+    if (key === undefined) {
+      return failure(
+        c,
+        503,
+        "codes_unavailable",
+        "Sign-in codes are not set up on this server.",
+        "Sign in with a passkey.",
+      );
+    }
+    c.header("Cache-Control", "no-store");
+    return c.json({ turnstile_site_key: key });
   });
 
   api.post("/auth/code/verify", async (c) => {

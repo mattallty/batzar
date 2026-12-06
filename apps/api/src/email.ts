@@ -8,6 +8,30 @@
  * - `capture`, in the tests: it is kept in `captured`, for the test to read;
  * - anything else, in local development: nothing is sent, and the message is printed.
  */
+/** A sign-in code, or a notice about the account. */
+export type EmailKind = "code" | "notice";
+
+/** The share of the daily cap that codes may use; the rest is kept for notices. */
+const codeShare = 0.9;
+
+/**
+ * Takes one email from the day's budget (`EMAIL_DAILY_CAP`), or says no when the day's emails
+ * of that kind are spent. Codes stop at 90% of the cap, so that notices about passkeys and
+ * sign-ins still go out when someone asks for codes by the thousand.
+ */
+export async function takeFromBudget(
+  env: Pick<Cloudflare.Env, "EMAIL_BUDGET" | "EMAIL_DAILY_CAP">,
+  kind: EmailKind,
+): Promise<boolean> {
+  const cap = Number.parseInt(env.EMAIL_DAILY_CAP, 10);
+  if (!(cap > 0)) {
+    return false;
+  }
+  const limit = kind === "code" ? Math.floor(cap * codeShare) : cap;
+  const budget = env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget"));
+  return budget.take(new Date().toISOString().slice(0, 10), limit);
+}
+
 export interface Email {
   to: string;
   subject: string;

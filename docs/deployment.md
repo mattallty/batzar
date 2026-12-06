@@ -20,7 +20,7 @@ The environments are the `staging` and `production` sections of each app's `wran
 1. `wrangler deploy` uploads the Worker. At the first deployment of an environment it creates the storage, as described below; afterwards it finds it by name.
 2. `pnpm --filter @batzar/api run keys:remote` creates the secrets the environment lacks: the token signing keys and `AUTH_SECRET` (see [Secrets the API makes](#secrets-the-api-makes)).
 3. `wrangler d1 migrations apply --remote` applies the pending migrations of the two account stores and of the Directory. The Worker is already live by then, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
-4. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most ten minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment. It then requests `/eu/.well-known/jwks.json` and `/us/.well-known/jwks.json`, which publish a key only when the Region's signing key is set and loads, and `/auth/passkey/options`, which hands out a passkey challenge only when Owner sign-in works (`AUTH_SECRET` set, tables migrated).
+4. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most ten minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment. It then requests `/eu/.well-known/jwks.json` and `/us/.well-known/jwks.json`, which publish a key only when the Region's signing key is set and loads, and `/auth/passkey/options`, which hands out a passkey challenge only when Owner sign-in works (`AUTH_SECRET` set, tables migrated), and `/auth/code/options`, which gives a Turnstile site key only when both Turnstile secrets are set and are not the test keys (see [Turnstile and the email budget](#turnstile-and-the-email-budget)).
 
 **Website**, in `apps/web`:
 
@@ -60,6 +60,20 @@ The identity service signs its tokens with one key per Region (ADR-0005), held i
 To rotate a key, which invalidates every identity assertion and access token of its Region, delete its secret in the Cloudflare dashboard (the Worker's Settings, Variables and Secrets) and re-run the Deploy workflow. Until the key exists, that Region of that environment can neither register an Agent nor accept its tokens (the requests fail with 500), and the smoke check fails; the other Region keeps working.
 
 To rotate `AUTH_SECRET`, which signs every Owner out and cancels the sign-ins in progress, delete it the same way and re-run the Deploy workflow. Until it exists, Owner sign-in fails in that environment.
+
+## Turnstile and the email budget
+
+Every sign-in code costs an email, and the Cloudflare account may send 1,000 a day across all environments. Two brakes keep that quota out of reach of a script (ADR-0012):
+
+- **Turnstile.** `POST /auth/code` needs a token of Cloudflare's Turnstile widget, which the sign-in page shows and the API checks. Each environment has its own widget keys, in the API Worker secrets `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, set by hand once (below). The site key is public, as every visitor's browser gets it, but it is a resource identifier, so it stays out of the repository (ADR-0004). Without the two secrets, the API sends no code and answers `codes_unavailable`. The top level of `apps/api/wrangler.jsonc` holds Cloudflare's test keys, which pass every check, for local development and the tests only; the smoke check fails if a deployed environment gives them.
+- **Daily cap.** The `EmailBudget` Durable Object counts the emails of the day (UTC) in each environment, and holds nothing but dates and counts. `EMAIL_DAILY_CAP` is 150 in staging and 800 in production, so that the two stay under 1,000 together; a test checks the sum. Codes stop at 90% of the cap and the API answers `codes_paused` until midnight UTC, while notices about passkeys and sign-ins keep the last 10%. Passkeys keep working.
+
+To set the Turnstile keys of an environment:
+
+1. In the Cloudflare dashboard, **Turnstile → Add widget**: name it `batzar-staging` (or `batzar-production`), add the hostname `staging.batzar.io` (or `batzar.io`), choose the **Managed** mode and no pre-clearance.
+2. Copy the site key and the secret key it shows.
+3. From `apps/api`, with the token in `CLOUDFLARE_API_TOKEN`: `CLOUDFLARE_ENV=staging pnpm exec wrangler secret put TURNSTILE_SITE_KEY`, then the same for `TURNSTILE_SECRET_KEY`, pasting each value when asked. Or, in the dashboard, **Workers → batzar-api-staging → Settings → Variables and Secrets → Add**, type **Secret**.
+4. The smoke check of the next deployment requests `/auth/code/options` and passes once the site key is there.
 
 ## Logs
 

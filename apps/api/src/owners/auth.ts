@@ -3,7 +3,8 @@ import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { organization } from "better-auth/plugins/organization";
-import { sendEmail } from "../email.ts";
+import { sendEmail, takeFromBudget } from "../email.ts";
+import type { Email } from "../email.ts";
 import { newId } from "../ids.ts";
 import type { IdKind } from "../ids.ts";
 import { regional, regions } from "../regions.ts";
@@ -84,6 +85,13 @@ function kindOf(model: string): IdKind {
       return "inv";
     default:
       return "ver";
+  }
+}
+
+/** A notice about the account, sent while the day's budget allows (`src/email.ts`). */
+async function sendNotice(env: OwnerAuthBindings, email: Email): Promise<void> {
+  if (await takeFromBudget(env, "notice")) {
+    await sendEmail(env, email);
   }
 }
 
@@ -237,10 +245,10 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         }
         const owner = ctx.context.session?.user;
         if (ctx.path === "/passkey/verify-registration" && owner !== undefined) {
-          await sendEmail(env, noticeEmail(owner.email, "passkey-added", origin));
+          await sendNotice(env, noticeEmail(owner.email, "passkey-added", origin));
         }
         if (ctx.path === "/passkey/delete-passkey" && owner !== undefined) {
-          await sendEmail(env, noticeEmail(owner.email, "passkey-removed", origin));
+          await sendNotice(env, noticeEmail(owner.email, "passkey-removed", origin));
         }
         if (ctx.path === "/sign-in/email-otp") {
           const signedIn = ctx.context.newSession?.user;
@@ -250,7 +258,7 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
               .bind(signedIn.id)
               .first<{ n: number }>();
             if ((row?.n ?? 0) > 0) {
-              await sendEmail(env, noticeEmail(signedIn.email, "signed-in-by-code", origin));
+              await sendNotice(env, noticeEmail(signedIn.email, "signed-in-by-code", origin));
             }
           }
         }

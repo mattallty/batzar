@@ -8,7 +8,7 @@ Owners sign in with a passkey (WebAuthn), or with a one-time code sent to their 
 
 **Recovery** is the emailed code: losing every device never locks an Owner out. The account is therefore as safe as the mailbox, which is accepted for v1.
 
-**Codes and their brakes.** A code has six digits, expires after five minutes and allows three attempts. Sending codes is rate-limited per email address and per network address with Cloudflare's rate limiting binding, since Better Auth's own limiter is kept in memory and does not hold across Worker isolates. Every new device and every recovery spends an email, so these limits also protect the account's daily sending quota.
+**Codes and their brakes.** A code has six digits, expires after five minutes and allows three attempts. Sending codes is rate-limited per email address and per network address with Cloudflare's rate limiting binding, since Better Auth's own limiter is kept in memory and does not hold across Worker isolates. Every new device and every recovery spends an email, so the account's daily sending quota needs more than these limits, which a script spread over many networks gets around: a code request needs a Cloudflare Turnstile token, checked by the API, and a daily cap per environment stops codes below the quota while keeping a share for notices. When the cap is reached, codes pause until the next day and passkeys keep working.
 
 **Relying party.** The relying party identifier is the website's hostname in each environment (`batzar.io`, `staging.batzar.io`, `localhost`), so that a passkey made on staging is never offered on production. The plugin derives it, and the expected origin, from Better Auth's base address by default; both are set explicitly to the website, wherever Better Auth is served.
 

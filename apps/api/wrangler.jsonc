@@ -11,6 +11,12 @@
     "SITE_ORIGIN": "http://localhost:4321",
     // Local development sends no email and prints it instead (src/email.ts).
     "EMAIL_DELIVERY": "log",
+    // Emails a day at most, codes and notices together; codes stop at 90% (src/email.ts).
+    "EMAIL_DAILY_CAP": "1000",
+    // Cloudflare's test keys for Turnstile, which pass every check: local development and the
+    // tests only. A deployed environment has real keys, as Worker secrets (docs/deployment.md).
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+    "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA",
   },
   // Workers Logs receive the request log, which carries identifiers only (ADR-0001).
   "observability": { "enabled": true },
@@ -41,9 +47,16 @@
   ],
   // One namespace of Project objects; each object is created in the jurisdiction of its Region (ADR-0002).
   "durable_objects": {
-    "bindings": [{ "name": "PROJECTS", "class_name": "ProjectObject" }],
+    "bindings": [
+      { "name": "PROJECTS", "class_name": "ProjectObject" },
+      // One object counts the emails of the day, to stay within the sending quota (src/email.ts).
+      { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProjectObject"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ProjectObject"] },
+    { "tag": "v2", "new_sqlite_classes": ["EmailBudget"] },
+  ],
   // The private keys that sign identity assertions and access tokens, one per Region (ADR-0005),
   // each a JSON Web Key. They are Worker secrets: `.dev.vars` locally (`pnpm keys`), and created
   // by the Deploy workflow in an environment that lacks them (docs/deployment.md). Not required
@@ -115,7 +128,10 @@
         },
       ],
       "durable_objects": {
-        "bindings": [{ "name": "PROJECTS", "class_name": "ProjectObject" }],
+        "bindings": [
+          { "name": "PROJECTS", "class_name": "ProjectObject" },
+          { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
+        ],
       },
       // Each environment counts in its own namespace.
       "ratelimits": [
@@ -135,7 +151,13 @@
           "simple": { "limit": 10, "period": 60 },
         },
       ],
-      "vars": { "SITE_ORIGIN": "https://staging.batzar.io", "EMAIL_DELIVERY": "send" },
+      // Staging and production share the account's sending quota (1,000 a day): 150 and 800.
+      // TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are Worker secrets, set by hand.
+      "vars": {
+        "SITE_ORIGIN": "https://staging.batzar.io",
+        "EMAIL_DELIVERY": "send",
+        "EMAIL_DAILY_CAP": "150",
+      },
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@mail.batzar.io"] }],
       "triggers": { "crons": ["*/15 * * * *"] },
     },
@@ -170,7 +192,10 @@
         },
       ],
       "durable_objects": {
-        "bindings": [{ "name": "PROJECTS", "class_name": "ProjectObject" }],
+        "bindings": [
+          { "name": "PROJECTS", "class_name": "ProjectObject" },
+          { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
+        ],
       },
       // Each environment counts in its own namespace.
       "ratelimits": [
@@ -190,7 +215,11 @@
           "simple": { "limit": 10, "period": 60 },
         },
       ],
-      "vars": { "SITE_ORIGIN": "https://batzar.io", "EMAIL_DELIVERY": "send" },
+      "vars": {
+        "SITE_ORIGIN": "https://batzar.io",
+        "EMAIL_DELIVERY": "send",
+        "EMAIL_DAILY_CAP": "800",
+      },
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@mail.batzar.io"] }],
       "triggers": { "crons": ["*/15 * * * *"] },
     },

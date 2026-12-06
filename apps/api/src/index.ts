@@ -2,6 +2,7 @@ import { createApi } from "./app.ts";
 import { purgeExpiredRegistrations } from "./identity/purge.ts";
 import { purgeExpiredSignIns } from "./owners/purge.ts";
 
+export { EmailBudget } from "./email-budget.ts";
 export { ProjectObject } from "./project/object.ts";
 
 const api = createApi();

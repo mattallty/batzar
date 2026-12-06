@@ -198,6 +198,35 @@ export async function judgeSignIn(response: Response): Promise<Verdict> {
   return { ok: false, reason: `${path} answered ${response.status}. ${text.slice(0, 500)}` };
 }
 
+const CodeOptions = z.object({ turnstile_site_key: z.string().min(1) });
+
+/** Cloudflare's Turnstile test site keys, which must never reach a deployed environment. */
+const testSiteKey = /^[1-3]x0{20}[A-F]{2}$/;
+
+/**
+ * `GET /auth/code/options` answers 200 with a real Turnstile site key only when sign-in codes
+ * can be sent: both Turnstile secrets are set, and are not Cloudflare's test keys, which pass
+ * every check (docs/deployment.md, "Turnstile").
+ */
+export async function judgeCodeOptions(response: Response): Promise<Verdict> {
+  const path = "GET /auth/code/options";
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: `${path} answered ${response.status} without JSON.` };
+  }
+  const options = CodeOptions.safeParse(body);
+  if (response.status !== 200 || !options.success) {
+    return { ok: false, reason: `${path} answered ${response.status}. ${text.slice(0, 500)}` };
+  }
+  if (testSiteKey.test(options.data.turnstile_site_key)) {
+    return { ok: false, reason: `${path} gives Cloudflare's Turnstile test key.` };
+  }
+  return { ok: true, summary: `${path}: sign-in codes are protected by Turnstile.` };
+}
+
 export type Indexing = "allowed" | "refused";
 
 /** The home page answers 200, and carries the refusal of indexing exactly when it should. */
@@ -284,6 +313,7 @@ async function main(args: ReadonlyArray<string>): Promise<number> {
             ),
         ),
         () => check(new URL("/auth/passkey/options", origin), throughAccess(judgeSignIn)),
+        () => check(new URL("/auth/code/options", origin), throughAccess(judgeCodeOptions)),
       );
       break;
     }

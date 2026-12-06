@@ -14,6 +14,7 @@ import {
   judgeAnonymous,
   judgeApi,
   judgeKeySet,
+  judgeCodeOptions,
   judgeSignIn,
   judgeWeb,
   throughAccess,
@@ -154,7 +155,16 @@ describe("the API Worker", () => {
       }
     });
 
-    test("binds the Project objects and their migrations", () => {
+    test("carries no Turnstile key in its variables: the local test keys pass every check", () => {
+      expect(Object.keys(config.vars)).not.toContain("TURNSTILE_SITE_KEY");
+      expect(Object.keys(config.vars)).not.toContain("TURNSTILE_SECRET_KEY");
+    });
+
+    test("caps the emails of a day", () => {
+      expect(Number(config.vars["EMAIL_DAILY_CAP"])).toBeGreaterThan(0);
+    });
+
+    test("binds the Project objects, the email budget and their migrations", () => {
       expect(config.durable_objects).toEqual(local.durable_objects);
       expect(config.migrations).toEqual(local.migrations);
     });
@@ -177,6 +187,13 @@ describe("the API Worker", () => {
     // An answer it cannot read stops the script rather than count as "no keys".
     expect(() => secretNamesIn("{}")).toThrow();
     expect(() => secretNamesIn('[{"type":"secret_text"}]')).toThrow();
+  });
+
+  test("staging and production send at most 1,000 emails a day together", () => {
+    const caps = environments.map((environment) =>
+      Number(readConfig("api", environment).vars["EMAIL_DAILY_CAP"]),
+    );
+    expect(caps.reduce((total, cap) => total + cap, 0)).toBeLessThanOrEqual(1000);
   });
 
   test("staging and production share no storage", () => {
@@ -248,6 +265,21 @@ describe("the smoke check", () => {
     expect(await judgeKeySet(new Response("Internal Server Error", { status: 500 }), "us")).toEqual(
       { ok: false, reason: "GET /us/.well-known/jwks.json answered 500 without JSON." },
     );
+  });
+
+  test("accepts sign-in codes only behind a real Turnstile site key", async () => {
+    expect(
+      await judgeCodeOptions(Response.json({ turnstile_site_key: "0x4AAAAAAAB1cDeFgHiJkLmN" })),
+    ).toMatchObject({ ok: true });
+    expect(
+      await judgeCodeOptions(Response.json({ turnstile_site_key: "1x00000000000000000000AA" })),
+    ).toEqual({
+      ok: false,
+      reason: "GET /auth/code/options gives Cloudflare's Turnstile test key.",
+    });
+    expect(
+      await judgeCodeOptions(Response.json({ code: "codes_unavailable" }, { status: 503 })),
+    ).toMatchObject({ ok: false });
   });
 
   test("accepts Owner sign-in only when it hands out a passkey challenge", async () => {
