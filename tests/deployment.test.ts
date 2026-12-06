@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { check, judgeApi, judgeWeb } from "../scripts/smoke-check.ts";
+import { check, describe as describeError, judgeApi, judgeWeb } from "../scripts/smoke-check.ts";
 
 const root = join(import.meta.dirname, "..");
 const environments = ["staging", "production"] as const;
@@ -200,6 +200,11 @@ describe("the smoke check", () => {
   test("fails on an answer that is not JSON", async () => {
     const verdict = await judgeApi(new Response("<html>Bad gateway</html>", { status: 502 }));
     expect(verdict).toEqual({ ok: false, reason: "GET /v1/health answered 502 without JSON." });
+  });
+
+  test("names the cause of a failed request", () => {
+    const error = new TypeError("fetch failed", { cause: new Error("handshake failure") });
+    expect(describeError(error)).toBe("TypeError: fetch failed (Error: handshake failure)");
   });
 
   test("checks the refusal of indexing on the website", async () => {

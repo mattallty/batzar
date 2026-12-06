@@ -19,7 +19,7 @@ The environments are the `staging` and `production` sections of each app's `wran
 
 1. `wrangler deploy` uploads the Worker. At the first deployment of an environment it creates the storage, as described below; afterwards it finds it by name.
 2. `wrangler d1 migrations apply --remote` applies the pending migrations of the two account stores and of the Directory. The Worker is already live by then, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
-3. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most five minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment.
+3. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most ten minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment.
 
 **Website**, in `apps/web`:
 
@@ -61,7 +61,7 @@ In the API, the only module allowed to write to the console is the request log, 
 
 ## Hostnames
 
-Each Worker is reachable on its custom domain only: `workers_dev` and `preview_urls` are off. `wrangler deploy` creates the DNS record and the certificate of the custom domain at the first deployment; a hostname that already has a CNAME record must have it removed first. The smoke check waits for the new hostname to answer.
+Each Worker is reachable on its custom domain only: `workers_dev` and `preview_urls` are off. `wrangler deploy` creates the DNS record and the certificate of the custom domain at the first deployment; a hostname that already has a CNAME record must have it removed first. The smoke check waits for the new hostname to answer. A hostname two levels under the zone, such as `api.staging.batzar.io`, gets its own certificate, which took about seven minutes the first time.
 
 Staging refuses indexing for good, including after the public launch: a test checks that its `INDEXING` stays `refused`. The API refuses indexing on every hostname: each of its responses carries `X-Robots-Tag: noindex, nofollow`. Production opens at the launch (M3), by setting `INDEXING` to `allowed` in its section of `apps/web/wrangler.jsonc` and releasing the website.
 
@@ -71,8 +71,8 @@ These steps belong to the owner of the Cloudflare account and of the repository 
 
 1. `batzar.io` is a zone of the Cloudflare account, which is on the Workers Paid plan (Durable Object jurisdictions need it).
 2. An API token with the **Edit Cloudflare Workers** template plus **Account → D1 → Edit**, limited to that account and to the `batzar.io` zone.
-3. The Actions secrets `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID` (the account identifier).
+3. The Actions secret `CLOUDFLARE_API_TOKEN` (the token) and the Actions variable `CLOUDFLARE_ACCOUNT_ID` (the account identifier). A variable is not masked in the logs of the workflow, which become public with the repository (ADR-0004); the account identifier is not a credential, but it can be made a secret again: create the secret, then change `vars.` to `secrets.` in the workflow. Logs already written keep the value until their runs are deleted.
 
 GitHub creates the `staging` and `production` environments at the first run of the workflow, with a link to each deployment.
 
-**Recommended once it works.** Repository secrets can be read by a workflow on any branch. To keep production out of reach of anything but a release, in **Settings → Environments → production**, limit deployments to the tags `@batzar/api@*` and `@batzar/web@*`, and move the two secrets there (ideally with a token of its own for production, and another in **staging** for staging). The workflow needs no change: an environment secret takes precedence over a repository secret of the same name.
+**Recommended once it works.** Repository secrets can be read by a workflow on any branch. To keep production out of reach of anything but a release, in **Settings → Environments → production**, limit deployments to the tags `@batzar/api@*` and `@batzar/web@*`, and move the token there (ideally with a token of its own for production, and another in **staging** for staging). The workflow needs no change: an environment secret takes precedence over a repository secret of the same name, and so does an environment variable over a repository variable.

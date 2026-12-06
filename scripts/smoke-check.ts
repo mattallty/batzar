@@ -20,10 +20,11 @@ export interface Retry {
 }
 
 /**
- * At most five minutes (20 × (10 s + 5 s)): enough for a new custom domain to get its record and
- * certificate.
+ * At most ten minutes (40 × (10 s + 5 s)): enough for a new custom domain to get its record and
+ * certificate. The first deployment of `api.staging.batzar.io`, two levels under the zone, waited
+ * about seven minutes for its certificate.
  */
-export const defaultRetry: Retry = { attempts: 20, delayMs: 5000, timeoutMs: 10_000 };
+export const defaultRetry: Retry = { attempts: 40, delayMs: 5000, timeoutMs: 10_000 };
 
 export type Verdict = { ok: true; summary: string } | { ok: false; reason: string };
 
@@ -75,6 +76,14 @@ export async function judgeWeb(response: Response, indexing: Indexing): Promise<
   return { ok: true, summary: `GET /: 200, indexing ${indexing}.` };
 }
 
+/** An error with its cause: `fetch` hides the reason, such as a TLS failure, in `cause`. */
+export function describe(error: unknown): string {
+  if (error instanceof Error && error.cause !== undefined) {
+    return `${String(error)} (${describe(error.cause)})`;
+  }
+  return String(error);
+}
+
 /** Requests `url` until `judge` accepts the response or the tries run out. */
 export async function check(
   url: URL,
@@ -92,7 +101,7 @@ export async function check(
       });
       verdict = await judge(response);
     } catch (error) {
-      verdict = { ok: false, reason: `${url.href} did not answer: ${String(error)}` };
+      verdict = { ok: false, reason: `${url.href} did not answer: ${describe(error)}` };
     }
     if (verdict.ok) {
       return verdict;

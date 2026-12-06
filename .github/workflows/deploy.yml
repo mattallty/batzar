@@ -14,7 +14,8 @@ permissions: {}
 
 jobs:
   api:
-    name: API to ${{ github.event_name == 'release' && 'production' || 'staging' }}
+    # A job skipped by its condition shows its name unevaluated, so the name holds no expression.
+    name: API
     if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/api@'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -49,20 +50,20 @@ jobs:
         run: pnpm --filter @batzar/api run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
       - name: Apply the pending migrations of the account stores and the Directory
         run: pnpm --filter @batzar/api run migrate:remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
       # Fails when a Region does not answer, or when its Project object is not in its jurisdiction.
       - name: Smoke check
         run: node scripts/smoke-check.ts api "$API_ORIGIN"
 
   web:
-    name: Website to ${{ github.event_name == 'release' && 'production' || 'staging' }}
+    name: Website
     if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/web@'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -98,7 +99,7 @@ jobs:
         run: pnpm --filter @batzar/web run deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
       # Checks that the site answers and refuses indexing as its built configuration says.
       - name: Smoke check
