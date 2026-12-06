@@ -53,7 +53,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
       # Creates each secret the API makes for itself when the environment lacks it; never replaces one.
-      - name: Create the missing secrets (token signing keys, AUTH_SECRET)
+      - name: Create the missing secrets (token signing keys, AUTH_SECRET, Turnstile widget)
         run: pnpm --filter @batzar/api run keys:remote
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

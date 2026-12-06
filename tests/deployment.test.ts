@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { missingSecrets, secretNamesIn } from "../apps/api/scripts/ensure-secrets.ts";
+import {
+  jsonIn,
+  missingSecrets,
+  secretNamesIn,
+  turnstilePlan,
+  widgetName,
+} from "../apps/api/scripts/ensure-secrets.ts";
 import {
   accessHeaders,
   accessRefusal,
@@ -194,6 +200,23 @@ describe("the API Worker", () => {
       Number(readConfig("api", environment).vars["EMAIL_DAILY_CAP"]),
     );
     expect(caps.reduce((total, cap) => total + cap, 0)).toBeLessThanOrEqual(1000);
+  });
+
+  test("creates a Turnstile widget per environment once, and finds it again after a failed run", () => {
+    const keys = new Set(["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"]);
+    const widgets = [{ sitekey: "0x4AAAAAAAstaging", name: widgetName("staging") }];
+    expect(turnstilePlan(keys, widgets, widgetName("staging"))).toEqual({ action: "none" });
+    expect(turnstilePlan(new Set(), widgets, widgetName("staging"))).toEqual({
+      action: "reuse",
+      sitekey: "0x4AAAAAAAstaging",
+    });
+    expect(
+      turnstilePlan(new Set(["TURNSTILE_SITE_KEY"]), widgets, widgetName("production")),
+    ).toEqual({ action: "create" });
+    const listed = z.array(z.object({ sitekey: z.string(), name: z.string() }));
+    expect(
+      jsonIn('▲ [WARNING] Turnstile is in alpha\n[{"sitekey":"x","name":"y"}]', listed),
+    ).toEqual([{ sitekey: "x", name: "y" }]);
   });
 
   test("staging and production share no storage", () => {
