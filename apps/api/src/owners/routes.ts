@@ -5,11 +5,13 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
 import { locationOf, nearestRegion } from "../identity/nearest.ts";
 import { rateLimitKey } from "../identity/rate-limit.ts";
-import { takeFromBudget } from "../email.ts";
+import { sendEmail, takeFromBudget } from "../email.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
-import { basePath, cookiePrefix, ownerAuth, passkeyChallengeCookie } from "./auth.ts";
-import { addToCount, readCount } from "./counters.ts";
+import { basePath, cookiePrefix, ownerAuth, passkeyChallengeCookie, siteOrigin } from "./auth.ts";
+import { addToCount, takeFromCount } from "./counters.ts";
+import { codeEmail } from "./messages.ts";
+import { personalWorkspace } from "./workspaces.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
 import { keyedHash, signedCookieValue } from "./signing.ts";
 import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
@@ -26,7 +28,10 @@ import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
  * - `POST /auth/code/verify` signs in, in the Region where the code is pending;
  * - `GET /auth/passkey/options` starts a passkey ceremony, whose challenge both Regions hold;
  * - `POST /auth/passkey/verify` finishes it in the Region that holds the passkey;
- * - `GET /auth/session` says who is signed in, in which Region.
+ * - `GET /auth/session` says who is signed in, in which Region;
+ * - `POST /auth/sign-out` signs out of every Region this browser holds a session in.
+ * Signing in ends the sessions this browser holds in the other Region, so that it never shows
+ * the account of whoever used it before.
  * Once signed in, the website calls `/auth/<region>/...` for the few operations listed in
  * `regionalPaths`; nothing else of Better Auth is reachable.
  */
@@ -35,7 +40,6 @@ type OwnerContext = Context<ApiEnv>;
 /** The operations of a Region's instance that the website may call once signed in. */
 const regionalPaths = new Set([
   "get-session",
-  "sign-out",
   "update-user",
   "passkey/generate-register-options",
   "passkey/verify-registration",
@@ -169,12 +173,38 @@ function wrongCodesKey(email: string): string {
   return `sign-in-wrong-codes-${email}`;
 }
 
-async function wrongCodes(env: Cloudflare.Env, region: Region, email: string): Promise<number> {
-  return readCount(regional(env, region).accounts, wrongCodesKey(email));
+/**
+ * Counts an attempt as a wrong code before it is checked, and returns the count: attempts made
+ * at once then each see the others. An attempt that turns out right is taken back.
+ */
+async function countAttempt(env: Cloudflare.Env, region: Region, email: string): Promise<number> {
+  return addToCount(regional(env, region).accounts, wrongCodesKey(email), 60 * 60);
 }
 
-async function countWrongCode(env: Cloudflare.Env, region: Region, email: string): Promise<void> {
-  await addToCount(regional(env, region).accounts, wrongCodesKey(email), 60 * 60);
+async function takeBackAttempt(env: Cloudflare.Env, region: Region, email: string): Promise<void> {
+  await takeFromCount(regional(env, region).accounts, wrongCodesKey(email));
+}
+
+/**
+ * Ends the sessions this browser holds in Regions other than `region`, and returns the headers
+ * that expire their cookies. Called when an Owner signs in, so that the session of whoever used
+ * the browser before, in another Region, is never the one shown; and at sign-out, for all of them.
+ */
+async function signOutOf(c: OwnerContext, others: Array<Region>): Promise<Array<string>> {
+  const jar = cookies(c.req.header("cookie"));
+  const secure = secureCookies(c);
+  const expired: Array<string> = [];
+  for (const other of others) {
+    const name = cookieName(c, other, "session_token");
+    if (!jar.has(name)) {
+      continue;
+    }
+    // Ends the session itself, not only the cookie. A session that is no longer live answers
+    // with an error, and its cookie is expired all the same.
+    await forward(c, other, "sign-out", { method: "POST", body: "{}" });
+    expired.push(`${name}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`);
+  }
+  return expired;
 }
 
 /**
@@ -321,11 +351,23 @@ export function registerOwners(api: Api): void {
         "Sign in with a passkey, or try again in an hour.",
       );
     }
-    const sent = await forward(c, region, "email-otp/send-verification-otp", {
-      method: "POST",
-      body: JSON.stringify({ email, type: "sign-in" }),
-    });
-    if (!sent.ok) {
+    // Made here and sent here, rather than through Better Auth's endpoint, which answers that a
+    // code is on its way even when sending it failed. A code that could not be sent is removed,
+    // so that nothing waits on it. The budget keeps the email counted: the quota may have too.
+    try {
+      const code = await ownerAuth(c.env, region).api.createVerificationOTP({
+        body: { email, type: "sign-in" },
+      });
+      try {
+        await sendEmail(c.env, codeEmail(email, code, siteOrigin(c.env)));
+      } catch (error) {
+        await regional(c.env, region)
+          .accounts.prepare("DELETE FROM verifications WHERE identifier = ?1")
+          .bind(`sign-in-otp-${email}`)
+          .run();
+        throw error;
+      }
+    } catch {
       return failure(
         c,
         502,
@@ -377,7 +419,7 @@ export function registerOwners(api: Api): void {
         "Ask for a new code, from this browser.",
       );
     }
-    if ((await wrongCodes(c.env, region, email)) >= wrongCodesPerHour) {
+    if ((await countAttempt(c.env, region, email)) > wrongCodesPerHour) {
       return failure(
         c,
         429,
@@ -390,11 +432,13 @@ export function registerOwners(api: Api): void {
       method: "POST",
       body: JSON.stringify({ email, otp: body.code }),
     });
+    if (signedIn.ok || signedIn.status >= 500) {
+      await takeBackAttempt(c.env, region, email);
+    }
     if (signedIn.status >= 500) {
       return failure(c, 500, "internal_error", "The sign-in failed on our side.", "Try again.");
     }
     if (!signedIn.ok) {
-      await countWrongCode(c.env, region, email);
       const tooMany = (await signedIn.clone().text()).includes("TOO_MANY_ATTEMPTS");
       return failure(
         c,
@@ -407,7 +451,14 @@ export function registerOwners(api: Api): void {
       );
     }
     // Written on the answer itself: Hono would replace the session cookie with its own.
-    const answer = await withRegion(signedIn, region);
+    const answer = await withRegion(
+      signedIn,
+      region,
+      await signOutOf(
+        c,
+        regions.filter((other) => other !== region),
+      ),
+    );
     const secure = secureCookies(c);
     answer.headers.append(
       "Set-Cookie",
@@ -551,7 +602,27 @@ export function registerOwners(api: Api): void {
         "Try again, or sign in with an emailed code.",
       );
     }
-    return withRegion(verified, region);
+    return withRegion(
+      verified,
+      region,
+      await signOutOf(
+        c,
+        regions.filter((other) => other !== region),
+      ),
+    );
+  });
+
+  // Signs out of every Region this browser holds a session in.
+  api.post("/auth/sign-out", async (c) => {
+    const expired = await signOutOf(c, [...regions]);
+    const answer = Response.json(
+      { signed_out: true },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+    for (const header of expired) {
+      answer.headers.append("Set-Cookie", header);
+    }
+    return answer;
   });
 
   api.get("/auth/session", async (c) => {
@@ -569,12 +640,7 @@ export function registerOwners(api: Api): void {
       c.header("Set-Cookie", header, { append: true });
     }
     const owner = session.user;
-    const workspace = await regional(c.env, region)
-      .accounts.prepare(
-        "SELECT workspaces.id AS id, workspaces.slug AS slug, workspaces.name AS name FROM workspaces JOIN workspace_members ON workspace_members.workspace_id = workspaces.id WHERE workspace_members.owner_id = ?1 AND workspaces.metadata = ?2",
-      )
-      .bind(owner.id, JSON.stringify({ personal: true }))
-      .first<{ id: string; slug: string; name: string }>();
+    const workspace = await personalWorkspace(regional(c.env, region).accounts, owner.id);
     // Read here rather than through list-user-passkeys, which leaves out the last use.
     const { results: passkeys } = await regional(c.env, region)
       .accounts.prepare(
@@ -625,16 +691,32 @@ const SessionAnswer = z
   })
   .nullable();
 
-/** The first of the Regions given whose session cookie names a live session. */
+/**
+ * Of the Regions given whose session cookie names a live session, the one signed in to last. A
+ * sign-in ends the sessions of the other Regions, so there is one at most, unless a sign-in
+ * failed to end them.
+ */
 async function signedInOwner(c: OwnerContext, candidates: Array<Region>) {
+  let latest:
+    | {
+        region: Region;
+        session: NonNullable<z.infer<typeof SessionAnswer>>;
+        setCookies: Array<string>;
+      }
+    | undefined;
   for (const region of candidates) {
     const answer = await forward(c, region, "get-session", { method: "GET" });
     const session = SessionAnswer.safeParse(await answer.json());
-    if (session.success && session.data !== null) {
-      return { region, session: session.data, setCookies: answer.headers.getSetCookie() };
+    if (
+      session.success &&
+      session.data !== null &&
+      (latest === undefined ||
+        session.data.session.createdAt.getTime() > latest.session.session.createdAt.getTime())
+    ) {
+      latest = { region, session: session.data, setCookies: answer.headers.getSetCookie() };
     }
   }
-  return undefined;
+  return latest;
 }
 
 /** The value of a signed cookie, without its signature. */
@@ -656,12 +738,19 @@ function challengeToken(setCookies: Array<string>, name: string): string | undef
   return undefined;
 }
 
-/** A sign-in's answer, with the Region the account lives in. */
-async function withRegion(response: Response, region: Region): Promise<Response> {
+/** A sign-in's answer, with the Region the account lives in, and the other cookies to expire. */
+async function withRegion(
+  response: Response,
+  region: Region,
+  expired: Array<string>,
+): Promise<Response> {
   const body: unknown = await response.json();
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
+  for (const header of expired) {
+    headers.append("Set-Cookie", header);
+  }
   const owner = z.object({ user: z.object({ id: z.string() }) }).safeParse(body);
   return Response.json(
     { signed_in: true, region, owner_id: owner.success ? owner.data.user.id : null },

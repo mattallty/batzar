@@ -1,16 +1,30 @@
 import { Directory } from "../directory.ts";
 import { newId } from "../ids.ts";
 import { regional } from "../regions.ts";
-import type { Located, Region } from "../regions.ts";
+import type { Region } from "../regions.ts";
 
-/** Records an Owner in the Directory: its opaque identifier and its Region, nothing else. */
-async function recordOwner(env: Cloudflare.Env, owner: Located): Promise<void> {
-  await new Directory(env).record(owner);
+interface PersonalWorkspace {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+/** The personal Workspace of an Owner, if it exists. */
+export async function personalWorkspace(
+  accounts: D1Database,
+  ownerId: string,
+): Promise<PersonalWorkspace | null> {
+  return accounts
+    .prepare("SELECT id, slug, name FROM workspaces WHERE personal_owner_id = ?1")
+    .bind(ownerId)
+    .first<PersonalWorkspace>();
 }
 
 /**
- * Makes sure an Owner is recorded in the Directory and has a personal Workspace; both are made
- * at the first sign-in, and again at a later one if that failed halfway.
+ * Makes sure an Owner is recorded in the Directory and has a personal Workspace whose slug the
+ * Directory holds; all of it is made at the first sign-in, and finished at a later one if that
+ * failed halfway. Two sign-ins that overlap make one Workspace: the second insert is refused by
+ * the unique `personal_owner_id`, and that sign-in goes on with the first one's Workspace.
  */
 export async function ensurePersonalWorkspace(
   env: Cloudflare.Env,
@@ -18,21 +32,39 @@ export async function ensurePersonalWorkspace(
   ownerId: string,
 ): Promise<void> {
   const { accounts } = regional(env, region);
-  const existing = await accounts
-    .prepare(
-      "SELECT 1 FROM workspace_members JOIN workspaces ON workspaces.id = workspace_members.workspace_id WHERE workspace_members.owner_id = ?1 AND workspaces.metadata = ?2",
-    )
-    .bind(ownerId, JSON.stringify({ personal: true }))
-    .first();
-  if (existing !== null) {
-    return;
+  const directory = new Directory(env);
+  await directory.record({ id: ownerId, region });
+  let workspace = await personalWorkspace(accounts, ownerId);
+  if (workspace === null) {
+    const owner = await accounts
+      .prepare("SELECT name FROM owners WHERE id = ?1")
+      .bind(ownerId)
+      .first<{ name: string }>();
+    const made = newPersonalWorkspace(owner?.name ?? "");
+    const now = new Date().toISOString();
+    try {
+      await accounts.batch([
+        accounts
+          .prepare(
+            "INSERT INTO workspaces (id, name, slug, created_at, metadata, personal_owner_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+          )
+          .bind(made.id, made.name, made.slug, now, JSON.stringify({ personal: true }), ownerId),
+        accounts
+          .prepare(
+            "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, 'owner', ?4)",
+          )
+          .bind(newId("mem"), made.id, ownerId, now),
+      ]);
+      workspace = made;
+    } catch (error) {
+      // Another sign-in of the same Owner made it in the meantime.
+      workspace = await personalWorkspace(accounts, ownerId);
+      if (workspace === null) {
+        throw error;
+      }
+    }
   }
-  const owner = await accounts
-    .prepare("SELECT name FROM owners WHERE id = ?1")
-    .bind(ownerId)
-    .first<{ name: string }>();
-  await recordOwner(env, { id: ownerId, region });
-  await createPersonalWorkspace(env, region, { id: ownerId, name: owner?.name ?? "" });
+  await publishSlug(env, region, workspace);
 }
 
 const slugAlphabet = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -45,39 +77,41 @@ function personalSlug(): string {
   return `w-${random}`;
 }
 
+/** The personal Workspace of a new Owner (docs/spec.md, user story 19), not stored yet. */
+function newPersonalWorkspace(ownerName: string): PersonalWorkspace {
+  const name = ownerName.trim() === "" ? "Personal" : `${ownerName.trim()}'s Workspace`;
+  return { id: newId("ws"), slug: personalSlug(), name };
+}
+
 /**
- * Creates the personal Workspace of a new Owner (docs/spec.md, user story 19), in the Owner's
- * Region, with the Owner as its only Member. Its slug is published in the Directory first,
- * which keeps slugs unique across both Regions.
+ * Publishes a Workspace's slug in the Directory, which keeps slugs unique across both Regions.
+ * A slug that the other Region already holds is replaced by a new one, here and in the Region.
  */
-async function createPersonalWorkspace(
+async function publishSlug(
   env: Cloudflare.Env,
   region: Region,
-  owner: { id: string; name: string },
-): Promise<{ id: string; slug: string }> {
+  workspace: PersonalWorkspace,
+): Promise<void> {
   const directory = new Directory(env);
-  const id = newId("ws");
-  await directory.record({ id, region });
-  let slug = personalSlug();
-  for (let attempt = 0; !(await directory.publish("workspace_slug", slug, id)); attempt++) {
+  if ((await directory.resolve("workspace_slug", workspace.slug))?.id === workspace.id) {
+    return;
+  }
+  await directory.record({ id: workspace.id, region });
+  let slug = workspace.slug;
+  for (
+    let attempt = 0;
+    !(await directory.publish("workspace_slug", slug, workspace.id));
+    attempt++
+  ) {
     if (attempt === 4) {
       throw new Error("Could not find a free slug for a personal Workspace.");
     }
     slug = personalSlug();
   }
-  const now = new Date().toISOString();
-  const name = owner.name.trim() === "" ? "Personal" : `${owner.name.trim()}'s Workspace`;
-  await regional(env, region).accounts.batch([
-    regional(env, region)
-      .accounts.prepare(
-        "INSERT INTO workspaces (id, name, slug, created_at, metadata) VALUES (?1, ?2, ?3, ?4, ?5)",
-      )
-      .bind(id, name, slug, now, JSON.stringify({ personal: true })),
-    regional(env, region)
-      .accounts.prepare(
-        "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, 'owner', ?4)",
-      )
-      .bind(newId("mem"), id, owner.id, now),
-  ]);
-  return { id, slug };
+  if (slug !== workspace.slug) {
+    await regional(env, region)
+      .accounts.prepare("UPDATE workspaces SET slug = ?1 WHERE id = ?2")
+      .bind(slug, workspace.id)
+      .run();
+  }
 }

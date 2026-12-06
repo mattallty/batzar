@@ -91,7 +91,8 @@ export function Account({ session }: { session: AccountSession }) {
 
   function signOut(): void {
     setBusy(true);
-    void call(`${base}/sign-out`, {}).then(() => window.location.assign("/sign-in"));
+    // Out of every Region at once, so that no other session of this browser shows next.
+    void call("/auth/sign-out", {}).then(() => window.location.assign("/sign-in"));
   }
 
   return (

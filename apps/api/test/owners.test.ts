@@ -11,6 +11,7 @@ import { createApi } from "../src/app.ts";
 import { captured, takeFromBudget } from "../src/email.ts";
 import type { EmailBudget } from "../src/email-budget.ts";
 import worker from "../src/index.ts";
+import { ensurePersonalWorkspace } from "../src/owners/workspaces.ts";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import { SoftwareAuthenticator } from "./authenticator.ts";
@@ -390,6 +391,80 @@ describe("sign-up with an emailed code", () => {
     expect((await session(again.cookie)).personal_workspace).not.toBeNull();
   });
 
+  test("refuses an account while the other Region is signing up the same address", async () => {
+    const email = freshEmail();
+    // A sign-up of the same address is under way in the US.
+    await regional(env, "us")
+      .accounts.prepare("INSERT INTO sign_up_claims (email, expires_at) VALUES (?1, ?2)")
+      .bind(email, new Date(Date.now() + 60_000).toISOString())
+      .run();
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
+    const refused = await post("/auth/code/verify", { email, code: lastCode(email) });
+    expect(refused.status).not.toBe(200);
+    expect(await countIn("eu", "SELECT count(*) AS n FROM owners WHERE email = ?1", email)).toBe(0);
+    // The refused sign-up leaves no claim behind that would hold up the US one.
+    expect(
+      await countIn("eu", "SELECT count(*) AS n FROM sign_up_claims WHERE email = ?1", email),
+    ).toBe(0);
+
+    // Once the US claim has lapsed, the address can be signed up here.
+    await regional(env, "us")
+      .accounts.prepare("DELETE FROM sign_up_claims WHERE email = ?1")
+      .bind(email)
+      .run();
+    expect((await signIn(email, "eu")).region).toBe("eu");
+  });
+
+  test("two sign-ups of one address at once, one per Region, make one account at most", async () => {
+    const email = freshEmail();
+    const inEu = await post("/auth/code", { turnstile_token: human, email, region: "eu" });
+    const euCode = lastCode(email);
+    const inUs = await post("/auth/code", { turnstile_token: human, email, region: "us" });
+    const usCode = lastCode(email);
+    await Promise.all([
+      post("/auth/code/verify", { email, code: euCode }, { cookie: cookiesOf(inEu) }),
+      post("/auth/code/verify", { email, code: usCode }, { cookie: cookiesOf(inUs) }),
+    ]);
+    const accounts =
+      (await countIn("eu", "SELECT count(*) AS n FROM owners WHERE email = ?1", email)) +
+      (await countIn("us", "SELECT count(*) AS n FROM owners WHERE email = ?1", email));
+    expect(accounts).toBeLessThanOrEqual(1);
+  });
+
+  test("sign-ins that overlap make one personal Workspace", async () => {
+    const { cookie } = await signIn(freshEmail(), "eu");
+    const { owner } = await session(cookie);
+    const { accounts } = regional(env, "eu");
+    await accounts
+      .prepare("DELETE FROM workspaces WHERE personal_owner_id = ?1")
+      .bind(owner.id)
+      .run();
+    await Promise.all([
+      ensurePersonalWorkspace(env, "eu", owner.id),
+      ensurePersonalWorkspace(env, "eu", owner.id),
+      ensurePersonalWorkspace(env, "eu", owner.id),
+    ]);
+    expect(
+      await countIn(
+        "eu",
+        "SELECT count(*) AS n FROM workspaces WHERE personal_owner_id = ?1",
+        owner.id,
+      ),
+    ).toBe(1);
+    expect(
+      await countIn(
+        "eu",
+        "SELECT count(*) AS n FROM workspace_members WHERE owner_id = ?1",
+        owner.id,
+      ),
+    ).toBe(1);
+    const { personal_workspace: workspace } = await session(cookie);
+    expect(
+      (await directory("SELECT id FROM published_identifiers WHERE value = ?1", workspace.slug))
+        .results,
+    ).toEqual([{ id: workspace.id }]);
+  });
+
   test("refuses a malformed request or an unknown Region", async () => {
     expect(
       await errorCode(
@@ -451,6 +526,33 @@ describe("the emailed code", () => {
       .bind(`sign-in-otp-${email}`)
       .first<{ value: string }>();
     expect(row?.value).not.toContain(lastCode(email));
+  });
+
+  test("says so when the email could not be sent, and leaves no code pending", async () => {
+    const email = freshEmail();
+    const failingEmail: SendEmail = {
+      send: () => Promise.reject(new Error("The sending quota is spent.")),
+    };
+    const failing = {
+      EMAIL_DELIVERY: "send",
+      TURNSTILE_SECRET_KEY: realSecret,
+      TURNSTILE_SITE_KEY: "0x4AAAAAAAsiteKey",
+      EMAIL: failingEmail,
+    };
+    const refused = await postWith(failing, "/auth/code", {
+      email,
+      region: "eu",
+      turnstile_token: human,
+    });
+    expect(refused.status).toBe(502);
+    expect(await errorCode(refused)).toBe("code_not_sent");
+    expect(
+      await countIn(
+        "eu",
+        "SELECT count(*) AS n FROM verifications WHERE identifier = ?1",
+        `sign-in-otp-${email}`,
+      ),
+    ).toBe(0);
   });
 
   test("is rate-limited per email address and per network address", async () => {
@@ -598,7 +700,7 @@ describe("the sending quota", () => {
     await addPasskey(region, cookie);
     expect(emailsTo(email).filter((message) => message.subject.includes("added"))).toHaveLength(1);
     await regional(env, "eu")
-      .accounts.prepare("UPDATE verifications SET value = '10' WHERE identifier = ?1")
+      .accounts.prepare("UPDATE counters SET value = 10 WHERE identifier = ?1")
       .bind(`notices-${owner.id}`)
       .run();
     await addPasskey(region, cookie, "Desktop");
@@ -618,7 +720,7 @@ describe("guessing codes", () => {
     );
     // Nine wrong codes already counted this hour, then a tenth.
     await regional(env, "eu")
-      .accounts.prepare("UPDATE verifications SET value = '9' WHERE identifier = ?1")
+      .accounts.prepare("UPDATE counters SET value = 9 WHERE identifier = ?1")
       .bind(`sign-in-wrong-codes-${email}`)
       .run();
     await post("/auth/code/verify", { email, code: "000001" });
@@ -626,6 +728,46 @@ describe("guessing codes", () => {
     const refused = await post("/auth/code/verify", { email, code: lastCode(email) });
     expect(refused.status).toBe(429);
     expect(await errorCode(refused)).toBe("too_many_attempts");
+  });
+
+  test("wrong codes sent at once are each counted, and cannot pass the limit together", async () => {
+    const email = freshEmail();
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
+    const code = lastCode(email);
+    const wrong = ["000000", "111111", "222222"].filter((guess) => guess !== code).slice(0, 2);
+    await Promise.all(wrong.map((guess) => post("/auth/code/verify", { email, code: guess })));
+    const count = () =>
+      countIn(
+        "eu",
+        "SELECT value AS n FROM counters WHERE identifier = ?1",
+        `sign-in-wrong-codes-${email}`,
+      );
+    expect(await count()).toBe(2);
+
+    // Nine counted: of three guesses sent at once, one at most is checked.
+    await regional(env, "eu")
+      .accounts.prepare("UPDATE counters SET value = 9 WHERE identifier = ?1")
+      .bind(`sign-in-wrong-codes-${email}`)
+      .run();
+    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
+    const statuses = await Promise.all(
+      ["333333", "444444", "555555"].map(
+        async (guess) => (await post("/auth/code/verify", { email, code: guess })).status,
+      ),
+    );
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("a right code is not counted as a wrong one", async () => {
+    const email = freshEmail();
+    await signIn(email, "us");
+    expect(
+      await countIn(
+        "us",
+        "SELECT coalesce(sum(value), 0) AS n FROM counters WHERE identifier = ?1",
+        `sign-in-wrong-codes-${email}`,
+      ),
+    ).toBe(0);
   });
 
   test("a forged challenge cookie removes nobody's pending code", async () => {
@@ -670,9 +812,50 @@ describe("the session", () => {
     expect(named.status).toBe(200);
     expect((await session(cookie)).owner.name).toBe("Ada");
 
-    const out = await post(`/auth/${region}/sign-out`, {}, { cookie });
+    const out = await post("/auth/sign-out", {}, { cookie });
     expect(out.status).toBe(200);
     expect(await errorCode(await call("/auth/session", { cookie }))).toBe("not_signed_in");
+  });
+
+  test("signing in ends the session this browser holds in the other Region", async () => {
+    const previous = await signIn(freshEmail(), "eu");
+    const email = freshEmail();
+    await post("/auth/code", { turnstile_token: human, email, region: "us" });
+    const signedIn = await post(
+      "/auth/code/verify",
+      { email, code: lastCode(email) },
+      { cookie: previous.cookie },
+    );
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.headers.getSetCookie()).toContainEqual(
+      expect.stringMatching(/^__Secure-batzar-eu\.session_token=; Max-Age=0; Path=\//),
+    );
+    // The previous Owner's session is over, not only its cookie.
+    expect(await errorCode(await call("/auth/session", { cookie: previous.cookie }))).toBe(
+      "not_signed_in",
+    );
+    const both = `${previous.cookie}; ${cookiesOf(signedIn)}`;
+    expect(await session(both)).toMatchObject({ region: "us", owner: { email } });
+  });
+
+  test("with sessions in both Regions, shows the latest, and signs out of both", async () => {
+    const first = await signIn(freshEmail(), "eu");
+    const email = freshEmail();
+    const second = await signIn(email, "us");
+    const both = `${first.cookie}; ${second.cookie}`;
+    expect(await session(both)).toMatchObject({ region: "us", owner: { email } });
+
+    const out = await post("/auth/sign-out", {}, { cookie: both });
+    expect(out.status).toBe(200);
+    const expired = out.headers.getSetCookie();
+    expect(expired).toContainEqual(expect.stringMatching(/^__Secure-batzar-eu\.session_token=;/));
+    expect(expired).toContainEqual(expect.stringMatching(/^__Secure-batzar-us\.session_token=;/));
+    expect(await errorCode(await call("/auth/session", { cookie: first.cookie }))).toBe(
+      "not_signed_in",
+    );
+    expect(await errorCode(await call("/auth/session", { cookie: second.cookie }))).toBe(
+      "not_signed_in",
+    );
   });
 
   test("is refused without a cookie", async () => {
@@ -889,6 +1072,16 @@ describe("the purge of expired sign-ins", () => {
       .bind(past, `sign-in-otp-${pending}`)
       .run();
 
+    const { accounts } = regional(env, "eu");
+    await accounts.batch([
+      accounts
+        .prepare("INSERT INTO counters (identifier, value, expires_at) VALUES ('old-count', 3, ?1)")
+        .bind(past),
+      accounts
+        .prepare("INSERT INTO sign_up_claims (email, expires_at) VALUES ('old@example.com', ?1)")
+        .bind(past),
+    ]);
+
     const ctx = createExecutionContext();
     worker.scheduled(
       createScheduledController({ scheduledTime: Date.now(), cron: "*/15 * * * *" }),
@@ -902,6 +1095,15 @@ describe("the purge of expired sign-ins", () => {
         "eu",
         "SELECT count(*) AS n FROM verifications WHERE identifier = ?1",
         `sign-in-otp-${pending}`,
+      ),
+    ).toBe(0);
+    expect(
+      await countIn("eu", "SELECT count(*) AS n FROM counters WHERE identifier = 'old-count'"),
+    ).toBe(0);
+    expect(
+      await countIn(
+        "eu",
+        "SELECT count(*) AS n FROM sign_up_claims WHERE email = 'old@example.com'",
       ),
     ).toBe(0);
     expect((await call("/auth/session", { cookie })).status).toBe(200);

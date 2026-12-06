@@ -9,8 +9,8 @@ import { newId } from "../ids.ts";
 import type { IdKind } from "../ids.ts";
 import { regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
-import { codeEmail, noticeEmail } from "./messages.ts";
-import { addToCount, readCount } from "./counters.ts";
+import { noticeEmail } from "./messages.ts";
+import { addToCount } from "./counters.ts";
 import { keyedHash } from "./signing.ts";
 import { ensurePersonalWorkspace } from "./workspaces.ts";
 import {
@@ -100,18 +100,54 @@ async function sendNotice(
   ownerId: string,
   email: Email,
 ): Promise<void> {
-  const counter = `notices-${ownerId}`;
   try {
-    if ((await readCount(accounts, counter)) >= noticesPerDay) {
+    if ((await addToCount(accounts, `notices-${ownerId}`, 24 * 60 * 60)) > noticesPerDay) {
       return;
     }
-    await addToCount(accounts, counter, 24 * 60 * 60);
     if (await takeFromBudget(env, "notice")) {
       await sendEmail(env, email);
     }
   } catch {
     // The change it reports is made; failing the request would only hide that.
   }
+}
+
+/** How long a sign-up's claim on its address holds (`sign_up_claims`). */
+const claimSeconds = 60;
+
+/**
+ * Claims an address for a new account in `region`, and says whether the account may be made.
+ * The claim is written in this Region first, then the other Regions are read for an account or a
+ * claim of their own. Of two sign-ups of one address that run at once in two Regions, at least
+ * one sees the other's claim, so they cannot both succeed; both may fail, and the next attempt
+ * finds the way clear. The address never leaves its Region's store (ADR-0001).
+ */
+async function claimSignUp(
+  env: OwnerAuthBindings,
+  region: Region,
+  email: string,
+): Promise<boolean> {
+  const { accounts } = regional(env, region);
+  const now = new Date();
+  await accounts
+    .prepare(
+      "INSERT INTO sign_up_claims (email, expires_at) VALUES (?1, ?2) ON CONFLICT (email) DO UPDATE SET expires_at = excluded.expires_at",
+    )
+    .bind(email, new Date(now.getTime() + claimSeconds * 1000).toISOString())
+    .run();
+  for (const other of regions.filter((candidate) => candidate !== region)) {
+    const taken = await regional(env, other)
+      .accounts.prepare(
+        "SELECT 1 FROM owners WHERE email = ?1 UNION ALL SELECT 1 FROM sign_up_claims WHERE email = ?1 AND expires_at > ?2",
+      )
+      .bind(email, now.toISOString())
+      .first();
+    if (taken !== null) {
+      await accounts.prepare("DELETE FROM sign_up_claims WHERE email = ?1").bind(email).run();
+      return false;
+    }
+  }
+  return true;
 }
 
 function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
@@ -156,20 +192,9 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
     databaseHooks: {
       user: {
         create: {
-          // One address, one account: never a second one in the other Region, even when two
-          // sign-ups of the same address race (ADR-0012).
-          before: async (owner) => {
-            for (const other of regions.filter((candidate) => candidate !== region)) {
-              const taken = await regional(env, other)
-                .accounts.prepare("SELECT 1 FROM owners WHERE email = ?1")
-                .bind(owner.email)
-                .first();
-              if (taken !== null) {
-                return false;
-              }
-            }
-            return undefined;
-          },
+          // One address, one account: never a second one in the other Region (ADR-0012).
+          before: async (owner) =>
+            (await claimSignUp(env, region, owner.email)) ? undefined : false,
         },
       },
       session: {
@@ -190,8 +215,11 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         allowedAttempts: signInCode.attempts,
         // An HMAC with AUTH_SECRET: a plain hash of six digits is reversed by trying them all.
         storeOTP: { hash: (otp) => keyedHash(secret, `sign-in-code:${otp}`) },
-        async sendVerificationOTP({ email, otp }) {
-          await sendEmail(env, codeEmail(email, otp, origin));
+        // `POST /auth/code` makes the code with `createVerificationOTP` and sends it itself, so
+        // that a failed send is reported: Better Auth drops the errors of this callback. Its own
+        // sending endpoint is out of reach (`routes.ts`).
+        sendVerificationOTP() {
+          throw new Error("Sign-in codes are sent by POST /auth/code.");
         },
       }),
       passkey({

@@ -82,14 +82,17 @@ CREATE TABLE passkeys (
 CREATE INDEX passkeys_owner_id_idx ON passkeys (owner_id);
 
 -- Workspaces and their Members. Every Owner has a personal Workspace from sign-up; its slug is
--- also published in the Directory, which keeps slugs unique across Regions.
+-- also published in the Directory, which keeps slugs unique across Regions. `personal_owner_id`
+-- is ours, not Better Auth's: it names the Owner of a personal Workspace, and its uniqueness
+-- keeps two sign-ins that overlap from making two.
 CREATE TABLE workspaces (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'ws_*'),
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   logo TEXT,
   created_at DATE NOT NULL,
-  metadata TEXT
+  metadata TEXT,
+  personal_owner_id TEXT UNIQUE REFERENCES owners (id) ON DELETE CASCADE
 );
 
 CREATE TABLE workspace_members (
@@ -116,3 +119,20 @@ CREATE TABLE workspace_invitations (
 
 CREATE INDEX workspace_invitations_workspace_id_idx ON workspace_invitations (workspace_id);
 CREATE INDEX workspace_invitations_email_idx ON workspace_invitations (email);
+
+-- Counts over a fixed window from their first event: wrong codes per address, notices per
+-- Owner (`src/owners/counters.ts`). One row per count, so that a single statement adds to it and
+-- reads it back, whatever arrives at the same time. The purge deletes them once expired.
+CREATE TABLE counters (
+  identifier TEXT PRIMARY KEY NOT NULL,
+  value INTEGER NOT NULL,
+  expires_at TEXT NOT NULL
+) STRICT;
+
+-- An address being signed up in this Region, for a minute. A sign-up writes its claim here, then
+-- looks for an account or a claim in the other Region, so that two sign-ups of one address in
+-- both Regions at once cannot both succeed (ADR-0012). The address stays in its Region.
+CREATE TABLE sign_up_claims (
+  email TEXT PRIMARY KEY NOT NULL,
+  expires_at TEXT NOT NULL
+) STRICT;
