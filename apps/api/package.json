@@ -15,10 +15,12 @@
     "openapi": "node scripts/emit-openapi.ts",
     "test": "vp test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
-    "types": "wrangler types --include-runtime=false"
+    "types": "wrangler types --include-runtime=false --strict-vars=false"
   },
   "dependencies": {
+    "@better-auth/passkey": "catalog:",
     "@hono/zod-openapi": "catalog:",
+    "better-auth": "catalog:",
     "hono": "catalog:",
     "jose": "catalog:",
     "zod": "catalog:"

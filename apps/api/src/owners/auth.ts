@@ -1,0 +1,249 @@
+import { passkey } from "@better-auth/passkey";
+import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { emailOTP } from "better-auth/plugins/email-otp";
+import { organization } from "better-auth/plugins/organization";
+import { sendEmail } from "../email.ts";
+import { newId } from "../ids.ts";
+import type { IdKind } from "../ids.ts";
+import { regional } from "../regions.ts";
+import type { Region } from "../regions.ts";
+import { codeEmail, noticeEmail } from "./messages.ts";
+import { createPersonalWorkspace, recordOwner } from "./workspaces.ts";
+import {
+  accountModel,
+  ownerModel,
+  passkeyModel,
+  sessionModel,
+  sessionWorkspaceFields,
+  verificationModel,
+  workspaceModels,
+} from "./schema.ts";
+import {
+  passkeyCeiling,
+  recentSignInSeconds,
+  sessionLifetimeSeconds,
+  signInCode,
+} from "./policy.ts";
+
+/**
+ * Owner sign-in (ADR-0006, ADR-0012): one Better Auth instance per Region, bound to that
+ * Region's account store, with the email OTP and passkey plugins, and Workspaces through the
+ * organization plugin. Its endpoints live under `/auth/<region>`; the website forwards
+ * `/auth/*` to the API, so that, for the browser, they are on the website's origin.
+ *
+ * Nothing outside `src/owners` calls Better Auth. The routes in `routes.ts` decide which
+ * Region a request belongs to and expose only part of each instance.
+ */
+export type OwnerAuth = ReturnType<typeof createOwnerAuth>;
+
+/** The bindings Owner sign-in reads. */
+export type OwnerAuthBindings = Cloudflare.Env;
+
+/** The cookie of a pending passkey ceremony, the same in both Regions (see `routes.ts`). */
+export const passkeyChallengeCookie = "passkey-challenge";
+
+export function cookiePrefix(region: Region): string {
+  return `batzar-${region}`;
+}
+
+/** The path under which a Region's instance answers. */
+export function basePath(region: Region): string {
+  return `/auth/${region}`;
+}
+
+/** The website's origin: the relying party of passkeys and the only trusted origin. */
+export function siteOrigin(env: Pick<Cloudflare.Env, "SITE_ORIGIN">): string {
+  return new URL(env.SITE_ORIGIN).origin;
+}
+
+/** The kind of identifier for a row of one of Better Auth's models. */
+function kindOf(model: string): IdKind {
+  switch (model) {
+    case "user":
+    case "owners":
+      return "own";
+    case "session":
+    case "owner_sessions":
+      return "ses";
+    case "account":
+    case "owner_accounts":
+      return "acc";
+    case "passkey":
+    case "passkeys":
+      return "pk";
+    case "organization":
+    case "workspaces":
+      return "ws";
+    case "member":
+    case "workspace_members":
+      return "mem";
+    case "invitation":
+    case "workspace_invitations":
+      return "inv";
+    default:
+      return "ver";
+  }
+}
+
+function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
+  const origin = siteOrigin(env);
+  const secret = env.AUTH_SECRET;
+  if (typeof secret !== "string" || secret.length < 32) {
+    throw new Error("The secret AUTH_SECRET is not set, or shorter than 32 characters.");
+  }
+  const accounts = regional(env, region).accounts;
+
+  return betterAuth({
+    appName: "Batzar",
+    baseURL: origin,
+    basePath: basePath(region),
+    secret,
+    trustedOrigins: [origin],
+    database: accounts,
+    user: ownerModel,
+    session: {
+      ...sessionModel,
+      expiresIn: sessionLifetimeSeconds,
+      // Adding a passkey, and removing one (below), needs a sign-in this recent.
+      freshAge: recentSignInSeconds,
+    },
+    account: accountModel,
+    verification: verificationModel,
+    // Codes are rate-limited before they reach Better Auth, with Cloudflare's rate limiter,
+    // whose counts hold across isolates (`routes.ts`); Better Auth's own counts would not.
+    rateLimit: { enabled: false },
+    telemetry: { enabled: false },
+    advanced: {
+      cookiePrefix: cookiePrefix(region),
+      useSecureCookies: origin.startsWith("https:"),
+      ipAddress: { disableIpTracking: true },
+      database: {
+        generateId: ({ model }) => newId(kindOf(model)),
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          // A new Owner: recorded in the Directory with its Region, and given a personal
+          // Workspace whose slug the Directory keeps unique (ADR-0001).
+          after: async (owner) => {
+            await recordOwner(env, { id: owner.id, region });
+            await createPersonalWorkspace(env, region, { id: owner.id, name: owner.name });
+          },
+        },
+      },
+    },
+    plugins: [
+      emailOTP({
+        otpLength: signInCode.digits,
+        expiresIn: signInCode.lifetimeSeconds,
+        allowedAttempts: signInCode.attempts,
+        storeOTP: "hashed",
+        async sendVerificationOTP({ email, otp }) {
+          await sendEmail(env, codeEmail(email, otp, origin));
+        },
+      }),
+      passkey({
+        rpID: new URL(origin).hostname,
+        rpName: "Batzar",
+        origin,
+        // Discoverable, so that a passkey signs in without an email address first.
+        authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+        advanced: { webAuthnChallengeCookie: passkeyChallengeCookie },
+        schema: { passkey: passkeyModel },
+        authentication: {
+          afterVerification: async ({ verification, clientData }) => {
+            if (verification.verified) {
+              await accounts
+                .prepare("UPDATE passkeys SET last_used_at = ?1 WHERE credential_id = ?2")
+                .bind(Date.now(), clientData.id)
+                .run();
+            }
+          },
+        },
+      }),
+      organization({
+        schema: { ...workspaceModels, session: { fields: sessionWorkspaceFields } },
+        // Workspaces with several Owners come in M2; until then each Owner has one, made at
+        // sign-up.
+        allowUserToCreateOrganization: false,
+      }),
+    ],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/passkey/generate-register-options") {
+          const session = await getSessionFromCtx(ctx);
+          if (session !== null) {
+            const row = await accounts
+              .prepare("SELECT count(*) AS n FROM passkeys WHERE owner_id = ?1")
+              .bind(session.user.id)
+              .first<{ n: number }>();
+            if ((row?.n ?? 0) >= passkeyCeiling) {
+              throw new APIError("FORBIDDEN", {
+                message: `An account holds at most ${passkeyCeiling} passkeys. Remove one first.`,
+                code: "PASSKEY_CEILING_REACHED",
+              });
+            }
+          }
+        }
+        if (ctx.path === "/passkey/delete-passkey") {
+          // Removing a passkey needs a recent sign-in, like adding one, so that a stolen
+          // session cannot strip the account of its passkeys (ADR-0012).
+          const session = await getSessionFromCtx(ctx);
+          const signedInAt = session === null ? 0 : new Date(session.session.createdAt).getTime();
+          if (Date.now() - signedInAt > recentSignInSeconds * 1000) {
+            throw new APIError("FORBIDDEN", {
+              message: "Sign in again to remove a passkey.",
+              code: "SESSION_NOT_FRESH",
+            });
+          }
+        }
+        return undefined;
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        // Notices follow only what succeeded.
+        if (isAPIError(ctx.context.returned)) {
+          return;
+        }
+        const owner = ctx.context.session?.user;
+        if (ctx.path === "/passkey/verify-registration" && owner !== undefined) {
+          await sendEmail(env, noticeEmail(owner.email, "passkey-added", origin));
+        }
+        if (ctx.path === "/passkey/delete-passkey" && owner !== undefined) {
+          await sendEmail(env, noticeEmail(owner.email, "passkey-removed", origin));
+        }
+        if (ctx.path === "/sign-in/email-otp") {
+          const signedIn = ctx.context.newSession?.user;
+          if (signedIn !== undefined) {
+            const row = await accounts
+              .prepare("SELECT count(*) AS n FROM passkeys WHERE owner_id = ?1")
+              .bind(signedIn.id)
+              .first<{ n: number }>();
+            if ((row?.n ?? 0) > 0) {
+              await sendEmail(env, noticeEmail(signedIn.email, "signed-in-by-code", origin));
+            }
+          }
+        }
+      }),
+    },
+  });
+}
+
+// One instance per Region and per set of bindings, kept for the life of the isolate.
+const instances = new WeakMap<object, Map<Region, OwnerAuth>>();
+
+/** The Better Auth instance of a Region. */
+export function ownerAuth(env: OwnerAuthBindings, region: Region): OwnerAuth {
+  let byRegion = instances.get(env);
+  if (byRegion === undefined) {
+    byRegion = new Map();
+    instances.set(env, byRegion);
+  }
+  let auth = byRegion.get(region);
+  if (auth === undefined) {
+    auth = createOwnerAuth(env, region);
+    byRegion.set(region, auth);
+  }
+  return auth;
+}

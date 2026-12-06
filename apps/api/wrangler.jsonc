@@ -6,6 +6,12 @@
   "name": "batzar-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  "vars": {
+    // The website, which forwards `/auth/*` here: the origin and relying party of Owner sign-in.
+    "SITE_ORIGIN": "http://localhost:4321",
+    // Local development sends no email and prints it instead (src/email.ts).
+    "EMAIL_DELIVERY": "log",
+  },
   // Workers Logs receive the request log, which carries identifiers only (ADR-0001).
   "observability": { "enabled": true },
   // No database carries a `database_id`: Wrangler provisions each one at the first deployment,
@@ -42,7 +48,10 @@
   // each a JSON Web Key. They are Worker secrets: `.dev.vars` locally (`pnpm keys`), and created
   // by the Deploy workflow in an environment that lacks them (docs/deployment.md). Not required
   // in staging and production: Wrangler would refuse to deploy before the workflow creates them.
-  "secrets": { "required": ["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US"] },
+  // AUTH_SECRET signs the cookies of Owner sign-in, the same in both Regions (ADR-0012).
+  "secrets": { "required": ["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US", "AUTH_SECRET"] },
+  // Sign-in codes and notices to Owners, from the sending domain only (src/email.ts).
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@mail.batzar.io"] }],
   // Registrations per network address, counted by Cloudflare at each location. The address is
   // given to the rate limiter only, never stored (apps/api/README.md, "Identity").
   "ratelimits": [
@@ -51,8 +60,21 @@
       "namespace_id": "1001",
       "simple": { "limit": 5, "period": 60 },
     },
+    // Sign-in codes per email address (keyed by its HMAC, never the address) and per network
+    // address, so that nobody can flood a mailbox or spend the daily sending quota (ADR-0012).
+    {
+      "name": "CODE_EMAIL_RATE_LIMIT",
+      "namespace_id": "1004",
+      "simple": { "limit": 3, "period": 60 },
+    },
+    {
+      "name": "CODE_NETWORK_RATE_LIMIT",
+      "namespace_id": "1005",
+      "simple": { "limit": 10, "period": 60 },
+    },
   ],
-  // Purges the registrations that have expired, and the revoked tokens past their expiry.
+  // Purges expired registrations, revoked tokens past their expiry, sign-in codes, passkey
+  // challenges and website sessions.
   "triggers": { "crons": ["*/15 * * * *"] },
 
   // Bindings are not inherited by an environment, so each one repeats them with its own database
@@ -102,7 +124,19 @@
           "namespace_id": "1002",
           "simple": { "limit": 5, "period": 60 },
         },
+        {
+          "name": "CODE_EMAIL_RATE_LIMIT",
+          "namespace_id": "1006",
+          "simple": { "limit": 3, "period": 60 },
+        },
+        {
+          "name": "CODE_NETWORK_RATE_LIMIT",
+          "namespace_id": "1007",
+          "simple": { "limit": 10, "period": 60 },
+        },
       ],
+      "vars": { "SITE_ORIGIN": "https://staging.batzar.io", "EMAIL_DELIVERY": "send" },
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@mail.batzar.io"] }],
       "triggers": { "crons": ["*/15 * * * *"] },
     },
     "production": {
@@ -145,7 +179,19 @@
           "namespace_id": "1003",
           "simple": { "limit": 5, "period": 60 },
         },
+        {
+          "name": "CODE_EMAIL_RATE_LIMIT",
+          "namespace_id": "1008",
+          "simple": { "limit": 3, "period": 60 },
+        },
+        {
+          "name": "CODE_NETWORK_RATE_LIMIT",
+          "namespace_id": "1009",
+          "simple": { "limit": 10, "period": 60 },
+        },
       ],
+      "vars": { "SITE_ORIGIN": "https://batzar.io", "EMAIL_DELIVERY": "send" },
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@mail.batzar.io"] }],
       "triggers": { "crons": ["*/15 * * * *"] },
     },
   },
