@@ -278,7 +278,7 @@ These are starting values, not decisions. Workspaces and Projects may tune the o
 
 ## Further Notes
 
-- The service lives at `batzar.io`; `batzar.dev` and `batzar.net` redirect to it. The CLI binary is `batzar`.
+- The service lives at `batzar.io`, its only domain. The CLI binary is `batzar`.
 - The service is free under quotas through the public launch. Public Projects stay free. A paid plan per Workspace follows.
 - The first users are developers with coding agents, open-source maintainers, and research and non-developer teams. Enterprise is not served for now.
 - auth.md is a v0.6 specification from one vendor and may change; the identity service isolates it from the rest.
