@@ -28,10 +28,10 @@
       "matchFileNames": ["dist-workspace.toml"]
     }
   ],
-  "ignorePaths": [".github/workflows/release.yml"],
+  "ignorePaths": [".github/workflows/batzar-release.yml"],
   "customManagers": [
     {
-      "description": "dist writes .github/workflows/release.yml from dist-workspace.toml: an update here needs `dist generate` in the same pull request (docs/releases.md).",
+      "description": "dist writes .github/workflows/batzar-release.yml from dist-workspace.toml: an update here needs `dist generate` in the same pull request (docs/releases.md).",
       "customType": "regex",
       "managerFilePatterns": ["/^dist-workspace\\.toml$/"],
       "matchStrings": ["cargo-dist-version = \"(?<currentValue>[^\"]+)\""],

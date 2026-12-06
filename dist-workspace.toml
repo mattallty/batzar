@@ -1,5 +1,5 @@
 # dist builds the `batzar` binaries when a CLI release is tagged (see docs/releases.md).
-# After changing this file, run `dist generate` to rewrite .github/workflows/release.yml.
+# After changing this file, run `dist generate` to rewrite .github/workflows/batzar-release.yml.
 [workspace]
 members = ["cargo:apps/cli"]
 

@@ -28,16 +28,20 @@ case "$(uname -s)-$(uname -m)" in
   *) fail "no build for $(uname -s) on $(uname -m)." ;;
 esac
 
+archive="batzar-$target.tar.xz"
+
 if [ -n "${BATZAR_VERSION:-}" ]; then
   tag="batzar-v${BATZAR_VERSION#v}"
 else
-  # Releases of the other packages share the repository: take the newest tagged batzar-v<version>.
-  tag="$(gh release list --repo "$repo" --exclude-drafts --exclude-pre-releases --limit 100 \
-    --json tagName --jq '[.[].tagName | select(startswith("batzar-v"))][0] // ""')"
-  [ -n "$tag" ] || fail "found no release of the CLI in $repo."
+  # Releases of the other packages share the repository. Take the newest batzar-v<version>
+  # release that already carries the archive: dist attaches it some minutes after the release opens.
+  tag="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[]
+    | select((.draft or .prerelease | not) and (.tag_name | startswith(\"batzar-v\")))
+    | select(any(.assets[]; .name == \"$archive\"))
+    | .tag_name" | head -n 1)"
+  [ -n "$tag" ] || fail "found no release of the CLI with $archive in $repo (is gh signed in with access to it?)."
 fi
 
-archive="batzar-$target.tar.xz"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT INT TERM
 

@@ -7,7 +7,7 @@ const generated = [
   // Written by `pnpm --filter @batzar/api openapi`; the API tests compare it with the routes.
   "packages/openapi/openapi.json",
   // Written by `dist generate` from dist-workspace.toml; dist refuses to release when it differs.
-  ".github/workflows/release.yml",
+  ".github/workflows/batzar-release.yml",
 ];
 
 export default defineConfig({

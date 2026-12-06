@@ -18,10 +18,10 @@ describe("release tags", () => {
     ]);
   });
 
-  test("a CLI version that is already released is not released again", () => {
-    const existing = new Set(["batzar-v0.3.0"]);
+  test("a CLI version that already has its release is not released again", () => {
+    const withRelease = new Set(["batzar-v0.3.0"]);
     const events = [tagged("@batzar/cli", "0.3.0"), tagged("@batzar/api", "0.2.0")];
-    expect(toReleaseTags(events, (tag) => existing.has(tag))).toEqual([
+    expect(toReleaseTags(events, (tag) => withRelease.has(tag))).toEqual([
       tagged("@batzar/api", "0.2.0"),
     ]);
   });

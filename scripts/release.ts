@@ -8,7 +8,8 @@
 // The CLI is the exception. dist, which builds its binaries, only understands tags such as
 // `batzar-v1.2.0`, so the CLI's tag is renamed to that form before the action sees it. Its old
 // form is never pushed, so `changeset git-tag` proposes it again on every later run: a version
-// whose `batzar-v` tag already exists has been released and is dropped.
+// that already has its GitHub Release is dropped. A version whose tag was pushed but whose
+// release failed is proposed again, so that rerunning the workflow opens the missing release.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,12 +33,12 @@ export function cliTag(version: string): string {
 }
 
 /**
- * Renames the CLI's tag to the form dist reads, and drops it when that version is already
- * released. Other packages keep the tag Changesets gave them.
+ * Renames the CLI's tag to the form dist reads, and drops it when that version already has its
+ * GitHub Release. Other packages keep the tag Changesets gave them.
  */
 export function toReleaseTags(
   events: ReadonlyArray<GitTagEvent>,
-  tagExists: (tag: string) => boolean,
+  isReleased: (tag: string) => boolean,
 ): Array<GitTagEvent> {
   const released: Array<GitTagEvent> = [];
   for (const event of events) {
@@ -47,7 +48,7 @@ export function toReleaseTags(
     }
     const version = event.tag.slice(`${cliPackage}@`.length);
     const tag = cliTag(version);
-    if (!tagExists(tag)) {
+    if (!isReleased(tag)) {
       released.push({ ...event, tag });
     }
   }
@@ -69,11 +70,31 @@ function git(...args: Array<string>): string {
   return execFileSync("git", args, { encoding: "utf8" }).trim();
 }
 
-function tagExists(tag: string): boolean {
-  if (git("tag", "--list", tag) !== "") {
-    return true;
+/** Whether the tag is in the clone, which the workflow checks out with every tag. */
+function hasLocalTag(tag: string): boolean {
+  return git("tag", "--list", tag) !== "";
+}
+
+/**
+ * Whether the tag has its GitHub Release, asked through the GitHub CLI with the token the
+ * Changesets action passes in. A tag without a release is not released yet.
+ */
+function hasRelease(tag: string): boolean {
+  if (!hasLocalTag(tag)) {
+    return false;
   }
-  return git("ls-remote", "--tags", "origin", `refs/tags/${tag}`) !== "";
+  try {
+    execFileSync("gh", ["release", "view", tag, "--json", "tagName"], {
+      stdio: "ignore",
+      env: {
+        ...process.env,
+        GH_TOKEN: process.env["GITHUB_TOKEN"] ?? process.env["GH_TOKEN"] ?? "",
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function main(): void {
@@ -89,7 +110,7 @@ function main(): void {
     const events = existsSync(changesetsOutput)
       ? parseEvents(readFileSync(changesetsOutput, "utf8"))
       : [];
-    const released = toReleaseTags(events, tagExists);
+    const released = toReleaseTags(events, hasRelease);
     // Swap the CLI's local tag for the renamed one, which the action pushes.
     for (const event of events) {
       if (event.packageName === cliPackage) {
@@ -97,7 +118,7 @@ function main(): void {
       }
     }
     for (const event of released) {
-      if (event.packageName === cliPackage) {
+      if (event.packageName === cliPackage && !hasLocalTag(event.tag)) {
         git("tag", event.tag);
       }
       console.log(`New tag: ${event.tag}`);

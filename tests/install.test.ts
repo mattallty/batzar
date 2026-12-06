@@ -43,19 +43,28 @@ function publish(version: string, { corrupt = false } = {}): void {
   );
 }
 
+interface FakeRelease {
+  tag: string;
+  /** Whether dist has attached the archives yet. */
+  built?: boolean;
+}
+
 /**
- * A `gh` that lists the given release tags, newest first, and downloads from the fake release.
- * Every call is logged so that the test can see which tag was downloaded.
+ * A `gh` that answers the release query of install.sh, newest first, and downloads from the fake
+ * release. Every call is logged so that the test can see which tag was downloaded.
  */
-function fakeGh(tags: Array<string>): void {
-  const list = tags.join("\n");
+function fakeGh(releases: Array<FakeRelease>): void {
+  // What the jq filter of install.sh keeps: CLI releases that carry the archive.
+  const listed = releases
+    .flatMap(({ tag, built = true }) => (tag.startsWith("batzar-v") && built ? [tag] : []))
+    .join("\n");
   writeFileSync(
     join(bin, "gh"),
     `#!/bin/sh
 echo "$*" >> "${work}/gh.log"
-case "$1 $2" in
-  "release list") printf '%s\\n' '${list}' | grep '^batzar-v' | head -n 1 ;;
-  "release download")
+case "$1" in
+  api) [ -n '${listed}' ] && printf '%s\\n' '${listed}' ;;
+  release)
     shift 2
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -65,6 +74,7 @@ case "$1 $2" in
       esac
     done ;;
 esac
+exit 0
 `,
   );
   chmodSync(join(bin, "gh"), 0o755);
@@ -95,9 +105,14 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     rmSync(work, { recursive: true, force: true });
   });
 
-  test("installs the latest CLI release, skipping the releases of other packages", () => {
+  test("installs the latest built CLI release, skipping the releases of other packages", () => {
     publish("0.3.0");
-    fakeGh(["@batzar/api@0.5.0", "batzar-v0.3.0", "batzar-v0.2.0"]);
+    fakeGh([
+      { tag: "@batzar/api@0.5.0" },
+      { tag: "batzar-v0.4.0", built: false },
+      { tag: "batzar-v0.3.0" },
+      { tag: "batzar-v0.2.0" },
+    ]);
 
     const result = install();
 
@@ -113,7 +128,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 
   test("installs the version asked for", () => {
     publish("0.2.0");
-    fakeGh(["batzar-v0.3.0", "batzar-v0.2.0"]);
+    fakeGh([{ tag: "batzar-v0.3.0" }, { tag: "batzar-v0.2.0" }]);
 
     const result = install({ BATZAR_VERSION: "v0.2.0" });
 
@@ -123,7 +138,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
 
   test("refuses an archive whose checksum does not match", () => {
     publish("0.3.0", { corrupt: true });
-    fakeGh(["batzar-v0.3.0"]);
+    fakeGh([{ tag: "batzar-v0.3.0" }]);
 
     const result = install();
 
@@ -133,7 +148,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
   });
 
   test("says what is missing when there is no CLI release yet", () => {
-    fakeGh(["@batzar/api@0.5.0"]);
+    fakeGh([{ tag: "@batzar/api@0.5.0" }]);
 
     const result = install();
 
