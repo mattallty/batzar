@@ -34,6 +34,17 @@ const D1 = z.object({
   migrations_dir: z.string().optional(),
 });
 
+/**
+ * The observability settings of a deployed Worker. Strict, so that any other setting, such as a
+ * log export destination, fails the test until it is reviewed against ADR-0001.
+ */
+const DeployedObservability = z.strictObject({
+  enabled: z.literal(true),
+  redact_query_string: z.literal(true),
+  logs: z.strictObject({ enabled: z.literal(true), invocation_logs: z.literal(false) }),
+  traces: z.strictObject({ enabled: z.literal(false) }),
+});
+
 const WorkerConfig = z.object({
   name: z.string(),
   account_id: z.string().optional(),
@@ -42,16 +53,7 @@ const WorkerConfig = z.object({
   routes: z.array(z.unknown()).optional(),
   logpush: z.boolean().optional(),
   tail_consumers: z.array(z.unknown()).optional(),
-  observability: z
-    .object({
-      enabled: z.boolean().optional(),
-      redact_query_string: z.boolean().optional(),
-      logs: z
-        .object({ enabled: z.boolean().optional(), invocation_logs: z.boolean().optional() })
-        .optional(),
-      traces: z.object({ enabled: z.boolean().optional() }).optional(),
-    })
-    .optional(),
+  observability: z.unknown(),
   vars: z.record(z.string(), z.unknown()),
   d1_databases: z.array(D1),
   durable_objects: z.object({
@@ -78,9 +80,14 @@ function open(): Response {
   return new Response("<html></html>");
 }
 
+/** The configuration of an environment, or of the local Worker without one. */
 function readConfig(app: "api" | "web", env?: Environment): WorkerConfig {
   return WorkerConfig.parse(
-    wrangler.unstable_readConfig({ config: join(root, "apps", app, "wrangler.jsonc"), env }),
+    wrangler.unstable_readConfig({
+      config: join(root, "apps", app, "wrangler.jsonc"),
+      // An empty name, not `undefined`: Wrangler would fall back to `CLOUDFLARE_ENV`.
+      env: env ?? "",
+    }),
   );
 }
 
@@ -106,9 +113,7 @@ describe.each(["api", "web"] as const)("the %s Worker", (app) => {
     });
 
     test("sends no invocation log, trace or log export, which could carry content (ADR-0001)", () => {
-      expect(config.observability?.logs?.invocation_logs).toBe(false);
-      expect(config.observability?.traces?.enabled).toBe(false);
-      expect(config.observability?.redact_query_string).toBe(true);
+      expect(() => DeployedObservability.parse(config.observability)).not.toThrow();
       expect(config.logpush ?? false).toBe(false);
       expect(config.tail_consumers ?? []).toEqual([]);
     });
@@ -144,6 +149,11 @@ describe("the API Worker", () => {
 });
 
 describe("the website", () => {
+  test("the local Worker is read without an environment", () => {
+    expect(readConfig("web").name).toBe("batzar-web");
+    expect(readConfig("api").name).toBe("batzar-api");
+  });
+
   test("refuses indexing on staging, for good", () => {
     expect(readConfig("web", "staging").vars["INDEXING"]).toBe("refused");
   });

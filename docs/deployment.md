@@ -7,6 +7,8 @@ The API and the website run on Cloudflare Workers in two environments, each with
 | staging     | `https://api.staging.batzar.io` | `https://staging.batzar.io` | A change is merged to `main`: the API and the website              |
 | production  | `https://api.batzar.io`         | `https://batzar.io`         | A release of `@batzar/api` or `@batzar/web` is published: that one |
 
+A prerelease deploys nothing. Staging deploys in parallel with the checks of the merge commit, so it relies on the ruleset of `main` that requires the checks to pass before a pull request merges.
+
 A release is published by the Changesets workflow of [`docs/releases.md`](releases.md), with a tag such as `@batzar/api@1.2.0`; the production deployment runs the code of that tag. Staging always runs the head of `main`.
 
 The environments are the `staging` and `production` sections of each app's `wrangler.jsonc`. The top level of those files is the local Worker of `wrangler dev`, `astro dev` and the tests, and is never deployed. Wrangler picks the environment from the `CLOUDFLARE_ENV` variable, and the `deploy` and `migrate:remote` scripts refuse to run without it, so that nothing reaches the top level by mistake.
@@ -17,7 +19,7 @@ The environments are the `staging` and `production` sections of each app's `wran
 
 1. `wrangler deploy` uploads the Worker. At the first deployment of an environment it creates the storage, as described below; afterwards it finds it by name.
 2. `wrangler d1 migrations apply --remote` applies the pending migrations of the two account stores and of the Directory. The Worker is already live by then, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
-3. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for about five minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment.
+3. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most five minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment.
 
 **Website**, in `apps/web`:
 
@@ -25,7 +27,7 @@ The environments are the `staging` and `production` sections of each app's `wran
 2. `wrangler deploy` uploads the Worker and the static files. It refuses a build made for another environment.
 3. The smoke check requests `/` and fails unless it answers 200 with the indexing policy the build was made with.
 
-One deployment of an app runs at a time in each environment; a newer one waits for it.
+One deployment of an app runs at a time in each environment. A running deployment is never cancelled; of the ones waiting behind it, only the newest runs.
 
 ## Storage
 
@@ -48,20 +50,20 @@ To rebuild an environment from nothing, delete its Worker and its databases in t
 
 ## Logs
 
-Workers Logs receive what the Workers write to the console and nothing else:
+Workers Logs receive what the Workers write to the console, and the uncaught exceptions of the runtime, but no record of the requests themselves:
 
 - **Invocation logs are off.** They record the URL and the headers of every request.
 - **Traces are off.** They record the URL of each request and the spans of its calls to storage and to other services.
 - **Query strings are redacted** from what remains.
 - **No Logpush and no Tail Worker** receives events from the Workers.
 
-In the API, the only module allowed to write to the console is the request log, which writes identifiers, the method, the route pattern and the status (see [`apps/api`](../apps/api/README.md#logs)). No request or response body can reach Workers Logs (ADR-0001). A test checks these settings in both environments of both Workers.
+In the API, the only module allowed to write to the console is the request log, which writes identifiers, the method, the route pattern and the status (see [`apps/api`](../apps/api/README.md#logs)), and an error is answered by the API's own handler, which logs nothing. No request or response body can reach Workers Logs (ADR-0001). A test checks these settings in both environments of both Workers, and fails when any other observability setting, such as a log export destination, is added.
 
 ## Hostnames
 
 Each Worker is reachable on its custom domain only: `workers_dev` and `preview_urls` are off. `wrangler deploy` creates the DNS record and the certificate of the custom domain at the first deployment; a hostname that already has a CNAME record must have it removed first. The smoke check waits for the new hostname to answer.
 
-Staging refuses indexing for good, including after the public launch: a test checks that its `INDEXING` stays `refused`. Production opens at the launch (M3), by setting `INDEXING` to `allowed` in its section of `apps/web/wrangler.jsonc` and releasing the website.
+Staging refuses indexing for good, including after the public launch: a test checks that its `INDEXING` stays `refused`. The API refuses indexing on every hostname: each of its responses carries `X-Robots-Tag: noindex, nofollow`. Production opens at the launch (M3), by setting `INDEXING` to `allowed` in its section of `apps/web/wrangler.jsonc` and releasing the website.
 
 ## One-time setup (owner)
 
@@ -71,4 +73,6 @@ These steps belong to the owner of the Cloudflare account and of the repository 
 2. An API token with the **Edit Cloudflare Workers** template plus **Account → D1 → Edit**, limited to that account and to the `batzar.io` zone.
 3. The Actions secrets `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID` (the account identifier).
 
-GitHub creates the `staging` and `production` environments at the first run of the workflow, with a link to each deployment. Branch and tag rules can be added to them later in the repository settings, for instance to let only `main` deploy to staging and only the release tags to production.
+GitHub creates the `staging` and `production` environments at the first run of the workflow, with a link to each deployment.
+
+**Recommended once it works.** Repository secrets can be read by a workflow on any branch. To keep production out of reach of anything but a release, in **Settings → Environments → production**, limit deployments to the tags `@batzar/api@*` and `@batzar/web@*`, and move the two secrets there (ideally with a token of its own for production, and another in **staging** for staging). The workflow needs no change: an environment secret takes precedence over a repository secret of the same name.

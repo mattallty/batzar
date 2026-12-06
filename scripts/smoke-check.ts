@@ -19,8 +19,11 @@ export interface Retry {
   timeoutMs: number;
 }
 
-/** About five minutes: enough for a new custom domain to get its record and certificate. */
-export const defaultRetry: Retry = { attempts: 30, delayMs: 10_000, timeoutMs: 15_000 };
+/**
+ * At most five minutes (20 × (10 s + 5 s)): enough for a new custom domain to get its record and
+ * certificate.
+ */
+export const defaultRetry: Retry = { attempts: 20, delayMs: 5000, timeoutMs: 10_000 };
 
 export type Verdict = { ok: true; summary: string } | { ok: false; reason: string };
 

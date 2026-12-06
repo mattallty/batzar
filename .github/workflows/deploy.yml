@@ -2,6 +2,7 @@ name: Deploy
 
 # A merge to main deploys the API and the website to staging. A published release of
 # `@batzar/api` or `@batzar/web` deploys that package to production (docs/deployment.md).
+# A prerelease deploys nothing.
 on:
   push:
     branches: [main]
@@ -14,7 +15,7 @@ permissions: {}
 jobs:
   api:
     name: API to ${{ github.event_name == 'release' && 'production' || 'staging' }}
-    if: github.event_name == 'push' || startsWith(github.event.release.tag_name, '@batzar/api@')
+    if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/api@'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -22,7 +23,8 @@ jobs:
     environment:
       name: ${{ github.event_name == 'release' && 'production' || 'staging' }}
       url: ${{ github.event_name == 'release' && 'https://api.batzar.io/v1/health' || 'https://api.staging.batzar.io/v1/health' }}
-    # One deployment of an environment at a time; a newer one waits instead of cancelling it.
+    # One deployment of an environment at a time: a running one is never cancelled, and of those
+    # waiting only the newest runs.
     concurrency:
       group: deploy-api-${{ github.event_name == 'release' && 'production' || 'staging' }}
       cancel-in-progress: false
@@ -61,7 +63,7 @@ jobs:
 
   web:
     name: Website to ${{ github.event_name == 'release' && 'production' || 'staging' }}
-    if: github.event_name == 'push' || startsWith(github.event.release.tag_name, '@batzar/web@')
+    if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/web@'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
