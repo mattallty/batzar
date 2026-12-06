@@ -68,6 +68,15 @@ jobs:
       # Fails when a Region does not answer, or when its Project object is not in its jurisdiction.
       - name: Smoke check
         run: node scripts/smoke-check.ts api "$API_ORIGIN"
+        env:
+          # Staging sits behind Cloudflare Access; its service token lets the smoke check through.
+          CLOUDFLARE_ACCESS_CLIENT_ID: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_ID || '' }}
+          CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET || '' }}
+
+      # Fails when staging answers a request that carries no service token.
+      - name: Staging refuses anonymous requests
+        if: github.event_name == 'push'
+        run: node scripts/smoke-check.ts anonymous "$API_ORIGIN/v1/health"
 
   web:
     name: Website
@@ -113,3 +122,11 @@ jobs:
         run: |
           indexing=$(node -p 'JSON.parse(require("node:fs").readFileSync("apps/web/dist/server/wrangler.json", "utf8")).vars?.INDEXING ?? ""')
           node scripts/smoke-check.ts web "$WEB_ORIGIN" "$indexing"
+        env:
+          # Staging sits behind Cloudflare Access; its service token lets the smoke check through.
+          CLOUDFLARE_ACCESS_CLIENT_ID: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_ID || '' }}
+          CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET || '' }}
+
+      - name: Staging refuses anonymous requests
+        if: github.event_name == 'push'
+        run: node scripts/smoke-check.ts anonymous "$WEB_ORIGIN/"
