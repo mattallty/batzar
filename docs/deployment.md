@@ -71,8 +71,8 @@ These steps belong to the owner of the Cloudflare account and of the repository 
 
 1. `batzar.io` is a zone of the Cloudflare account, which is on the Workers Paid plan (Durable Object jurisdictions need it).
 2. An API token with the **Edit Cloudflare Workers** template plus **Account → D1 → Edit**, limited to that account and to the `batzar.io` zone.
-3. The Actions secrets `CLOUDFLARE_API_TOKEN` (the token) and `CLOUDFLARE_ACCOUNT_ID` (the account identifier).
+3. The Actions secret `CLOUDFLARE_API_TOKEN` (the token) and the Actions variable `CLOUDFLARE_ACCOUNT_ID` (the account identifier). A variable is not masked in the logs of the workflow, which become public with the repository (ADR-0004); the account identifier is not a credential, but it can be made a secret again by changing `vars.` to `secrets.` in the workflow.
 
 GitHub creates the `staging` and `production` environments at the first run of the workflow, with a link to each deployment.
 
-**Recommended once it works.** Repository secrets can be read by a workflow on any branch. To keep production out of reach of anything but a release, in **Settings → Environments → production**, limit deployments to the tags `@batzar/api@*` and `@batzar/web@*`, and move the two secrets there (ideally with a token of its own for production, and another in **staging** for staging). The workflow needs no change: an environment secret takes precedence over a repository secret of the same name.
+**Recommended once it works.** Repository secrets can be read by a workflow on any branch. To keep production out of reach of anything but a release, in **Settings → Environments → production**, limit deployments to the tags `@batzar/api@*` and `@batzar/web@*`, and move the token there (ideally with a token of its own for production, and another in **staging** for staging). The workflow needs no change: an environment secret takes precedence over a repository secret of the same name, and so does an environment variable over a repository variable.
