@@ -32,7 +32,7 @@ const notices: Record<Notice, { subject: string; what: string }> = {
   },
   "signed-in-by-code": {
     subject: "New sign-in to your Batzar account",
-    what: "Someone signed in to your Batzar account with an emailed code, on a device without one of your passkeys.",
+    what: "Someone signed in to your Batzar account with an emailed code, which is how a device without one of your passkeys gets in.",
   },
 };
 

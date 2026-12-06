@@ -267,7 +267,58 @@ describe("sign-up with an emailed code", () => {
     await signIn(known, "eu");
     const first = await post("/auth/code", { email: known, region: "us" });
     const second = await post("/auth/code", { email: freshEmail(), region: "us" });
+    expect(first.headers.getSetCookie()).toEqual(second.headers.getSetCookie());
     expect(await first.json()).toEqual(await second.json());
+    const wrongRegion = await post("/auth/code", { email: known, region: "ap" });
+    const wrongRegionToo = await post("/auth/code", { email: freshEmail(), region: "ap" });
+    expect(wrongRegion.status).toBe(400);
+    expect(await wrongRegion.json()).toEqual(await wrongRegionToo.json());
+  });
+
+  test("makes the account in the Region this browser asked for, whatever codes others ask for", async () => {
+    const email = freshEmail();
+    const mine = await post("/auth/code", { email, region: "eu" });
+    const euCode = lastCode(email);
+    // Someone else asks for a code for the same address, for the other Region.
+    await post("/auth/code", { email, region: "us" });
+    const usCode = lastCode(email);
+    const cookie = cookiesOf(mine);
+    const refused = await post("/auth/code/verify", { email, code: usCode }, { cookie });
+    expect(await errorCode(refused)).toBe("invalid_code");
+    const signedIn = await post("/auth/code/verify", { email, code: euCode }, { cookie });
+    expect(signedIn.status).toBe(200);
+    expect(await signedIn.json()).toMatchObject({ region: "eu" });
+    expect(cookiesOf(signedIn)).toMatch(/batzar-eu\.session_token=/);
+    // The other Region's code makes no second account, with or without the cookie.
+    expect(await errorCode(await post("/auth/code/verify", { email, code: usCode }))).toBe(
+      "invalid_code",
+    );
+    expect(await countIn("us", "SELECT count(*) AS n FROM owners WHERE email = ?1", email)).toBe(0);
+  });
+
+  test("refuses to guess the Region when codes are pending in both and the browser asked none", async () => {
+    const email = freshEmail();
+    await post("/auth/code", { email, region: "eu" });
+    await post("/auth/code", { email, region: "us" });
+    const refused = await post("/auth/code/verify", { email, code: lastCode(email) });
+    expect(await errorCode(refused)).toBe("invalid_code");
+    expect(await countIn("eu", "SELECT count(*) AS n FROM owners WHERE email = ?1", email)).toBe(0);
+    expect(await countIn("us", "SELECT count(*) AS n FROM owners WHERE email = ?1", email)).toBe(0);
+  });
+
+  test("gives a personal Workspace at the next sign-in if the first one failed to", async () => {
+    const email = freshEmail();
+    const { cookie } = await signIn(email, "us");
+    const { owner } = await session(cookie);
+    const { accounts } = regional(env, "us");
+    await accounts.batch([
+      accounts.prepare("DELETE FROM workspace_members WHERE owner_id = ?1").bind(owner.id),
+      accounts.prepare(
+        "DELETE FROM workspaces WHERE id NOT IN (SELECT workspace_id FROM workspace_members)",
+      ),
+    ]);
+    const again = await signIn(email);
+    expect((await session(again.cookie)).personal_workspace).not.toBeNull();
   });
 
   test("refuses a malformed request or an unknown Region", async () => {
@@ -347,6 +398,42 @@ describe("the emailed code", () => {
     const limited = await post("/auth/code", { email: freshEmail() }, { address });
     expect(limited.headers.get("retry-after")).toBe("60");
     expect(await errorCode(limited)).toBe("rate_limited");
+  });
+});
+
+describe("guessing codes", () => {
+  test("stops after ten wrong codes in an hour, across new codes", async () => {
+    const email = freshEmail();
+    await post("/auth/code", { email, region: "eu" });
+    expect(await errorCode(await post("/auth/code/verify", { email, code: "000000" }))).toMatch(
+      /invalid_code|too_many_attempts/,
+    );
+    // Nine wrong codes already counted this hour, then a tenth.
+    await regional(env, "eu")
+      .accounts.prepare("UPDATE verifications SET value = '9' WHERE identifier = ?1")
+      .bind(`sign-in-wrong-codes-${email}`)
+      .run();
+    await post("/auth/code/verify", { email, code: "000001" });
+    await post("/auth/code", { email, region: "eu" });
+    const refused = await post("/auth/code/verify", { email, code: lastCode(email) });
+    expect(refused.status).toBe(429);
+    expect(await errorCode(refused)).toBe("too_many_attempts");
+  });
+
+  test("a forged challenge cookie removes nobody's pending code", async () => {
+    const owner = await signIn(freshEmail(), "eu");
+    const authenticator = await addPasskey(owner.region, owner.cookie);
+    const victim = freshEmail();
+    await post("/auth/code", { email: victim, region: "eu" });
+    const options = await call("/auth/passkey/options");
+    const assertion = await authenticator.get(await options.json<AuthenticationOptions>());
+    await post(
+      "/auth/passkey/verify",
+      { response: assertion },
+      { cookie: `__Secure-batzar-eu.passkey-challenge=sign-in-otp-${victim}.forged` },
+    );
+    const signedIn = await post("/auth/code/verify", { email: victim, code: lastCode(victim) });
+    expect(signedIn.status).toBe(200);
   });
 });
 
@@ -528,6 +615,47 @@ describe("passkeys", () => {
     const refused = await call(`/auth/${region}/passkey/generate-register-options`, { cookie });
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain("PASSKEY_CEILING_REACHED");
+  });
+
+  test("the ceiling holds for ceremonies started before it was reached", async () => {
+    const { cookie, region } = await signIn(freshEmail(), "eu");
+    const { owner } = await session(cookie);
+    const accounts = regional(env, "eu").accounts;
+    await accounts.batch(
+      Array.from({ length: 19 }, (_, index) =>
+        accounts
+          .prepare(
+            "INSERT INTO passkeys (id, name, public_key, owner_id, credential_id, counter, device_type, backed_up, created_at) VALUES (?1, ?2, 'k', ?3, ?4, 0, 'singleDevice', 0, ?5)",
+          )
+          .bind(
+            `pk_${owner.id}_${index}`,
+            `Key ${index}`,
+            owner.id,
+            `${owner.id}-${index}`,
+            new Date().toISOString(),
+          ),
+      ),
+    );
+    const results = [];
+    for (const name of ["First", "Second"]) {
+      const authenticator = new SoftwareAuthenticator(site);
+      const options = await call(`/auth/${region}/passkey/generate-register-options`, { cookie });
+      const credential = await authenticator.create(await options.json<RegistrationOptions>());
+      results.push({ credential, challenge: cookiesOf(options), name });
+    }
+    const statuses = [];
+    for (const { credential, challenge, name } of results) {
+      const registered = await post(
+        `/auth/${region}/passkey/verify-registration`,
+        { response: credential, name },
+        { cookie: `${cookie}; ${challenge}` },
+      );
+      statuses.push(registered.status);
+    }
+    expect(statuses).toEqual([200, 403]);
+    expect(
+      await countIn("eu", "SELECT count(*) AS n FROM passkeys WHERE owner_id = ?1", owner.id),
+    ).toBe(20);
   });
 
   test("a sign-in by code on an account with passkeys is told to the Owner", async () => {

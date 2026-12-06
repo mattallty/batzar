@@ -3,6 +3,13 @@
 /** An emailed sign-in code: six digits, valid five minutes, three attempts (ADR-0012). */
 export const signInCode = { digits: 6, lifetimeSeconds: 5 * 60, attempts: 3 } as const;
 
+/**
+ * Wrong codes an email address may enter in an hour, across the codes sent to it. Asking for a
+ * new code gives three new attempts, so without this ceiling the rate of sending would be the
+ * only bound on guessing.
+ */
+export const wrongCodesPerHour = 10;
+
 /** Passkeys per Owner. */
 export const passkeyCeiling = 20;
 

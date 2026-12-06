@@ -206,6 +206,9 @@ describe("the sign-in area", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(response.headers.getSetCookie()).toEqual([
+      "batzar-eu.session_token=extended; Path=/; HttpOnly",
+    ]);
     const html = await response.text();
     expect(html).toContain("Hello, Ada");
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Account"/);

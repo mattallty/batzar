@@ -6,10 +6,11 @@ import { organization } from "better-auth/plugins/organization";
 import { sendEmail } from "../email.ts";
 import { newId } from "../ids.ts";
 import type { IdKind } from "../ids.ts";
-import { regional } from "../regions.ts";
+import { regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { codeEmail, noticeEmail } from "./messages.ts";
-import { createPersonalWorkspace, recordOwner } from "./workspaces.ts";
+import { keyedHash } from "./signing.ts";
+import { ensurePersonalWorkspace } from "./workspaces.ts";
 import {
   accountModel,
   ownerModel,
@@ -114,6 +115,9 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
     // whose counts hold across isolates (`routes.ts`); Better Auth's own counts would not.
     rateLimit: { enabled: false },
     telemetry: { enabled: false },
+    // Its messages can quote what a request sent, and only the request log writes to the
+    // console (ADR-0001).
+    logger: { disabled: true },
     advanced: {
       cookiePrefix: cookiePrefix(region),
       useSecureCookies: origin.startsWith("https:"),
@@ -125,11 +129,29 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
     databaseHooks: {
       user: {
         create: {
-          // A new Owner: recorded in the Directory with its Region, and given a personal
-          // Workspace whose slug the Directory keeps unique (ADR-0001).
-          after: async (owner) => {
-            await recordOwner(env, { id: owner.id, region });
-            await createPersonalWorkspace(env, region, { id: owner.id, name: owner.name });
+          // One address, one account: never a second one in the other Region, even when two
+          // sign-ups of the same address race (ADR-0012).
+          before: async (owner) => {
+            for (const other of regions.filter((candidate) => candidate !== region)) {
+              const taken = await regional(env, other)
+                .accounts.prepare("SELECT 1 FROM owners WHERE email = ?1")
+                .bind(owner.email)
+                .first();
+              if (taken !== null) {
+                return false;
+              }
+            }
+            return undefined;
+          },
+        },
+      },
+      session: {
+        create: {
+          // At every sign-in, the Owner is in the Directory with its Region and has a personal
+          // Workspace whose slug the Directory keeps unique (ADR-0001). Done here rather than
+          // when the account is made, so that a failure is repaired at the next sign-in.
+          after: async (session) => {
+            await ensurePersonalWorkspace(env, region, session.userId);
           },
         },
       },
@@ -139,7 +161,8 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         otpLength: signInCode.digits,
         expiresIn: signInCode.lifetimeSeconds,
         allowedAttempts: signInCode.attempts,
-        storeOTP: "hashed",
+        // An HMAC with AUTH_SECRET: a plain hash of six digits is reversed by trying them all.
+        storeOTP: { hash: (otp) => keyedHash(secret, `sign-in-code:${otp}`) },
         async sendVerificationOTP({ email, otp }) {
           await sendEmail(env, codeEmail(email, otp, origin));
         },
@@ -148,8 +171,9 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         rpID: new URL(origin).hostname,
         rpName: "Batzar",
         origin,
-        // Discoverable, so that a passkey signs in without an email address first.
-        authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+        // Discoverable, so that a passkey signs in without an email address first; verified by a
+        // PIN or biometrics, since it is the only factor.
+        authenticatorSelection: { residentKey: "required", userVerification: "required" },
         advanced: { webAuthnChallengeCookie: passkeyChallengeCookie },
         schema: { passkey: passkeyModel },
         authentication: {
@@ -172,7 +196,12 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path === "/passkey/generate-register-options") {
+        // The ceiling is checked when the ceremony starts and when it ends, since several can
+        // start at once.
+        if (
+          ctx.path === "/passkey/generate-register-options" ||
+          ctx.path === "/passkey/verify-registration"
+        ) {
           const session = await getSessionFromCtx(ctx);
           if (session !== null) {
             const row = await accounts

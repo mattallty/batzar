@@ -7,9 +7,13 @@ import Page from "../layouts/Page.astro";
 // Rendered for each request: it shows the signed-in Owner.
 export const prerender = false;
 
-const session = await readSession(env.API, Astro.request);
-if (session === undefined) {
+const signedIn = await readSession(env.API, Astro.request);
+if (signedIn === undefined) {
   return Astro.redirect("/sign-in", 303);
+}
+const { session, setCookies } = signedIn;
+for (const cookie of setCookies) {
+  Astro.response.headers.append("Set-Cookie", cookie);
 }
 Astro.response.headers.set("Cache-Control", "no-store");
 ---

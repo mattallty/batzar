@@ -27,12 +27,13 @@ const sessionCookie = /(?:^|;\s*)(?:__Secure-)?batzar-(?:eu|us)\.session_token=/
 
 /**
  * The signed-in Owner of a request to the website, asked of the API Worker, or `undefined` when
- * nobody is signed in. A request without a session cookie does not reach the API.
+ * nobody is signed in. A request without a session cookie does not reach the API. The cookies
+ * the API sets, when it extends the session, go back to the browser with the page.
  */
 export async function readSession(
   api: Fetcher,
   request: Request,
-): Promise<AccountSession | undefined> {
+): Promise<{ session: AccountSession; setCookies: Array<string> } | undefined> {
   const cookie = request.headers.get("cookie") ?? "";
   if (!sessionCookie.test(cookie)) {
     return undefined;
@@ -46,5 +47,8 @@ export async function readSession(
   if (!response.ok) {
     throw new Error(`The API answered ${response.status} to GET /auth/session.`);
   }
-  return AccountSession.parse(await response.json());
+  return {
+    session: AccountSession.parse(await response.json()),
+    setCookies: response.headers.getSetCookie(),
+  };
 }

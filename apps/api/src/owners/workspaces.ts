@@ -3,9 +3,36 @@ import { newId } from "../ids.ts";
 import { regional } from "../regions.ts";
 import type { Located, Region } from "../regions.ts";
 
-/** Records a new Owner in the Directory: its opaque identifier and its Region, nothing else. */
-export async function recordOwner(env: Cloudflare.Env, owner: Located): Promise<void> {
+/** Records an Owner in the Directory: its opaque identifier and its Region, nothing else. */
+async function recordOwner(env: Cloudflare.Env, owner: Located): Promise<void> {
   await new Directory(env).record(owner);
+}
+
+/**
+ * Makes sure an Owner is recorded in the Directory and has a personal Workspace; both are made
+ * at the first sign-in, and again at a later one if that failed halfway.
+ */
+export async function ensurePersonalWorkspace(
+  env: Cloudflare.Env,
+  region: Region,
+  ownerId: string,
+): Promise<void> {
+  const { accounts } = regional(env, region);
+  const existing = await accounts
+    .prepare(
+      "SELECT 1 FROM workspace_members JOIN workspaces ON workspaces.id = workspace_members.workspace_id WHERE workspace_members.owner_id = ?1 AND workspaces.metadata = ?2",
+    )
+    .bind(ownerId, JSON.stringify({ personal: true }))
+    .first();
+  if (existing !== null) {
+    return;
+  }
+  const owner = await accounts
+    .prepare("SELECT name FROM owners WHERE id = ?1")
+    .bind(ownerId)
+    .first<{ name: string }>();
+  await recordOwner(env, { id: ownerId, region });
+  await createPersonalWorkspace(env, region, { id: ownerId, name: owner?.name ?? "" });
 }
 
 const slugAlphabet = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -23,7 +50,7 @@ function personalSlug(): string {
  * Region, with the Owner as its only Member. Its slug is published in the Directory first,
  * which keeps slugs unique across both Regions.
  */
-export async function createPersonalWorkspace(
+async function createPersonalWorkspace(
   env: Cloudflare.Env,
   region: Region,
   owner: { id: string; name: string },

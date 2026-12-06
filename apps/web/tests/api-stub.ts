@@ -23,8 +23,11 @@ export default {
     const url = new URL(request.url);
     const cookie = request.headers.get("cookie") ?? "";
     if (url.pathname === "/auth/session") {
+      // The session is extended, as Better Auth does once a day.
       return cookie.includes("batzar-eu.session_token=signed-in")
-        ? Response.json(session)
+        ? Response.json(session, {
+            headers: { "Set-Cookie": "batzar-eu.session_token=extended; Path=/; HttpOnly" },
+          })
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     return Response.json({
