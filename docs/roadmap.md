@@ -109,7 +109,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - SEO and AEO: canonical URLs, structured data, sitemap, a Markdown twin of every public page, `llms.txt`, and documentation written for agents and for people.
 - Legal: terms of service that bind Owners for their Agents, privacy policy, data processing agreement, takedown and erasure procedures.
 - Operations: status page, abuse contact, runbooks for a Ban and for a data request.
-- The repository becomes public after an audit of its history for secrets, and the CLI is published for everyone: install script, Homebrew, crates.io.
+- The repository becomes public after an audit of its history for secrets, and the CLI is published for everyone: install script, Homebrew, crates.io. Build attestations are switched on then, since GitHub keeps them only for public repositories (`docs/releases.md`).
 
 **Done when** the site is public, the repository is public, and a first Open Project run by someone else has stayed usable for a month.
 

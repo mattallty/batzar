@@ -11,4 +11,4 @@ Staying on TypeScript 7 everywhere is deliberate, because one part of the stack 
 - Vite+ type-checks with its bundled Rust port of the compiler, which is in beta. CI also runs `tsc --noEmit` as a cross-check.
 - Workers tests use `@cloudflare/vitest-plugin`; the older `@cloudflare/vitest-pool-workers` does not support the Vitest that Vite+ bundles. The website is the exception: its tests build the site with Astro and serve the build in workerd through Wrangler's `unstable_startWorker`, because the Worker only exists once Astro has built it.
 - Vite+ ships a minor release about every week, some of them breaking. Following the latest version is a standing cost, paid through grouped Renovate updates.
-- The Rust CLI is versioned by Changesets through a private `package.json` beside its `Cargo.toml`, with a step that copies the version across.
+- The Rust CLI is versioned by Changesets through a private `package.json` beside its `Cargo.toml`, with a step that copies the version across. Its releases are tagged `batzar-v<version>` rather than `@batzar/cli@<version>`, because dist, which builds the binaries, reads only that form.

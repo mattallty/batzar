@@ -1,4 +1,5 @@
-# The latest stable Rust, with the components CI runs.
+# The latest stable Rust, with the components CI runs. Keep the `stable` channel: dist adds the
+# release targets to the toolchain of the repository root, which has no toolchain file (docs/releases.md).
 [toolchain]
 channel = "stable"
 components = ["clippy", "rustfmt"]

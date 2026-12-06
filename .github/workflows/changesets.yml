@@ -1,0 +1,65 @@
+name: Changesets
+
+# On every push to main, either opens or updates the version pull request, while changesets
+# are waiting, or, once that pull request is merged, tags the new versions and opens their
+# GitHub Releases (docs/releases.md).
+on:
+  push:
+    branches: [main]
+
+# Nothing is granted unless a job asks for it.
+permissions: {}
+
+# A release is never cancelled half-way; the next push waits for it.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Version or release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      # The release app's token, not the workflow's own: GitHub starts no workflow for what
+      # GITHUB_TOKEN does, so the version pull request would get no checks, and neither the
+      # CLI's tag (dist) nor a release (production deployment) would start anything.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # Full history and tags: `changeset git-tag` skips the versions that are already tagged.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          cache-toolchain: true
+
+      # `pnpm version-packages` copies the CLI's version to Cargo.toml and Cargo.lock with
+      # `cargo xtask sync-version`, which needs Rust (from apps/cli/rust-toolchain.toml) and
+      # the crates already fetched.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/cli
+      - run: cargo fetch --locked
+        working-directory: apps/cli
+
+      - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          version-script: pnpm version-packages
+          publish-script: pnpm release
+          commit-message: "chore: release packages"
+          pr-title: "chore: release packages"
+          create-github-releases: true
