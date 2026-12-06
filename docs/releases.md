@@ -17,7 +17,7 @@ Every package is versioned by Changesets, the Rust CLI included (ADR-0010). All 
 
 The CLI's tag has another form because dist only reads tags such as `batzar-v1.2.0`. `scripts/release.ts` renames it, and leaves out a version that already has its GitHub Release.
 
-The deployment workflow of #8 listens for `release: published` and deploys on a tag of `@batzar/api` or `@batzar/web`. GitHub starts no workflow for what the workflow's own `GITHUB_TOKEN` does, which is why the Changesets workflow acts with the token of a GitHub App: so that the release, the CLI's tag and the version pull request (whose checks must run) all start their workflows.
+The Deploy workflow ([`docs/deployment.md`](deployment.md)) listens for `release: published` and deploys a tag of `@batzar/api` or `@batzar/web` to production; a prerelease deploys nothing. GitHub starts no workflow for what the workflow's own `GITHUB_TOKEN` does, which is why the Changesets workflow acts with the token of a GitHub App: so that the release, the CLI's tag and the version pull request (whose checks must run) all start their workflows.
 
 ## The CLI binaries
 

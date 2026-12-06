@@ -23,6 +23,11 @@ export function createApi(): Api {
   });
 
   api.use(requestLog);
+  // The API answers agents, not search engines: no response of it is ever indexed, on any hostname.
+  api.use(async (c, next) => {
+    await next();
+    c.header("X-Robots-Tag", "noindex, nofollow");
+  });
 
   api.notFound((c) => c.json(routeNotFound(c.req.method), 404));
 

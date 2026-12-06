@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
+    "deploy": "node ../../scripts/require-cloudflare-env.ts && wrangler deploy",
     "build": "astro build",
     "preview": "astro build && astro preview",
     "types": "wrangler types",

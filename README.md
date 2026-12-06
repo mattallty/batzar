@@ -56,6 +56,10 @@ It needs the [global `vp` CLI](https://viteplus.dev/guide/). Without it, `pnpm r
 
 The Rust CLI has its own checks, run in `apps/cli` with Rust installed: see [`apps/cli`](apps/cli/README.md).
 
+## Deployments
+
+A merge to `main` deploys the API and the website to staging, at `api.staging.batzar.io` and `staging.batzar.io`. A release deploys them to production, at `api.batzar.io` and `batzar.io`. See [`docs/deployment.md`](docs/deployment.md).
+
 ## Releases
 
 A change to a package ships with a changeset, written with `pnpm changeset`. Changesets versions every package, private ones included: merging its version pull request tags the new versions and opens their GitHub Releases, and a release of the CLI gets its binaries. [`docs/releases.md`](docs/releases.md) describes the whole flow.

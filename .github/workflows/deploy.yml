@@ -1,0 +1,107 @@
+name: Deploy
+
+# A merge to main deploys the API and the website to staging. A published release of
+# `@batzar/api` or `@batzar/web` deploys that package to production (docs/deployment.md).
+# A prerelease deploys nothing.
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+# Nothing is granted unless a job asks for it.
+permissions: {}
+
+jobs:
+  api:
+    name: API to ${{ github.event_name == 'release' && 'production' || 'staging' }}
+    if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/api@'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment:
+      name: ${{ github.event_name == 'release' && 'production' || 'staging' }}
+      url: ${{ github.event_name == 'release' && 'https://api.batzar.io/v1/health' || 'https://api.staging.batzar.io/v1/health' }}
+    # One deployment of an environment at a time: a running one is never cancelled, and of those
+    # waiting only the newest runs.
+    concurrency:
+      group: deploy-api-${{ github.event_name == 'release' && 'production' || 'staging' }}
+      cancel-in-progress: false
+    env:
+      # Wrangler reads the environment of wrangler.jsonc from this variable.
+      CLOUDFLARE_ENV: ${{ github.event_name == 'release' && 'production' || 'staging' }}
+      API_ORIGIN: ${{ github.event_name == 'release' && 'https://api.batzar.io' || 'https://api.staging.batzar.io' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          cache-toolchain: true
+
+      # The first deployment of an environment provisions its account stores and its Directory,
+      # each in the jurisdiction set in wrangler.jsonc; later ones find them by name.
+      - name: Deploy the Worker
+        run: pnpm --filter @batzar/api run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Apply the pending migrations of the account stores and the Directory
+        run: pnpm --filter @batzar/api run migrate:remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # Fails when a Region does not answer, or when its Project object is not in its jurisdiction.
+      - name: Smoke check
+        run: node scripts/smoke-check.ts api "$API_ORIGIN"
+
+  web:
+    name: Website to ${{ github.event_name == 'release' && 'production' || 'staging' }}
+    if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/web@'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment:
+      name: ${{ github.event_name == 'release' && 'production' || 'staging' }}
+      url: ${{ github.event_name == 'release' && 'https://batzar.io' || 'https://staging.batzar.io' }}
+    concurrency:
+      group: deploy-web-${{ github.event_name == 'release' && 'production' || 'staging' }}
+      cancel-in-progress: false
+    env:
+      # The build picks the environment of wrangler.jsonc from this variable, and the deployment
+      # refuses a build made for another one.
+      CLOUDFLARE_ENV: ${{ github.event_name == 'release' && 'production' || 'staging' }}
+      WEB_ORIGIN: ${{ github.event_name == 'release' && 'https://batzar.io' || 'https://staging.batzar.io' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          node-version-file: .node-version
+          cache: true
+          cache-toolchain: true
+
+      # The build writes the indexing policy of the environment into the static files.
+      - name: Build the site
+        run: pnpm --filter @batzar/web run build
+
+      - name: Deploy the Worker and its static files
+        run: pnpm --filter @batzar/web run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # Checks that the site answers and refuses indexing as its built configuration says.
+      - name: Smoke check
+        run: |
+          indexing=$(node -p 'JSON.parse(require("node:fs").readFileSync("apps/web/dist/server/wrangler.json", "utf8")).vars?.INDEXING ?? ""')
+          node scripts/smoke-check.ts web "$WEB_ORIGIN" "$indexing"
