@@ -222,6 +222,9 @@ catalogs:
     hono:
       specifier: 4.13.23
       version: 4.13.23
+    jose:
+      specifier: 6.2.19
+      version: 6.2.19
     react:
       specifier: 19.3.1
       version: 19.3.1
@@ -280,6 +283,9 @@ importers:
       hono:
         specifier: 'catalog:'
         version: 4.13.23
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.19
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -2698,6 +2704,9 @@ packages:
 
   jju@1.4.0:
     resolution: {integrity: sha512-8wb9Yw966OSxApiCt0K3yNJL8pnNeIv+OEq2YMidz4FKP6nonSRoOXc80iXY4JaN2FC11B9qsNmDsm+ZOfMROA==}
+
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
 
   js-tokens@4.0.0:
     resolution: {integrity: sha512-RdJUflcE3cUzKiMqQgsCu06FPu9UdIJO0beYbPhHN4k6apgJtifcoCtT9bcxOpYBtpD2kCM6Sbzg4CausW/PKQ==}
@@ -5384,6 +5393,8 @@ snapshots:
   is-plain-obj@4.1.0: {}
 
   jju@1.4.0: {}
+
+  jose@6.2.19: {}
 
   js-tokens@4.0.0: {}
 

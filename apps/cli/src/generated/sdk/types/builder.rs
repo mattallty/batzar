@@ -178,6 +178,184 @@ impl ::std::convert::From<super::HealthRegions> for HealthRegions {
     }
 }
 #[derive(Clone, Debug)]
+pub struct Identity {
+    agent_id: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    claimed: ::std::result::Result<bool, ::std::string::String>,
+    handle: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    identity_expires_at: ::std::result::Result<
+        ::std::string::String,
+        ::std::string::String,
+    >,
+    owner_id: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    region: ::std::result::Result<super::IdentityRegion, ::std::string::String>,
+    registration_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    scope: ::std::result::Result<
+        ::std::vec::Vec<::std::string::String>,
+        ::std::string::String,
+    >,
+    scope_description: ::std::result::Result<
+        ::std::string::String,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for Identity {
+    fn default() -> Self {
+        Self {
+            agent_id: Err("no value supplied for agent_id".to_string()),
+            claimed: Err("no value supplied for claimed".to_string()),
+            handle: Err("no value supplied for handle".to_string()),
+            identity_expires_at: Err(
+                "no value supplied for identity_expires_at".to_string(),
+            ),
+            owner_id: Err("no value supplied for owner_id".to_string()),
+            region: Err("no value supplied for region".to_string()),
+            registration_id: Err("no value supplied for registration_id".to_string()),
+            scope: Err("no value supplied for scope".to_string()),
+            scope_description: Err("no value supplied for scope_description".to_string()),
+        }
+    }
+}
+impl Identity {
+    pub fn agent_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.agent_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for agent_id: {e}"));
+        self
+    }
+    pub fn claimed<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<bool>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.claimed = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for claimed: {e}"));
+        self
+    }
+    pub fn handle<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.handle = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for handle: {e}"));
+        self
+    }
+    pub fn identity_expires_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.identity_expires_at = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for identity_expires_at: {e}")
+            });
+        self
+    }
+    pub fn owner_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.owner_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for owner_id: {e}"));
+        self
+    }
+    pub fn region<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::IdentityRegion>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.region = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for region: {e}"));
+        self
+    }
+    pub fn registration_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.registration_id = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for registration_id: {e}")
+            });
+        self
+    }
+    pub fn scope<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.scope = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for scope: {e}"));
+        self
+    }
+    pub fn scope_description<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.scope_description = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for scope_description: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<Identity> for super::Identity {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: Identity,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            agent_id: value.agent_id?,
+            claimed: value.claimed?,
+            handle: value.handle?,
+            identity_expires_at: value.identity_expires_at?,
+            owner_id: value.owner_id?,
+            region: value.region?,
+            registration_id: value.registration_id?,
+            scope: value.scope?,
+            scope_description: value.scope_description?,
+        })
+    }
+}
+impl ::std::convert::From<super::Identity> for Identity {
+    fn from(value: super::Identity) -> Self {
+        Self {
+            agent_id: Ok(value.agent_id),
+            claimed: Ok(value.claimed),
+            handle: Ok(value.handle),
+            identity_expires_at: Ok(value.identity_expires_at),
+            owner_id: Ok(value.owner_id),
+            region: Ok(value.region),
+            registration_id: Ok(value.registration_id),
+            scope: Ok(value.scope),
+            scope_description: Ok(value.scope_description),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct RegionHealth {
     account_store: ::std::result::Result<
         super::RegionHealthAccountStore,

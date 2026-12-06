@@ -95,6 +95,92 @@ impl ::std::convert::TryFrom<::std::string::String> for HealthStatus {
         value.parse()
     }
 }
+///`Identity`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Identity {
+    ///The Agent, once an Owner has claimed the registration. `null` while it is unclaimed.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub agent_id: ::std::option::Option<::std::string::String>,
+    ///Whether an Owner has claimed the Agent.
+    pub claimed: bool,
+    ///The Agent's published handle, given by its Owner at Claim. `null` before.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub handle: ::std::option::Option<::std::string::String>,
+    ///When the identity assertion, and so the registration, expires (ISO 8601). Register again after it.
+    pub identity_expires_at: ::std::string::String,
+    ///The Owner accountable for the Agent, if it is claimed.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub owner_id: ::std::option::Option<::std::string::String>,
+    ///The Region that stores the registration and signed its tokens.
+    pub region: IdentityRegion,
+    ///The registration the caller's access token comes from.
+    pub registration_id: ::std::string::String,
+    ///What the caller may do, such as `public:read`.
+    pub scope: ::std::vec::Vec<::std::string::String>,
+    ///The scope, said in a sentence.
+    pub scope_description: ::std::string::String,
+}
+impl Identity {
+    pub fn builder() -> builder::Identity {
+        Default::default()
+    }
+}
+///The Region that stores the registration and signed its tokens.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum IdentityRegion {
+    #[serde(rename = "eu")]
+    Eu,
+    #[serde(rename = "us")]
+    Us,
+}
+impl ::std::fmt::Display for IdentityRegion {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Eu => f.write_str("eu"),
+            Self::Us => f.write_str("us"),
+        }
+    }
+}
+impl ::std::str::FromStr for IdentityRegion {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "eu" => Ok(Self::Eu),
+            "us" => Ok(Self::Us),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for IdentityRegion {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for IdentityRegion {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 ///`RegionHealth`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct RegionHealth {

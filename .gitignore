@@ -11,3 +11,4 @@ coverage
 .astro
 .wrangler
 target
+.dev.vars*

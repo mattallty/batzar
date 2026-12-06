@@ -19,7 +19,7 @@ pub fn failure(code: &str, message: impl Into<String>, hint: &str) -> Value {
 }
 
 impl Output {
-    fn print(&self, value: &Value) {
+    pub fn print(&self, value: &Value) {
         if self.json {
             println!("{value}");
         } else {

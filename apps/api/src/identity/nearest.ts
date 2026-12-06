@@ -1,0 +1,38 @@
+import type { Region } from "../regions.ts";
+
+/** The location Cloudflare attaches to a request, of which only these fields are read. */
+export type RequestLocation = Pick<IncomingRequestCfProperties, "continent" | "longitude">;
+
+/**
+ * The Region nearest to where a request comes from, for an Agent that names none. Europe and
+ * Africa are nearer the EU; the Americas and Oceania nearer the US. Asia is split at 75° east,
+ * roughly the longitude beyond which the US West coast is nearer than Europe. With no location,
+ * the EU is chosen, whose residency promise is the stricter one for its residents.
+ */
+export function nearestRegion(location: Partial<RequestLocation> | undefined): Region {
+  switch (location?.continent) {
+    case "EU":
+    case "AF":
+      return "eu";
+    case "NA":
+    case "SA":
+    case "OC":
+      return "us";
+    case "AS": {
+      const longitude = Number(location.longitude);
+      return Number.isFinite(longitude) && longitude >= 75 ? "us" : "eu";
+    }
+    default:
+      return "eu";
+  }
+}
+
+/** The location of an incoming request, when Cloudflare gave one. */
+export function locationOf(request: Request): Partial<RequestLocation> | undefined {
+  const cf: unknown = (request as { cf?: unknown }).cf;
+  if (typeof cf !== "object" || cf === null) {
+    return undefined;
+  }
+  const { continent, longitude } = cf as Partial<RequestLocation>;
+  return { continent, longitude };
+}

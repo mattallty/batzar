@@ -23,9 +23,10 @@ repository.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["env", "string"] }
+dirs = "7.0.0"
 http = "1.6.0"
 progenitor-client = "0.17.1"
-reqwest = { version = "0.13.5", features = ["json", "query"] }
+reqwest = { version = "0.13.5", features = ["form", "json", "query"] }
 # Held at 0.8: the code progenitor 0.17 generates derives schemars 0.8 traits.
 schemars = "0.8"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -35,6 +36,7 @@ tokio = { version = "1.54.1", features = ["macros", "rt"] }
 [dev-dependencies]
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
+tempfile = "3.27.0"
 
 # The profile that 'dist' will build with
 [profile.dist]

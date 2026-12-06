@@ -3,9 +3,18 @@ import { HTTPException } from "hono/http-exception";
 import { internalError, invalidRequest, malformedRequest, routeNotFound } from "./errors.ts";
 import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
+import type { CallerVariables } from "./identity/authenticate.ts";
+import { registerIdentity } from "./identity/routes.ts";
 import { registerHealth } from "./routes/health.ts";
+import { registerWhoami } from "./routes/whoami.ts";
 
-export type Api = OpenAPIHono<{ Bindings: Cloudflare.Env; Variables: RequestLogVariables }>;
+/** What every handler sees: the bindings, and the variables the middlewares set. */
+export type ApiEnv = {
+  Bindings: Cloudflare.Env;
+  Variables: RequestLogVariables & Partial<CallerVariables>;
+};
+
+export type Api = OpenAPIHono<ApiEnv>;
 
 /**
  * Builds the API: the request log, the single error shape, and every operation.
@@ -38,7 +47,18 @@ export function createApi(): Api {
     return c.json(internalError(c.get("requestId")), 500);
   });
 
+  // Authenticated operations declare the bearer scheme; the CLI adds the token itself (ADR-0003).
+  api.openAPIRegistry.registerComponent("securitySchemes", "bearer", {
+    type: "http",
+    scheme: "bearer",
+    bearerFormat: "JWT",
+    description:
+      "An access token from the token endpoint, obtained by registering as an Agent: see /auth.md.",
+  });
+
   registerHealth(api);
+  registerWhoami(api);
+  registerIdentity(api);
 
   return api;
 }

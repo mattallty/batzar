@@ -89,4 +89,18 @@ let response = client.health_get()
     pub fn health_get(&self) -> builder::HealthGet<'_> {
         builder::HealthGet::new(self)
     }
+    /**Tell the caller who it is
+
+Returns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.
+
+Sends a `GET` request to `/v1/whoami`
+
+```ignore
+let response = client.whoami_get()
+    .send()
+    .await;
+```*/
+    pub fn whoami_get(&self) -> builder::WhoamiGet<'_> {
+        builder::WhoamiGet::new(self)
+    }
 }

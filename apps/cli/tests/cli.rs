@@ -1,8 +1,10 @@
 //! The `batzar` binary, run as an Agent runs it, against a stand-in for the API
 //! that answers one request with a canned response.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use assert_cmd::Command;
@@ -32,10 +34,81 @@ fn api_answering(status: &str, body: &str) -> (String, thread::JoinHandle<String
     (url, handle)
 }
 
+/// The binary, with a configuration directory that holds no credentials, so that a call
+/// carries no token whatever the machine running the tests keeps.
 fn batzar() -> Command {
+    static EMPTY: AtomicUsize = AtomicUsize::new(0);
+    let empty = std::env::temp_dir().join(format!(
+        "batzar-test-no-credentials-{}-{}",
+        std::process::id(),
+        EMPTY.fetch_add(1, Ordering::Relaxed)
+    ));
+    batzar_with_config(&empty)
+}
+
+fn batzar_with_config(directory: &Path) -> Command {
     let mut command = Command::cargo_bin("batzar").unwrap();
     command.env_remove("BATZAR_API_URL");
+    command.env("BATZAR_CONFIG_DIR", directory);
     command
+}
+
+/// A request as the stand-in API received it.
+#[derive(Debug)]
+struct Received {
+    line: String,
+    authorization: Option<String>,
+    content_type: Option<String>,
+    body: String,
+}
+
+/// Serves one request per canned response, in order, and returns the base URL and a
+/// handle that yields the requests received.
+fn api_serving(
+    responses: Vec<(&'static str, String)>,
+) -> (String, thread::JoinHandle<Vec<Received>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = thread::spawn(move || {
+        let mut received = Vec::new();
+        for (status, body) in responses {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let (mut length, mut authorization, mut content_type) = (0, None, None);
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                let header = header.trim_end();
+                if header.is_empty() {
+                    break;
+                }
+                let (name, value) = header.split_once(':').unwrap();
+                match name.to_ascii_lowercase().as_str() {
+                    "content-length" => length = value.trim().parse().unwrap(),
+                    "authorization" => authorization = Some(value.trim().to_string()),
+                    "content-type" => content_type = Some(value.trim().to_string()),
+                    _ => {}
+                }
+            }
+            let mut request_body = vec![0; length];
+            reader.read_exact(&mut request_body).unwrap();
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            reader.get_mut().write_all(response.as_bytes()).unwrap();
+            received.push(Received {
+                line: line.trim_end().to_string(),
+                authorization,
+                content_type,
+                body: String::from_utf8(request_body).unwrap(),
+            });
+        }
+        received
+    });
+    (url, handle)
 }
 
 /// What `GET /v1/health` answers when every Region answers.
@@ -204,4 +277,195 @@ fn an_invalid_api_address_is_refused_before_any_call() {
         .code(1)
         .stderr(predicate::str::starts_with("error [invalid_api_url]: "))
         .stderr(predicate::str::contains("hint: "));
+}
+
+const REGISTERED: &str = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","registration_type":"anonymous","region":"us","identity_assertion":"the-assertion","assertion_expires":"2026-12-07T08:00:00.000Z","pre_claim_scopes":["public:read"],"pre_claim_scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","claim_url":"http://api/agent/identity/claim","claim_token":"clm_secret","claim_token_expires":"2026-12-07T08:00:00.000Z","post_claim_scopes":["public:read","projects:read"]}"#;
+
+fn token(access_token: &str, expires_in: u64) -> String {
+    format!(
+        r#"{{"access_token":"{access_token}","token_type":"Bearer","expires_in":{expires_in},"scope":"public:read"}}"#
+    )
+}
+
+const IDENTITY: &str = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":null,"handle":null,"claimed":false,"owner_id":null,"region":"us","scope":["public:read"],"scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","identity_expires_at":"2026-12-07T08:00:00.000Z"}"#;
+
+fn kept(config: &Path, url: &str) -> serde_json::Value {
+    let file: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(config.join("credentials.json")).unwrap())
+            .unwrap();
+    file["apis"][url].clone()
+}
+
+#[test]
+fn auth_register_registers_keeps_the_credentials_and_takes_an_access_token() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+    ]);
+
+    let assert = batzar_with_config(config.path())
+        .args([
+            "--json",
+            "auth",
+            "register",
+            "--region",
+            "us",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success();
+    let printed: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(printed["registration_id"], "reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA");
+    assert_eq!(printed["region"], "us");
+    assert_eq!(printed["scope"], serde_json::json!(["public:read"]));
+    // No secret reaches the output.
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).to_string();
+    assert!(
+        !stdout.contains("the-assertion")
+            && !stdout.contains("clm_secret")
+            && !stdout.contains("first-token")
+    );
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[0].line, "POST /agent/identity HTTP/1.1");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&requests[0].body).unwrap(),
+        serde_json::json!({ "type": "anonymous", "region": "us" })
+    );
+    assert_eq!(requests[1].line, "POST /oauth2/token HTTP/1.1");
+    assert_eq!(
+        requests[1].content_type.as_deref(),
+        Some("application/x-www-form-urlencoded")
+    );
+    assert_eq!(
+        requests[1].body,
+        "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=the-assertion"
+    );
+
+    let credentials = kept(config.path(), &url);
+    assert_eq!(credentials["identity_assertion"], "the-assertion");
+    assert_eq!(credentials["access_token"], "first-token");
+    assert_eq!(credentials["claim_token"], "clm_secret");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(config.path().join("credentials.json"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+}
+
+#[test]
+fn whoami_sends_the_kept_access_token_while_it_is_valid() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("200 OK", IDENTITY.to_string()),
+    ]);
+    batzar_with_config(config.path())
+        .args(["auth", "register", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "registration_id: reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA\n",
+        ))
+        .stdout(predicate::str::contains("claimed: false\n"));
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[2].line, "GET /v1/whoami HTTP/1.1");
+    assert_eq!(
+        requests[2].authorization.as_deref(),
+        Some("Bearer first-token")
+    );
+}
+
+#[test]
+fn every_command_renews_an_expired_access_token_by_itself() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        // Expires within the renewal margin, so the next command renews it.
+        ("200 OK", token("short-token", 10)),
+        ("200 OK", token("renewed-token", 3600)),
+        ("200 OK", IDENTITY.to_string()),
+    ]);
+    batzar_with_config(config.path())
+        .args(["auth", "register", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["whoami", "get", "--api-url", &url])
+        .assert()
+        .success();
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[2].line, "POST /oauth2/token HTTP/1.1");
+    assert_eq!(
+        requests[3].authorization.as_deref(),
+        Some("Bearer renewed-token")
+    );
+    assert_eq!(kept(config.path(), &url)["access_token"], "renewed-token");
+}
+
+#[test]
+fn an_identity_the_api_refuses_is_forgotten_with_a_note() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("short-token", 10)),
+        (
+            "400 Bad Request",
+            r#"{"error":"invalid_grant","error_description":"The identity assertion is expired."}"#.to_string(),
+        ),
+        (
+            "401 Unauthorized",
+            r#"{"code":"unauthenticated","message":"This operation needs an access token.","hint":"Run batzar auth register."}"#.to_string(),
+        ),
+    ]);
+    batzar_with_config(config.path())
+        .args(["auth", "register", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains(
+            "note: the identity of registration reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA has expired",
+        ))
+        .stderr(predicate::str::contains("error [unauthenticated]"));
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[3].authorization, None);
+    assert!(kept(config.path(), &url).is_null());
+}
+
+#[test]
+fn a_refused_registration_prints_the_error_of_the_identity_service() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, _api) = api_serving(vec![(
+        "429 Too Many Requests",
+        r#"{"error":"rate_limited","error_description":"Too many registrations from this network address."}"#.to_string(),
+    )]);
+
+    batzar_with_config(config.path())
+        .args(["auth", "register", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with(
+            "error [rate_limited]: Too many registrations from this network address.\nhint: ",
+        ));
+    assert!(!config.path().join("credentials.json").exists());
 }

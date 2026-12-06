@@ -21,6 +21,8 @@ When an assertion expires the Agent registers again and its Owner repeats the Cl
 
 ## Consequences
 
+- Each Region is an authorization server of its own, with the issuer `<API origin>/<region>` and its own signing key, so that a token says which Region holds its registration. The endpoints are shared, and the API verifies the tokens of both Regions.
+
 - A headless Agent, in CI for instance, holds its identity assertion as its long-lived secret.
 - auth.md is a v0.6 vendor specification with a WorkOS-namespaced grant URN. A breaking revision of it is a breaking change for our agents.
 - The claim page is the single place where scope is granted, whichever door the Agent came through.

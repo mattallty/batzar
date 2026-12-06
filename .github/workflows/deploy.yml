@@ -52,6 +52,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
+      # Creates the token signing key of each Region when the environment lacks it; never replaces one.
+      - name: Create the missing token signing keys
+        run: pnpm --filter @batzar/api run keys:remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Apply the pending migrations of the account stores and the Directory
         run: pnpm --filter @batzar/api run migrate:remote
         env:
