@@ -14,7 +14,8 @@ permissions: {}
 
 jobs:
   api:
-    name: API to ${{ github.event_name == 'release' && 'production' || 'staging' }}
+    # A job skipped by its condition shows its name unevaluated, so the name holds no expression.
+    name: API
     if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/api@'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -62,7 +63,7 @@ jobs:
         run: node scripts/smoke-check.ts api "$API_ORIGIN"
 
   web:
-    name: Website to ${{ github.event_name == 'release' && 'production' || 'staging' }}
+    name: Website
     if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/web@'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
