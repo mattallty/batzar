@@ -7,6 +7,9 @@
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-01",
   "assets": { "binding": "ASSETS" },
+  // The API Worker, to which the website forwards `/auth/*`: Owner sign-in then runs on the
+  // website's origin, with its cookies (ADR-0012). Locally, `wrangler dev` of apps/api.
+  "services": [{ "binding": "API", "service": "batzar-api" }],
   "vars": {
     // The one setting that opens the site to search engines at the public launch: "allowed".
     // Anything else, or nothing, refuses indexing. Static files read it when the site is built,
@@ -32,6 +35,7 @@
       },
       // Staging refuses indexing for good, even after the public launch. A test checks it.
       "vars": { "INDEXING": "refused" },
+      "services": [{ "binding": "API", "service": "batzar-api-staging" }],
     },
     "production": {
       "name": "batzar-web-production",
@@ -46,6 +50,7 @@
       },
       // "allowed" at the public launch (M3), not before.
       "vars": { "INDEXING": "refused" },
+      "services": [{ "binding": "API", "service": "batzar-api-production" }],
     },
   },
 }

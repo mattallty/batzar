@@ -5,6 +5,7 @@ import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
 import { registerIdentity } from "./identity/routes.ts";
+import { registerOwners } from "./owners/routes.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerWhoami } from "./routes/whoami.ts";
 
@@ -59,6 +60,7 @@ export function createApi(): Api {
   registerHealth(api);
   registerWhoami(api);
   registerIdentity(api);
+  registerOwners(api);
 
   return api;
 }

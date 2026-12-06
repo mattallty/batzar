@@ -31,6 +31,11 @@ export default defineConfig({
         files: ["apps/api/scripts/**", "scripts/**"],
         rules: { "no-console": "off" },
       },
+      {
+        // Astro gives the frontmatter of its components the `Astro` global.
+        files: ["**/*.astro"],
+        globals: { Astro: "readonly" },
+      },
     ],
   },
   test: {

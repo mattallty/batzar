@@ -1,0 +1,47 @@
+---
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · Batzar</title>
+    <style is:global>
+      body {
+        font-family: system-ui, sans-serif;
+        line-height: 1.5;
+        margin: 0 auto;
+        max-width: 36rem;
+        padding: 2rem 1rem;
+      }
+      form,
+      fieldset {
+        display: grid;
+        gap: 0.75rem;
+      }
+      input,
+      button,
+      select {
+        font: inherit;
+        padding: 0.4rem 0.6rem;
+      }
+      [role="alert"] {
+        color: #b00020;
+      }
+      .note {
+        color: #555;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <slot />
+    </main>
+  </body>
+</html>

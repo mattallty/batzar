@@ -37,12 +37,15 @@ async function buildSite(dir: string, indexing?: string): Promise<void> {
   });
 }
 
-async function startSite(indexing?: string): Promise<{ site: Site; stop: () => Promise<void> }> {
+async function startSite(
+  indexing?: string,
+  registry?: string,
+): Promise<{ site: Site; stop: () => Promise<void> }> {
   const dir = await mkdtemp(join(tmpdir(), "batzar-web-"));
   await buildSite(dir, indexing);
   const site = await unstable_startWorker({
     config: join(dir, "dist", "server", "wrangler.json"),
-    dev: { server: { port: 0 }, inspector: false, watch: false, logLevel: "none" },
+    dev: { server: { port: 0 }, inspector: false, watch: false, logLevel: "none", registry },
   });
   await site.ready;
   return {
@@ -54,8 +57,43 @@ async function startSite(indexing?: string): Promise<{ site: Site; stop: () => P
   };
 }
 
-async function get(site: Site, path: string): ReturnType<Site["fetch"]> {
-  return site.fetch(new URL(path, await site.url));
+async function get(
+  site: Site,
+  path: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string },
+): ReturnType<Site["fetch"]> {
+  return site.fetch(new URL(path, await site.url), { redirect: "manual", ...init });
+}
+
+/**
+ * Starts the stand-in for the API Worker under the name the website's service binding uses, in
+ * a dev registry of its own, where the website started with the same registry finds it.
+ */
+async function startApi(): Promise<{ registry: string; stop: () => Promise<void> }> {
+  // A configuration of its own, so that wrangler does not look for one in this directory.
+  const dir = await mkdtemp(join(tmpdir(), "batzar-api-stub-"));
+  const config = join(dir, "wrangler.json");
+  const registry = join(dir, "registry");
+  await writeFile(
+    config,
+    JSON.stringify({
+      name: "batzar-api",
+      main: join(root, "tests", "api-stub.ts"),
+      compatibility_date: "2026-12-01",
+    }),
+  );
+  const api = await unstable_startWorker({
+    config,
+    dev: { server: { port: 0 }, inspector: false, watch: false, logLevel: "none", registry },
+  });
+  await api.ready;
+  return {
+    registry,
+    stop: async () => {
+      await api.dispose();
+      await rm(dir, { recursive: true, force: true });
+    },
+  };
 }
 
 /** The URL of the script that hydrates the first island of the home page. */
@@ -117,6 +155,85 @@ describe("the website, before the public launch", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toMatch(/^text\/plain/);
     expect(await response.text()).toBe("User-agent: *\nDisallow: /\n");
+  });
+});
+
+describe("the sign-in area", () => {
+  let site: Site;
+  let stopSite: () => Promise<void>;
+  let stopApi: () => Promise<void>;
+  beforeAll(async () => {
+    const api = await startApi();
+    stopApi = api.stop;
+    ({ site, stop: stopSite } = await startSite(undefined, api.registry));
+  });
+  afterAll(async () => {
+    await stopSite();
+    await stopApi();
+  });
+
+  test("serves a sign-in page with a passkey button and the emailed-code form", async () => {
+    const response = await get(site, "/sign-in");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="SignIn"[^>]*\bclient="load"/);
+    expect(html).toContain("Sign in with a passkey");
+    expect(html).toMatch(/<input type="email"[^>]*\bname="email"/);
+    expect(html).toMatch(/<option value="eu"[^>]*>European Union<\/option>/);
+    expect(html).toMatch(/<option value="us"[^>]*>United States<\/option>/);
+    expect(html).toContain("the Region cannot be changed later");
+  });
+
+  test("sends a visitor without a session from the account page to sign-in", async () => {
+    const response = await get(site, "/account");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in");
+  });
+
+  test("sends a visitor whose session the API refuses to sign-in", async () => {
+    const response = await get(site, "/account", {
+      headers: { cookie: "__Secure-batzar-us.session_token=expired" },
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in");
+  });
+
+  test("shows the signed-in Owner's name, Home Region, personal Workspace and passkeys", async () => {
+    const response = await get(site, "/account", {
+      headers: { cookie: "batzar-eu.session_token=signed-in" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(response.headers.getSetCookie()).toEqual([
+      "batzar-eu.session_token=extended; Path=/; HttpOnly",
+    ]);
+    const html = await response.text();
+    expect(html).toContain("Hello, Ada");
+    expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Account"/);
+    expect(html).toContain("European Union");
+    expect(html).toContain("w-abcd2345");
+    expect(html).toContain('value="Work laptop"');
+    expect(html).toContain("Last used 2026-12-05.");
+    expect(html).toContain("Add a passkey on this device");
+    expect(html).toContain("Sign out");
+  });
+
+  test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {
+    const response = await get(site, "/auth/code", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: "a=b" },
+      body: JSON.stringify({ email: "ada@example.test" }),
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    expect(await response.json()).toEqual({
+      method: "POST",
+      path: "/auth/code",
+      cookie: "a=b",
+      body: '{"email":"ada@example.test"}',
+    });
   });
 });
 

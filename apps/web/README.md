@@ -2,7 +2,7 @@
 
 The website of Batzar, an Astro site on Cloudflare Workers. See the website sections in [`docs/spec.md`](../../docs/spec.md#website).
 
-For now it serves a placeholder home page with one React island, and refuses indexing. Licensed under AGPL-3.0-only (see [`LICENSE.md`](../../LICENSE.md)).
+For now it serves a placeholder home page, the Owner sign-in pages, and refuses indexing. Licensed under AGPL-3.0-only (see [`LICENSE.md`](../../LICENSE.md)).
 
 ## Tasks
 
@@ -22,9 +22,18 @@ Run them from this directory with `vp run <task>`, or `pnpm <task>`. Astro keeps
 
 - `src/pages/`: the routes. Pages are static unless they say `prerender = false`.
 - `src/components/`: React components, rendered as islands where a page asks for one.
-- `src/worker.ts`: the Worker entrypoint, Astro's handler wrapped with the indexing policy.
+- `src/worker.ts`: the Worker entrypoint, Astro's handler wrapped with the indexing policy, which forwards `/auth/*` to the API.
+- `src/layouts/`: the page layout shared by the sign-in pages.
 - `integrations/`: Astro integrations that run at build time, in Node.js.
 - Logic lives in `.ts` and `.tsx` modules, so that little depends on the experimental type-checking of `.astro` files (ADR-0010).
+
+## Owner sign-in
+
+- `/sign-in` (static): a passkey sign-in, and the emailed-code form, which asks a new account for its Home Region and says that it cannot be changed (ADR-0012). The form sends a code only with a token of Cloudflare's Turnstile widget ([`src/auth/turnstile.ts`](src/auth/turnstile.ts)), whose site key it asks of the API; the widget shows itself only when Cloudflare wants an interaction. The React island [`src/components/SignIn.tsx`](src/components/SignIn.tsx) runs the WebAuthn ceremony with `@simplewebauthn/browser`.
+- `/account` (rendered per request): the signed-in Owner's name, Home Region and personal Workspace, their passkeys (add one on this device, rename, remove) and sign-out. Without a session it redirects to `/sign-in`. The page asks the API for the session on the server ([`src/auth/session.ts`](src/auth/session.ts)); the island [`src/components/Account.tsx`](src/components/Account.tsx) makes the changes and reloads the page.
+- The Worker forwards every `/auth/*` request to the API Worker through the service binding `API`, so the sign-in answers on the website's origin and the session cookie belongs to the website. The API holds all the logic; see [`apps/api`](../api/README.md#owners).
+- Locally, run the API too (`pnpm --filter @batzar/api dev`, after `migrate`): `astro dev` finds it under the name `batzar-api` through Wrangler's dev registry. Codes are printed in the API's output, not sent. The tests start a stand-in for the API ([`tests/api-stub.ts`](tests/api-stub.ts)).
+- Pages are built as `sign-in.html` and served at `/sign-in`, without a trailing slash.
 
 ## Indexing
 

@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regionsWithoutKey, secretNamesIn } from "../apps/api/scripts/ensure-signing-keys.ts";
+import {
+  jsonIn,
+  missingSecrets,
+  needsTurnstile,
+  secretNamesIn,
+  siteHostname,
+  turnstilePlan,
+  widgetName,
+} from "../apps/api/scripts/ensure-secrets.ts";
 import {
   accessHeaders,
   accessRefusal,
@@ -14,6 +22,8 @@ import {
   judgeAnonymous,
   judgeApi,
   judgeKeySet,
+  judgeCodeOptions,
+  judgeSignIn,
   judgeWeb,
   throughAccess,
 } from "../scripts/smoke-check.ts";
@@ -153,7 +163,16 @@ describe("the API Worker", () => {
       }
     });
 
-    test("binds the Project objects and their migrations", () => {
+    test("carries no Turnstile key in its variables: the local test keys pass every check", () => {
+      expect(Object.keys(config.vars)).not.toContain("TURNSTILE_SITE_KEY");
+      expect(Object.keys(config.vars)).not.toContain("TURNSTILE_SECRET_KEY");
+    });
+
+    test("caps the emails of a day", () => {
+      expect(Number(config.vars["EMAIL_DAILY_CAP"])).toBeGreaterThan(0);
+    });
+
+    test("binds the Project objects, the email budget and their migrations", () => {
       expect(config.durable_objects).toEqual(local.durable_objects);
       expect(config.migrations).toEqual(local.migrations);
     });
@@ -161,20 +180,94 @@ describe("the API Worker", () => {
 
   test("requires no secret at deployment, so that the Deploy workflow can create the signing keys", () => {
     // With required secrets, `wrangler deploy` refuses a Worker that lacks them, before the
-    // workflow's next step could create them (docs/deployment.md, "Token signing keys").
+    // workflow's next step could create them (docs/deployment.md, "Secrets the API makes").
     for (const environment of environments) {
       expect(readConfig("api", environment).secrets?.required ?? []).toEqual([]);
     }
   });
 
-  test("creates only the signing keys a Worker lacks, and never replaces one", () => {
-    expect(regionsWithoutKey(listed([]))).toEqual(["eu", "us"]);
-    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_EU"]))).toEqual(["us"]);
-    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_US", "OTHER"]))).toEqual(["eu"]);
-    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US"]))).toEqual([]);
+  test("creates only the secrets a Worker lacks, and never replaces one", () => {
+    const all = ["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US", "AUTH_SECRET"];
+    expect(missingSecrets(listed([]))).toEqual(all);
+    expect(missingSecrets(listed(["TOKEN_SIGNING_KEY_EU"]))).toEqual(all.slice(1));
+    expect(missingSecrets(listed(["AUTH_SECRET", "OTHER"]))).toEqual(all.slice(0, 2));
+    expect(missingSecrets(listed(all))).toEqual([]);
     // An answer it cannot read stops the script rather than count as "no keys".
     expect(() => secretNamesIn("{}")).toThrow();
     expect(() => secretNamesIn('[{"type":"secret_text"}]')).toThrow();
+  });
+
+  test("staging and production send at most 1,000 emails a day together", () => {
+    const caps = environments.map((environment) =>
+      Number(readConfig("api", environment).vars["EMAIL_DAILY_CAP"]),
+    );
+    expect(caps.reduce((total, cap) => total + cap, 0)).toBeLessThanOrEqual(1000);
+  });
+
+  test("asks Turnstile nothing while the Worker has both of its keys", () => {
+    expect(needsTurnstile(new Set(["TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"]))).toBe(false);
+    expect(needsTurnstile(new Set(["TURNSTILE_SITE_KEY"]))).toBe(true);
+    expect(needsTurnstile(new Set())).toBe(true);
+  });
+
+  test("creates a Turnstile widget per environment once, and finds it again after a failed run", () => {
+    const hostname = siteHostname("staging");
+    const widget = {
+      sitekey: "0x4AAAAAAAstaging",
+      name: widgetName("staging"),
+      domains: [hostname],
+      mode: "managed",
+    };
+    expect(turnstilePlan([widget], widgetName("staging"), hostname)).toEqual({
+      action: "reuse",
+      sitekey: "0x4AAAAAAAstaging",
+    });
+    expect(turnstilePlan([widget], widgetName("production"), siteHostname("production"))).toEqual({
+      action: "create",
+    });
+  });
+
+  test("refuses a widget of that name that does not fit the website, or two of them", () => {
+    const hostname = siteHostname("staging");
+    const widget = {
+      sitekey: "a",
+      name: widgetName("staging"),
+      domains: [hostname],
+      mode: "managed",
+    };
+    expect(() =>
+      turnstilePlan([widget, { ...widget, sitekey: "b" }], widget.name, hostname),
+    ).toThrow(/Several/);
+    expect(() =>
+      turnstilePlan([{ ...widget, domains: ["elsewhere.test"] }], widget.name, hostname),
+    ).toThrow(/does not allow/);
+    expect(() => turnstilePlan([{ ...widget, mode: "invisible" }], widget.name, hostname)).toThrow(
+      /managed/,
+    );
+  });
+
+  test("gives each widget the hostname of its website", () => {
+    expect(siteHostname("staging")).toBe("staging.batzar.io");
+    expect(siteHostname("production")).toBe("batzar.io");
+  });
+
+  test("reads wrangler's JSON after a notice, as it prints it, and never quotes it in an error", () => {
+    const listed = z.array(z.object({ sitekey: z.string(), name: z.string() }));
+    expect(
+      jsonIn('▲ [WARNING] Turnstile is in alpha\n[{"sitekey":"x","name":"y"}]', listed),
+    ).toEqual([{ sitekey: "x", name: "y" }]);
+    const created = JSON.stringify({ sitekey: "x", secret: "S3CRET", name: "y" }, null, 2);
+    const withSecret = z.object({ sitekey: z.string(), secret: z.string() });
+    expect(jsonIn(created, withSecret)).toEqual({ sitekey: "x", secret: "S3CRET" });
+    const listedOnly = JSON.stringify({ sitekey: "x", name: "y" });
+    expect(() => jsonIn(listedOnly, withSecret)).toThrow(
+      "wrangler printed no JSON of the expected shape.",
+    );
+    try {
+      jsonIn(created, z.object({ other: z.string() }));
+    } catch (error) {
+      expect(String(error)).not.toContain("S3CRET");
+    }
   });
 
   test("staging and production share no storage", () => {
@@ -246,6 +339,34 @@ describe("the smoke check", () => {
     expect(await judgeKeySet(new Response("Internal Server Error", { status: 500 }), "us")).toEqual(
       { ok: false, reason: "GET /us/.well-known/jwks.json answered 500 without JSON." },
     );
+  });
+
+  test("accepts sign-in codes only behind a real Turnstile site key", async () => {
+    expect(
+      await judgeCodeOptions(Response.json({ turnstile_site_key: "0x4AAAAAAAB1cDeFgHiJkLmN" })),
+    ).toMatchObject({ ok: true });
+    expect(
+      await judgeCodeOptions(Response.json({ turnstile_site_key: "1x00000000000000000000AA" })),
+    ).toEqual({
+      ok: false,
+      reason: "GET /auth/code/options gives Cloudflare's Turnstile test key.",
+    });
+    expect(
+      await judgeCodeOptions(Response.json({ code: "codes_unavailable" }, { status: 503 })),
+    ).toMatchObject({ ok: false });
+  });
+
+  test("accepts Owner sign-in only when it hands out a passkey challenge", async () => {
+    const options = { challenge: "a-random-challenge-of-some-length", rpId: "batzar.io" };
+    expect(await judgeSignIn(Response.json(options))).toMatchObject({ ok: true });
+    expect(
+      await judgeSignIn(Response.json({ code: "internal_error" }, { status: 500 })),
+    ).toMatchObject({
+      ok: false,
+    });
+    expect(await judgeSignIn(new Response("Bad gateway", { status: 502 }))).toMatchObject({
+      ok: false,
+    });
   });
 
   test("names the cause of a failed request", () => {
