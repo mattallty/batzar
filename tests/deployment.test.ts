@@ -13,6 +13,7 @@ import {
   siteHostname,
   turnstilePlan,
   widgetName,
+  wranglerEnv,
 } from "../apps/api/scripts/ensure-secrets.ts";
 import {
   accessHeaders,
@@ -275,6 +276,18 @@ describe("the API Worker", () => {
       readConfig("api", env).d1_databases.map((database) => database.database_name),
     );
     expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe("the secrets script", () => {
+  test("runs wrangler at the level that prints its JSON, never at debug, and writes no log file", () => {
+    // `info` hides what `secret list --format json` prints, and `debug` could print the keys.
+    for (const inherited of [undefined, "info", "debug"]) {
+      expect(wranglerEnv({ WRANGLER_LOG: inherited })).toMatchObject({
+        WRANGLER_LOG: "log",
+        WRANGLER_WRITE_LOGS: "false",
+      });
+    }
   });
 });
 
