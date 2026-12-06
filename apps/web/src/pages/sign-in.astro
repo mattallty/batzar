@@ -1,0 +1,10 @@
+---
+import { SignIn } from "../components/SignIn.tsx";
+import Page from "../layouts/Page.astro";
+---
+
+<Page title="Sign in">
+  <h1>Sign in to Batzar</h1>
+  <p>No password: a passkey on this device, or a code sent to your email address.</p>
+  <SignIn client:load />
+</Page>

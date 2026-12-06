@@ -1,8 +1,9 @@
 // The smoke check that follows each deployment (docs/deployment.md):
 //
 //   node scripts/smoke-check.ts api https://api.staging.batzar.io
-//     (the health report, then the signing key of each Region)
+//     (the health report, the signing key of each Region, then Owner sign-in)
 //   node scripts/smoke-check.ts web https://staging.batzar.io refused
+//     (the home page, then Owner sign-in through the website)
 //
 //   node scripts/smoke-check.ts anonymous https://api.staging.batzar.io/v1/health
 //     (staging only: a request without a service token is refused by Cloudflare Access)
@@ -157,7 +158,7 @@ const KeySet = z.object({
 
 /**
  * `GET /<region>/.well-known/jwks.json` answers 200 with one key only when the Region's token
- * signing key is set and loads (docs/deployment.md, "Token signing keys"): without it, the
+ * signing key is set and loads (docs/deployment.md, "Secrets the API makes"): without it, the
  * Region can neither register an Agent nor accept its tokens.
  */
 export async function judgeKeySet(response: Response, region: string): Promise<Verdict> {
@@ -171,6 +172,28 @@ export async function judgeKeySet(response: Response, region: string): Promise<V
   }
   if (response.status === 200 && KeySet.safeParse(body).success) {
     return { ok: true, summary: `${path}: the Region's signing key is published.` };
+  }
+  return { ok: false, reason: `${path} answered ${response.status}. ${text.slice(0, 500)}` };
+}
+
+const PasskeyOptions = z.object({ challenge: z.string().min(16), rpId: z.string() });
+
+/**
+ * `GET /auth/passkey/options` answers 200 with a challenge only when Owner sign-in works:
+ * `AUTH_SECRET` is set and the account stores have their tables (ADR-0012). On the website it
+ * also proves that the website forwards `/auth/*` to the API.
+ */
+export async function judgeSignIn(response: Response): Promise<Verdict> {
+  const path = "GET /auth/passkey/options";
+  const text = await response.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: `${path} answered ${response.status} without JSON.` };
+  }
+  if (response.status === 200 && PasskeyOptions.safeParse(body).success) {
+    return { ok: true, summary: `${path}: Owner sign-in answers.` };
   }
   return { ok: false, reason: `${path} answered ${response.status}. ${text.slice(0, 500)}` };
 }
@@ -260,6 +283,7 @@ async function main(args: ReadonlyArray<string>): Promise<number> {
               throughAccess((response) => judgeKeySet(response, region)),
             ),
         ),
+        () => check(new URL("/auth/passkey/options", origin), throughAccess(judgeSignIn)),
       );
       break;
     }
@@ -270,6 +294,7 @@ async function main(args: ReadonlyArray<string>): Promise<number> {
           new URL("/", input[1]),
           throughAccess((response) => judgeWeb(response, indexing)),
         ),
+        () => check(new URL("/auth/passkey/options", input[1]), throughAccess(judgeSignIn)),
       );
       break;
     }

@@ -10,19 +10,19 @@ Licensed under AGPL-3.0-only (see [`LICENSE.md`](../../LICENSE.md)).
 pnpm --filter @batzar/api dev
 ```
 
-`wrangler dev` serves the Worker on <http://localhost:8787>; try `curl localhost:8787/v1/health`. It needs no Cloudflare account. Apply the D1 migrations to the local databases first with `pnpm --filter @batzar/api migrate`. `dev` first writes the token signing keys of the local Worker to `.dev.vars` (`pnpm --filter @batzar/api keys`), unless they are there.
+`wrangler dev` serves the Worker on <http://localhost:8787>; try `curl localhost:8787/v1/health`. It needs no Cloudflare account. Apply the D1 migrations to the local databases first with `pnpm --filter @batzar/api migrate`. `dev` first writes the secrets of the local Worker (token signing keys, `AUTH_SECRET`) to `.dev.vars` (`pnpm --filter @batzar/api keys`), unless they are there.
 
 ## Commands
 
-| Command                                | What it does                                                                                    |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `pnpm --filter @batzar/api dev`        | Starts the Worker locally.                                                                      |
-| `pnpm --filter @batzar/api migrate`    | Applies the D1 migrations to the local databases; `migrate:remote` to the deployed ones.        |
-| `pnpm --filter @batzar/api keys`       | Writes signing keys for the local Worker to `.dev.vars`, which Git ignores, unless it has them. |
-| `pnpm --filter @batzar/api run deploy` | Deploys the Worker to the environment named by `CLOUDFLARE_ENV`. The Deploy workflow runs it.   |
-| `pnpm --filter @batzar/api types`      | Regenerates `worker-configuration.d.ts` from the bindings in `wrangler.jsonc`.                  |
-| `pnpm --filter @batzar/api openapi`    | Regenerates the OpenAPI document committed in [`packages/openapi`](../../packages/openapi).     |
-| `pnpm --filter @batzar/api test`       | Runs the tests inside the Workers runtime, with `@cloudflare/vitest-plugin`.                    |
+| Command                                | What it does                                                                                  |
+| -------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `pnpm --filter @batzar/api dev`        | Starts the Worker locally.                                                                    |
+| `pnpm --filter @batzar/api migrate`    | Applies the D1 migrations to the local databases; `migrate:remote` to the deployed ones.      |
+| `pnpm --filter @batzar/api keys`       | Writes the secrets of the local Worker to `.dev.vars`, which Git ignores, unless it has them. |
+| `pnpm --filter @batzar/api run deploy` | Deploys the Worker to the environment named by `CLOUDFLARE_ENV`. The Deploy workflow runs it. |
+| `pnpm --filter @batzar/api types`      | Regenerates `worker-configuration.d.ts` from the bindings in `wrangler.jsonc`.                |
+| `pnpm --filter @batzar/api openapi`    | Regenerates the OpenAPI document committed in [`packages/openapi`](../../packages/openapi).   |
+| `pnpm --filter @batzar/api test`       | Runs the tests inside the Workers runtime, with `@cloudflare/vitest-plugin`.                  |
 
 ## Adding an operation
 
@@ -72,9 +72,30 @@ The identity service implements the auth.md agentic-registration profile, v0.6, 
 - **Rate limit.** Registrations are limited to 5 a minute per network address with Cloudflare's rate limiting binding, which counts at each location ([`src/identity/rate-limit.ts`](src/identity/rate-limit.ts)). An IPv6 address counts with its /64 network, and requests without an address share one count. The address goes to the rate limiter only and is stored nowhere (ADR-0001).
 - **Authenticated operations** declare the `bearer` security scheme and add the `authenticate` middleware ([`src/identity/authenticate.ts`](src/identity/authenticate.ts)), as `GET /v1/whoami` does. Without a valid token they answer 401 `unauthenticated` or `invalid_token`, with the `WWW-Authenticate` header that starts the discovery.
 
+## Owners
+
+Owners sign in with a passkey, or with a 6-digit code sent to their email address (ADR-0012), through Better Auth running inside the Worker, one instance per Region bound to that Region's account store (ADR-0006). The code is in [`src/owners`](src/owners); the numbers are in [`src/owners/policy.ts`](src/owners/policy.ts). The website forwards `/auth/*` to this Worker through a service binding, so these paths answer on the website's origin and the session cookie belongs to the website.
+
+| Path                                                         | What it is                                                                                                                         |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /auth/code`                                            | Sends a sign-in code; `{"email":…,"region":"eu"}`. The Region applies to a new account only, and defaults to the nearest           |
+| `POST /auth/code/verify`                                     | Signs in with the code; `{"email":…,"code":"123456"}`. Answers `{signed_in, region, owner_id}` and sets the session cookie         |
+| `GET /auth/passkey/options`                                  | The options of a passkey sign-in, with its challenge cookie                                                                        |
+| `POST /auth/passkey/verify`                                  | Signs in with a passkey; `{"response":…}` from the browser's WebAuthn assertion                                                    |
+| `GET /auth/session`                                          | The signed-in Owner: name, email, Home Region, personal Workspace, passkeys with their last use, and whether the sign-in is recent |
+| `/auth/<region>/get-session`, `sign-out`, `update-user`      | Better Auth's own operations, in the Owner's Region                                                                                |
+| `/auth/<region>/passkey/generate-register-options` and so on | Adding, listing, renaming and removing passkeys: `verify-registration`, `list-user-passkeys`, `update-passkey`, `delete-passkey`   |
+
+- **Outside the OpenAPI document**, like the identity service: the browser calls these paths, and the Better Auth ones keep Better Auth's error shape (`{code, message}`). Nothing else of Better Auth is reachable.
+- **Regions.** A code goes to the Region of the existing account, else to the Region named, else to the nearest; the account, its email address, its passkeys and its sessions are written there only, and the Directory learns the Owner's identifier and Region, never the email. A passkey sign-in does not know the Region: its challenge is written to the `verifications` table of both Regions, the credential is looked up in both account stores, and the Region that holds it verifies the assertion. Its cookies are named `batzar-<region>.*` (`__Secure-` over https).
+- **Relying party.** The passkey's relying party identifier is the hostname of `SITE_ORIGIN`, and that origin is the only one trusted: `batzar.io`, `staging.batzar.io`, and `localhost:4321` locally.
+- **Policy.** A code has 6 digits, lasts 5 minutes, allows 3 attempts and is stored hashed. Sending one is limited to 3 a minute per email address and 10 a minute per network address. An account holds at most 20 passkeys. Adding or removing one needs a sign-in from the last 10 minutes. The Owner gets an email when a passkey is added or removed, and when a code signs in to an account that has passkeys. Sessions last 7 days; the cron trigger purges expired codes, challenges and sessions.
+- **Email** goes out from `noreply@mail.batzar.io` through [`src/email.ts`](src/email.ts), which wraps the `send_email` binding. `EMAIL_DELIVERY` says what it does: `send` when deployed, `capture` in the tests, `log` locally, where the code is printed in the `wrangler dev` output and nothing is sent.
+- **Personal Workspace.** Signing up creates the Owner's personal Workspace, with a `w-` slug registered in the Directory.
+
 ## Errors
 
-Every error has one shape: a stable machine `code`, a `message`, and a `hint` that says what to do next. The codes so far are `route_not_found`, `invalid_request`, `malformed_request`, `region_unavailable`, `unauthenticated`, `invalid_token` and `internal_error` ([`src/errors.ts`](src/errors.ts)).
+Every error has one shape: a stable machine `code`, a `message`, and a `hint` that says what to do next. The codes so far are `route_not_found`, `invalid_request`, `malformed_request`, `region_unavailable`, `unauthenticated`, `invalid_token` and `internal_error` ([`src/errors.ts`](src/errors.ts)). Owner sign-in adds `rate_limited`, `code_not_sent`, `invalid_code`, `too_many_attempts`, `passkey_not_found`, `passkey_refused` and `not_signed_in`.
 
 ## Logs
 

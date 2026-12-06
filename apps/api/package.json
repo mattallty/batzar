@@ -10,7 +10,7 @@
     "deploy": "node ../../scripts/require-cloudflare-env.ts && wrangler deploy",
     "migrate": "wrangler d1 migrations apply ACCOUNTS_EU --local && wrangler d1 migrations apply ACCOUNTS_US --local && wrangler d1 migrations apply DIRECTORY --local",
     "migrate:remote": "node ../../scripts/require-cloudflare-env.ts && wrangler d1 migrations apply ACCOUNTS_EU --remote && wrangler d1 migrations apply ACCOUNTS_US --remote && wrangler d1 migrations apply DIRECTORY --remote",
-    "keys:remote": "node ../../scripts/require-cloudflare-env.ts && node scripts/ensure-signing-keys.ts",
+    "keys:remote": "node ../../scripts/require-cloudflare-env.ts && node scripts/ensure-secrets.ts",
     "keys": "node scripts/signing-key.ts",
     "openapi": "node scripts/emit-openapi.ts",
     "test": "vp test",

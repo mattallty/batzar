@@ -1,0 +1,50 @@
+import { z } from "zod";
+
+/**
+ * What the API's `GET /auth/session` says about the signed-in Owner, as the account page shows
+ * it.
+ */
+export const AccountSession = z.object({
+  owner: z.object({ id: z.string(), name: z.string(), email: z.string() }),
+  region: z.enum(["eu", "us"]),
+  personal_workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }).nullable(),
+  signed_in_at: z.string(),
+  recent_sign_in: z.boolean(),
+  passkeys: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().nullable(),
+      created_at: z.string(),
+      last_used_at: z.string().nullable(),
+    }),
+  ),
+});
+
+export type AccountSession = z.infer<typeof AccountSession>;
+
+// The session cookie of either Region, with the `__Secure-` prefix it carries over https.
+const sessionCookie = /(?:^|;\s*)(?:__Secure-)?batzar-(?:eu|us)\.session_token=/;
+
+/**
+ * The signed-in Owner of a request to the website, asked of the API Worker, or `undefined` when
+ * nobody is signed in. A request without a session cookie does not reach the API.
+ */
+export async function readSession(
+  api: Fetcher,
+  request: Request,
+): Promise<AccountSession | undefined> {
+  const cookie = request.headers.get("cookie") ?? "";
+  if (!sessionCookie.test(cookie)) {
+    return undefined;
+  }
+  const response = await api.fetch(
+    new Request(new URL("/auth/session", request.url), { headers: { cookie } }),
+  );
+  if (response.status === 401) {
+    return undefined;
+  }
+  if (!response.ok) {
+    throw new Error(`The API answered ${response.status} to GET /auth/session.`);
+  }
+  return AccountSession.parse(await response.json());
+}

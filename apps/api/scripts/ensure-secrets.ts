@@ -1,14 +1,16 @@
-// Gives a deployed environment the signing keys it lacks (ADR-0005, docs/deployment.md).
+// Gives a deployed environment the secrets it lacks: the token signing keys (ADR-0005) and
+// AUTH_SECRET (ADR-0012). See docs/deployment.md.
 //
 // The Deploy workflow runs it after every deployment of the API, with `CLOUDFLARE_ENV` set. It
-// lists the secrets of that environment's Worker and, for each Region whose key is missing,
-// generates one and uploads it with `wrangler secret bulk`. A key that exists is never replaced:
-// replacing it would invalidate every token of its Region. The keys exist only in the memory of
-// this process on their way to Cloudflare; nothing is printed or written to disk.
+// lists the secrets of that environment's Worker, generates each one that is missing, and
+// uploads them with `wrangler secret bulk`. A secret that exists is never replaced: a new
+// signing key would invalidate every token of its Region, a new AUTH_SECRET would sign every
+// Owner out. The values exist only in the memory of this process on their way to Cloudflare;
+// nothing is printed or written to disk.
 
 import { execFileSync } from "node:child_process";
-import { newSigningKey, secretName } from "./signing-key.ts";
-import type { KeyRegion } from "./signing-key.ts";
+import { generatedSecrets, newSecret } from "./signing-key.ts";
+import type { GeneratedSecret } from "./signing-key.ts";
 
 /** The names in the output of `wrangler secret list --format json`. Fails rather than guess. */
 export function secretNamesIn(output: string): Set<string> {
@@ -26,11 +28,9 @@ export function secretNamesIn(output: string): Set<string> {
   );
 }
 
-/** The Regions whose key the Worker lacks: only those get a new key, so none is ever replaced. */
-export function regionsWithoutKey(existing: ReadonlySet<string>): Array<KeyRegion> {
-  return (["eu", "us"] as const satisfies ReadonlyArray<KeyRegion>).filter(
-    (region) => !existing.has(secretName(region)),
-  );
+/** The secrets the Worker lacks: only those are made, so none is ever replaced. */
+export function missingSecrets(existing: ReadonlySet<string>): Array<GeneratedSecret> {
+  return generatedSecrets.filter((name) => !existing.has(name));
 }
 
 function wrangler(args: Array<string>, input?: string): string {
@@ -46,19 +46,14 @@ function main(): void {
   if (environment !== "staging" && environment !== "production") {
     throw new Error("Set CLOUDFLARE_ENV to staging or production.");
   }
-  const missing = regionsWithoutKey(
-    secretNamesIn(wrangler(["secret", "list", "--format", "json"])),
-  );
+  const missing = missingSecrets(secretNamesIn(wrangler(["secret", "list", "--format", "json"])));
   if (missing.length === 0) {
-    console.log(`The ${environment} Worker has its signing keys.`);
+    console.log(`The ${environment} Worker has its secrets.`);
     return;
   }
-  const secrets: Record<string, string> = {};
-  for (const region of missing) {
-    secrets[secretName(region)] = newSigningKey(region);
-  }
+  const secrets = Object.fromEntries(missing.map((name) => [name, newSecret(name)]));
   wrangler(["secret", "bulk"], JSON.stringify(secrets));
-  console.log(`Created ${missing.map(secretName).join(" and ")} on the ${environment} Worker.`);
+  console.log(`Created ${missing.join(", ")} on the ${environment} Worker.`);
 }
 
 if (process.argv[1] === import.meta.filename) {

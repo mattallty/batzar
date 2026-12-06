@@ -8,6 +8,7 @@ import { sha256Hex } from "../identity/secrets.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { basePath, cookiePrefix, ownerAuth, passkeyChallengeCookie } from "./auth.ts";
+import { recentSignInSeconds } from "./policy.ts";
 
 /**
  * Owner sign-in, as the website calls it (ADR-0012). These routes are outside `/v1` and
@@ -354,7 +355,10 @@ export function registerOwners(api: Api): void {
     }
     const answer = await forward(c, region, "get-session", { method: "GET" });
     const session = z
-      .object({ user: z.object({ id: z.string(), name: z.string(), email: z.string() }) })
+      .object({
+        user: z.object({ id: z.string(), name: z.string(), email: z.string() }),
+        session: z.object({ createdAt: z.coerce.date() }),
+      })
       .nullable()
       .safeParse(await answer.json());
     if (!session.success || session.data === null) {
@@ -367,11 +371,29 @@ export function registerOwners(api: Api): void {
       )
       .bind(owner.id, JSON.stringify({ personal: true }))
       .first<{ id: string; slug: string; name: string }>();
+    // Read here rather than through list-user-passkeys, which leaves out the last use.
+    const { results: passkeys } = await regional(c.env, region)
+      .accounts.prepare(
+        "SELECT id, name, created_at, last_used_at FROM passkeys WHERE owner_id = ?1 ORDER BY created_at, id",
+      )
+      .bind(owner.id)
+      .all<{ id: string; name: string | null; created_at: string; last_used_at: number | null }>();
     c.header("Cache-Control", "no-store");
     return c.json({
       owner: { id: owner.id, name: owner.name, email: owner.email },
       region,
       personal_workspace: workspace,
+      signed_in_at: session.data.session.createdAt.toISOString(),
+      // Whether adding or removing a passkey is allowed now (ADR-0012).
+      recent_sign_in:
+        Date.now() - session.data.session.createdAt.getTime() <= recentSignInSeconds * 1000,
+      passkeys: passkeys.map((passkey) => ({
+        id: passkey.id,
+        name: passkey.name,
+        created_at: passkey.created_at,
+        last_used_at:
+          passkey.last_used_at === null ? null : new Date(passkey.last_used_at).toISOString(),
+      })),
     });
   });
 

@@ -18,15 +18,17 @@ The environments are the `staging` and `production` sections of each app's `wran
 **API**, in `apps/api`:
 
 1. `wrangler deploy` uploads the Worker. At the first deployment of an environment it creates the storage, as described below; afterwards it finds it by name.
-2. `pnpm --filter @batzar/api run keys:remote` creates the token signing keys the environment lacks (see [Token signing keys](#token-signing-keys)).
+2. `pnpm --filter @batzar/api run keys:remote` creates the secrets the environment lacks: the token signing keys and `AUTH_SECRET` (see [Secrets the API makes](#secrets-the-api-makes)).
 3. `wrangler d1 migrations apply --remote` applies the pending migrations of the two account stores and of the Directory. The Worker is already live by then, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
-4. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most ten minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment. It then requests `/eu/.well-known/jwks.json` and `/us/.well-known/jwks.json`, which publish a key only when the Region's signing key is set and loads.
+4. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most ten minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment. It then requests `/eu/.well-known/jwks.json` and `/us/.well-known/jwks.json`, which publish a key only when the Region's signing key is set and loads, and `/auth/passkey/options`, which hands out a passkey challenge only when Owner sign-in works (`AUTH_SECRET` set, tables migrated).
 
 **Website**, in `apps/web`:
 
 1. `astro build` with `CLOUDFLARE_ENV` set builds the site for that environment, and writes its indexing policy into the static files (see [`apps/web`](../apps/web/README.md#indexing)).
 2. `wrangler deploy` uploads the Worker and the static files. It refuses a build made for another environment.
-3. The smoke check requests `/` and fails unless it answers 200 with the indexing policy the build was made with.
+3. The smoke check requests `/` and fails unless it answers 200 with the indexing policy the build was made with, then `/auth/passkey/options`, which the website forwards to the API through its service binding.
+
+The website depends on the API: it forwards `/auth/*` to the API Worker of its environment through the service binding `API` (`batzar-api-staging`, `batzar-api-production`), so that Owner sign-in answers on the website's origin (ADR-0012). The two jobs run in parallel, and the website's smoke check retries for ten minutes, which covers the API's deployment of the same push. In production, release the API with or before a website that needs something new from it: Changesets releases both together when one change touches both.
 
 On staging, both smoke checks carry the Cloudflare Access service token, and a last step checks that a request without it is stopped by Access (see [Staging behind Cloudflare Access](#staging-behind-cloudflare-access)).
 
@@ -51,11 +53,13 @@ Each environment has its own storage. Nothing is shared between staging and prod
 
 To rebuild an environment from nothing, delete its Worker and its databases in the Cloudflare dashboard, then run the Deploy workflow again: re-run the last run of the workflow for staging, or publish a release for production. To rename a database, which also means moving its data, change `database_name` and copy the data with `wrangler d1 export` and `wrangler d1 execute`.
 
-## Token signing keys
+## Secrets the API makes
 
-The identity service signs its tokens with one key per Region (ADR-0005), held in the Worker secrets `TOKEN_SIGNING_KEY_EU` and `TOKEN_SIGNING_KEY_US` of each environment, each a private P-256 JSON Web Key with a `kid`. Nobody handles them: after each deployment, [`apps/api/scripts/ensure-signing-keys.ts`](../apps/api/scripts/ensure-signing-keys.ts) lists the Worker's secrets and creates, with `wrangler secret bulk`, the key of each Region that has none. It never replaces a key that exists, and the keys never leave the runner's memory except to Cloudflare. The deployment token already allows it (Workers Scripts, Edit). The keys are deliberately not listed as required secrets in `wrangler.jsonc`: Wrangler would then refuse to deploy a Worker that lacks them, before this step could create them.
+The identity service signs its tokens with one key per Region (ADR-0005), held in the Worker secrets `TOKEN_SIGNING_KEY_EU` and `TOKEN_SIGNING_KEY_US` of each environment, each a private P-256 JSON Web Key with a `kid`. Owner sign-in signs its cookies with `AUTH_SECRET`, a random 32-byte value shared by both Regions' instances (ADR-0012). Nobody handles these secrets: after each deployment, [`apps/api/scripts/ensure-secrets.ts`](../apps/api/scripts/ensure-secrets.ts) lists the Worker's secrets and creates, with `wrangler secret bulk`, each one that is missing. It never replaces a secret that exists, and the values never leave the runner's memory except to Cloudflare. The deployment token already allows it (Workers Scripts, Edit). The secrets are deliberately not listed as required in the environments of `wrangler.jsonc`: Wrangler would then refuse to deploy a Worker that lacks them, before this step could create them.
 
 To rotate a key, which invalidates every identity assertion and access token of its Region, delete its secret in the Cloudflare dashboard (the Worker's Settings, Variables and Secrets) and re-run the Deploy workflow. Until the key exists, that Region of that environment can neither register an Agent nor accept its tokens (the requests fail with 500), and the smoke check fails; the other Region keeps working.
+
+To rotate `AUTH_SECRET`, which signs every Owner out and cancels the sign-ins in progress, delete it the same way and re-run the Deploy workflow. Until it exists, Owner sign-in fails in that environment.
 
 ## Logs
 

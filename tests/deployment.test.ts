@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regionsWithoutKey, secretNamesIn } from "../apps/api/scripts/ensure-signing-keys.ts";
+import { missingSecrets, secretNamesIn } from "../apps/api/scripts/ensure-secrets.ts";
 import {
   accessHeaders,
   accessRefusal,
@@ -14,6 +14,7 @@ import {
   judgeAnonymous,
   judgeApi,
   judgeKeySet,
+  judgeSignIn,
   judgeWeb,
   throughAccess,
 } from "../scripts/smoke-check.ts";
@@ -161,17 +162,18 @@ describe("the API Worker", () => {
 
   test("requires no secret at deployment, so that the Deploy workflow can create the signing keys", () => {
     // With required secrets, `wrangler deploy` refuses a Worker that lacks them, before the
-    // workflow's next step could create them (docs/deployment.md, "Token signing keys").
+    // workflow's next step could create them (docs/deployment.md, "Secrets the API makes").
     for (const environment of environments) {
       expect(readConfig("api", environment).secrets?.required ?? []).toEqual([]);
     }
   });
 
-  test("creates only the signing keys a Worker lacks, and never replaces one", () => {
-    expect(regionsWithoutKey(listed([]))).toEqual(["eu", "us"]);
-    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_EU"]))).toEqual(["us"]);
-    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_US", "OTHER"]))).toEqual(["eu"]);
-    expect(regionsWithoutKey(listed(["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US"]))).toEqual([]);
+  test("creates only the secrets a Worker lacks, and never replaces one", () => {
+    const all = ["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US", "AUTH_SECRET"];
+    expect(missingSecrets(listed([]))).toEqual(all);
+    expect(missingSecrets(listed(["TOKEN_SIGNING_KEY_EU"]))).toEqual(all.slice(1));
+    expect(missingSecrets(listed(["AUTH_SECRET", "OTHER"]))).toEqual(all.slice(0, 2));
+    expect(missingSecrets(listed(all))).toEqual([]);
     // An answer it cannot read stops the script rather than count as "no keys".
     expect(() => secretNamesIn("{}")).toThrow();
     expect(() => secretNamesIn('[{"type":"secret_text"}]')).toThrow();
@@ -246,6 +248,19 @@ describe("the smoke check", () => {
     expect(await judgeKeySet(new Response("Internal Server Error", { status: 500 }), "us")).toEqual(
       { ok: false, reason: "GET /us/.well-known/jwks.json answered 500 without JSON." },
     );
+  });
+
+  test("accepts Owner sign-in only when it hands out a passkey challenge", async () => {
+    const options = { challenge: "a-random-challenge-of-some-length", rpId: "batzar.io" };
+    expect(await judgeSignIn(Response.json(options))).toMatchObject({ ok: true });
+    expect(
+      await judgeSignIn(Response.json({ code: "internal_error" }, { status: 500 })),
+    ).toMatchObject({
+      ok: false,
+    });
+    expect(await judgeSignIn(new Response("Bad gateway", { status: 502 }))).toMatchObject({
+      ok: false,
+    });
   });
 
   test("names the cause of a failed request", () => {

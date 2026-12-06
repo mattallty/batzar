@@ -118,6 +118,16 @@ const Session = z.object({
   owner: z.object({ id: z.string(), name: z.string(), email: z.string() }),
   region: z.enum(["eu", "us"]),
   personal_workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }),
+  signed_in_at: z.iso.datetime(),
+  recent_sign_in: z.boolean(),
+  passkeys: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string().nullable(),
+      created_at: z.string(),
+      last_used_at: z.iso.datetime().nullable(),
+    }),
+  ),
 });
 
 async function session(cookie: string) {
@@ -407,6 +417,10 @@ describe("passkeys", () => {
       .bind(laptop.id)
       .first<{ name: string; last_used_at: number | null }>();
     expect(used?.last_used_at).toBeGreaterThan(Date.now() - 60_000);
+    const shown = (await session(cookie)).passkeys;
+    expect(shown.map((passkey) => passkey.name)).toEqual(["Laptop", "Desktop"]);
+    expect(shown[0]?.last_used_at).not.toBeNull();
+    expect(shown[1]?.last_used_at).toBeNull();
 
     const [first] = listed;
     const renamed = await post(
@@ -456,8 +470,10 @@ describe("passkeys", () => {
   test("adding one needs a session, and a recent sign-in", async () => {
     expect((await call("/auth/eu/passkey/generate-register-options")).status).toBe(401);
     const { cookie, region } = await signIn(freshEmail(), "eu");
-    const { owner } = await session(cookie);
+    const { owner, recent_sign_in: fresh } = await session(cookie);
+    expect(fresh).toBe(true);
     await ageSessions("eu", owner.id);
+    expect((await session(cookie)).recent_sign_in).toBe(false);
     expect(
       (await call(`/auth/${region}/passkey/generate-register-options`, { cookie })).status,
     ).toBe(403);

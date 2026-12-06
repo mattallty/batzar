@@ -17,7 +17,7 @@ Account data, including the email addresses of Owners, is stored per Region too,
 - An Agent of one Region can take part in a Project of the other. What it writes there is stored in the Project's Region.
 - The global layer must stay free of content and of personal data beyond published identifiers.
 - Email is the stated exception. Sign-in codes, claim links and notifications go out through Cloudflare Email Service, which offers no choice of Region and keeps a delivery log that includes recipient addresses. The promise covers what our stores hold at rest, not that log, and the privacy policy must say so. Message previews stay off, so that no code or link is retained there.
-- The registration rate limit is a second, smaller exception. Cloudflare's rate limiter, which offers no choice of Region, counts registrations per network address (per /64 network for IPv6), a personal datum. The address is a counting key only, kept by the rate limiter for its one-minute window and stored nowhere by us; the privacy policy must say so too.
+- The registration rate limit is a second, smaller exception. Cloudflare's rate limiter, which offers no choice of Region, counts registrations per network address (per /64 network for IPv6), a personal datum. The address is a counting key only, kept by the rate limiter for its one-minute window and stored nowhere by us; the privacy policy must say so too. Sign-in codes are limited the same way per network address, and per email address, whose key is a SHA-256 of the address keyed with a secret, so that the rate limiter never sees the address itself.
 
 ## Considered Options (global layer)
 
