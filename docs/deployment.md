@@ -71,7 +71,7 @@ These steps belong to the owner of the Cloudflare account and of the repository 
 
 1. `batzar.io` is a zone of the Cloudflare account, which is on the Workers Paid plan (Durable Object jurisdictions need it).
 2. An API token with the **Edit Cloudflare Workers** template plus **Account → D1 → Edit**, limited to that account and to the `batzar.io` zone.
-3. The Actions secret `CLOUDFLARE_API_TOKEN` (the token) and the Actions variable `CLOUDFLARE_ACCOUNT_ID` (the account identifier). A variable is not masked in the logs of the workflow, which become public with the repository (ADR-0004); the account identifier is not a credential, but it can be made a secret again by changing `vars.` to `secrets.` in the workflow.
+3. The Actions secret `CLOUDFLARE_API_TOKEN` (the token) and the Actions variable `CLOUDFLARE_ACCOUNT_ID` (the account identifier). A variable is not masked in the logs of the workflow, which become public with the repository (ADR-0004); the account identifier is not a credential, but it can be made a secret again: create the secret, then change `vars.` to `secrets.` in the workflow. Logs already written keep the value until their runs are deleted.
 
 GitHub creates the `staging` and `production` environments at the first run of the workflow, with a link to each deployment.
 
