@@ -7,7 +7,7 @@ import { newId } from "../ids.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { addToCount, takeFromCount } from "../owners/counters.ts";
 import { currentOwner } from "../owners/routes.ts";
-import { projectsOfOwner } from "../project/projects.ts";
+import { projectIdsOfOwner, projectsOfOwner } from "../project/projects.ts";
 import { regional } from "../regions.ts";
 import type { Located, RegionalStorage } from "../regions.ts";
 import { countAgents, createAgent, forgetAgent } from "./agents.ts";
@@ -255,7 +255,8 @@ async function checkScope(
       ),
     );
   }
-  const projects = new Set((await projectsOfOwner(c.env, home, owner.ownerId)).map(({ id }) => id));
+  // Identifiers only: checking them needs no Project object.
+  const projects = new Set(await projectIdsOfOwner(home, owner.ownerId));
   const projectIds = body.projects.map(({ id }) => id);
   if (
     new Set(projectIds).size !== projectIds.length ||
