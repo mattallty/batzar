@@ -3,7 +3,7 @@
   "baseBranch": "main",
   "access": "restricted",
   "format": "auto",
-  "changelog": "@changesets/cli/changelog",
+  "changelog": ["../scripts/changelog.ts", { "repo": "mattallty/batzar" }],
   "commit": false,
   "ignore": [],
   "fixed": [],

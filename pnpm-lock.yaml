@@ -198,6 +198,12 @@ catalogs:
     '@changesets/cli':
       specifier: 3.1.0
       version: 3.1.0
+    '@changesets/read':
+      specifier: 1.1.0
+      version: 1.1.0
+    '@changesets/types':
+      specifier: 7.1.0
+      version: 7.1.0
     '@cloudflare/oxlint-config':
       specifier: 0.2.0
       version: 0.2.0
@@ -268,6 +274,12 @@ importers:
       '@changesets/cli':
         specifier: 'catalog:'
         version: 3.1.0
+      '@changesets/read':
+        specifier: 'catalog:'
+        version: 1.1.0
+      '@changesets/types':
+        specifier: 'catalog:'
+        version: 7.1.0
       '@cloudflare/oxlint-config':
         specifier: 'catalog:'
         version: 0.2.0(oxlint@1.96.0(vite-plus@1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(typescript@7.0.2)(yaml@2.9.1)))(tsrs@7.1.0-beta.tsrs7)(vite-plus@1.9.0(@astrojs/compiler-rs@0.5.3)(@types/node@26.6.11)(@vitest/ui@5.1.2)(esbuild@0.28.2)(typescript@7.0.2)(yaml@2.9.1))

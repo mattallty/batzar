@@ -4,8 +4,8 @@ Every package is versioned by Changesets, the Rust CLI included (ADR-0010). All 
 
 ## How a release happens
 
-1. A pull request that changes a package carries a changeset, written with `pnpm changeset` (CI checks it).
-2. Once it is merged, the **Changesets** workflow (`.github/workflows/changesets.yml`) opens or updates the version pull request, `chore: release packages`. It runs `pnpm version-packages`: `changeset version` bumps every changed package, private ones included, and writes their `CHANGELOG.md`, then `cargo xtask sync-version` copies the CLI's version to its `Cargo.toml` and `Cargo.lock`.
+1. A pull request that changes a package carries a changeset, written with `pnpm changeset` as [`.changeset/README.md`](../.changeset/README.md) says (CI checks that it is there and how it is written).
+2. Once it is merged, the **Changesets** workflow (`.github/workflows/changesets.yml`) opens or updates the version pull request, `chore: release packages`. It runs `pnpm version-packages`: `changeset version` bumps every changed package, private ones included, and writes their `CHANGELOG.md` through `scripts/changelog.ts`, one line per changeset with a link to its pull request, then `cargo xtask sync-version` copies the CLI's version to its `Cargo.toml` and `Cargo.lock`.
 3. Merging the version pull request runs the same workflow again. With no changeset left, it runs `pnpm release` (`scripts/release.ts`), which tags each new version, and the action pushes the tags and opens a GitHub Release for each, with its changelog entry as notes. A package that has never been bumped is tagged at `0.0.0` but gets no release, since it has no changelog yet.
 
 | Package           | Tag                     | What the release starts                                                      |

@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "ready": "vp check && vp run -r typecheck && vp run -r test",
+    "ready": "vp check && vp run lint:changesets && vp run -r typecheck && vp run -r test",
+    "lint:changesets": "node scripts/lint-changesets.ts",
     "typecheck": "tsc --noEmit",
     "test": "vp test",
     "version-packages": "changeset version && pnpm --filter @batzar/cli sync-version",
@@ -13,6 +14,8 @@
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",
+    "@changesets/read": "catalog:",
+    "@changesets/types": "catalog:",
     "@cloudflare/oxlint-config": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
