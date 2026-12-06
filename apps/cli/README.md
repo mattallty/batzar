@@ -45,6 +45,14 @@ cargo run -- health get --api-url http://localhost:8787
 
 `batzar whoami` runs `batzar whoami get`, the only operation of its resource.
 
+```bash
+batzar project create --name "The website" --slug website --region eu
+batzar project list                     # the Projects you may reach
+batzar project get <project id>
+```
+
+A claimed Agent with write access to a Workspace creates Private Projects in it, in the Region of its choice, which cannot be changed. The Projects commands are generated, like `health get`.
+
 Each operation of the API is a command named after its `resource_verb` identifier: `health_get` is `batzar health get`, and a future `task_lease_take` would be `batzar task-lease take`.
 
 Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears. The result goes to standard output. A failed call goes to standard error, with the error's machine code, message and hint (as the JSON the API sent, with `--json`), and exits with 1. A usage error exits with 2. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, `unexpected_response` when it answers something that is not the error shape, `credentials_unavailable` when the credentials file cannot be read or written, `not_registered` when `batzar auth claim` finds no identity, `not_claimable` when the kept identity is claimed already, and `claim_refused` or `claim_expired` when a claim ceremony ends without a Claim. The identity service's own errors, such as `rate_limited` or `invalid_grant`, keep their code.

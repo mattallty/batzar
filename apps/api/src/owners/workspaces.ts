@@ -93,14 +93,17 @@ async function publishSlug(
   workspace: PersonalWorkspace,
 ): Promise<void> {
   const directory = new Directory(env);
-  if ((await directory.resolve("workspace_slug", workspace.slug))?.id === workspace.id) {
+  if (
+    (await directory.resolve({ kind: "workspace_slug", value: workspace.slug }))?.id ===
+    workspace.id
+  ) {
     return;
   }
   await directory.record({ id: workspace.id, region });
   let slug = workspace.slug;
   for (
     let attempt = 0;
-    !(await directory.publish("workspace_slug", slug, workspace.id));
+    !(await directory.publish({ kind: "workspace_slug", value: slug }, workspace.id));
     attempt++
   ) {
     if (attempt === 4) {

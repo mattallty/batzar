@@ -45,7 +45,9 @@ describe("the request log", () => {
   test("logs the route pattern of an unknown path, not the path that was sent", async () => {
     const lines = captureLogs();
 
-    await exports.default.fetch("https://api.batzar.test/v1/projects/secret-name?q=private-words");
+    await exports.default.fetch(
+      "https://api.batzar.test/v1/no-such-thing/secret-name?q=private-words",
+    );
 
     expect(lines).toHaveLength(1);
     expect(LogLine.parse(JSON.parse(lines[0] ?? ""))).toMatchObject({

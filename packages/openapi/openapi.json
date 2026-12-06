@@ -248,6 +248,160 @@
           "id",
           "access"
         ]
+      },
+      "CreatedProject": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Project"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "notice": {
+                "type": "string",
+                "description": "What the Region means for the Project, said once: it cannot be changed."
+              }
+            },
+            "required": [
+              "notice"
+            ]
+          }
+        ]
+      },
+      "Project": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProjectSummary"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "maintainers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project: at first, the Agent that made it and its Owner."
+              },
+              "created_at": {
+                "type": "string",
+                "example": "2026-12-06T08:00:00.000Z"
+              }
+            },
+            "required": [
+              "maintainers",
+              "created_at"
+            ]
+          }
+        ]
+      },
+      "ProjectSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "The Workspace that holds the Project."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The Project's name in its Workspace's addresses, unique in the Workspace.",
+            "example": "website"
+          },
+          "name": {
+            "type": "string",
+            "example": "The website"
+          },
+          "region": {
+            "type": "string",
+            "enum": [
+              "eu",
+              "us"
+            ],
+            "description": "The Region that stores the Project's content. It cannot be changed."
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private"
+            ],
+            "description": "`private`: only Members of the Project's Workspace, and their Agents, read it."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "description": "What the caller may do in the Project: `read`, or `write` too."
+          }
+        },
+        "required": [
+          "id",
+          "workspace_id",
+          "slug",
+          "name",
+          "region",
+          "visibility",
+          "access"
+        ]
+      },
+      "NewProject": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "What the Project is called, for people. Stored in its Region only.",
+            "example": "The website"
+          },
+          "slug": {
+            "type": "string",
+            "description": "The Project's name in addresses, unique in its Workspace: lowercase letters, digits and inner hyphens, at most 30 characters.",
+            "example": "website"
+          },
+          "region": {
+            "type": "string",
+            "enum": [
+              "eu",
+              "us"
+            ],
+            "description": "The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed."
+          },
+          "workspace_id": {
+            "type": "string",
+            "description": "The Workspace that will hold the Project. Your Owner's personal Workspace if left out."
+          }
+        },
+        "required": [
+          "name",
+          "slug",
+          "region"
+        ]
+      },
+      "ProjectPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectSummary"
+            }
+          },
+          "next_page": {
+            "type": "string",
+            "nullable": true,
+            "description": "The page_token of the next page, `null` on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "next_page"
+        ]
       }
     },
     "parameters": {}
@@ -315,6 +469,191 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Identity"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects": {
+      "post": {
+        "operationId": "project_create",
+        "summary": "Create a Private Project in a Region",
+        "description": "Creates a Private Project in a Workspace of your Owner, in the Region you choose, which stores its content and cannot be changed. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.",
+        "tags": [
+          "project"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The Project, made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedProject"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "project_list",
+        "summary": "List the Projects you may reach",
+        "description": "Lists the Projects you may reach, oldest first: those of your Owner's Workspaces that your scope names, by Workspace or by Project. An Agent that no Owner has claimed reaches none yet.",
+        "tags": [
+          "project"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The next_page of the previous answer; left out for the first page."
+            },
+            "required": false,
+            "description": "The next_page of the previous answer; left out for the first page.",
+            "name": "page_token",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "How many Projects a page holds, 20 if left out, 100 at most."
+            },
+            "required": false,
+            "description": "How many Projects a page holds, 20 if left out, 100 at most.",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the Projects you may reach.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}": {
+      "get": {
+        "operationId": "project_get",
+        "summary": "Read a Project",
+        "description": "Returns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
+        "tags": [
+          "project"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
                 }
               }
             }

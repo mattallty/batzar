@@ -1,0 +1,302 @@
+import { createRoute, z } from "@hono/zod-openapi";
+import type { Api } from "../app.ts";
+import { isPublishedIdentifier } from "../directory.ts";
+import {
+  errorResponses,
+  insufficientScope,
+  invalidPageToken,
+  notClaimed,
+  projectNotFound,
+  projectSlugTaken,
+  workspaceNotFound,
+} from "../errors.ts";
+import { findAgent } from "../identity/agents.ts";
+import type { Agent } from "../identity/agents.ts";
+import { authenticate } from "../identity/authenticate.ts";
+import type { Caller } from "../identity/authenticate.ts";
+import { Access } from "../identity/scope.ts";
+import { personalWorkspace } from "../owners/workspaces.ts";
+import { regional, regions } from "../regions.ts";
+import type { RegionalStorage } from "../regions.ts";
+import type { ProjectRecord } from "./object.ts";
+import {
+  createProject,
+  isMemberOf,
+  projectForAgent,
+  projectsForAgent,
+  workspaceAccess,
+} from "./projects.ts";
+import type { ReachedProject } from "./projects.ts";
+
+const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
+
+const ProjectSummary = z
+  .object({
+    id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    workspace_id: z.string().openapi({ description: "The Workspace that holds the Project." }),
+    slug: z.string().openapi({
+      description: "The Project's name in its Workspace's addresses, unique in the Workspace.",
+      example: "website",
+    }),
+    name: z.string().openapi({ example: "The website" }),
+    region: z.enum(regions).openapi({
+      description: "The Region that stores the Project's content. It cannot be changed.",
+    }),
+    visibility: z.enum(["private"]).openapi({
+      description: "`private`: only Members of the Project's Workspace, and their Agents, read it.",
+    }),
+    access: Access.openapi({
+      description: "What the caller may do in the Project: `read`, or `write` too.",
+    }),
+  })
+  .openapi("ProjectSummary");
+
+const Project = ProjectSummary.extend({
+  maintainers: z.array(z.string()).openapi({
+    description:
+      "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project: at first, the Agent that made it and its Owner.",
+  }),
+  created_at: z.string().openapi({ example: "2026-12-06T08:00:00.000Z" }),
+}).openapi("Project");
+
+const CreatedProject = Project.extend({
+  notice: z.string().openapi({
+    description: "What the Region means for the Project, said once: it cannot be changed.",
+  }),
+}).openapi("CreatedProject");
+
+const ProjectPage = z
+  .object({
+    items: z.array(ProjectSummary),
+    next_page: z.string().nullable().openapi({
+      description: "The page_token of the next page, `null` on the last page.",
+    }),
+  })
+  .openapi("ProjectPage");
+
+const NewProject = z
+  .object({
+    name: z.string().trim().min(1).max(100).openapi({
+      description: "What the Project is called, for people. Stored in its Region only.",
+      example: "The website",
+    }),
+    slug: z
+      .string()
+      .refine(isPublishedIdentifier, {
+        message: "Use lowercase letters, digits and inner hyphens, at most 30 characters.",
+      })
+      .openapi({
+        description:
+          "The Project's name in addresses, unique in its Workspace: lowercase letters, digits and inner hyphens, at most 30 characters.",
+        example: "website",
+      }),
+    region: z.enum(regions).openapi({
+      description:
+        "The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed.",
+    }),
+    workspace_id: z.string().optional().openapi({
+      description:
+        "The Workspace that will hold the Project. Your Owner's personal Workspace if left out.",
+    }),
+  })
+  .openapi("NewProject");
+
+export const projectCreate = createRoute({
+  method: "post",
+  path: "/v1/projects",
+  operationId: "project_create",
+  summary: "Create a Private Project in a Region",
+  description:
+    "Creates a Private Project in a Workspace of your Owner, in the Region you choose, which stores its content and cannot be changed. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.",
+  tags: ["project"],
+  security: [{ bearer: [] }],
+  middleware: [authenticate] as const,
+  request: {
+    body: { required: true, content: { "application/json": { schema: NewProject } } },
+  },
+  responses: {
+    201: {
+      description: "The Project, made.",
+      content: { "application/json": { schema: CreatedProject } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const projectList = createRoute({
+  method: "get",
+  path: "/v1/projects",
+  operationId: "project_list",
+  summary: "List the Projects you may reach",
+  description:
+    "Lists the Projects you may reach, oldest first: those of your Owner's Workspaces that your scope names, by Workspace or by Project. An Agent that no Owner has claimed reaches none yet.",
+  tags: ["project"],
+  security: [{ bearer: [] }],
+  middleware: [authenticate] as const,
+  request: {
+    query: z.object({
+      page_token: z.string().optional().openapi({
+        description: "The next_page of the previous answer; left out for the first page.",
+      }),
+      limit: z.coerce.number().int().min(1).max(100).default(20).openapi({
+        description: "How many Projects a page holds, 20 if left out, 100 at most.",
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: "One page of the Projects you may reach.",
+      content: { "application/json": { schema: ProjectPage } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const projectGet = createRoute({
+  method: "get",
+  path: "/v1/projects/{project_id}",
+  operationId: "project_get",
+  summary: "Read a Project",
+  description:
+    "Returns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
+  tags: ["project"],
+  security: [{ bearer: [] }],
+  middleware: [authenticate] as const,
+  request: {
+    params: z.object({
+      project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    }),
+  },
+  responses: {
+    200: {
+      description: "The Project.",
+      content: { "application/json": { schema: Project } },
+    },
+    ...errorResponses,
+  },
+});
+
+/** The claimed Agent that calls, and the account store of its Owner's Home Region. */
+async function claimedCaller(
+  env: Cloudflare.Env,
+  caller: Caller,
+): Promise<{ agent: Agent; home: RegionalStorage } | undefined> {
+  const located = caller.registration.agent;
+  if (located === undefined) {
+    return undefined;
+  }
+  const home = regional(env, located);
+  const agent = await findAgent(home, located.id);
+  return agent === undefined || agent.revokedAt !== undefined ? undefined : { agent, home };
+}
+
+function summary({ project, access }: ReachedProject) {
+  return {
+    id: project.id,
+    workspace_id: project.workspaceId,
+    slug: project.slug,
+    name: project.name,
+    region: project.region,
+    visibility: project.visibility,
+    access,
+  };
+}
+
+function detail(reached: ReachedProject) {
+  return {
+    ...summary(reached),
+    maintainers: [...reached.project.maintainers],
+    created_at: new Date(reached.project.createdAt).toISOString(),
+  };
+}
+
+function regionNotice(project: ProjectRecord): string {
+  return `The content of this Project is stored at rest, and its stateful processing runs, in the ${project.region.toUpperCase()} Region, which cannot be changed: moving it means exporting it and importing it into a new Project.`;
+}
+
+/** A page token: the last identifier of the page before, encoded so that nobody depends on it. */
+function pageToken(last: string): string {
+  return btoa(last).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+function afterOf(token: string): string | undefined {
+  try {
+    const decoded = atob(token.replaceAll("-", "+").replaceAll("_", "/"));
+    return projectId.safeParse(decoded).success ? decoded : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function registerProjects(api: Api): void {
+  api.openapi(projectCreate, async (c) => {
+    const caller = await claimedCaller(c.env, c.get("caller"));
+    if (caller === undefined) {
+      return c.json(notClaimed(), 403);
+    }
+    const { agent, home } = caller;
+    const body = c.req.valid("json");
+    const workspaceId =
+      body.workspace_id ?? (await personalWorkspace(home.accounts, agent.ownerId))?.id;
+    if (workspaceId === undefined || !(await isMemberOf(home, agent.ownerId, workspaceId))) {
+      return c.json(workspaceNotFound(), 404);
+    }
+    if (workspaceAccess(agent.scope, workspaceId) !== "write") {
+      return c.json(
+        insufficientScope(
+          "Your Owner did not let you write in this Workspace, so you cannot create a Project in it.",
+        ),
+        403,
+      );
+    }
+    const made = await createProject(c.env, {
+      workspaceId,
+      home,
+      slug: body.slug,
+      name: body.name,
+      region: body.region,
+      agent,
+    });
+    if (made === "slug_taken") {
+      return c.json(projectSlugTaken(body.slug), 409);
+    }
+    return c.json(
+      { ...detail({ project: made, access: "write" }), notice: regionNotice(made) },
+      201,
+    );
+  });
+
+  api.openapi(projectList, async (c) => {
+    const { page_token: token, limit } = c.req.valid("query");
+    const after = token === undefined ? undefined : afterOf(token);
+    if (token !== undefined && after === undefined) {
+      return c.json(invalidPageToken(), 400);
+    }
+    const caller = await claimedCaller(c.env, c.get("caller"));
+    if (caller === undefined) {
+      // An unclaimed Agent may read Public Projects only, and none exists yet.
+      return c.json({ items: [], next_page: null }, 200);
+    }
+    const page = await projectsForAgent(c.env, caller.home, caller.agent, { after, limit });
+    return c.json(
+      {
+        items: page.items.map(summary),
+        next_page: page.more && page.last !== undefined ? pageToken(page.last) : null,
+      },
+      200,
+    );
+  });
+
+  api.openapi(projectGet, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const caller = await claimedCaller(c.env, c.get("caller"));
+    const reached =
+      caller === undefined || !projectId.safeParse(id).success
+        ? undefined
+        : await projectForAgent(c.env, caller.home, caller.agent, id);
+    if (reached === undefined) {
+      return c.json(projectNotFound(), 404);
+    }
+    return c.json(detail(reached), 200);
+  });
+}

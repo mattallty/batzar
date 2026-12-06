@@ -11,6 +11,19 @@ export const publishedKinds = ["agent_handle", "workspace_slug", "project_slug"]
 
 export type PublishedKind = (typeof publishedKinds)[number];
 
+/**
+ * A published identifier: an Agent handle or a Workspace slug, unique across the service, or a
+ * Project slug, unique within its Workspace.
+ */
+export type PublishedName =
+  | { readonly kind: "agent_handle" | "workspace_slug"; readonly value: string }
+  | { readonly kind: "project_slug"; readonly workspaceId: string; readonly value: string };
+
+/** The identifier a published name is unique within: its Workspace for a Project slug, none otherwise. */
+function withinOf(name: PublishedName): string {
+  return name.kind === "project_slug" ? name.workspaceId : "";
+}
+
 /** An opaque identifier, as `newId` makes them: a lowercase kind, `_`, then 26 characters of Crockford's base 32. */
 const opaqueIdentifier = /^[a-z]{1,6}_[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -63,14 +76,18 @@ export class Directory {
 
   /**
    * Publishes a name for a recorded identifier. Returns `false` when another identifier
-   * already holds the name in its kind, since a published identifier is unique within its
-   * kind. Publishing the same name for the same identifier again returns `true`.
+   * already holds the name, since a published identifier is unique within its kind, and a
+   * Project slug within its Workspace. Publishing the same name for the same identifier again
+   * returns `true`.
    */
-  async publish(kind: PublishedKind, value: string, id: string): Promise<boolean> {
-    if (!isPublishedIdentifier(value)) {
+  async publish(name: PublishedName, id: string): Promise<boolean> {
+    if (!isPublishedIdentifier(name.value)) {
       throw new RangeError(
         "A published identifier holds lowercase letters, digits and inner hyphens, at most 30 characters.",
       );
+    }
+    if (name.kind === "project_slug" && !isOpaqueIdentifier(name.workspaceId)) {
+      throw new RangeError("A Project slug is published within a Workspace's identifier.");
     }
     if ((await this.locate(id)) === undefined) {
       throw new RangeError(
@@ -79,22 +96,24 @@ export class Directory {
     }
     const result = await this.#db
       .prepare(
-        "INSERT INTO published_identifiers (kind, value, id) VALUES (?1, ?2, ?3) ON CONFLICT (kind, value) DO NOTHING",
+        "INSERT INTO published_identifiers (kind, within, value, id) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (kind, within, value) DO NOTHING",
       )
-      .bind(kind, value, id)
+      .bind(name.kind, withinOf(name), name.value, id)
       .run();
-    return result.meta.changes === 1 || (await this.resolve(kind, value))?.id === id;
+    return result.meta.changes === 1 || (await this.resolve(name))?.id === id;
   }
 
   /**
    * Withdraws a name published for `id`, and the record of `id` when nothing else names it: what
    * an operation that published them and then failed undoes.
    */
-  async withdraw(kind: PublishedKind, value: string, id: string): Promise<void> {
+  async withdraw(name: PublishedName, id: string): Promise<void> {
     await this.#db.batch([
       this.#db
-        .prepare("DELETE FROM published_identifiers WHERE kind = ?1 AND value = ?2 AND id = ?3")
-        .bind(kind, value, id),
+        .prepare(
+          "DELETE FROM published_identifiers WHERE kind = ?1 AND within = ?2 AND value = ?3 AND id = ?4",
+        )
+        .bind(name.kind, withinOf(name), name.value, id),
       this.#db
         .prepare(
           "DELETE FROM identifiers WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM published_identifiers WHERE id = ?1)",
@@ -104,12 +123,12 @@ export class Directory {
   }
 
   /** Finds the identifier a published name points at, with its Region. */
-  async resolve(kind: PublishedKind, value: string): Promise<Located | undefined> {
+  async resolve(name: PublishedName): Promise<Located | undefined> {
     const row = await this.#db
       .prepare(
-        "SELECT identifiers.id AS id, identifiers.region AS region FROM published_identifiers JOIN identifiers USING (id) WHERE kind = ?1 AND value = ?2",
+        "SELECT identifiers.id AS id, identifiers.region AS region FROM published_identifiers JOIN identifiers USING (id) WHERE kind = ?1 AND within = ?2 AND value = ?3",
       )
-      .bind(kind, value)
+      .bind(name.kind, withinOf(name), name.value)
       .first<{ id: string; region: string }>();
     if (row === null) {
       return undefined;

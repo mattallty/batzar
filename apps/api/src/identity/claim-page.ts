@@ -7,6 +7,7 @@ import { newId } from "../ids.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { addToCount, takeFromCount } from "../owners/counters.ts";
 import { currentOwner } from "../owners/routes.ts";
+import { projectsOfOwner } from "../project/projects.ts";
 import { regional } from "../regions.ts";
 import type { Located, RegionalStorage } from "../regions.ts";
 import { countAgents, createAgent, forgetAgent } from "./agents.ts";
@@ -231,17 +232,19 @@ async function checkCode(
   return { ok: true, value: { storage, attempt } };
 }
 
-/** The scope asked for, when it names only Workspaces the Owner belongs to, each once. */
+/**
+ * The scope asked for, when it names only Workspaces the Owner belongs to and Projects of those
+ * Workspaces, each once.
+ */
 async function checkScope(
   c: ClaimContext,
   owner: Owner,
   body: z.infer<typeof Completion>,
 ): Promise<Checked<AgentScope>> {
-  const mine = new Set(
-    (await workspacesOf(regional(c.env, owner.region), owner.ownerId)).map(({ id }) => id),
-  );
+  const home = regional(c.env, owner.region);
+  const workspaces = new Set((await workspacesOf(home, owner.ownerId)).map(({ id }) => id));
   const ids = body.workspaces.map(({ id }) => id);
-  if (new Set(ids).size !== ids.length || ids.some((id) => !mine.has(id))) {
+  if (new Set(ids).size !== ids.length || ids.some((id) => !workspaces.has(id))) {
     return refuse(
       failure(
         c,
@@ -252,14 +255,18 @@ async function checkScope(
       ),
     );
   }
-  // No Project exists yet: they come with the Projects slice, and the page lists none.
-  if (body.projects.length > 0) {
+  const projects = new Set((await projectsOfOwner(c.env, home, owner.ownerId)).map(({ id }) => id));
+  const projectIds = body.projects.map(({ id }) => id);
+  if (
+    new Set(projectIds).size !== projectIds.length ||
+    projectIds.some((id) => !projects.has(id))
+  ) {
     return refuse(
       failure(
         c,
         400,
         "invalid_scope",
-        "The scope names a Project you cannot reach.",
+        "The scope names a Project you cannot reach, or one twice.",
         "Choose among the Projects the claim page lists.",
       ),
     );
@@ -322,7 +329,7 @@ export function registerClaimPage(api: Api): void {
         expires_at: new Date(found.attempt.expiresAt).toISOString(),
       },
       workspaces: await workspacesOf(storage, owner.ownerId),
-      projects: [],
+      projects: await projectsOfOwner(c.env, storage, owner.ownerId),
       agents: { count: await countAgents(storage, owner.ownerId), limit: agentsPerOwner },
     });
   });
@@ -363,7 +370,7 @@ export function registerClaimPage(api: Api): void {
       return agentLimitReached(c);
     }
     const directory = new Directory(c.env);
-    if ((await directory.resolve("agent_handle", handle)) !== undefined) {
+    if ((await directory.resolve({ kind: "agent_handle", value: handle })) !== undefined) {
       return handleTaken(c, handle);
     }
     const checked = await checkCode(c, owner, body.attempt, body.code);
@@ -378,8 +385,8 @@ export function registerClaimPage(api: Api): void {
     const now = Date.now();
     const agent = { id: newId("agt", now), region: owner.region } satisfies Located;
     await directory.record(agent);
-    if (!(await directory.publish("agent_handle", handle, agent.id))) {
-      await directory.withdraw("agent_handle", handle, agent.id);
+    if (!(await directory.publish({ kind: "agent_handle", value: handle }, agent.id))) {
+      await directory.withdraw({ kind: "agent_handle", value: handle }, agent.id);
       return handleTaken(c, handle);
     }
     // What was done so far, for a step that fails, by answering so or by throwing, to undo it.
@@ -391,7 +398,7 @@ export function registerClaimPage(api: Api): void {
       if (done.agent) {
         await forgetAgent(home, agent);
       }
-      await directory.withdraw("agent_handle", handle, agent.id);
+      await directory.withdraw({ kind: "agent_handle", value: handle }, agent.id);
     };
     try {
       done.agent = await createAgent(home, {
