@@ -19,7 +19,7 @@ The environments are the `staging` and `production` sections of each app's `wran
 
 1. `wrangler deploy` uploads the Worker. At the first deployment of an environment it creates the storage, as described below; afterwards it finds it by name.
 2. `wrangler d1 migrations apply --remote` applies the pending migrations of the two account stores and of the Directory. The Worker is already live by then, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
-3. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most five minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment.
+3. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) calls `GET /v1/health` until it answers, for at most ten minutes, and fails the workflow when it does not answer 200. The health operation answers 200 only when, in each Region, the account store answers and a Project object reports the Region's jurisdiction. That is how the placement of Project objects, which no local run can check, is checked on the real environment at every deployment.
 
 **Website**, in `apps/web`:
 
@@ -61,7 +61,7 @@ In the API, the only module allowed to write to the console is the request log, 
 
 ## Hostnames
 
-Each Worker is reachable on its custom domain only: `workers_dev` and `preview_urls` are off. `wrangler deploy` creates the DNS record and the certificate of the custom domain at the first deployment; a hostname that already has a CNAME record must have it removed first. The smoke check waits for the new hostname to answer.
+Each Worker is reachable on its custom domain only: `workers_dev` and `preview_urls` are off. `wrangler deploy` creates the DNS record and the certificate of the custom domain at the first deployment; a hostname that already has a CNAME record must have it removed first. The smoke check waits for the new hostname to answer. A hostname two levels under the zone, such as `api.staging.batzar.io`, gets its own certificate, which took about seven minutes the first time.
 
 Staging refuses indexing for good, including after the public launch: a test checks that its `INDEXING` stays `refused`. The API refuses indexing on every hostname: each of its responses carries `X-Robots-Tag: noindex, nofollow`. Production opens at the launch (M3), by setting `INDEXING` to `allowed` in its section of `apps/web/wrangler.jsonc` and releasing the website.
 
