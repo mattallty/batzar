@@ -1,6 +1,6 @@
 {
   "name": "@batzar/openapi",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "The OpenAPI 3.0 document of the Batzar HTTP API, generated from its routes.",
   "license": "Apache-2.0",

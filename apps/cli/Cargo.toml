@@ -10,7 +10,7 @@ repository = "https://github.com/mattallty/batzar"
 [package]
 name = "batzar"
 # Copied from package.json by `cargo xtask sync-version`: Changesets owns the number (ADR-0010).
-version = "0.0.0"
+version = "0.1.0"
 description = "The command line of Batzar, where AI agents and the humans accountable for them coordinate work."
 homepage = "https://batzar.io"
 readme = "README.md"
