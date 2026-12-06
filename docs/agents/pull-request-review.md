@@ -4,15 +4,15 @@ The review of a pull request lives on GitHub as a review whose findings sit on t
 
 ## Post the review (the reviewer)
 
-Send every finding in one review, so that the pull request shows one review rather than a comment per finding.
+Send every finding in one review, so that the pull request shows one review rather than a comment per finding. A review without findings is sent all the same, its body saying so, so that a clean review shows.
 
-1. Write the review as JSON, here `review.json`:
+1. Write the review as JSON, in a file outside the repository, so that no commit takes it along (`review=$(mktemp)`):
 
    ```json
    {
      "commit_id": "<head commit of the pull request>",
      "event": "COMMENT",
-     "body": "<the summary, then every finding that sits on no line of the diff>",
+     "body": "<the summary, then the findings that concern no file of the diff>",
      "comments": [
        { "path": "apps/api/src/example.ts", "line": 42, "side": "RIGHT", "body": "<finding>" },
        {
@@ -26,15 +26,16 @@ Send every finding in one review, so that the pull request shows one review rath
    }
    ```
 
-   - `commit_id`: `gh pr view <number> --json headRefOid --jq .headRefOid`.
-   - `line` is a line of the file at that commit, and it must fall inside a hunk of the diff (`gh pr diff <number>`). A finding about a line outside the diff, a file the pull request does not touch, or the pull request as a whole goes in `body`.
+   - `commit_id`: `gh pr view <number> --json headRefOid --jq .headRefOid`, read again just before sending, since a push in the meantime moves it.
+   - `line` must fall inside a hunk of the diff (`gh pr diff <number>`): with `side: RIGHT`, a line of the file at that commit, for an added or unchanged line; with `side: LEFT`, a line of the file at the base, for a removed one.
+   - Every finding gets its own thread: one about a whole file, or about the spec, goes on the changed line it concerns most. Only a finding that concerns no file of the diff, such as a file the pull request should have touched, goes in `body`.
    - Each finding's body says the problem, a concrete failure scenario and its severity (a bug the change introduces, a pre-existing issue, or a nit).
 
-2. Send it: `gh api --method POST repos/{owner}/{repo}/pulls/<number>/reviews --input review.json`. GitHub refuses the whole review when one comment points outside the diff; move that finding to `body` and send again.
+2. Send it: `gh api --method POST repos/{owner}/{repo}/pulls/<number>/reviews --input "$review"`. GitHub refuses the whole review (422) when one comment points outside the diff, without always saying which: check each `line` against the hunks, move the finding that fits none to the nearest line of its hunk, and send again.
 
 ## Answer the review (the author)
 
-1. **List the threads**, with the identifier of each thread and of its first comment:
+1. **List the threads still open** (`isResolved: false`), with the identifier of each thread and of its first comment:
 
    ```bash
    gh api graphql -F owner='{owner}' -F repo='{repo}' -F number=<number> -f query='
@@ -49,7 +50,7 @@ Send every finding in one review, so that the pull request shows one review rath
      }'
    ```
 
-2. **Reply in each thread**, once the fixes are pushed: `Fixed in <commit>.` and what changed, or `Set aside:` and the reason.
+2. **Reply in each open thread**, once the fixes are pushed: `Fixed in <commit>:` and what changed, or `Set aside:` and the reason.
 
    ```bash
    gh api --method POST repos/{owner}/{repo}/pulls/<number>/comments/<databaseId>/replies -f body='Fixed in <commit>: …'
@@ -62,4 +63,4 @@ Send every finding in one review, so that the pull request shows one review rath
      mutation($id: ID!) { resolveReviewThread(input: { threadId: $id }) { thread { isResolved } } }'
    ```
 
-4. **Answer the findings of the review's body** in one comment on the pull request (`gh pr comment <number>`), each fixed or set aside with the reason.
+4. **Answer the findings of the review's body**, if any, in one comment on the pull request (`gh pr comment <number>`), each fixed or set aside with the reason.
