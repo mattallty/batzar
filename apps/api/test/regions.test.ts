@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test, vi } from "vite-plus/test";
+import { projectMigrations } from "../src/project/migrations.ts";
 import { isRegion, regional, regions } from "../src/regions.ts";
 import type { ProjectNamespace, Region, RegionalBindings } from "../src/regions.ts";
 import { inJurisdiction, probeRegion } from "../src/routes/health.ts";
@@ -134,7 +135,10 @@ describe("regional storage", () => {
     );
 
     expect(migrationsTable).toHaveLength(1);
-    expect(await stub.probe()).toEqual({ jurisdiction: undefined, schemaVersion: 0 });
+    expect(await stub.probe()).toEqual({
+      jurisdiction: undefined,
+      schemaVersion: projectMigrations.length,
+    });
   });
 });
 

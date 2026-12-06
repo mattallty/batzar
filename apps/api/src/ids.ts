@@ -7,7 +7,7 @@ const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
  * `req` a request, `reg` an Agent registration, `tok` a signed token (its `jti`); for Owner
  * sign-in, `own` an Owner, `ses` a website session, `acc` a sign-in method, `ver` a pending
  * code or challenge, `pk` a passkey, `ws` a Workspace, `mem` a membership, `inv` an invitation;
- * for the Claim, `cla` a claim ceremony and `agt` an Agent.
+ * for the Claim, `cla` a claim ceremony and `agt` an Agent; `prj` a Project.
  */
 export type IdKind =
   | "req"
@@ -22,7 +22,8 @@ export type IdKind =
   | "mem"
   | "inv"
   | "cla"
-  | "agt";
+  | "agt"
+  | "prj";
 
 export function newId(kind: IdKind, now: number = Date.now()): string {
   let time = "";

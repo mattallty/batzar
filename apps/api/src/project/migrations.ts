@@ -10,8 +10,31 @@ export interface Migration {
   readonly up: (sql: SqlStorage) => void;
 }
 
-/** The migrations of a Project object. The first tables arrive with Projects. */
-export const projectMigrations: ReadonlyArray<Migration> = [];
+/** The migrations of a Project object. */
+export const projectMigrations: ReadonlyArray<Migration> = [
+  {
+    version: 1,
+    name: "project",
+    up: (sql) => {
+      // The Project itself, one row once it is made. Its name is stored here only, in its Region.
+      sql.exec(`CREATE TABLE project (
+        singleton INTEGER PRIMARY KEY NOT NULL CHECK (singleton = 1),
+        id TEXT NOT NULL CHECK (id GLOB 'prj_*'),
+        workspace_id TEXT NOT NULL CHECK (workspace_id GLOB 'ws_*'),
+        slug TEXT NOT NULL,
+        name TEXT NOT NULL,
+        region TEXT NOT NULL CHECK (region IN ('eu', 'us')),
+        visibility TEXT NOT NULL CHECK (visibility IN ('private')),
+        created_at INTEGER NOT NULL
+      ) STRICT`);
+      // Its Maintainers: Owners and Agents, by identifier.
+      sql.exec(`CREATE TABLE maintainers (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'own_*' OR id GLOB 'agt_*'),
+        added_at INTEGER NOT NULL
+      ) STRICT`);
+    },
+  },
+];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */
 export function migrate(

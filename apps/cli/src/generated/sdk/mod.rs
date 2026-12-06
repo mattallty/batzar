@@ -103,4 +103,53 @@ let response = client.whoami_get()
     pub fn whoami_get(&self) -> builder::WhoamiGet<'_> {
         builder::WhoamiGet::new(self)
     }
+    /**List the Projects you may reach
+
+Lists the Projects you may reach, oldest first: those of your Owner's Workspaces that your scope names, by Workspace or by Project. An Agent that no Owner has claimed reaches none yet.
+
+Sends a `GET` request to `/v1/projects`
+
+Arguments:
+- `limit`: How many Projects a page holds, 20 if left out, 100 at most.
+- `page_token`: The next_page of the previous answer; left out for the first page.
+```ignore
+let response = client.project_list()
+    .limit(limit)
+    .page_token(page_token)
+    .send()
+    .await;
+```*/
+    pub fn project_list(&self) -> builder::ProjectList<'_> {
+        builder::ProjectList::new(self)
+    }
+    /**Create a Private Project in a Region
+
+Creates a Private Project in a Workspace of your Owner, in the Region you choose, which stores its content and cannot be changed. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.
+
+Sends a `POST` request to `/v1/projects`
+
+```ignore
+let response = client.project_create()
+    .body(body)
+    .send()
+    .await;
+```*/
+    pub fn project_create(&self) -> builder::ProjectCreate<'_> {
+        builder::ProjectCreate::new(self)
+    }
+    /**Read a Project
+
+Returns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.
+
+Sends a `GET` request to `/v1/projects/{project_id}`
+
+```ignore
+let response = client.project_get()
+    .project_id(project_id)
+    .send()
+    .await;
+```*/
+    pub fn project_get(&self) -> builder::ProjectGet<'_> {
+        builder::ProjectGet::new(self)
+    }
 }

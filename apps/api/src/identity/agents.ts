@@ -1,3 +1,4 @@
+import { regional } from "../regions.ts";
 import type { Located, RegionalStorage } from "../regions.ts";
 import { agentsPerOwner } from "./policy.ts";
 import { AgentScope } from "./scope.ts";
@@ -43,6 +44,15 @@ export async function findAgent(storage: RegionalStorage, id: string): Promise<A
     .bind(id)
     .first<AgentRow>();
   return row === null ? undefined : fromRow(row);
+}
+
+/** The Agent a registration names, unless it is gone or revoked. */
+export async function activeAgent(
+  env: Cloudflare.Env,
+  located: Located,
+): Promise<Agent | undefined> {
+  const agent = await findAgent(regional(env, located), located.id);
+  return agent === undefined || agent.revokedAt !== undefined ? undefined : agent;
 }
 
 /** The Agents of an Owner that are not revoked: what the ceiling counts. */

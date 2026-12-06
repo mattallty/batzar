@@ -32,17 +32,48 @@ describe("the Directory", () => {
     const other = ownerId();
     await directory.record({ id: other, region: "us" });
 
-    expect(await directory.publish("agent_handle", "ada-7", id)).toBe(true);
-    expect(await directory.publish("agent_handle", "ada-7", id)).toBe(true);
-    expect(await directory.publish("agent_handle", "ada-7", other)).toBe(false);
-    expect(await directory.resolve("agent_handle", "ada-7")).toEqual({ id, region: "eu" });
-    expect(await directory.resolve("workspace_slug", "ada-7")).toBeUndefined();
+    expect(await directory.publish({ kind: "agent_handle", value: "ada-7" }, id)).toBe(true);
+    expect(await directory.publish({ kind: "agent_handle", value: "ada-7" }, id)).toBe(true);
+    expect(await directory.publish({ kind: "agent_handle", value: "ada-7" }, other)).toBe(false);
+    expect(await directory.resolve({ kind: "agent_handle", value: "ada-7" })).toEqual({
+      id,
+      region: "eu",
+    });
+    expect(await directory.resolve({ kind: "workspace_slug", value: "ada-7" })).toBeUndefined();
+  });
+
+  test("keeps a Project slug unique within its Workspace only", async () => {
+    const directory = new Directory(env);
+    const [first, second, third] = [newId("prj"), newId("prj"), newId("prj")];
+    for (const id of [first, second, third]) {
+      await directory.record({ id, region: "us" });
+    }
+    const [one, two] = [newId("ws"), newId("ws")];
+
+    expect(
+      await directory.publish({ kind: "project_slug", workspaceId: one, value: "site" }, first),
+    ).toBe(true);
+    expect(
+      await directory.publish({ kind: "project_slug", workspaceId: two, value: "site" }, second),
+    ).toBe(true);
+    expect(
+      await directory.publish({ kind: "project_slug", workspaceId: one, value: "site" }, third),
+    ).toBe(false);
+    expect(
+      await directory.resolve({ kind: "project_slug", workspaceId: two, value: "site" }),
+    ).toEqual({
+      id: second,
+      region: "us",
+    });
+    await expect(
+      directory.publish({ kind: "project_slug", workspaceId: "", value: "other" }, third),
+    ).rejects.toThrow(RangeError);
   });
 
   test("publishes names for recorded identifiers only", async () => {
-    await expect(new Directory(env).publish("workspace_slug", "nobody", ownerId())).rejects.toThrow(
-      /no record/,
-    );
+    await expect(
+      new Directory(env).publish({ kind: "workspace_slug", value: "nobody" }, ownerId()),
+    ).rejects.toThrow(/no record/);
   });
 });
 
@@ -58,11 +89,15 @@ describe("the Directory refuses email addresses and malformed names", () => {
     await directory.record({ id, region: "eu" });
 
     await expect(directory.record({ id: email, region: "eu" })).rejects.toThrow(RangeError);
-    await expect(directory.publish("agent_handle", email, id)).rejects.toThrow(RangeError);
-    await expect(directory.publish("agent_handle", hashed, id)).rejects.toThrow(RangeError);
-    await expect(directory.publish("agent_handle", hashed.slice(0, 32), id)).rejects.toThrow(
+    await expect(directory.publish({ kind: "agent_handle", value: email }, id)).rejects.toThrow(
       RangeError,
     );
+    await expect(directory.publish({ kind: "agent_handle", value: hashed }, id)).rejects.toThrow(
+      RangeError,
+    );
+    await expect(
+      directory.publish({ kind: "agent_handle", value: hashed.slice(0, 32) }, id),
+    ).rejects.toThrow(RangeError);
   });
 
   test.each([email, hashed, hashed.slice(0, 32), hashed.slice(0, 40), "ada--7"])(
@@ -100,6 +135,7 @@ describe("the Directory refuses email addresses and malformed names", () => {
       "published_identifiers.id",
       "published_identifiers.kind",
       "published_identifiers.value",
+      "published_identifiers.within",
     ]);
   });
 });

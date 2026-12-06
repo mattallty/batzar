@@ -663,3 +663,82 @@ fn auth_claim_needs_a_registration() {
         .code(1)
         .stderr(predicate::str::starts_with("error [not_registered]"));
 }
+
+const CREATED_PROJECT: &str = r#"{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"us","visibility":"private","access":"write","maintainers":["own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"],"created_at":"2026-12-06T20:05:00.000Z","notice":"The content of this Project is stored at rest, and its stateful processing runs, in the US Region, which cannot be changed: moving it means exporting it and importing it into a new Project."}"#;
+
+#[test]
+fn project_create_sends_its_flags_as_the_body_and_prints_the_project() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", CREATED_PROJECT.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args([
+            "project",
+            "create",
+            "--name",
+            "The website",
+            "--slug",
+            "website",
+            "--region",
+            "us",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "id: prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF\n",
+        ))
+        .stdout(predicate::str::contains("region: us\n"))
+        .stdout(predicate::str::contains("which cannot be changed"));
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[2].line, "POST /v1/projects HTTP/1.1");
+    assert_eq!(
+        requests[2].authorization.as_deref(),
+        Some("Bearer first-token")
+    );
+    let body: serde_json::Value = serde_json::from_str(&requests[2].body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({"name": "The website", "slug": "website", "region": "us"})
+    );
+}
+
+#[test]
+fn project_list_sends_the_page_token_and_prints_each_project() {
+    let config = tempfile::tempdir().unwrap();
+    let page = r#"{"items":[{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"us","visibility":"private","access":"read"}],"next_page":null}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("200 OK", page.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args([
+            "project",
+            "list",
+            "--page-token",
+            "cHJqXzAx",
+            "--limit",
+            "5",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF"));
+
+    let requests = api.join().unwrap();
+    let line = &requests[2].line;
+    assert!(line.starts_with("GET /v1/projects?"), "{line}");
+    assert!(line.contains("page_token=cHJqXzAx"), "{line}");
+    assert!(line.contains("limit=5"), "{line}");
+}

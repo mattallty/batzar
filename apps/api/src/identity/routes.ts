@@ -6,7 +6,7 @@ import { newId } from "../ids.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
-import { findAgent } from "./agents.ts";
+import { activeAgent } from "./agents.ts";
 import { latestAttempt, recordPoll, startClaim } from "./claims.ts";
 import { addresses, issuer, jwksUri, originOf, regionsFrom } from "./issuers.ts";
 import { regionKey } from "./keys.ts";
@@ -122,8 +122,8 @@ async function scopeOf(
   if (registration.agent === undefined) {
     return [...preClaimScopes];
   }
-  const agent = await findAgent(regional(env, registration.agent), registration.agent.id);
-  return agent === undefined || agent.revokedAt !== undefined ? undefined : tokenScope(agent.scope);
+  const agent = await activeAgent(env, registration.agent);
+  return agent === undefined ? undefined : tokenScope(agent.scope);
 }
 
 /** An access token for a registration, and the fields of the token response that describe it. */

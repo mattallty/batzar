@@ -10,6 +10,8 @@ import type { Scope } from "./policy.ts";
  */
 export const Access = z.enum(["read", "write"]);
 
+export type Access = z.infer<typeof Access>;
+
 export const Grant = z.object({ id: z.string(), access: Access });
 
 export const AgentScope = z.object({

@@ -87,3 +87,52 @@ export function invalidToken(): ApiError {
     hint: "Exchange your identity assertion for a new access token at the token endpoint. If that fails with invalid_grant, register again.",
   };
 }
+
+export function notClaimed(): ApiError {
+  return {
+    code: "not_claimed",
+    message:
+      "An Owner has not claimed this Agent yet: until then it may read Public Projects only.",
+    hint: 'Have your Owner claim you: run "batzar auth claim" and give them the code and the link it shows.',
+  };
+}
+
+export function insufficientScope(message: string): ApiError {
+  return {
+    code: "insufficient_scope",
+    message,
+    hint: 'Your Owner sets what you may reach at Claim; "batzar whoami" shows it. Ask your Owner for the access you need.',
+  };
+}
+
+export function projectNotFound(): ApiError {
+  return {
+    code: "project_not_found",
+    message: "No Project you may reach has this identifier.",
+    hint: 'List the Projects you may reach with "batzar project list".',
+  };
+}
+
+export function workspaceNotFound(): ApiError {
+  return {
+    code: "workspace_not_found",
+    message: "Your Owner belongs to no Workspace with this identifier.",
+    hint: 'Leave the Workspace out to use your Owner\'s personal Workspace, or pick one that "batzar whoami" lists.',
+  };
+}
+
+export function projectSlugTaken(slug: string): ApiError {
+  return {
+    code: "project_slug_taken",
+    message: `The Workspace already has a Project with the slug ${slug}.`,
+    hint: 'Choose another slug, or work in the existing Project: "batzar project list" shows it.',
+  };
+}
+
+export function invalidPageToken(): ApiError {
+  return {
+    code: "invalid_page_token",
+    message: "The page token was not given by this list.",
+    hint: "Send the next_page of the previous answer unchanged, or leave page_token out to start from the first page.",
+  };
+}

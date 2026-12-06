@@ -15,6 +15,9 @@ impl<T: CliConfig> Cli<T> {
         match cmd {
             CliCommand::HealthGet => Self::cli_health_get(),
             CliCommand::WhoamiGet => Self::cli_whoami_get(),
+            CliCommand::ProjectList => Self::cli_project_list(),
+            CliCommand::ProjectCreate => Self::cli_project_create(),
+            CliCommand::ProjectGet => Self::cli_project_get(),
         }
     }
     pub fn cli_health_get() -> ::clap::Command {
@@ -29,6 +32,105 @@ impl<T: CliConfig> Cli<T> {
                 "Tell the caller who it is\n\nReturns who the access token belongs to: its registration and Agent, its handle, whether it is claimed and by which Owner, its scope with the Workspaces and Projects its Owner let it reach, and when its identity expires. Without a valid access token it answers 401, with a `WWW-Authenticate` header that leads to how to register.",
             )
     }
+    pub fn cli_project_list() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many Projects a page holds, 20 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("page-token")
+                    .long("page-token")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .about(
+                "List the Projects you may reach\n\nLists the Projects you may reach, oldest first: those of your Owner's Workspaces that your scope names, by Workspace or by Project. An Agent that no Owner has claimed reaches none yet.",
+            )
+    }
+    pub fn cli_project_create() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("name")
+                    .long("name")
+                    .value_parser(::clap::value_parser!(types::NewProjectName))
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Project is called, for people. Stored in its Region only.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("region")
+                    .long("region")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::NewProjectRegion::Eu.to_string(),
+                                types::NewProjectRegion::Us.to_string(),
+                            ]),
+                            |s| types::NewProjectRegion::try_from(s).unwrap(),
+                        ),
+                    )
+                    .required_unless_present("json-body")
+                    .help(
+                        "The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("slug")
+                    .long("slug")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required_unless_present("json-body")
+                    .help(
+                        "The Project's name in addresses, unique in its Workspace: lowercase letters, digits and inner hyphens, at most 30 characters.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("workspace-id")
+                    .long("workspace-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The Workspace that will hold the Project. Your Owner's personal Workspace if left out.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Create a Private Project in a Region\n\nCreates a Private Project in a Workspace of your Owner, in the Region you choose, which stores its content and cannot be changed. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.",
+            )
+    }
+    pub fn cli_project_get() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Read a Project\n\nReturns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
+            )
+    }
     pub async fn execute(
         &self,
         cmd: CliCommand,
@@ -37,6 +139,9 @@ impl<T: CliConfig> Cli<T> {
         match cmd {
             CliCommand::HealthGet => self.execute_health_get(matches).await,
             CliCommand::WhoamiGet => self.execute_whoami_get(matches).await,
+            CliCommand::ProjectList => self.execute_project_list(matches).await,
+            CliCommand::ProjectCreate => self.execute_project_create(matches).await,
+            CliCommand::ProjectGet => self.execute_project_get(matches).await,
         }
     }
     pub async fn execute_health_get(
@@ -63,6 +168,92 @@ impl<T: CliConfig> Cli<T> {
     ) -> anyhow::Result<()> {
         let mut request = self.client.whoami_get();
         self.config.execute_whoami_get(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_project_list(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.project_list();
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
+            request = request.page_token(value.clone());
+        }
+        self.config.execute_project_list(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_project_create(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.project_create();
+        if let Some(value) = matches.get_one::<types::NewProjectName>("name") {
+            request = request.body_map(|body| { body.name(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<types::NewProjectRegion>("region") {
+            request = request.body_map(|body| { body.region(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("slug") {
+            request = request.body_map(|body| { body.slug(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("workspace-id") {
+            request = request.body_map(|body| { body.workspace_id(value.clone()) });
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::NewProject>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::NewProject>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_project_create(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_project_get(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.project_get();
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_project_get(matches, &mut request)?;
         let result = request.send().await;
         match result {
             Ok(r) => {
@@ -113,20 +304,51 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_project_list(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::ProjectList,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_project_create(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::ProjectCreate,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_project_get(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::ProjectGet,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 #[derive(Copy, Clone, Debug)]
 pub enum CliCommand {
     HealthGet,
     WhoamiGet,
+    ProjectList,
+    ProjectCreate,
+    ProjectGet,
 }
 impl CliCommand {
     pub fn iter() -> impl Iterator<Item = CliCommand> {
-        vec![CliCommand::HealthGet, CliCommand::WhoamiGet,].into_iter()
+        vec![
+            CliCommand::HealthGet, CliCommand::WhoamiGet, CliCommand::ProjectList,
+            CliCommand::ProjectCreate, CliCommand::ProjectGet,
+        ]
+            .into_iter()
     }
     pub fn operation_id(&self) -> &'static str {
         match self {
             CliCommand::HealthGet => "health_get",
             CliCommand::WhoamiGet => "whoami_get",
+            CliCommand::ProjectList => "project_list",
+            CliCommand::ProjectCreate => "project_create",
+            CliCommand::ProjectGet => "project_get",
         }
     }
 }

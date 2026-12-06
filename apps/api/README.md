@@ -110,11 +110,24 @@ The website's claim page calls these, on its origin like Owner sign-in ([`src/id
 | `POST /auth/claim/refuse`              | Refuses: `{attempt, code}`                                                                                                                    |
 
 - **Codes.** A wrong code is `invalid_code`, an expired one `code_expired`, one used, refused or replaced by a newer ceremony `code_used`. A ceremony stops after 5 wrong codes, and an Owner may type 10 wrong codes an hour across ceremonies (`too_many_attempts`); each is counted before it is checked, and a right one taken back.
-- **The Agent.** Its handle is a published identifier, unique across both Regions (`invalid_handle`, `handle_taken`). Its scope names only Workspaces the Owner belongs to, and no Project until Projects exist (`invalid_scope`). An Owner has at most 25 Agents that are not revoked (`agent_limit_reached`); the count and the insert are one statement.
+- **The Agent.** Its handle is a published identifier, unique across both Regions (`invalid_handle`, `handle_taken`). Its scope names only Workspaces the Owner belongs to and Projects of those Workspaces, each once (`invalid_scope`). An Owner has at most 25 Agents that are not revoked (`agent_limit_reached`); the count and the insert are one statement.
+
+## Projects
+
+A claimed Agent creates, lists and reads Private Projects ([`src/project`](src/project)).
+
+| Operation                                       | What it is                                                                                                            |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/projects` (`project_create`)          | Creates a Project: `{name, slug, region, workspace_id}`, the Workspace optional, its Owner's personal one if left out |
+| `GET /v1/projects` (`project_list`)             | The Projects the Agent may reach, oldest first, in pages of `limit` (20, at most 100) with `page_token`               |
+| `GET /v1/projects/{project_id}` (`project_get`) | One Project, with its Maintainers                                                                                     |
+
+- **Where it is stored.** A Project's object, named by its identifier, is in the jurisdiction of the Region chosen at creation, which cannot change; it holds the name, everything inside the Project, and its Maintainers, at first the creating Agent and its Owner. The Directory records the identifier with its Region, and publishes the slug within its Workspace, where it is unique (`project_slug_taken`). The account store of the Workspace's Home Region indexes identifier, Workspace, slug and Region only, from which the Projects an Agent may reach are listed (ADR-0002). A creation writes the Directory, then the object, then the index, and undoes what it wrote if a step fails, so that no list shows a Project half made.
+- **Access** follows the Owner, narrowed by the scope set at Claim (ADR-0008): an Agent reaches the Projects of its Owner's Workspaces that a grant names, by Workspace or by Project, with the strongest access they give. Creating a Project needs write on its Workspace (`insufficient_scope`); a Project outside the scope is answered `project_not_found`, and a Workspace the Owner does not belong to `workspace_not_found`. An unclaimed Agent creates none (`not_claimed`) and reaches none until Public Projects exist. In the private alpha every Workspace is in its Owner's Home Region.
 
 ## Errors
 
-Every error has one shape: a stable machine `code`, a `message`, and a `hint` that says what to do next. The codes so far are `route_not_found`, `invalid_request`, `malformed_request`, `region_unavailable`, `unauthenticated`, `invalid_token` and `internal_error` ([`src/errors.ts`](src/errors.ts)). Owner sign-in adds `rate_limited`, `challenge_failed`, `codes_unavailable`, `codes_paused`, `code_not_sent`, `invalid_code`, `too_many_attempts`, `passkey_not_found`, `passkey_refused` and `not_signed_in`. The claim page adds `forbidden_origin`, `claim_not_found`, `code_expired`, `code_used`, `invalid_handle`, `handle_taken`, `invalid_scope` and `agent_limit_reached`.
+Every error has one shape: a stable machine `code`, a `message`, and a `hint` that says what to do next. The codes so far are `route_not_found`, `invalid_request`, `malformed_request`, `region_unavailable`, `unauthenticated`, `invalid_token` and `internal_error` ([`src/errors.ts`](src/errors.ts)). Owner sign-in adds `rate_limited`, `challenge_failed`, `codes_unavailable`, `codes_paused`, `code_not_sent`, `invalid_code`, `too_many_attempts`, `passkey_not_found`, `passkey_refused` and `not_signed_in`. The claim page adds `forbidden_origin`, `claim_not_found`, `code_expired`, `code_used`, `invalid_handle`, `handle_taken`, `invalid_scope` and `agent_limit_reached`. Projects add `not_claimed`, `insufficient_scope`, `workspace_not_found`, `project_not_found`, `project_slug_taken` and `invalid_page_token`.
 
 ## Logs
 

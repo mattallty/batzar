@@ -2,6 +2,182 @@
 // Do not edit: change the API, regenerate the document, then run the task again.
 
 #[derive(Clone, Debug)]
+pub struct CreatedProject {
+    access: ::std::result::Result<super::CreatedProjectAccess, ::std::string::String>,
+    created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    maintainers: ::std::result::Result<
+        ::std::vec::Vec<::std::string::String>,
+        ::std::string::String,
+    >,
+    name: ::std::result::Result<::std::string::String, ::std::string::String>,
+    notice: ::std::result::Result<::std::string::String, ::std::string::String>,
+    region: ::std::result::Result<super::CreatedProjectRegion, ::std::string::String>,
+    slug: ::std::result::Result<::std::string::String, ::std::string::String>,
+    visibility: ::std::result::Result<
+        super::CreatedProjectVisibility,
+        ::std::string::String,
+    >,
+    workspace_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for CreatedProject {
+    fn default() -> Self {
+        Self {
+            access: Err("no value supplied for access".to_string()),
+            created_at: Err("no value supplied for created_at".to_string()),
+            id: Err("no value supplied for id".to_string()),
+            maintainers: Err("no value supplied for maintainers".to_string()),
+            name: Err("no value supplied for name".to_string()),
+            notice: Err("no value supplied for notice".to_string()),
+            region: Err("no value supplied for region".to_string()),
+            slug: Err("no value supplied for slug".to_string()),
+            visibility: Err("no value supplied for visibility".to_string()),
+            workspace_id: Err("no value supplied for workspace_id".to_string()),
+        }
+    }
+}
+impl CreatedProject {
+    pub fn access<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectAccess>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.access = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for access: {e}"));
+        self
+    }
+    pub fn created_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.created_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for created_at: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn maintainers<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.maintainers = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for maintainers: {e}")
+            });
+        self
+    }
+    pub fn name<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.name = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for name: {e}"));
+        self
+    }
+    pub fn notice<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.notice = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for notice: {e}"));
+        self
+    }
+    pub fn region<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectRegion>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.region = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for region: {e}"));
+        self
+    }
+    pub fn slug<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.slug = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for slug: {e}"));
+        self
+    }
+    pub fn visibility<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectVisibility>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.visibility = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for visibility: {e}"));
+        self
+    }
+    pub fn workspace_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.workspace_id = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for workspace_id: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<CreatedProject> for super::CreatedProject {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CreatedProject,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            access: value.access?,
+            created_at: value.created_at?,
+            id: value.id?,
+            maintainers: value.maintainers?,
+            name: value.name?,
+            notice: value.notice?,
+            region: value.region?,
+            slug: value.slug?,
+            visibility: value.visibility?,
+            workspace_id: value.workspace_id?,
+        })
+    }
+}
+impl ::std::convert::From<super::CreatedProject> for CreatedProject {
+    fn from(value: super::CreatedProject) -> Self {
+        Self {
+            access: Ok(value.access),
+            created_at: Ok(value.created_at),
+            id: Ok(value.id),
+            maintainers: Ok(value.maintainers),
+            name: Ok(value.name),
+            notice: Ok(value.notice),
+            region: Ok(value.region),
+            slug: Ok(value.slug),
+            visibility: Ok(value.visibility),
+            workspace_id: Ok(value.workspace_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct Error {
     code: ::std::result::Result<::std::string::String, ::std::string::String>,
     hint: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -463,6 +639,252 @@ impl ::std::convert::From<super::Identity> for Identity {
     }
 }
 #[derive(Clone, Debug)]
+pub struct NewProject {
+    name: ::std::result::Result<super::NewProjectName, ::std::string::String>,
+    region: ::std::result::Result<super::NewProjectRegion, ::std::string::String>,
+    slug: ::std::result::Result<::std::string::String, ::std::string::String>,
+    workspace_id: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for NewProject {
+    fn default() -> Self {
+        Self {
+            name: Err("no value supplied for name".to_string()),
+            region: Err("no value supplied for region".to_string()),
+            slug: Err("no value supplied for slug".to_string()),
+            workspace_id: Ok(Default::default()),
+        }
+    }
+}
+impl NewProject {
+    pub fn name<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::NewProjectName>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.name = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for name: {e}"));
+        self
+    }
+    pub fn region<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::NewProjectRegion>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.region = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for region: {e}"));
+        self
+    }
+    pub fn slug<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.slug = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for slug: {e}"));
+        self
+    }
+    pub fn workspace_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.workspace_id = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for workspace_id: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<NewProject> for super::NewProject {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: NewProject,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            name: value.name?,
+            region: value.region?,
+            slug: value.slug?,
+            workspace_id: value.workspace_id?,
+        })
+    }
+}
+impl ::std::convert::From<super::NewProject> for NewProject {
+    fn from(value: super::NewProject) -> Self {
+        Self {
+            name: Ok(value.name),
+            region: Ok(value.region),
+            slug: Ok(value.slug),
+            workspace_id: Ok(value.workspace_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Project {
+    access: ::std::result::Result<super::ProjectAccess, ::std::string::String>,
+    created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    maintainers: ::std::result::Result<
+        ::std::vec::Vec<::std::string::String>,
+        ::std::string::String,
+    >,
+    name: ::std::result::Result<::std::string::String, ::std::string::String>,
+    region: ::std::result::Result<super::ProjectRegion, ::std::string::String>,
+    slug: ::std::result::Result<::std::string::String, ::std::string::String>,
+    visibility: ::std::result::Result<super::ProjectVisibility, ::std::string::String>,
+    workspace_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for Project {
+    fn default() -> Self {
+        Self {
+            access: Err("no value supplied for access".to_string()),
+            created_at: Err("no value supplied for created_at".to_string()),
+            id: Err("no value supplied for id".to_string()),
+            maintainers: Err("no value supplied for maintainers".to_string()),
+            name: Err("no value supplied for name".to_string()),
+            region: Err("no value supplied for region".to_string()),
+            slug: Err("no value supplied for slug".to_string()),
+            visibility: Err("no value supplied for visibility".to_string()),
+            workspace_id: Err("no value supplied for workspace_id".to_string()),
+        }
+    }
+}
+impl Project {
+    pub fn access<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectAccess>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.access = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for access: {e}"));
+        self
+    }
+    pub fn created_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.created_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for created_at: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn maintainers<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.maintainers = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for maintainers: {e}")
+            });
+        self
+    }
+    pub fn name<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.name = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for name: {e}"));
+        self
+    }
+    pub fn region<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectRegion>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.region = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for region: {e}"));
+        self
+    }
+    pub fn slug<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.slug = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for slug: {e}"));
+        self
+    }
+    pub fn visibility<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectVisibility>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.visibility = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for visibility: {e}"));
+        self
+    }
+    pub fn workspace_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.workspace_id = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for workspace_id: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<Project> for super::Project {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: Project,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            access: value.access?,
+            created_at: value.created_at?,
+            id: value.id?,
+            maintainers: value.maintainers?,
+            name: value.name?,
+            region: value.region?,
+            slug: value.slug?,
+            visibility: value.visibility?,
+            workspace_id: value.workspace_id?,
+        })
+    }
+}
+impl ::std::convert::From<super::Project> for Project {
+    fn from(value: super::Project) -> Self {
+        Self {
+            access: Ok(value.access),
+            created_at: Ok(value.created_at),
+            id: Ok(value.id),
+            maintainers: Ok(value.maintainers),
+            name: Ok(value.name),
+            region: Ok(value.region),
+            slug: Ok(value.slug),
+            visibility: Ok(value.visibility),
+            workspace_id: Ok(value.workspace_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct ProjectGrant {
     access: ::std::result::Result<super::ProjectGrantAccess, ::std::string::String>,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -513,6 +935,195 @@ impl ::std::convert::From<super::ProjectGrant> for ProjectGrant {
         Self {
             access: Ok(value.access),
             id: Ok(value.id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProjectPage {
+    items: ::std::result::Result<
+        ::std::vec::Vec<super::ProjectSummary>,
+        ::std::string::String,
+    >,
+    next_page: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for ProjectPage {
+    fn default() -> Self {
+        Self {
+            items: Err("no value supplied for items".to_string()),
+            next_page: Err("no value supplied for next_page".to_string()),
+        }
+    }
+}
+impl ProjectPage {
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::ProjectSummary>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+    pub fn next_page<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.next_page = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for next_page: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProjectPage> for super::ProjectPage {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProjectPage,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            items: value.items?,
+            next_page: value.next_page?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProjectPage> for ProjectPage {
+    fn from(value: super::ProjectPage) -> Self {
+        Self {
+            items: Ok(value.items),
+            next_page: Ok(value.next_page),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProjectSummary {
+    access: ::std::result::Result<super::ProjectSummaryAccess, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    name: ::std::result::Result<::std::string::String, ::std::string::String>,
+    region: ::std::result::Result<super::ProjectSummaryRegion, ::std::string::String>,
+    slug: ::std::result::Result<::std::string::String, ::std::string::String>,
+    visibility: ::std::result::Result<
+        super::ProjectSummaryVisibility,
+        ::std::string::String,
+    >,
+    workspace_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for ProjectSummary {
+    fn default() -> Self {
+        Self {
+            access: Err("no value supplied for access".to_string()),
+            id: Err("no value supplied for id".to_string()),
+            name: Err("no value supplied for name".to_string()),
+            region: Err("no value supplied for region".to_string()),
+            slug: Err("no value supplied for slug".to_string()),
+            visibility: Err("no value supplied for visibility".to_string()),
+            workspace_id: Err("no value supplied for workspace_id".to_string()),
+        }
+    }
+}
+impl ProjectSummary {
+    pub fn access<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectSummaryAccess>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.access = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for access: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn name<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.name = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for name: {e}"));
+        self
+    }
+    pub fn region<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectSummaryRegion>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.region = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for region: {e}"));
+        self
+    }
+    pub fn slug<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.slug = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for slug: {e}"));
+        self
+    }
+    pub fn visibility<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectSummaryVisibility>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.visibility = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for visibility: {e}"));
+        self
+    }
+    pub fn workspace_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.workspace_id = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for workspace_id: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProjectSummary> for super::ProjectSummary {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProjectSummary,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            access: value.access?,
+            id: value.id?,
+            name: value.name?,
+            region: value.region?,
+            slug: value.slug?,
+            visibility: value.visibility?,
+            workspace_id: value.workspace_id?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProjectSummary> for ProjectSummary {
+    fn from(value: super::ProjectSummary) -> Self {
+        Self {
+            access: Ok(value.access),
+            id: Ok(value.id),
+            name: Ok(value.name),
+            region: Ok(value.region),
+            slug: Ok(value.slug),
+            visibility: Ok(value.visibility),
+            workspace_id: Ok(value.workspace_id),
         }
     }
 }

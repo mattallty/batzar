@@ -7,6 +7,7 @@ import type { CallerVariables } from "./identity/authenticate.ts";
 import { registerClaimPage } from "./identity/claim-page.ts";
 import { registerIdentity } from "./identity/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
+import { registerProjects } from "./project/routes.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerWhoami } from "./routes/whoami.ts";
 
@@ -60,6 +61,7 @@ export function createApi(): Api {
 
   registerHealth(api);
   registerWhoami(api);
+  registerProjects(api);
   registerIdentity(api);
   registerOwners(api);
   registerClaimPage(api);
