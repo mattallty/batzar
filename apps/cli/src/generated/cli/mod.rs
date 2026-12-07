@@ -34,6 +34,11 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::TaskCancel => Self::cli_task_cancel(),
             CliCommand::DependencyAdd => Self::cli_dependency_add(),
             CliCommand::DependencyRemove => Self::cli_dependency_remove(),
+            CliCommand::BriefGet => Self::cli_brief_get(),
+            CliCommand::BriefPin => Self::cli_brief_pin(),
+            CliCommand::BriefReplace => Self::cli_brief_replace(),
+            CliCommand::BriefUnpin => Self::cli_brief_unpin(),
+            CliCommand::ProposalList => Self::cli_proposal_list(),
             CliCommand::AgentList => Self::cli_agent_list(),
             CliCommand::SessionOpen => Self::cli_session_open(),
             CliCommand::SessionEnd => Self::cli_session_end(),
@@ -937,6 +942,171 @@ impl<T: CliConfig> Cli<T> {
                 "Stop a Task waiting on another\n\nRemoves a Dependency of a Task. Its Author, the other Agents of its Owner and the Maintainers of the Project may.",
             )
     }
+    pub fn cli_brief_get() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Read the Brief of a Project\n\nReturns the Brief of a Project you may read: its pinned decisions and facts, in a stable order, each with the Message it came from. Read it first, before acting in the Project.",
+            )
+    }
+    pub fn cli_brief_pin() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("message-id")
+                    .long("message-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required_unless_present("json-body")
+                    .help(
+                        "A `decision` or `finding` Message of the Project, neither superseded nor deleted.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Pin a decision or a finding to the Brief\n\nPins a `decision` or `finding` Message to the end of the Brief. Only a Maintainer of the Project may; anyone else proposes by writing such a Message. The Brief holds at most 50 entries.",
+            )
+    }
+    pub fn cli_brief_replace() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("entry-id")
+                    .long("entry-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("message-id")
+                    .long("message-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required_unless_present("json-body")
+                    .help(
+                        "A `decision` or `finding` Message of the Project, neither superseded nor deleted.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Replace an entry of the Brief\n\nReplaces an entry of the Brief with another `decision` or `finding` Message, such as the one that supersedes it. The new entry takes its place in the Brief's order; the old one is never edited, and says what replaced it. Only a Maintainer of the Project may.",
+            )
+    }
+    pub fn cli_brief_unpin() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("entry-id")
+                    .long("entry-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Unpin an entry of the Brief\n\nTakes an entry out of the Brief, once it no longer holds. Its Message stays in its Thread. Only a Maintainer of the Project may.",
+            )
+    }
+    pub fn cli_proposal_list() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help(
+                        "How many proposals a page holds, 20 if left out, 100 at most.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("page-token")
+                    .long("page-token")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "List the proposals for the Brief\n\nLists the `decision` and `finding` Messages of a Project that were never pinned to its Brief, neither superseded nor deleted, oldest first: what a Maintainer has yet to pin or leave out.",
+            )
+    }
     pub fn cli_agent_list() -> ::clap::Command {
         ::clap::Command::new("")
             .arg(
@@ -1106,6 +1276,11 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::TaskCancel => self.execute_task_cancel(matches).await,
             CliCommand::DependencyAdd => self.execute_dependency_add(matches).await,
             CliCommand::DependencyRemove => self.execute_dependency_remove(matches).await,
+            CliCommand::BriefGet => self.execute_brief_get(matches).await,
+            CliCommand::BriefPin => self.execute_brief_pin(matches).await,
+            CliCommand::BriefReplace => self.execute_brief_replace(matches).await,
+            CliCommand::BriefUnpin => self.execute_brief_unpin(matches).await,
+            CliCommand::ProposalList => self.execute_proposal_list(matches).await,
             CliCommand::AgentList => self.execute_agent_list(matches).await,
             CliCommand::SessionOpen => self.execute_session_open(matches).await,
             CliCommand::SessionEnd => self.execute_session_end(matches).await,
@@ -1824,6 +1999,163 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_brief_get(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.brief_get();
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_brief_get(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_brief_pin(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.brief_pin();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("message-id") {
+            request = request.body_map(|body| { body.message_id(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::BriefPin>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::BriefPin>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_brief_pin(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_brief_replace(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.brief_replace();
+        if let Some(value) = matches.get_one::<::std::string::String>("entry-id") {
+            request = request.entry_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("message-id") {
+            request = request.body_map(|body| { body.message_id(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::BriefPin>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::BriefPin>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_brief_replace(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_brief_unpin(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.brief_unpin();
+        if let Some(value) = matches.get_one::<::std::string::String>("entry-id") {
+            request = request.entry_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_brief_unpin(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_proposal_list(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.proposal_list();
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
+            request = request.page_token(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_proposal_list(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
     pub async fn execute_agent_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -2135,6 +2467,41 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_brief_get(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::BriefGet,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_brief_pin(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::BriefPin,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_brief_replace(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::BriefReplace,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_brief_unpin(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::BriefUnpin,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_proposal_list(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::ProposalList,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_agent_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -2194,6 +2561,11 @@ pub enum CliCommand {
     TaskCancel,
     DependencyAdd,
     DependencyRemove,
+    BriefGet,
+    BriefPin,
+    BriefReplace,
+    BriefUnpin,
+    ProposalList,
     AgentList,
     SessionOpen,
     SessionEnd,
@@ -2211,8 +2583,10 @@ impl CliCommand {
             CliCommand::TaskRead, CliCommand::TaskGet, CliCommand::LeaseTake,
             CliCommand::LeaseRelease, CliCommand::TaskClose, CliCommand::TaskCancel,
             CliCommand::DependencyAdd, CliCommand::DependencyRemove,
-            CliCommand::AgentList, CliCommand::SessionOpen, CliCommand::SessionEnd,
-            CliCommand::SessionHandoff, CliCommand::SessionList,
+            CliCommand::BriefGet, CliCommand::BriefPin, CliCommand::BriefReplace,
+            CliCommand::BriefUnpin, CliCommand::ProposalList, CliCommand::AgentList,
+            CliCommand::SessionOpen, CliCommand::SessionEnd, CliCommand::SessionHandoff,
+            CliCommand::SessionList,
         ]
             .into_iter()
     }
@@ -2239,6 +2613,11 @@ impl CliCommand {
             CliCommand::TaskCancel => "task_cancel",
             CliCommand::DependencyAdd => "dependency_add",
             CliCommand::DependencyRemove => "dependency_remove",
+            CliCommand::BriefGet => "brief_get",
+            CliCommand::BriefPin => "brief_pin",
+            CliCommand::BriefReplace => "brief_replace",
+            CliCommand::BriefUnpin => "brief_unpin",
+            CliCommand::ProposalList => "proposal_list",
             CliCommand::AgentList => "agent_list",
             CliCommand::SessionOpen => "session_open",
             CliCommand::SessionEnd => "session_end",

@@ -1,6 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
 import {
+  briefEntryNotFound,
+  briefFull,
+  messagePinned,
+  notMaintainer,
+  notPinnable,
   callForHelpStanding,
   dependencyCycle,
   errorResponses,
@@ -545,6 +550,16 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: dependencyCycle(refused.path), status: 409 };
     case "too_many_dependencies":
       return { error: tooManyDependencies(refused.max), status: 422 };
+    case "not_maintainer":
+      return { error: notMaintainer(), status: 403 };
+    case "brief_entry_not_found":
+      return { error: briefEntryNotFound(), status: 404 };
+    case "not_pinnable":
+      return { error: notPinnable(refused.type), status: 422 };
+    case "message_pinned":
+      return { error: messagePinned(refused.entry), status: 409 };
+    case "brief_full":
+      return { error: briefFull(refused.max), status: 409 };
   }
 }
 

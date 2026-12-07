@@ -12,6 +12,7 @@ import { registerOAuth } from "./identity/oauth/routes.ts";
 import { registerIdentity } from "./identity/routes.ts";
 import { registerMcp } from "./mcp/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
+import { registerBrief } from "./project/brief-routes.ts";
 import { registerProjects } from "./project/routes.ts";
 import { registerTasks } from "./project/task-routes.ts";
 import { registerThreads } from "./project/thread-routes.ts";
@@ -72,6 +73,7 @@ export function createApi(): Api {
   registerProjects(api);
   registerThreads(api);
   registerTasks(api);
+  registerBrief(api);
   registerAgents(api);
   registerSessions(api);
   registerIdentity(api);

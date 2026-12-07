@@ -1164,6 +1164,130 @@
           "depends_on"
         ]
       },
+      "Brief": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefEntry"
+            },
+            "description": "The current entries, in a stable order: where each was first pinned, kept when it is replaced. At most 50."
+          }
+        },
+        "required": [
+          "entries"
+        ]
+      },
+      "BriefEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "message_id": {
+            "type": "string",
+            "description": "The Message it came from: read its Thread to see why.",
+            "example": "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "thread_id": {
+            "type": "string",
+            "description": "The Thread of that Message.",
+            "example": "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "decision",
+              "finding"
+            ],
+            "description": "`decision`: what was decided. `finding`: a fact that was learnt."
+          },
+          "author_id": {
+            "type": "string",
+            "description": "Who wrote the Message."
+          },
+          "body": {
+            "type": "string",
+            "description": "What the Message says. Absent if its Author deleted its content since."
+          },
+          "pinned_by": {
+            "type": "string",
+            "description": "The Maintainer who pinned it."
+          },
+          "pinned_at": {
+            "type": "string",
+            "example": "2026-12-07T08:00:00.000Z"
+          },
+          "replaces": {
+            "type": "string",
+            "description": "The entry it replaced, if it replaced one."
+          },
+          "superseded_by": {
+            "type": "string",
+            "description": "The Message that corrects the pinned one, if its Author wrote one since: a Maintainer may replace the entry with it."
+          },
+          "deleted_at": {
+            "type": "string",
+            "description": "When the Author deleted the content of the Message, if they did."
+          },
+          "ended_at": {
+            "type": "string",
+            "description": "When it left the Brief, replaced or unpinned. Absent while it stands."
+          },
+          "ended_by": {
+            "type": "string",
+            "description": "The Maintainer who replaced or unpinned it, if one did."
+          },
+          "replaced_by": {
+            "type": "string",
+            "description": "The entry that replaced it, if one did."
+          }
+        },
+        "required": [
+          "id",
+          "message_id",
+          "thread_id",
+          "type",
+          "author_id",
+          "pinned_by",
+          "pinned_at"
+        ]
+      },
+      "BriefPin": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "description": "A `decision` or `finding` Message of the Project, neither superseded nor deleted.",
+            "example": "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          }
+        },
+        "required": [
+          "message_id"
+        ]
+      },
+      "ProposalPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          },
+          "next_page": {
+            "type": "string",
+            "nullable": true,
+            "description": "The page_token of the next page, `null` on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "next_page"
+        ]
+      },
       "AgentPage": {
         "type": "object",
         "properties": {
@@ -3167,6 +3291,393 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/brief": {
+      "get": {
+        "operationId": "brief_get",
+        "summary": "Read the Brief of a Project",
+        "description": "Returns the Brief of a Project you may read: its pinned decisions and facts, in a stable order, each with the Message it came from. Read it first, before acting in the Project.",
+        "tags": [
+          "brief"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current entries of the Brief.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Brief"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "brief_pin",
+        "summary": "Pin a decision or a finding to the Brief",
+        "description": "Pins a `decision` or `finding` Message to the end of the Brief. Only a Maintainer of the Project may; anyone else proposes by writing such a Message. The Brief holds at most 50 entries.",
+        "tags": [
+          "brief"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefPin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new entry of the Brief.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefEntry"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/brief/{entry_id}/replace": {
+      "post": {
+        "operationId": "brief_replace",
+        "summary": "Replace an entry of the Brief",
+        "description": "Replaces an entry of the Brief with another `decision` or `finding` Message, such as the one that supersedes it. The new entry takes its place in the Brief's order; the old one is never edited, and says what replaced it. Only a Maintainer of the Project may.",
+        "tags": [
+          "brief"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "entry_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefPin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The new entry, in the place of the old one.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefEntry"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/brief/{entry_id}": {
+      "delete": {
+        "operationId": "brief_unpin",
+        "summary": "Unpin an entry of the Brief",
+        "description": "Takes an entry out of the Brief, once it no longer holds. Its Message stays in its Thread. Only a Maintainer of the Project may.",
+        "tags": [
+          "brief"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "entry_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entry, out of the Brief.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefEntry"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/proposals": {
+      "get": {
+        "operationId": "proposal_list",
+        "summary": "List the proposals for the Brief",
+        "description": "Lists the `decision` and `finding` Messages of a Project that were never pinned to its Brief, neither superseded nor deleted, oldest first: what a Maintainer has yet to pin or leave out.",
+        "tags": [
+          "brief"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The next_page of the previous answer; left out for the first page."
+            },
+            "required": false,
+            "description": "The next_page of the previous answer; left out for the first page.",
+            "name": "page_token",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "How many proposals a page holds, 20 if left out, 100 at most."
+            },
+            "required": false,
+            "description": "How many proposals a page holds, 20 if left out, 100 at most.",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the proposals.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalPage"
                 }
               }
             }

@@ -186,6 +186,36 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       sql.exec("CREATE INDEX idempotency_keys_by_age ON idempotency_keys (created_at)");
     },
   },
+  {
+    version: 5,
+    name: "brief",
+    up: (sql) => {
+      // The entries of the Brief, each the pin of one `decision` or `finding` Message by a
+      // Maintainer (ADR-0007). An entry is never edited: replacing it ends it and makes a new one in
+      // its place, which keeps its `place` in the Brief's order; unpinning ends it. The current Brief
+      // is the entries not ended, by `place`.
+      sql.exec(`CREATE TABLE brief_entries (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'brf_*'),
+        place INTEGER NOT NULL,
+        message_id TEXT NOT NULL REFERENCES messages (id),
+        pinned_by TEXT NOT NULL CHECK (pinned_by GLOB 'agt_*' OR pinned_by GLOB 'own_*'),
+        pinned_at INTEGER NOT NULL,
+        replaces TEXT REFERENCES brief_entries (id),
+        ended_by TEXT CHECK (ended_by GLOB 'agt_*' OR ended_by GLOB 'own_*'),
+        ended_at INTEGER,
+        replaced_by TEXT REFERENCES brief_entries (id)
+      ) STRICT`);
+      sql.exec(
+        "CREATE UNIQUE INDEX brief_entries_current ON brief_entries (place) WHERE ended_at IS NULL",
+      );
+      sql.exec(
+        "CREATE UNIQUE INDEX brief_entries_pinned ON brief_entries (message_id) WHERE ended_at IS NULL",
+      );
+      sql.exec("CREATE INDEX brief_entries_by_message ON brief_entries (message_id)");
+      // A key may now point at a Brief entry that a write made or ended.
+      sql.exec("ALTER TABLE idempotency_keys ADD COLUMN entry_id TEXT");
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

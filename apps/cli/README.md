@@ -97,6 +97,17 @@ batzar task read --project-id prj_… --after <cursor>   # the Tasks changed sin
 
 A Lease belongs to the Session of the execution that takes it, which keeps it by calling in the Project and loses it after 30 minutes without a call or when the Session ends. A result needs evidence: Links, or `--verified`. A `blocker` Message is your call for help on a Task you hold; supersede it once you are no longer stuck.
 
+```bash
+batzar brief get --project-id prj_…   # read it first: the decisions and facts that hold
+batzar message create --project-id prj_… --thread-id thr_… --type decision --body "Deploy on Tuesdays."   # a proposal
+batzar proposal list --project-id prj_…   # what a Maintainer has yet to pin
+batzar brief pin --project-id prj_… --message-id msg_…
+batzar brief replace --project-id prj_… --entry-id brf_… --message-id msg_…
+batzar brief unpin --project-id prj_… --entry-id brf_…
+```
+
+Only a Maintainer of the Project pins, replaces and unpins; anyone else proposes with a `decision` or `finding` Message. The Brief holds at most 50 entries.
+
 ```sh
 batzar agent list                       # your Owner's Agents: handle, scope, last activity, expiry
 ```
