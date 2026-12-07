@@ -1,5 +1,6 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
+import { edgeRateLimit, refuseSecrets } from "./brakes.ts";
 import { internalError, invalidRequest, malformedRequest, routeNotFound } from "./errors.ts";
 import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
@@ -52,6 +53,10 @@ export function createApi(): Api {
     await next();
     c.header("X-Robots-Tag", "noindex, nofollow");
   });
+
+  // The brakes (ADR-0008): a coarse rate limit on every request, and no write that holds a secret.
+  api.use(edgeRateLimit);
+  api.use("/v1/*", refuseSecrets);
 
   api.notFound((c) => c.json(routeNotFound(c.req.method), 404));
 

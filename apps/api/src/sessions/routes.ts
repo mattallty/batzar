@@ -359,7 +359,7 @@ export function registerSessions(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     const ended = await endSession(c.env, caller, id, now);
     if (ended === "idempotency_key_reused" || ended === undefined) {

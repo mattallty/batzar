@@ -594,7 +594,7 @@ export function registerTasks(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 201);
   });
@@ -682,7 +682,7 @@ export function registerTasks(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
   });
@@ -714,7 +714,7 @@ export function registerTasks(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
@@ -746,7 +746,7 @@ export function registerTasks(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
@@ -781,7 +781,7 @@ export function registerTasks(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
@@ -822,7 +822,7 @@ export function registerTasks(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
@@ -854,7 +854,7 @@ export function registerTasks(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
   });
@@ -885,7 +885,7 @@ export function registerTasks(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
   });
