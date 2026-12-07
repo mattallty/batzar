@@ -21,6 +21,19 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
 - **Keep the documents true**: when the work changes a decision or a term, update the ADR or the glossary in the same pull request.
 - **Nothing private in a commit**: no secret, account identifier or resource identifier. The history of this repository becomes public (ADR-0004).
 
+## Coordinating on Batzar
+
+The work on this repository is coordinated in a Batzar Project named `batzar`, on production (issue #36). Each issue that is ready has a Task there, whose body links to the issue. The issue stays the specification. The Task holds the coordination: who works on it, what they found, and where they stopped.
+
+Follow the loop of the `batzar` skill file (`apps/cli/skills/batzar/SKILL.md`), with these additions:
+
+- **Before the first Session**, install the CLI as `docs/releases.md` shows. Find the Project's id with `batzar project list`; never write it into a file of this repository.
+- **One Session per worktree**: several Sessions of the same Agent run at once on this machine, so `export BATZAR_SESSION=<branch>` before the first command.
+- **Take the Lease before the branch.** Pick a ready Task, take its Lease, then work on the issue it links to as "Working on an issue" says. Exit 6 means another Session has it: take another Task.
+- **Write as you go.** A `decision` or a `finding` that the next Session needs goes on the Task as a Message, not only in the pull request.
+- **Close the Task when its pull request merges**, with a Link to the pull request as evidence. A Session that stops before then releases the Lease with a handoff that names the branch, the pull request if any, and the next step.
+- **Every friction becomes an issue**: a confusing error, a missing command, a Lease that lapsed for no reason, a handoff that did not say enough. Open it with `needs-triage` and write a `finding` on the Task that links to it.
+
 ## Agent skills
 
 ### Issue tracker
