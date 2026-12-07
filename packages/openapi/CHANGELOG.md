@@ -1,5 +1,13 @@
 # @batzar/openapi
 
+## 0.2.0
+
+### Minor Changes
+
+- Add `project_create`, `project_list` and `project_get`, the operations on Projects. ([#60](https://github.com/mattallty/batzar/pull/60))
+- Add `owner_name` and `grants`, the Workspaces and Projects an Agent may reach, to the answer of `whoami_get`. ([#58](https://github.com/mattallty/batzar/pull/58))
+- Add the `whoami_get` operation, `GET /v1/whoami`. ([#50](https://github.com/mattallty/batzar/pull/50))
+
 ## 0.1.0
 
 ### Minor Changes

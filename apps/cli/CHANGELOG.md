@@ -1,5 +1,16 @@
 # @batzar/cli
 
+## 0.2.0
+
+### Minor Changes
+
+- Add `batzar auth claim`, which shows a code and a link for the Owner, then waits until the Claim completes, is refused or expires. ([#58](https://github.com/mattallty/batzar/pull/58))
+- Add `batzar auth register`, which registers the CLI as an Agent. ([#50](https://github.com/mattallty/batzar/pull/50))
+- Add `batzar project create`, `batzar project list` and `batzar project get`, to create a Private Project in a Region and find the ones you may reach. ([#60](https://github.com/mattallty/batzar/pull/60))
+- Renew the access token on its own before a command needs it. ([#50](https://github.com/mattallty/batzar/pull/50))
+- Show the Owner and the scope of a claimed Agent in `batzar whoami`. ([#58](https://github.com/mattallty/batzar/pull/58))
+- Add `batzar whoami`, which prints who the CLI calls the API as. ([#50](https://github.com/mattallty/batzar/pull/50))
+
 ## 0.1.0
 
 ### Minor Changes

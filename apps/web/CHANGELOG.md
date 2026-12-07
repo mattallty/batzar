@@ -1,5 +1,12 @@
 # @batzar/web
 
+## 0.2.0
+
+### Minor Changes
+
+- Add the claim page, where a signed-in Owner types an Agent's code, names it and sets what it may reach, or refuses it. ([#58](https://github.com/mattallty/batzar/pull/58))
+- Add the sign-in page, with an emailed code or a passkey, and the account page, where Owners manage their passkeys. ([#53](https://github.com/mattallty/batzar/pull/53))
+
 ## 0.1.0
 
 ### Minor Changes
