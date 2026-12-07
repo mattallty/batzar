@@ -303,9 +303,6 @@ export type MadeKind = keyof Pointers;
 /** The pointer of the kind `K`. */
 export type MadeOf<K extends MadeKind> = { readonly kind: K } & Pointers[K];
 
-/** What an idempotent write made: one pointer, of one kind. */
-export type Made = { [K in MadeKind]: MadeOf<K> }[MadeKind];
-
 /** A key as the table `idempotency_keys` keeps it. */
 type KeptRow = {
   thread_id: string;
@@ -401,6 +398,9 @@ export function keyed<T, K extends MadeKind>(
     const result = write(undefined);
     if ("error" in result) {
       return result;
+    }
+    if (result.made.kind !== kind) {
+      throw new Error(`A write keyed as ${kind} made a pointer of kind ${result.made.kind}.`);
     }
     const stored = pointers[kind].columns(result.made);
     sql.exec(
@@ -577,7 +577,9 @@ export class Threads {
       if (replay === undefined) {
         this.open("discussion", made, author, now);
       }
-      return this.#made(replay ?? { kind: "message", ...made });
+      return this.#made(
+        replay ?? { kind: "message", threadId: made.threadId, messageId: made.messageId },
+      );
     });
   }
 
@@ -857,12 +859,7 @@ export class Threads {
     if (madeThread === undefined || madeMessage === undefined) {
       throw new Error(`The Thread ${made.threadId} was not made.`);
     }
-    const pointer: MadeOf<"message"> = {
-      kind: "message",
-      threadId: made.threadId,
-      messageId: made.messageId,
-    };
-    return { ok: { thread: madeThread, message: madeMessage }, made: pointer };
+    return { ok: { thread: madeThread, message: madeMessage }, made };
   }
 
   #found(made: MadeOf<"message">) {

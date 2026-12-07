@@ -411,7 +411,9 @@ export class Tasks {
           );
         }
       }
-      return this.#madeWith(replay ?? { kind: "message", ...made });
+      return this.#madeWith(
+        replay ?? { kind: "message", threadId: made.threadId, messageId: made.messageId },
+      );
     });
   }
 
@@ -1051,14 +1053,9 @@ export class Tasks {
 
   /** What a write on a Task that wrote a Message answers, and the pointer its key keeps. */
   #madeWith(made: MadeOf<"message">) {
-    const pointer: MadeOf<"message"> = {
-      kind: "message",
-      threadId: made.threadId,
-      messageId: made.messageId,
-    };
     return {
       ok: { task: this.#must(made.threadId), message: this.#message(made.messageId) },
-      made: pointer,
+      made,
     };
   }
 
