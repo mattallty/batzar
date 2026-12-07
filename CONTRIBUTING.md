@@ -56,6 +56,8 @@ It needs the [global `vp` CLI](https://viteplus.dev/guide/). Without it, `pnpm r
 
 The Rust CLI has its own checks, run in `apps/cli` with Rust installed: see [`apps/cli`](apps/cli/README.md).
 
+On a pull request, CI runs only what the change can affect. A pull request that changes only Markdown files gets a formatting check, without the type-checks and the tests. The CLI is checked and built on Linux, macOS and Windows only when a pull request touches `apps/cli`, `packages/openapi` or the CLI workflow; the required `CLI` check passes when those jobs are skipped. A push to `main` is always checked in full.
+
 ## Working on an issue
 
 Follow [`AGENTS.md`](AGENTS.md#working-on-an-issue), and [`docs/agents/`](docs/agents/) for the issue tracker, its labels and the reviews.

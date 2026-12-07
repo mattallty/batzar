@@ -13,8 +13,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # What the pull request touches. A change to Markdown files alone is checked for its formatting,
+  # without the type-checks and the tests; a push to main, or a failed detection, is checked in full.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.code.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions
+      # Anything but Markdown.
+      - id: code
+        uses: ./.github/actions/touches
+        with:
+          pattern: '\.md$'
+          mode: other
+
   ready:
     name: Ready
+    needs: changes
+    # Runs, in full, even when the detection failed: a skipped Ready would count as passed.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -33,7 +59,12 @@ jobs:
           cache-toolchain: true
 
       # vp check, the tsc cross-check of ADR-0010 and every package's tests.
-      - run: vp run ready
+      - if: needs.changes.outputs.code != 'false'
+        run: vp run ready
+
+      # Markdown alone: its formatting and the changesets' lint, all that vp run ready checks of it.
+      - if: needs.changes.outputs.code == 'false'
+        run: vp check && vp run lint:changesets
 
   changeset:
     name: Changeset

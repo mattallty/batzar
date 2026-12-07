@@ -669,12 +669,15 @@ describe("clients", () => {
       expect(shown.client.name).toBe("Older Client");
     }
 
-    // Five registrations a minute from one network address, the first included.
+    // Five registrations a minute from one network address, the first included. The limiter
+    // counts in windows of a minute, and the sign-ups above may end the first one: of twelve
+    // registrations across at most two windows, one window holds six, and the sixth is refused.
     const statuses: Array<number> = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 11; i++) {
       statuses.push((await register()).status);
     }
-    expect(statuses.at(-1)).toBe(429);
+    expect(statuses.every((status) => status === 201 || status === 429)).toBe(true);
+    expect(statuses).toContain(429);
   });
 });
 

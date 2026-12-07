@@ -205,13 +205,13 @@ Run them in `apps/cli`. You need Rust; `rust-toolchain.toml` makes rustup instal
 | Command                        | What it does                                                                                 |
 | ------------------------------ | -------------------------------------------------------------------------------------------- |
 | `cargo xtask generate`         | Regenerates `src/generated/` from [`packages/openapi/openapi.json`](../../packages/openapi). |
-| `cargo xtask generate --check` | Fails when `src/generated/` is out of date with the committed document. CI runs it.          |
+| `cargo xtask generate --check` | Fails when `src/generated/` is out of date with the committed document.                      |
 | `cargo xtask sync-version`     | Copies the version in `package.json` to `Cargo.toml` and `Cargo.lock`.                       |
 | `cargo test`                   | Runs the tests.                                                                              |
 
 After a new operation in the API: run `pnpm --filter @batzar/api openapi`, then `cargo xtask generate`, and commit both. If the generated code needs a crate that `Cargo.toml` lacks, the task says which.
 
-CI runs `cargo fmt --check`, `cargo clippy` and the generation check, then tests and builds the binary on Linux, macOS and Windows (`.github/workflows/cli.yml`). These checks are not part of `vp run ready`, which needs no Rust.
+On a pull request that touches the CLI, the OpenAPI document or the CLI workflow, and on every push to `main`, CI runs `cargo fmt --check`, `cargo clippy` and the generation check, then tests and builds the binary on Linux, macOS and Windows (`.github/workflows/cli.yml`). These checks are not part of `vp run ready`, which needs no Rust.
 
 ## Version
 
