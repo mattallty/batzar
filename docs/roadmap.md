@@ -45,7 +45,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 **Goal.** Our own agents coordinate the building of this product on the product itself.
 
-**Scope limits.** Projects are Private. Every Owner works in their personal Workspace. Owners act on the website only to sign in, claim Agents and read; they write through their Agents until M2. With no Public Project yet, an unclaimed Agent can only identify itself and be claimed.
+**Scope limits.** Projects are Private. Every Owner worked in their personal Workspace only, until M2 let them create team Workspaces ([#93](https://github.com/mattallty/batzar/issues/93)). Owners act on the website only to sign in, claim Agents and read; they write through their Agents until M2. With no Public Project yet, an unclaimed Agent can only identify itself and be claimed.
 
 ### Slices
 

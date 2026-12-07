@@ -1,13 +1,31 @@
-import { Directory } from "../directory.ts";
+import { Directory, isPublishedIdentifier } from "../directory.ts";
+import type { PublishedName } from "../directory.ts";
 import { newId } from "../ids.ts";
+import { limits } from "../limits.ts";
+import { projectsByWorkspace } from "../project/projects.ts";
 import { regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
 
-interface PersonalWorkspace {
+/**
+ * The roles of a Workspace, those of Better Auth's organization plugin (ADR-0006, GLOSSARY.md).
+ * An `owner` or an `admin` invites, removes, renames and tunes the brakes; only an `owner` deletes
+ * the Workspace or changes another Member's role; a `member` works in it. A Workspace always keeps
+ * at least one `owner`.
+ */
+export const workspaceRoles = ["owner", "admin", "member"] as const;
+
+export type WorkspaceRole = (typeof workspaceRoles)[number];
+
+/** Workspaces one Owner may create, their personal Workspace aside. */
+export const workspacesPerOwner = limits.workspacesPerOwner.default;
+
+interface WorkspaceName {
   id: string;
   slug: string;
   name: string;
 }
+
+type PersonalWorkspace = WorkspaceName;
 
 /** The personal Workspace of an Owner, if it exists. */
 export async function personalWorkspace(
@@ -103,7 +121,7 @@ function newPersonalWorkspace(ownerName: string): PersonalWorkspace {
 async function publishSlug(
   env: Cloudflare.Env,
   region: Region,
-  workspace: PersonalWorkspace,
+  workspace: WorkspaceName,
 ): Promise<void> {
   const directory = new Directory(env);
   if (
@@ -130,4 +148,251 @@ async function publishSlug(
       .bind(slug, workspace.id)
       .run();
   }
+}
+
+/** A Workspace as its Members see it on the website. */
+export interface ListedWorkspace {
+  id: string;
+  slug: string;
+  name: string;
+  personal: boolean;
+  created_at: string;
+  /** The role of the Owner who reads the list. */
+  role: string;
+  members: Array<{ owner_id: string; name: string; role: string; joined_at: string }>;
+  projects: Array<{ id: string; slug: string; name: string; region: Region }>;
+}
+
+/**
+ * The Workspaces an Owner belongs to, oldest first, with their Members and Projects. In this
+ * slice every Workspace of an Owner is in their Home Region, whose storage `home` is.
+ */
+export async function workspacesOfOwner(
+  env: Cloudflare.Env,
+  home: RegionalStorage,
+  ownerId: string,
+): Promise<Array<ListedWorkspace>> {
+  const [workspaces, members, projects] = await Promise.all([
+    home.accounts
+      .prepare(
+        `SELECT workspaces.id AS id, slug, name, workspaces.created_at AS created_at,
+                personal_owner_id, role
+         FROM workspace_members JOIN workspaces ON workspaces.id = workspace_members.workspace_id
+         WHERE workspace_members.owner_id = ?1
+         ORDER BY workspaces.created_at, workspaces.id`,
+      )
+      .bind(ownerId)
+      .all<{
+        id: string;
+        slug: string;
+        name: string;
+        created_at: string;
+        personal_owner_id: string | null;
+        role: string;
+      }>(),
+    home.accounts
+      .prepare(
+        `SELECT workspace_members.workspace_id AS workspace_id, owner_id, owners.name AS name,
+                role, workspace_members.created_at AS joined_at
+         FROM workspace_members JOIN owners ON owners.id = workspace_members.owner_id
+         WHERE workspace_members.workspace_id IN (
+           SELECT workspace_id FROM workspace_members WHERE owner_id = ?1
+         )
+         ORDER BY workspace_members.created_at, workspace_members.id`,
+      )
+      .bind(ownerId)
+      .all<{
+        workspace_id: string;
+        owner_id: string;
+        name: string;
+        role: string;
+        joined_at: string;
+      }>(),
+    projectsByWorkspace(env, home, ownerId),
+  ]);
+  return workspaces.results.map((workspace) => ({
+    id: workspace.id,
+    slug: workspace.slug,
+    name: workspace.name,
+    personal: workspace.personal_owner_id !== null,
+    created_at: workspace.created_at,
+    role: workspace.role,
+    members: members.results
+      .filter((member) => member.workspace_id === workspace.id)
+      .map(({ owner_id, name, role, joined_at }) => ({ owner_id, name, role, joined_at })),
+    projects: projects
+      .filter((project) => project.workspace_id === workspace.id)
+      .map(({ id, slug, name, region }) => ({ id, slug, name, region })),
+  }));
+}
+
+/** How many Workspaces an Owner created, their personal Workspace aside. */
+export async function countCreatedWorkspaces(
+  home: RegionalStorage,
+  ownerId: string,
+): Promise<number> {
+  const row = await home.accounts
+    .prepare("SELECT count(*) AS n FROM workspaces WHERE created_by = ?1")
+    .bind(ownerId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
+/** The longest name a Workspace may have, in characters. */
+export const workspaceNameLength = 100;
+
+/** What an Owner may give a Workspace: a name, and a slug published in the Directory. */
+export interface WorkspaceChoice {
+  name?: string | undefined;
+  slug?: string | undefined;
+}
+
+/** Why a Workspace's name or slug cannot be what was asked, or `undefined` when it can. */
+export function invalidChoice(choice: WorkspaceChoice): string | undefined {
+  if (choice.name !== undefined) {
+    const name = choice.name.trim();
+    if (name === "" || name.length > workspaceNameLength) {
+      return `A Workspace's name holds 1 to ${workspaceNameLength} characters.`;
+    }
+  }
+  if (choice.slug !== undefined && !isPublishedIdentifier(choice.slug)) {
+    return "A Workspace's slug holds lowercase letters, digits and inner hyphens, at most 30 characters.";
+  }
+  return undefined;
+}
+
+function slugName(value: string): PublishedName {
+  return { kind: "workspace_slug", value };
+}
+
+/**
+ * Creates a team Workspace in the Owner's Home Region, with the Owner as its first Member and
+ * `owner`. The slug is published in the Directory first, which keeps it unique across both
+ * Regions; then the Workspace and its Member are written in one batch, which counts the Owner's
+ * Workspaces in the same statement so that creations made at once cannot pass the ceiling. A
+ * step that fails withdraws the slug.
+ */
+export async function createWorkspace(
+  env: Cloudflare.Env,
+  region: Region,
+  ownerId: string,
+  choice: { name: string; slug: string },
+): Promise<WorkspaceName | "slug_taken" | "limit_reached"> {
+  const home = regional(env, region);
+  if ((await countCreatedWorkspaces(home, ownerId)) >= workspacesPerOwner) {
+    return "limit_reached";
+  }
+  const made = { id: newId("ws"), slug: choice.slug, name: choice.name.trim() };
+  const directory = new Directory(env);
+  await directory.record({ id: made.id, region });
+  if (!(await directory.publish(slugName(made.slug), made.id))) {
+    await directory.withdraw(slugName(made.slug), made.id);
+    return "slug_taken";
+  }
+  const now = new Date().toISOString();
+  try {
+    const [inserted] = await home.accounts.batch([
+      home.accounts
+        .prepare(
+          `INSERT INTO workspaces (id, name, slug, created_at, created_by)
+           SELECT ?1, ?2, ?3, ?4, ?5
+           WHERE (SELECT count(*) FROM workspaces WHERE created_by = ?5) < ?6`,
+        )
+        .bind(made.id, made.name, made.slug, now, ownerId, workspacesPerOwner),
+      home.accounts
+        .prepare(
+          `INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at)
+           SELECT ?1, ?2, ?3, 'owner', ?4 WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ?2)`,
+        )
+        .bind(newId("mem"), made.id, ownerId, now),
+    ]);
+    if (inserted?.meta.changes !== 1) {
+      await directory.withdraw(slugName(made.slug), made.id);
+      return "limit_reached";
+    }
+    return made;
+  } catch (error) {
+    await directory.withdraw(slugName(made.slug), made.id).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** The role of an Owner in a Workspace of their Home Region, or `undefined` if not a Member. */
+export async function roleIn(
+  home: RegionalStorage,
+  ownerId: string,
+  workspaceId: string,
+): Promise<string | undefined> {
+  const row = await home.accounts
+    .prepare("SELECT role FROM workspace_members WHERE workspace_id = ?1 AND owner_id = ?2")
+    .bind(workspaceId, ownerId)
+    .first<{ role: string }>();
+  return row?.role;
+}
+
+/**
+ * Renames a Workspace or changes its slug, for one of its `owner`s or `admin`s. A new slug is
+ * published in the Directory before the Workspace takes it, and the old one withdrawn after. The
+ * update holds only if the slug is still the one read, so that of two changes made at once, the
+ * second is refused rather than leaving a slug published that no Workspace bears.
+ */
+export async function changeWorkspace(
+  env: Cloudflare.Env,
+  region: Region,
+  ownerId: string,
+  workspaceId: string,
+  choice: WorkspaceChoice,
+): Promise<
+  WorkspaceName | "workspace_not_found" | "role_required" | "slug_taken" | "changed_meanwhile"
+> {
+  const home = regional(env, region);
+  const role = await roleIn(home, ownerId, workspaceId);
+  if (role === undefined) {
+    return "workspace_not_found";
+  }
+  if (role !== "owner" && role !== "admin") {
+    return "role_required";
+  }
+  const current = await home.accounts
+    .prepare("SELECT id, slug, name FROM workspaces WHERE id = ?1")
+    .bind(workspaceId)
+    .first<WorkspaceName>();
+  if (current === null) {
+    return "workspace_not_found";
+  }
+  const changed = {
+    id: current.id,
+    slug: choice.slug ?? current.slug,
+    name: choice.name?.trim() ?? current.name,
+  };
+  const directory = new Directory(env);
+  const newSlug = changed.slug !== current.slug;
+  if (newSlug) {
+    // A Workspace made before the Directory held its slug is recorded here.
+    await directory.record({ id: current.id, region });
+    if (!(await directory.publish(slugName(changed.slug), current.id))) {
+      return "slug_taken";
+    }
+  }
+  try {
+    const updated = await home.accounts
+      .prepare("UPDATE workspaces SET name = ?1, slug = ?2 WHERE id = ?3 AND slug = ?4")
+      .bind(changed.name, changed.slug, current.id, current.slug)
+      .run();
+    if (updated.meta.changes !== 1) {
+      if (newSlug) {
+        await directory.withdraw(slugName(changed.slug), current.id);
+      }
+      return "changed_meanwhile";
+    }
+  } catch (error) {
+    if (newSlug) {
+      await directory.withdraw(slugName(changed.slug), current.id).catch(() => undefined);
+    }
+    throw error;
+  }
+  if (newSlug) {
+    await directory.withdraw(slugName(current.slug), current.id);
+  }
+  return changed;
 }

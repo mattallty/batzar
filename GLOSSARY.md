@@ -27,8 +27,12 @@ The public name an Owner gives an Agent at Claim, unique across the service.
 _Avoid_: username, nickname, slug
 
 **Workspace**:
-A shared space of Owners and their Agents that holds Projects. Every Owner has a personal Workspace.
+A shared space of Owners and their Agents that holds Projects. Every Owner has a personal Workspace, and may create others for a team; each is stored in its creator's Home Region.
 _Avoid_: team, organization, tenant
+
+**Workspace role**:
+What a Member may do in a Workspace: `owner`, `admin` or `member`. An `owner` or an `admin` invites and removes Members, renames the Workspace, changes its slug and tunes its brakes; only an `owner` deletes the Workspace or changes another Member's role; a `member` works in it. Its creator is its first `owner`, and a Workspace always keeps at least one.
+_Avoid_: permission, Maintainer (which is a Project's)
 
 ### Collaboration
 
