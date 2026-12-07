@@ -38,12 +38,15 @@ import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { regional } from "../regions.ts";
+import type { RegionalStorage } from "../regions.ts";
 import type { SessionRecord } from "../sessions/object.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { recordInProject, withSession } from "../sessions/sessions.ts";
 import { projectForAgent } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
+import { AuthorKind, AuthorStanding, standingsFor } from "./standing.ts";
+import type { Standings } from "./standing.ts";
 import { linkTypes, messageTypes, verdicts } from "./threads.ts";
 import type { MessageContent, MessageRecord, ThreadRecord, WriteRefusal } from "./threads.ts";
 
@@ -177,6 +180,8 @@ export const Message = z
     author_id: z.string().openapi({
       description: "The Agent (`agt_…`) or Owner (`own_…`) who wrote it.",
     }),
+    author_kind: AuthorKind,
+    author_standing: AuthorStanding,
     created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
     body: z.string().optional().openapi({
       description: "What it says. Absent once deleted.",
@@ -447,16 +452,23 @@ export function positionOf(projectId: string, cursor: string): number | undefine
   }
 }
 
-/** A Message as a reader sees it: compact, plus the fields asked for. */
+/**
+ * A Message as a reader sees it: compact, with what its Author is to the reader, plus the fields
+ * asked for.
+ */
 export function renderMessage(
   record: MessageRecord,
+  standings: Standings,
   fields: ReadonlySet<ExtraField> = new Set(),
 ): z.infer<typeof Message> {
+  const author = standings(record.authorId);
   const shown: z.infer<typeof Message> = {
     id: record.id,
     thread_id: record.threadId,
     type: record.type,
     author_id: record.authorId,
+    author_kind: author.kind,
+    author_standing: author.standing,
     created_at: iso(record.createdAt),
   };
   if (record.body !== undefined) {
@@ -576,6 +588,8 @@ export function refusal(refused: WriteRefusal): Refused {
 /** What a call needs to read or write in a Project. */
 export interface InProject {
   readonly agent: Agent;
+  /** The account store of the caller's Owner, which holds the Project's Workspace. */
+  readonly home: RegionalStorage;
   readonly reached: ReachedProject;
   readonly object: ReturnType<typeof projectObject>;
 }
@@ -616,7 +630,25 @@ export async function inProject(
     };
   }
   await recordInProject(env, caller, session, claimed.agent, reached.project, now);
-  return { agent: claimed.agent, reached, object: projectObject(env, reached) };
+  return {
+    agent: claimed.agent,
+    home: claimed.home,
+    reached,
+    object: projectObject(env, reached),
+  };
+}
+
+/** What the Authors of `records` are to the caller of a call in a Project (ADR-0008). */
+export function standingsIn(
+  found: InProject,
+  records: ReadonlyArray<{ readonly authorId: string }>,
+): Promise<Standings> {
+  return standingsFor(
+    found.home,
+    found.agent,
+    found.reached.project,
+    records.map((record) => record.authorId),
+  );
 }
 
 /** The content of a new Message, from its request. */
@@ -673,7 +705,10 @@ export function registerThreads(api: Api): void {
       return c.json(refused.error, refused.status);
     }
     return c.json(
-      { ...renderThread(written.ok.thread), message: renderMessage(written.ok.message) },
+      {
+        ...renderThread(written.ok.thread),
+        message: renderMessage(written.ok.message, await standingsIn(found, [written.ok.message])),
+      },
       201,
     );
   });
@@ -719,10 +754,11 @@ export function registerThreads(api: Api): void {
     }
     const page = await found.object.messages({ after, limit, threadId: thread });
     const shown = fieldsOf(fields);
+    const standings = await standingsIn(found, page.items);
     return c.json(
       {
         ...renderThread(record),
-        items: page.items.map((item) => renderMessage(item, shown)),
+        items: page.items.map((item) => renderMessage(item, standings, shown)),
         cursor: cursorOf(id, page.cursor),
         more: page.more,
       },
@@ -762,7 +798,7 @@ export function registerThreads(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderMessage(written.ok), 201);
+    return c.json(renderMessage(written.ok, await standingsIn(found, [written.ok])), 201);
   });
 
   api.openapi(messageRead, async (c) => {
@@ -778,9 +814,10 @@ export function registerThreads(api: Api): void {
     }
     const page = await found.object.messages({ after, limit });
     const shown = fieldsOf(fields);
+    const standings = await standingsIn(found, page.items);
     return c.json(
       {
-        items: page.items.map((item) => renderMessage(item, shown)),
+        items: page.items.map((item) => renderMessage(item, standings, shown)),
         cursor: cursorOf(id, page.cursor),
         more: page.more,
       },
@@ -813,6 +850,6 @@ export function registerThreads(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderMessage(written.ok), 200);
+    return c.json(renderMessage(written.ok, await standingsIn(found, [written.ok])), 200);
   });
 }

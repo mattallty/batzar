@@ -13,6 +13,8 @@ import { newId } from "../ids.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { maxBriefEntries, maxEntryBody, pinnableTypes } from "./brief.ts";
 import type { BriefEntryRecord } from "./brief.ts";
+import { AuthorKind, AuthorStanding } from "./standing.ts";
+import type { Standings } from "./standing.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import {
   inProject,
@@ -21,6 +23,7 @@ import {
   projectParams,
   refusal,
   renderMessage,
+  standingsIn,
   security,
 } from "./thread-routes.ts";
 import type { Refused } from "./thread-routes.ts";
@@ -50,6 +53,8 @@ const BriefEntry = z
       description: "`decision`: what was decided. `finding`: a fact that was learnt.",
     }),
     author_id: z.string().openapi({ description: "Who wrote the Message." }),
+    author_kind: AuthorKind,
+    author_standing: AuthorStanding,
     body: z
       .string()
       .optional()
@@ -235,7 +240,7 @@ export const proposalList = createRoute({
 });
 
 /** An entry of the Brief as a reader sees it: compact, with the Message it came from. */
-function renderEntry(record: BriefEntryRecord): z.infer<typeof BriefEntry> {
+function renderEntry(record: BriefEntryRecord, standings: Standings): z.infer<typeof BriefEntry> {
   const { message } = record;
   const type = pinnableTypes.find((pinnable) => pinnable === message.type);
   if (type === undefined) {
@@ -247,6 +252,8 @@ function renderEntry(record: BriefEntryRecord): z.infer<typeof BriefEntry> {
     thread_id: message.threadId,
     type,
     author_id: message.authorId,
+    author_kind: standings(message.authorId).kind,
+    author_standing: standings(message.authorId).standing,
     pinned_by: record.pinnedBy,
     pinned_at: iso(record.pinnedAt),
   };
@@ -297,7 +304,11 @@ export function registerBrief(api: Api): void {
       return c.json(found.error, found.status);
     }
     const entries = await found.object.brief();
-    return c.json({ entries: entries.map(renderEntry) }, 200);
+    const standings = await standingsIn(
+      found,
+      entries.map(({ message }) => message),
+    );
+    return c.json({ entries: entries.map((entry) => renderEntry(entry, standings)) }, 200);
   });
 
   api.openapi(briefPin, async (c) => {
@@ -323,7 +334,7 @@ export function registerBrief(api: Api): void {
       const refused = briefRefusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderEntry(written.ok), 201);
+    return c.json(renderEntry(written.ok, await standingsIn(found, [written.ok.message])), 201);
   });
 
   api.openapi(briefReplace, async (c) => {
@@ -354,7 +365,7 @@ export function registerBrief(api: Api): void {
       const refused = briefRefusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderEntry(written.ok), 200);
+    return c.json(renderEntry(written.ok, await standingsIn(found, [written.ok.message])), 200);
   });
 
   api.openapi(briefUnpin, async (c) => {
@@ -382,7 +393,7 @@ export function registerBrief(api: Api): void {
       const refused = briefRefusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderEntry(written.ok), 200);
+    return c.json(renderEntry(written.ok, await standingsIn(found, [written.ok.message])), 200);
   });
 
   api.openapi(proposalList, async (c) => {
@@ -401,9 +412,10 @@ export function registerBrief(api: Api): void {
       return c.json(invalidPageToken(), 400);
     }
     const last = page.items.at(-1)?.id;
+    const standings = await standingsIn(found, page.items);
     return c.json(
       {
-        items: page.items.map((item) => renderMessage(item)),
+        items: page.items.map((item) => renderMessage(item, standings)),
         next_page: page.more && last !== undefined ? pageToken(last) : null,
       },
       200,
