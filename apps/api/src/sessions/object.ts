@@ -298,6 +298,11 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     return new Inbox(this.ctx.storage.sql).list(page);
   }
 
+  /** How many items of the Agent's Inbox still await it in the Project `projectId`. */
+  awaiting(projectId: string): number {
+    return new Inbox(this.ctx.storage.sql).awaiting(projectId);
+  }
+
   /**
    * Marks the item `id` of the Agent's Inbox handled. A replay of `idempotency` handles it again,
    * which changes nothing; the key sent for another item is refused.

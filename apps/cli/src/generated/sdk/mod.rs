@@ -679,7 +679,7 @@ let response = client.proposal_list()
     }
     /**Learn where a Project stands
 
-The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts and page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.
+The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.
 
 Sends a `GET` request to `/v1/projects/{project_id}/catch-up`
 

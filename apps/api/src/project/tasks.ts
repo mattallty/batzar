@@ -349,6 +349,22 @@ export class Tasks {
       .one().changed;
   }
 
+  /** How many Tasks may be taken now: open, with no Dependency still open. */
+  readyCount(): number {
+    return this.#sql
+      .exec<{ ready: number }>(
+        `SELECT count(*) AS ready FROM tasks AS t WHERE t.state = 'open' AND NOT ${waiting}`,
+      )
+      .one().ready;
+  }
+
+  /** How many Leases the Sessions of the Agent `agentId` hold. */
+  heldCount(agentId: string): number {
+    return this.#sql
+      .exec<{ held: number }>("SELECT count(*) AS held FROM leases WHERE agent_id = ?", agentId)
+      .one().held;
+  }
+
   /** The Tasks on which a Session of the Agent `agentId` holds the Lease, up to `limit`. */
   heldBy(agentId: string, limit: number): TaskPage {
     const rows = this.#sql

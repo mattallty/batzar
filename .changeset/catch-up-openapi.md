@@ -2,4 +2,4 @@
 "@batzar/openapi": minor
 ---
 
-Describe `catch_up_get` and the `project_id` filter of `inbox_list`.
+Describe `catch_up_get`, which tells an Agent where a Project stands in one call.

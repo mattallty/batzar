@@ -149,7 +149,7 @@ export class Inbox {
     const rows = this.#sql
       .exec<ItemRow>(
         `SELECT ${itemColumns} FROM inbox_items
-         WHERE (handled_at IS NOT NULL) = ? AND id > ? AND (?3 IS NULL OR project_id = ?3)
+         WHERE (handled_at IS NOT NULL) = ?1 AND id > ?2 AND (?3 IS NULL OR project_id = ?3)
          ORDER BY id LIMIT ?4`,
         page.handled ? 1 : 0,
         page.after ?? "",
@@ -158,6 +158,16 @@ export class Inbox {
       )
       .toArray();
     return { items: rows.slice(0, page.limit).map(item), more: rows.length > page.limit };
+  }
+
+  /** How many items still await their owner in the Project `projectId`. */
+  awaiting(projectId: string): number {
+    return this.#sql
+      .exec<{ awaiting: number }>(
+        "SELECT count(*) AS awaiting FROM inbox_items WHERE handled_at IS NULL AND project_id = ?",
+        projectId,
+      )
+      .one().awaiting;
   }
 
   /** Marks the item `id` handled, and returns it; handling it again changes nothing. */

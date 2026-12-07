@@ -25,15 +25,25 @@ const CatchUp = z.object({
         last_author_id: z.string(),
       }),
     ),
+    messages_cursor: z.string().nullable(),
     task_count: z.number(),
     tasks: z.array(Task),
+    tasks_cursor: z.string().nullable(),
   }),
-  ready_tasks: z.object({ items: z.array(Task), next_page: z.string().nullable() }),
+  ready_tasks: z.object({
+    count: z.number(),
+    items: z.array(Task),
+    next_page: z.string().nullable(),
+  }),
   inbox: z.object({
+    count: z.number(),
     items: z.array(z.object({ kind: z.string(), project_id: z.string(), thread_id: z.string() })),
     next_page: z.string().nullable(),
   }),
-  leases: z.array(Task.extend({ lease: z.object({ session_id: z.string() }) })),
+  leases: z.object({
+    count: z.number(),
+    items: z.array(Task.extend({ lease: z.object({ session_id: z.string() }) })),
+  }),
   cursor: z.string(),
 });
 
@@ -159,15 +169,27 @@ describe("A catch-up", () => {
     });
     expect(stands.changes.tasks.map((each) => each.id).sort()).toEqual([taken, ready].sort());
     expect(stands.ready_tasks).toEqual({
+      count: 1,
       items: [expect.objectContaining({ id: ready })],
       next_page: null,
     });
-    expect(stands.inbox.items).toEqual([
-      expect.objectContaining({ kind: "addressed", project_id: id, thread_id: asked.id }),
-    ]);
-    expect(stands.leases.map((lease) => [lease.id, lease.lease.session_id])).toEqual([
+    expect(stands.inbox).toEqual({
+      count: 1,
+      items: [expect.objectContaining({ kind: "addressed", project_id: id, thread_id: asked.id })],
+      next_page: null,
+    });
+    expect(stands.leases.count).toBe(1);
+    expect(stands.leases.items.map((lease) => [lease.id, lease.lease.session_id])).toEqual([
       [taken, earlier.session],
     ]);
+
+    // The Inbox lists the items of one Project when asked.
+    const listed = await call(now, `/v1/inbox?project_id=${elsewhere}`);
+    const others = z
+      .object({ items: z.array(z.object({ project_id: z.string() })) })
+      .parse(await listed.json());
+    expect(others.items.map((item) => item.project_id)).toEqual([elsewhere]);
+    expect((await call(now, "/v1/inbox?project_id=nonsense")).status).toBe(404);
   });
 
   test("from its cursor counts only what came after, and reading moves nothing", async () => {
@@ -180,8 +202,10 @@ describe("A catch-up", () => {
       message_count: 0,
       thread_count: 0,
       threads: [],
+      messages_cursor: null,
       task_count: 0,
       tasks: [],
+      tasks_cursor: null,
     });
 
     expect(
@@ -205,24 +229,47 @@ describe("A catch-up", () => {
     expect((await catchUp(actor, id, later.cursor)).changes.message_count).toBe(0);
   });
 
-  test("is bounded: past 20 of a part, it gives counts and the page token to read on", async () => {
+  test("is bounded: past 20 of a part, it gives counts and where to read on", async () => {
     const actor = await execution(await claimedAgent());
     const id = await project(actor);
-    for (let made = 0; made < 22; made++) {
-      await task(actor, id, `Task ${String(made)}`);
+    const made: Array<string> = [];
+    for (let each = 0; each < 22; each++) {
+      made.push(await task(actor, id, `Task ${String(each)}`));
+    }
+    for (const taken of made) {
+      expect((await post(actor, `/v1/projects/${id}/tasks/${taken}/lease`)).status).toBe(200);
+    }
+    for (let each = 0; each < 22; each++) {
+      await task(actor, id, `Ready ${String(each)}`);
     }
 
     const stands = await catchUp(actor, id);
-    expect(stands.changes.thread_count).toBe(22);
+    expect(stands.changes.thread_count).toBe(44);
     expect(stands.changes.threads).toHaveLength(20);
-    expect(stands.changes.task_count).toBe(22);
+    expect(stands.changes.task_count).toBe(44);
     expect(stands.changes.tasks).toHaveLength(20);
+    expect(stands.leases.count).toBe(22);
+    expect(stands.leases.items).toHaveLength(20);
+    expect(stands.ready_tasks.count).toBe(22);
     expect(stands.ready_tasks.items).toHaveLength(20);
+
     const rest = await call(
       actor,
       `/v1/projects/${id}/tasks?ready=true&page_token=${stands.ready_tasks.next_page ?? ""}`,
     );
     expect(z.object({ items: z.array(Task) }).parse(await rest.json()).items).toHaveLength(2);
+    const changed = await call(
+      actor,
+      `/v1/projects/${id}/task-changes?limit=100&after=${stands.changes.tasks_cursor ?? ""}`,
+    );
+    expect(z.object({ items: z.array(Task) }).parse(await changed.json()).items).toHaveLength(24);
+    const written = await call(
+      actor,
+      `/v1/projects/${id}/messages?limit=100&after=${stands.changes.messages_cursor ?? ""}`,
+    );
+    expect(
+      z.object({ items: z.array(z.object({})) }).parse(await written.json()).items,
+    ).toHaveLength(44);
   });
 
   test("refuses a cursor that is not one of the Project", async () => {

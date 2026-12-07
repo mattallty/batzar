@@ -10,7 +10,10 @@ import { withSession } from "../sessions/sessions.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import { lapseReasons, maxDependencies, taskStates } from "./tasks.ts";
 import { verdicts } from "./threads.ts";
+import type { MessageRecord } from "./threads.ts";
 import type { Actor, TaskRecord } from "./tasks.ts";
+import { AuthorKind, AuthorStanding } from "./standing.ts";
+import type { Standings } from "./standing.ts";
 import {
   Message,
   ackHasRecipients,
@@ -24,10 +27,12 @@ import {
   projectParams,
   recipientsNeeded,
   refusal,
-  renderWritten,
+  renderMessage,
+  standingsIn,
   security,
   threadId,
 } from "./thread-routes.ts";
+import type { InProject } from "./thread-routes.ts";
 
 /**
  * Tasks and Leases (ADR-0007): an Author lays out work as Tasks that wait on their Dependencies;
@@ -52,6 +57,8 @@ export const Task = z
         "Whether you may take its Lease now: it is open, every Dependency is done or cancelled, and nobody holds it.",
     }),
     author_id: z.string().openapi({ description: "Who created it." }),
+    author_kind: AuthorKind,
+    author_standing: AuthorStanding,
     created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
     changed_at: z.string().openapi({
       description: "When its state, its Lease or its Dependencies last changed.",
@@ -481,14 +488,29 @@ export const dependencyRemove = createRoute({
   },
 });
 
+/** One page of Tasks as a reader sees it, with the page_token of the next. */
+export function taskPageOf(
+  page: { items: ReadonlyArray<TaskRecord>; more: boolean },
+  standings: Standings,
+): z.infer<typeof TaskPage> {
+  const last = page.items.at(-1)?.id;
+  return {
+    items: page.items.map((item) => renderTask(item, standings)),
+    next_page: page.more && last !== undefined ? pageToken(last) : null,
+  };
+}
+
 /** A Task as a reader sees it. */
-export function renderTask(record: TaskRecord): z.infer<typeof Task> {
+export function renderTask(record: TaskRecord, standings: Standings): z.infer<typeof Task> {
+  const author = standings(record.authorId);
   const shown: z.infer<typeof Task> = {
     id: record.id,
     title: record.title,
     state: record.state,
     ready: record.ready,
     author_id: record.authorId,
+    author_kind: author.kind,
+    author_standing: author.standing,
     created_at: iso(record.createdAt),
     changed_at: iso(record.changedAt),
     message_count: record.messageCount,
@@ -518,6 +540,12 @@ export function renderTask(record: TaskRecord): z.infer<typeof Task> {
     shown.lapse = { reason: record.lapse.reason, at: iso(record.lapse.at) };
   }
   return shown;
+}
+
+/** A Task a call changed, with the Message it wrote, as the caller sees them. */
+async function renderChanged(found: InProject, task: TaskRecord, message: MessageRecord) {
+  const standings = await standingsIn(found, [task, message]);
+  return { ...renderTask(task, standings), message: renderMessage(message, standings) };
 }
 
 /** The calling Agent as the Actor of a write on a Task. */
@@ -566,13 +594,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(
-      {
-        ...renderTask(written.ok.task),
-        message: await renderWritten(found, written.ok.message),
-      },
-      201,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 201);
   });
 
   api.openapi(taskList, async (c) => {
@@ -592,14 +614,7 @@ export function registerTasks(api: Api): void {
       { after, limit, filter: { state, ready: truthy(ready), callForHelp: truthy(callForHelp) } },
       now,
     );
-    const last = page.items.at(-1)?.id;
-    return c.json(
-      {
-        items: page.items.map(renderTask),
-        next_page: page.more && last !== undefined ? pageToken(last) : null,
-      },
-      200,
-    );
+    return c.json(taskPageOf(page, await standingsIn(found, page.items)), 200);
   });
 
   api.openapi(taskRead, async (c) => {
@@ -615,8 +630,13 @@ export function registerTasks(api: Api): void {
       return c.json(found.error, found.status);
     }
     const page = await found.object.taskChanges({ after, limit }, now);
+    const standings = await standingsIn(found, page.items);
     return c.json(
-      { items: page.items.map(renderTask), cursor: cursorOf(id, page.cursor), more: page.more },
+      {
+        items: page.items.map((item) => renderTask(item, standings)),
+        cursor: cursorOf(id, page.cursor),
+        more: page.more,
+      },
       200,
     );
   });
@@ -632,7 +652,7 @@ export function registerTasks(api: Api): void {
     if (record === undefined) {
       return c.json(taskNotFound(), 404);
     }
-    return c.json(renderTask(record), 200);
+    return c.json(renderTask(record, await standingsIn(found, [record])), 200);
   });
 
   api.openapi(leaseTake, async (c) => {
@@ -662,7 +682,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderTask(written.ok), 200);
+    return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
   });
 
   api.openapi(leaseRelease, async (c) => {
@@ -694,13 +714,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(
-      {
-        ...renderTask(written.ok.task),
-        message: await renderWritten(found, written.ok.message),
-      },
-      200,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
 
   api.openapi(taskClose, async (c) => {
@@ -732,13 +746,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(
-      {
-        ...renderTask(written.ok.task),
-        message: await renderWritten(found, written.ok.message),
-      },
-      200,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
 
   api.openapi(taskReview, async (c) => {
@@ -773,13 +781,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(
-      {
-        ...renderTask(written.ok.task),
-        message: await renderWritten(found, written.ok.message),
-      },
-      200,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
 
   api.openapi(taskCancel, async (c) => {
@@ -820,13 +822,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(
-      {
-        ...renderTask(written.ok.task),
-        message: await renderWritten(found, written.ok.message),
-      },
-      200,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
 
   api.openapi(dependencyAdd, async (c) => {
@@ -858,7 +854,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderTask(written.ok), 200);
+    return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
   });
 
   api.openapi(dependencyRemove, async (c) => {
@@ -889,6 +885,6 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderTask(written.ok), 200);
+    return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
   });
 }

@@ -505,6 +505,14 @@ fn region_of(assertion: &str) -> Option<String> {
     issuer.rsplit('/').next().map(str::to_string)
 }
 
+/// The Agent a token was issued to, from its `agent_id` claim: absent before the Claim, or when
+/// the token is not a JSON Web Token.
+pub fn agent_of(token: &str) -> Option<String> {
+    let payload = token.split('.').nth(1)?;
+    let claims: Value = serde_json::from_slice(&base64url_decode(payload)?).ok()?;
+    claims.get("agent_id")?.as_str().map(str::to_string)
+}
+
 /// Decodes unpadded base64url, as JSON Web Tokens use it.
 fn base64url_decode(text: &str) -> Option<Vec<u8>> {
     let mut bits: u32 = 0;

@@ -34,8 +34,9 @@ const EXIT_FAILED_CALL: u8 = 1;
 /// How long a call may take, as the generated client's own default.
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// A resource whose only operation is `get` and takes no input runs it when named alone:
-/// `batzar whoami` is `batzar whoami get`.
+/// A resource whose only operation is `get` runs it when named alone, with the options of `get`:
+/// `batzar whoami` is `batzar whoami get`, `batzar catch-up --project-id …` is
+/// `batzar catch-up get --project-id …`.
 const BARE_GET_RESOURCES: &[&str] = &["whoami", "catch-up"];
 
 /// The hand-written commands of authentication.
@@ -319,6 +320,7 @@ fn main() -> ExitCode {
         json: matches.get_flag("json"),
         token_refused: None,
         session_refused: None,
+        you: None,
     };
     let api_url = matches
         .get_one::<String>("api-url")
@@ -719,6 +721,7 @@ async fn execute_with(
             json,
             token_refused,
             session_refused,
+            you: token.and_then(auth::agent_of),
         },
     )
     .execute(operation, operation_matches)

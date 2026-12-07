@@ -1289,7 +1289,7 @@ impl<T: CliConfig> Cli<T> {
                     .required(true),
             )
             .about(
-                "Learn where a Project stands\n\nThe first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts and page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
+                "Learn where a Project stands\n\nThe first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
             )
     }
     pub fn cli_inbox_list() -> ::clap::Command {

@@ -85,11 +85,6 @@ type ProjectSessionRow = {
   last_activity_at: number;
 };
 
-/**
- * The Project object: everything inside one Project lives in one SQLite-backed Durable
- * Object, created in the jurisdiction of the Project's Region (ADR-0002). Reach it through
- * `regional()` in `src/regions.ts`, never through the binding, and by the Project's identifier.
- */
 /** Where a Project stands for one Agent, as `ProjectObject.catchUp` reads it. */
 export interface CatchUpRecord {
   readonly brief: ReadonlyArray<BriefEntryRecord>;
@@ -97,11 +92,18 @@ export interface CatchUpRecord {
   readonly tasks: TaskChanges;
   readonly taskCount: number;
   readonly ready: TaskPage;
+  readonly readyCount: number;
   readonly held: TaskPage;
+  readonly heldCount: number;
   /** The position past everything read. */
   readonly head: number;
 }
 
+/**
+ * The Project object: everything inside one Project lives in one SQLite-backed Durable
+ * Object, created in the jurisdiction of the Project's Region (ADR-0002). Reach it through
+ * `regional()` in `src/regions.ts`, never through the binding, and by the Project's identifier.
+ */
 export class ProjectObject extends DurableObject<Cloudflare.Env> {
   #schemaVersion = 0;
 
@@ -501,7 +503,9 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       tasks: tasks.changes({ after, limit }),
       taskCount: tasks.changeCount(after),
       ready: tasks.tasks({ after: undefined, limit, filter: { ready: true } }),
+      readyCount: tasks.readyCount(),
       held: tasks.heldBy(agentId, limit),
+      heldCount: tasks.heldCount(agentId),
       head: threads.head(),
     };
   }

@@ -5,12 +5,13 @@ import {
   idempotencyKeyReused,
   inboxItemNotFound,
   invalidPageToken,
+  projectNotFound,
 } from "../errors.ts";
 import { failure, ownerOfChange } from "../identity/claim-page.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { currentOwner } from "../owners/routes.ts";
-import { afterOf, pageToken } from "../project/routes.ts";
+import { afterOf, pageToken, projectId } from "../project/routes.ts";
 import { regional } from "../regions.ts";
 import { agentObject, sessionHolder, withSession } from "../sessions/sessions.ts";
 import { itemKinds } from "./inbox.ts";
@@ -135,7 +136,7 @@ function render(item: ItemRecord): z.infer<typeof InboxItem> {
   return shown;
 }
 
-export function pageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
+export function inboxPageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
   const last = page.items.at(-1);
   return {
     items: page.items.map(render),
@@ -145,7 +146,10 @@ export function pageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }
 
 export function registerInbox(api: Api): void {
   api.openapi(inboxList, async (c) => {
-    const { handled, page_token: token, limit, project_id: projectId } = c.req.valid("query");
+    const { handled, page_token: token, limit, project_id: project } = c.req.valid("query");
+    if (project !== undefined && !projectId.safeParse(project).success) {
+      return c.json(projectNotFound(), 404);
+    }
     const after = token === undefined ? undefined : afterOf(token, itemId);
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
@@ -154,9 +158,9 @@ export function registerInbox(api: Api): void {
       handled: handled === "true",
       after,
       limit,
-      projectId,
+      projectId: project,
     });
-    return c.json(pageOf(page), 200);
+    return c.json(inboxPageOf(page), 200);
   });
 
   api.openapi(inboxHandle, async (c) => {
@@ -193,13 +197,18 @@ export function registerInbox(api: Api): void {
     const query = pageQuery.safeParse(c.req.query());
     const after =
       query.data?.page_token === undefined ? undefined : afterOf(query.data.page_token, itemId);
-    if (!query.success || (query.data.page_token !== undefined && after === undefined)) {
+    const project = query.data?.project_id;
+    if (
+      !query.success ||
+      (query.data.page_token !== undefined && after === undefined) ||
+      (project !== undefined && !projectId.safeParse(project).success)
+    ) {
       return failure(
         c,
         400,
         "invalid_request",
         "The query of this request is not one the Inbox reads.",
-        "Send handled=true or handled=false, a limit from 1 to 100 and a page_token from the previous answer.",
+        "Send handled=true or handled=false, a limit from 1 to 100, a page_token from the previous answer and a Project identifier.",
       );
     }
     const page = await regional(c.env, owner.region)
@@ -211,7 +220,7 @@ export function registerInbox(api: Api): void {
         projectId: query.data.project_id,
       });
     c.header("Cache-Control", "no-store");
-    return c.json(pageOf(page));
+    return c.json(inboxPageOf(page));
   });
 
   api.post("/auth/inbox/:id/handle", async (c) => {
