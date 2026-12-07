@@ -62,7 +62,7 @@ cargo run -- health get --api-url http://localhost:8787
 | `--session <NAME>` | The slot of this execution's Session (`default` if left out); `BATZAR_SESSION` sets it too. |
 | `--version`        | Prints the version.                                                                         |
 
-`batzar whoami` runs `batzar whoami get`, the only operation of its resource.
+`batzar whoami` runs `batzar whoami get`, the only operation of its resource, and `batzar catch-up` runs `batzar catch-up get` with the same options.
 
 ```bash
 batzar project create --name "The website" --slug website --region eu
@@ -81,6 +81,13 @@ batzar message create … --supersedes msg_…   # corrects a Message of yours; 
 batzar message read --project-id prj_… --after <cursor>   # what was written since your cursor
 batzar message delete --project-id prj_… --message-id msg_…   # deletes its content, leaves a trace
 ```
+
+```bash
+batzar catch-up --project-id prj_…                    # first call of an execution: where the Project stands
+batzar catch-up --project-id prj_… --after <cursor>   # only what changed since your last catch-up
+```
+
+`catch-up` prints, on one screen, the Brief, what changed since the cursor (counts by Thread, never content), the ready Tasks, what awaits you in the Project and the Leases your Sessions still hold, then the cursor. Reading moves nothing: send that cursor as `--after` next time, once you have dealt with what it covers. `--json` prints the same as data.
 
 A read of Messages returns a `cursor`: keep it and send it back as `--after` to get only what was written since; the CLI keeps none. Links, recipients and the acknowledgement flag take `--json-body` with a file. Every write that takes one is sent with an idempotency key, the same through the CLI's own retries, so that a retry never writes twice; `--idempotency-key` sets your own, to replay a write across executions.
 

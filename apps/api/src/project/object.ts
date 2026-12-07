@@ -14,6 +14,7 @@ import type {
   MessageContent,
   MessagePage,
   MessageRecord,
+  ThreadChanges,
   ThreadPage,
   ThreadRecord,
   Author,
@@ -89,6 +90,18 @@ type ProjectSessionRow = {
  * Object, created in the jurisdiction of the Project's Region (ADR-0002). Reach it through
  * `regional()` in `src/regions.ts`, never through the binding, and by the Project's identifier.
  */
+/** Where a Project stands for one Agent, as `ProjectObject.catchUp` reads it. */
+export interface CatchUpRecord {
+  readonly brief: ReadonlyArray<BriefEntryRecord>;
+  readonly threads: ThreadChanges;
+  readonly tasks: TaskChanges;
+  readonly taskCount: number;
+  readonly ready: TaskPage;
+  readonly held: TaskPage;
+  /** The position past everything read. */
+  readonly head: number;
+}
+
 export class ProjectObject extends DurableObject<Cloudflare.Env> {
   #schemaVersion = 0;
 
@@ -472,6 +485,25 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         }
       }),
     );
+  }
+
+  /**
+   * Where the Project stands for the Agent `agentId`, all read at `now` in one go: the Brief,
+   * what was written and which Tasks changed after the position `after`, the ready Tasks and those
+   * the Agent holds, up to `limit` of each, and the position past all of it.
+   */
+  catchUp(after: number, agentId: string, limit: number, now: number): CatchUpRecord {
+    const tasks = this.#tasks(now);
+    const threads = new Threads(this.ctx.storage);
+    return {
+      brief: new Brief(this.ctx.storage).entries(),
+      threads: threads.changes(after, limit),
+      tasks: tasks.changes({ after, limit }),
+      taskCount: tasks.changeCount(after),
+      ready: tasks.tasks({ after: undefined, limit, filter: { ready: true } }),
+      held: tasks.heldBy(agentId, limit),
+      head: threads.head(),
+    };
   }
 
   /** The current entries of the Brief, in its order. */

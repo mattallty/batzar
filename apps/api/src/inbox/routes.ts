@@ -26,7 +26,7 @@ const itemId = z.string().regex(/^itm_[0-9A-HJKMNP-TV-Z]{26}$/);
 
 const iso = (time: number) => new Date(time).toISOString();
 
-const InboxItem = z
+export const InboxItem = z
   .object({
     id: z.string().openapi({ example: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     kind: z.enum(itemKinds).openapi({
@@ -48,7 +48,7 @@ const InboxItem = z
   })
   .openapi("InboxItem");
 
-const InboxPage = z
+export const InboxPage = z
   .object({
     items: z.array(InboxItem),
     next_page: z.string().nullable().openapi({
@@ -67,6 +67,9 @@ const pageQuery = z.object({
   }),
   limit: z.coerce.number().int().min(1).max(100).default(20).openapi({
     description: "How many items a page holds, 20 if left out, 100 at most.",
+  }),
+  project_id: z.string().optional().openapi({
+    description: "The items of this Project only; left out, those of every Project.",
   }),
 });
 
@@ -132,7 +135,7 @@ function render(item: ItemRecord): z.infer<typeof InboxItem> {
   return shown;
 }
 
-function pageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
+export function pageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
   const last = page.items.at(-1);
   return {
     items: page.items.map(render),
@@ -142,7 +145,7 @@ function pageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
 
 export function registerInbox(api: Api): void {
   api.openapi(inboxList, async (c) => {
-    const { handled, page_token: token, limit } = c.req.valid("query");
+    const { handled, page_token: token, limit, project_id: projectId } = c.req.valid("query");
     const after = token === undefined ? undefined : afterOf(token, itemId);
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
@@ -151,6 +154,7 @@ export function registerInbox(api: Api): void {
       handled: handled === "true",
       after,
       limit,
+      projectId,
     });
     return c.json(pageOf(page), 200);
   });
@@ -200,7 +204,12 @@ export function registerInbox(api: Api): void {
     }
     const page = await regional(c.env, owner.region)
       .owners.getByName(owner.ownerId)
-      .inbox({ handled: query.data.handled === "true", after, limit: query.data.limit });
+      .inbox({
+        handled: query.data.handled === "true",
+        after,
+        limit: query.data.limit,
+        projectId: query.data.project_id,
+      });
     c.header("Cache-Control", "no-store");
     return c.json(pageOf(page));
   });

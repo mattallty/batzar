@@ -397,6 +397,43 @@ impl BriefPin {
         Default::default()
     }
 }
+///`CatchUp`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CatchUp {
+    ///The whole Brief, in its order: the decisions and findings to know first.
+    pub brief: ::std::vec::Vec<BriefEntry>,
+    pub changes: CatchUpChanges,
+    ///Where to go on from: send it as `after` to read only what was written since. It moves past the last Message returned, and stays where it was when none is. It is past everything this answer counts: keep it for the next catch-up once you have dealt with this one.
+    pub cursor: ::std::string::String,
+    pub inbox: InboxPage,
+    ///The Tasks on which a Session of yours holds the Lease, this one or an earlier one: work left in progress.
+    pub leases: ::std::vec::Vec<Task>,
+    pub ready_tasks: TaskPage,
+}
+impl CatchUp {
+    pub fn builder() -> builder::CatchUp {
+        Default::default()
+    }
+}
+///What changed after the cursor `after`; everything if left out.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CatchUpChanges {
+    ///How many Messages were written after the cursor, in every Thread.
+    pub message_count: i64,
+    ///How many Tasks changed after the cursor.
+    pub task_count: i64,
+    ///The Tasks changed after the cursor, as they stand now, in the order they changed, 20 at most; read on with "task_read" from your cursor.
+    pub tasks: ::std::vec::Vec<Task>,
+    ///In how many Threads they were written.
+    pub thread_count: i64,
+    ///The Threads written in after the cursor, the latest written in first, 20 at most: counts, not content. Read one with "thread_get" from your cursor, or all with "message_read".
+    pub threads: ::std::vec::Vec<ThreadChange>,
+}
+impl CatchUpChanges {
+    pub fn builder() -> builder::CatchUpChanges {
+        Default::default()
+    }
+}
 ///`CreatedDiscussion`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct CreatedDiscussion {
@@ -1154,7 +1191,7 @@ impl ::std::default::Default for InboxListHandled {
         InboxListHandled::False
     }
 }
-///`InboxPage`
+///What awaits you in this Project, 20 at most; the next_page goes to "inbox_list" with this project_id.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct InboxPage {
     pub items: ::std::vec::Vec<InboxItem>,
@@ -4448,6 +4485,24 @@ pub struct Thread {
 }
 impl Thread {
     pub fn builder() -> builder::Thread {
+        Default::default()
+    }
+}
+///`ThreadChange`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ThreadChange {
+    ///How many of those Messages are of each type.
+    pub by_type: ::std::collections::HashMap<::std::string::String, i64>,
+    ///Who wrote the latest of them, or deleted it.
+    pub last_author_id: ::std::string::String,
+    ///How many Messages were written in it after the cursor, deletions included.
+    pub message_count: i64,
+    ///Whether the Thread was opened after the cursor.
+    pub opened: bool,
+    pub thread: Thread,
+}
+impl ThreadChange {
+    pub fn builder() -> builder::ThreadChange {
         Default::default()
     }
 }

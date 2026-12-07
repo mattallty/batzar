@@ -228,7 +228,7 @@ export const Message = z
   })
   .openapi("Message");
 
-const Thread = z
+export const Thread = z
   .object({
     id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     kind: z.enum(["discussion", "task"]).openapi({
@@ -535,7 +535,7 @@ export function renderMessage(
   return shown;
 }
 
-function renderThread(record: ThreadRecord): z.infer<typeof Thread> {
+export function renderThread(record: ThreadRecord): z.infer<typeof Thread> {
   return {
     id: record.id,
     kind: record.kind,

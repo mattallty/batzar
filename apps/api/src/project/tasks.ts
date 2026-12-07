@@ -342,6 +342,30 @@ export class Tasks {
     return { items, cursor: items.at(-1)?.position ?? page.after, more: rows.length > page.limit };
   }
 
+  /** How many Tasks changed after the position `after`. */
+  changeCount(after: number): number {
+    return this.#sql
+      .exec<{ changed: number }>("SELECT count(*) AS changed FROM tasks WHERE position > ?", after)
+      .one().changed;
+  }
+
+  /** The Tasks on which a Session of the Agent `agentId` holds the Lease, up to `limit`. */
+  heldBy(agentId: string, limit: number): TaskPage {
+    const rows = this.#sql
+      .exec<TaskRow>(
+        `SELECT ${taskColumns} ${fromTasks}
+         WHERE t.thread_id IN (SELECT task_id FROM leases WHERE agent_id = ?)
+         ORDER BY t.thread_id LIMIT ?`,
+        agentId,
+        limit + 1,
+      )
+      .toArray();
+    return {
+      items: rows.slice(0, limit).map((row) => this.#record(row)),
+      more: rows.length > limit,
+    };
+  }
+
   /** Creates a Task, its description as its first `note` Message, and its Dependencies. */
   create(
     made: { threadId: string; messageId: string; title: string; description: MessageContent },

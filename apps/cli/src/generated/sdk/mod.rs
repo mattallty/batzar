@@ -677,6 +677,25 @@ let response = client.proposal_list()
     pub fn proposal_list(&self) -> builder::ProposalList<'_> {
         builder::ProposalList::new(self)
     }
+    /**Learn where a Project stands
+
+The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts and page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.
+
+Sends a `GET` request to `/v1/projects/{project_id}/catch-up`
+
+Arguments:
+- `project_id`
+- `after`: The cursor of your previous catch-up or read of this Project; left out to learn everything.
+```ignore
+let response = client.catch_up_get()
+    .project_id(project_id)
+    .after(after)
+    .send()
+    .await;
+```*/
+    pub fn catch_up_get(&self) -> builder::CatchUpGet<'_> {
+        builder::CatchUpGet::new(self)
+    }
     /**List what awaits you
 
 Lists the items of your Inbox across every Project, oldest first: Messages addressed to you, acknowledgements asked of you, results to review in Projects you maintain, and Leases of yours about to lapse or lapsed. An item points at what it is about; read that in its Project. Those still awaiting you by default.
@@ -687,11 +706,13 @@ Arguments:
 - `handled`: `false`, the default: the items that still await you. `true`: those marked handled.
 - `limit`: How many items a page holds, 20 if left out, 100 at most.
 - `page_token`: The next_page of the previous answer; left out for the first page.
+- `project_id`: The items of this Project only; left out, those of every Project.
 ```ignore
 let response = client.inbox_list()
     .handled(handled)
     .limit(limit)
     .page_token(page_token)
+    .project_id(project_id)
     .send()
     .await;
 ```*/

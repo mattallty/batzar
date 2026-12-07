@@ -14,6 +14,7 @@ import { registerIdentity } from "./identity/routes.ts";
 import { registerMcp } from "./mcp/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
 import { registerBrief } from "./project/brief-routes.ts";
+import { registerCatchUp } from "./project/catch-up-routes.ts";
 import { registerProjects } from "./project/routes.ts";
 import { registerTasks } from "./project/task-routes.ts";
 import { registerThreads } from "./project/thread-routes.ts";
@@ -75,6 +76,7 @@ export function createApi(): Api {
   registerThreads(api);
   registerTasks(api);
   registerBrief(api);
+  registerCatchUp(api);
   registerInbox(api);
   registerAgents(api);
   registerSessions(api);

@@ -42,7 +42,7 @@ const TaskState = z.enum(taskStates).openapi({
     "`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.",
 });
 
-const Task = z
+export const Task = z
   .object({
     id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     title: z.string().openapi({ example: "Move the website to Astro 6" }),
@@ -116,7 +116,7 @@ const TaskWithMessage = Task.extend({
   message: Message.openapi({ description: "The Message the write left in the Task." }),
 }).openapi("TaskWithMessage");
 
-const TaskPage = z
+export const TaskPage = z
   .object({
     items: z.array(Task),
     next_page: z.string().nullable().openapi({
@@ -482,7 +482,7 @@ export const dependencyRemove = createRoute({
 });
 
 /** A Task as a reader sees it. */
-function renderTask(record: TaskRecord): z.infer<typeof Task> {
+export function renderTask(record: TaskRecord): z.infer<typeof Task> {
   const shown: z.infer<typeof Task> = {
     id: record.id,
     title: record.title,

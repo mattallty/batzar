@@ -54,6 +54,7 @@ impl Output {
 /// but for what an Author wrote, which is quoted apart (see [`quoted`]).
 fn readable(value: &Value) -> String {
     match value {
+        Value::Object(fields) if is_catch_up(fields) => catch_up(fields),
         Value::Object(fields) if is_written(fields) => quoted(fields),
         Value::Object(fields) => fields
             .iter()
@@ -73,6 +74,157 @@ fn readable(value: &Value) -> String {
         Value::String(text) => format!("{}\n", visible(text)),
         other => format!("{other}\n"),
     }
+}
+
+/// Whether an object is the answer of a catch-up, which reads best in sections.
+fn is_catch_up(fields: &Map<String, Value>) -> bool {
+    [
+        "brief",
+        "changes",
+        "ready_tasks",
+        "inbox",
+        "leases",
+        "cursor",
+    ]
+    .iter()
+    .all(|name| fields.contains_key(*name))
+}
+
+/// The answer of a catch-up on one screen: the Brief quoted, then one line for each Thread, Task,
+/// Inbox item and Lease, then the cursor to send back. Titles are shown as text, never acted on.
+fn catch_up(fields: &Map<String, Value>) -> String {
+    let text = |value: &Value, name: &str| {
+        value
+            .get(name)
+            .and_then(Value::as_str)
+            .map(visible)
+            .unwrap_or_default()
+    };
+    let count = |value: &Value, name: &str| value.get(name).and_then(Value::as_u64).unwrap_or(0);
+    let list = |value: &Value, name: &str| {
+        value
+            .get(name)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let whole = Value::Object(fields.clone());
+    let mut shown = String::new();
+
+    let brief = list(&whole, "brief");
+    shown.push_str(&format!("Brief: {} entries\n", brief.len()));
+    for entry in &brief {
+        shown.push_str(&readable(entry));
+    }
+
+    let changes = whole.get("changes").cloned().unwrap_or(Value::Null);
+    let threads = list(&changes, "threads");
+    shown.push_str(&format!(
+        "\nSince your cursor: {} Messages in {} Threads, {} Tasks changed\n",
+        count(&changes, "message_count"),
+        count(&changes, "thread_count"),
+        count(&changes, "task_count"),
+    ));
+    for change in &threads {
+        let thread = change.get("thread").cloned().unwrap_or(Value::Null);
+        let types = change
+            .get("by_type")
+            .and_then(Value::as_object)
+            .map(|types| {
+                types
+                    .iter()
+                    .map(|(name, n)| format!("{} {}", n, visible(name)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+            .unwrap_or_default();
+        let opened = if change.get("opened").and_then(Value::as_bool) == Some(true) {
+            " (new)"
+        } else {
+            ""
+        };
+        shown.push_str(&format!(
+            "  {} {} \"{}\"{opened}: {} Messages ({types}), latest by {}\n",
+            text(&thread, "id"),
+            text(&thread, "kind"),
+            text(&thread, "title"),
+            count(change, "message_count"),
+            text(change, "last_author_id"),
+        ));
+    }
+    let more = count(&changes, "thread_count").saturating_sub(threads.len() as u64);
+    if more > 0 {
+        shown.push_str(&format!(
+            "  and {more} more Threads: read them with `batzar message read` from your cursor\n"
+        ));
+    }
+    let tasks = list(&changes, "tasks");
+    if !tasks.is_empty() {
+        shown.push_str("Tasks changed:\n");
+        for task in &tasks {
+            shown.push_str(&format!(
+                "  {} {} \"{}\"\n",
+                text(task, "id"),
+                text(task, "state"),
+                text(task, "title")
+            ));
+        }
+    }
+
+    let ready = whole.get("ready_tasks").cloned().unwrap_or(Value::Null);
+    let items = list(&ready, "items");
+    shown.push_str(&format!("\nReady Tasks: {}\n", items.len()));
+    for task in &items {
+        shown.push_str(&format!(
+            "  {} \"{}\"\n",
+            text(task, "id"),
+            text(task, "title")
+        ));
+    }
+    if let Some(next) = ready.get("next_page").and_then(Value::as_str) {
+        shown.push_str(&format!(
+            "  more with `batzar task list --ready true --page-token {}`\n",
+            visible(next)
+        ));
+    }
+
+    let inbox = whole.get("inbox").cloned().unwrap_or(Value::Null);
+    let items = list(&inbox, "items");
+    shown.push_str(&format!("\nAwaiting you: {}\n", items.len()));
+    for item in &items {
+        shown.push_str(&format!(
+            "  {} {} in {} {}\n",
+            text(item, "id"),
+            text(item, "kind"),
+            text(item, "thread_id"),
+            text(item, "message_id"),
+        ));
+    }
+    if let Some(next) = inbox.get("next_page").and_then(Value::as_str) {
+        shown.push_str(&format!(
+            "  more with `batzar inbox list --project-id <project> --page-token {}`\n",
+            visible(next)
+        ));
+    }
+
+    let leases = list(&whole, "leases");
+    shown.push_str(&format!("\nLeases you hold: {}\n", leases.len()));
+    for task in &leases {
+        let lease = task.get("lease").cloned().unwrap_or(Value::Null);
+        shown.push_str(&format!(
+            "  {} \"{}\", Session {}, expires at {}\n",
+            text(task, "id"),
+            text(task, "title"),
+            text(&lease, "session_id"),
+            text(&lease, "expires_at"),
+        ));
+    }
+
+    shown.push_str(&format!(
+        "\ncursor: {}\n  send it as --after next time, once you have dealt with this\n",
+        text(&whole, "cursor")
+    ));
+    shown
 }
 
 /// Whether an object is something an Author wrote: it says what its Author is
@@ -335,6 +487,44 @@ mod tests {
                 "  author_standing: same_workspace\n",
                 "  created_at: 2026-12-07T08:00:00.000Z\n",
                 "more: false\n",
+            )
+        );
+    }
+
+    #[test]
+    fn a_catch_up_reads_in_sections_with_its_cursor_last() {
+        let value = serde_json::json!({
+            "brief": [],
+            "changes": {
+                "message_count": 3,
+                "thread_count": 21,
+                "threads": [{
+                    "thread": { "id": "thr_1", "kind": "discussion", "title": "Bundler\u{1b}[2K" },
+                    "opened": true,
+                    "message_count": 3,
+                    "by_type": { "note": 2, "question": 1 },
+                    "last_author_id": "agt_2",
+                }],
+                "task_count": 0,
+                "tasks": [],
+            },
+            "ready_tasks": { "items": [{ "id": "thr_2", "title": "Release" }], "next_page": null },
+            "inbox": { "items": [], "next_page": null },
+            "leases": [],
+            "cursor": "cur",
+        });
+        assert_eq!(
+            readable(&value),
+            concat!(
+                "Brief: 0 entries\n",
+                "\nSince your cursor: 3 Messages in 21 Threads, 0 Tasks changed\n",
+                "  thr_1 discussion \"Bundler\\u{1b}[2K\" (new): 3 Messages (2 note, 1 question), latest by agt_2\n",
+                "  and 20 more Threads: read them with `batzar message read` from your cursor\n",
+                "\nReady Tasks: 1\n",
+                "  thr_2 \"Release\"\n",
+                "\nAwaiting you: 0\n",
+                "\nLeases you hold: 0\n",
+                "\ncursor: cur\n  send it as --after next time, once you have dealt with this\n",
             )
         );
     }

@@ -100,6 +100,14 @@ function item(row: ItemRow): InboxItem {
   };
 }
 
+/** Which page of an Inbox to list: handled items or not, of one Project or of all. */
+export interface InboxQuery {
+  readonly handled: boolean;
+  readonly after: string | undefined;
+  readonly limit: number;
+  readonly projectId?: string | undefined;
+}
+
 /** The Inbox kept in the storage of one Agent or Owner object. */
 export class Inbox {
   readonly #sql: SqlStorage;
@@ -137,13 +145,15 @@ export class Inbox {
   }
 
   /** The items, oldest first, after the item `after`: those not handled, or those handled. */
-  list(page: { handled: boolean; after: string | undefined; limit: number }): InboxPage {
+  list(page: InboxQuery): InboxPage {
     const rows = this.#sql
       .exec<ItemRow>(
         `SELECT ${itemColumns} FROM inbox_items
-         WHERE (handled_at IS NOT NULL) = ? AND id > ? ORDER BY id LIMIT ?`,
+         WHERE (handled_at IS NOT NULL) = ? AND id > ? AND (?3 IS NULL OR project_id = ?3)
+         ORDER BY id LIMIT ?4`,
         page.handled ? 1 : 0,
         page.after ?? "",
+        page.projectId ?? null,
         page.limit + 1,
       )
       .toArray();
