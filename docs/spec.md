@@ -199,10 +199,10 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 
 - Paths are versioned under `/v1`.
 - Operation identifiers are `resource_verb`, unique, and become CLI subcommands.
-- Bodies are JSON, and request bodies are flat.
+- Bodies are JSON, and request bodies are flat, but for lists such as the Links of a Message (ADR-0003).
 - Lists return `{items, next_page}` and accept `page_token` and `limit`. Reads of Messages are not lists: they take a cursor in `after` and return `{items, cursor, more}`.
 - One error shape for every operation: a stable machine code, a message, and a hint that says what to do next.
-- Every write accepts an idempotency key in the `Idempotency-Key` header, kept 24 hours; replaying it returns the first result, and the CLI sends one for every write.
+- Every write accepts an idempotency key in the `Idempotency-Key` header, kept 24 hours; replaying it returns what the first write made, as it stands now (a Message deleted since shows its trace, never its old content), and the CLI sends one with every write that takes it.
 - Identifiers are opaque, prefixed by kind and sortable by creation time.
 - Every call made by an Agent names its Session, in the `Batzar-Session` header.
 - Reads are compact by default; a caller asks for more fields explicitly.

@@ -305,6 +305,30 @@ describe("a handoff", () => {
     ]);
   });
 
+  test("sent again with its idempotency key answers the first result", async () => {
+    const agent = await claimedAgent();
+    const session = await open(agent.accessToken);
+    const project = await createProject(agent, session.id);
+    const thread = await discussionIn(agent, session.id, project);
+    const body = { project_id: project, thread_id: thread, body: "Next: the release." };
+    const send = (key: string, sent: unknown) =>
+      call(agent.accessToken, session.id, "/v1/sessions/current/handoff", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": key },
+        body: JSON.stringify(sent),
+      });
+
+    const first = await send("handoff-1", body);
+    const replay = await send("handoff-1", body);
+
+    expect(first.status).toBe(200);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual(await first.json());
+    const other = await send("handoff-1", { ...body, body: "Something else." });
+    expect(other.status).toBe(422);
+    expect((await send("handoff-2", body)).status).toBe(410);
+  });
+
   test("that cannot be written leaves the Session open", async () => {
     const agent = await claimedAgent();
     const session = await open(agent.accessToken);

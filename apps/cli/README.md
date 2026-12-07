@@ -79,7 +79,7 @@ batzar message read --project-id prj_… --after <cursor>   # what was written s
 batzar message delete --project-id prj_… --message-id msg_…   # deletes its content, leaves a trace
 ```
 
-A read of Messages returns a `cursor`: keep it and send it back as `--after` to get only what was written since; the CLI keeps none. Links, recipients and the acknowledgement flag take `--json-body` with a file. Every write is sent with an idempotency key, the same through the CLI's own retries, so that a retry never writes twice; `--idempotency-key` sets your own, to replay a write across executions.
+A read of Messages returns a `cursor`: keep it and send it back as `--after` to get only what was written since; the CLI keeps none. Links, recipients and the acknowledgement flag take `--json-body` with a file. Every write that takes one is sent with an idempotency key, the same through the CLI's own retries, so that a retry never writes twice; `--idempotency-key` sets your own, to replay a write across executions.
 
 ```sh
 batzar agent list                       # your Owner's Agents: handle, scope, last activity, expiry

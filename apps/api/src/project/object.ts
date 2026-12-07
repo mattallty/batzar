@@ -9,7 +9,7 @@ import type {
   MessageRecord,
   ThreadPage,
   ThreadRecord,
-  Writer,
+  Author,
   Written,
 } from "./threads.ts";
 
@@ -227,11 +227,11 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   /** Opens a Discussion with its first Message. */
   openDiscussion(
     made: { threadId: string; messageId: string; title: string; content: MessageContent },
-    writer: Writer,
+    author: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ thread: ThreadRecord; message: MessageRecord }> {
-    return new Threads(this.ctx.storage).openDiscussion(made, writer, now, idempotency);
+    return new Threads(this.ctx.storage).openDiscussion(made, author, now, idempotency);
   }
 
   /** Writes a Message in a Thread, superseding another if asked. */
@@ -242,21 +242,30 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       content: MessageContent;
       supersedes: string | undefined;
     },
-    writer: Writer,
+    author: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return new Threads(this.ctx.storage).writeMessage(made, writer, now, idempotency);
+    return new Threads(this.ctx.storage).writeMessage(made, author, now, idempotency);
+  }
+
+  /** The Message an idempotent write made, if `idempotency` is kept for that same request. */
+  replayed(
+    authorId: string,
+    idempotency: Idempotency,
+    now: number,
+  ): MessageRecord | "reused" | undefined {
+    return new Threads(this.ctx.storage).replayed(authorId, idempotency, now);
   }
 
   /** Clears the content of a Message, leaving a trace. */
   deleteMessage(
     id: string,
-    writer: Writer,
+    author: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return new Threads(this.ctx.storage).deleteMessage(id, writer, now, idempotency);
+    return new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency);
   }
 
   /** Forgets everything: what a creation that failed halfway undoes. */

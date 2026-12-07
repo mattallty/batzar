@@ -98,7 +98,7 @@ export const messageFields = {
   }),
 };
 
-export function needsRecipients(fields: {
+export function ackHasRecipients(fields: {
   to: ReadonlyArray<string>;
   ack_required: boolean;
 }): boolean {
@@ -119,7 +119,7 @@ const NewDiscussion = z
     }),
     ...messageFields,
   })
-  .refine(needsRecipients, recipientsNeeded)
+  .refine(ackHasRecipients, recipientsNeeded)
   .openapi("NewDiscussion");
 
 const NewMessage = z
@@ -134,7 +134,7 @@ const NewMessage = z
           "A Message of yours in this Thread that this one corrects. Readers then see it marked as superseded, with a pointer to this one.",
       }),
   })
-  .refine(needsRecipients, recipientsNeeded)
+  .refine(ackHasRecipients, recipientsNeeded)
   .openapi("NewMessage");
 
 /** The fields a read leaves out unless asked for. */
@@ -415,16 +415,19 @@ export const messageDelete = createRoute({
 });
 
 /** A cursor: the position of a Message in its Project, encoded so that nobody depends on it. */
-export function cursorOf(projectId: string, seq: number): string {
-  return btoa(`${projectId}:${seq}`).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+export function cursorOf(projectId: string, position: number): string {
+  return btoa(`${projectId}:${position}`)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
 }
 
 /** The position a cursor of the Project `projectId` points at; `undefined` if it is not one. */
 export function positionOf(projectId: string, cursor: string): number | undefined {
   try {
     const decoded = atob(cursor.replaceAll("-", "+").replaceAll("_", "/"));
-    const [project, seq] = decoded.split(":");
-    const position = Number(seq);
+    const [project, at] = decoded.split(":");
+    const position = Number(at);
     return project === projectId && Number.isSafeInteger(position) && position >= 0
       ? position
       : undefined;
@@ -493,13 +496,13 @@ function fieldsOf(fields: string | undefined): Set<ExtraField> {
   );
 }
 
-/** What a write was refused for, as the API answers it. */
 /** An error to answer, with its status. */
 export interface Refused {
   readonly error: ApiError;
   readonly status: 403 | 404 | 409 | 422;
 }
 
+/** What a write was refused for, as the API answers it. */
 export function refusal(refused: WriteRefusal): Refused {
   switch (refused.code) {
     case "thread_not_found":
@@ -598,7 +601,8 @@ export function contentOf(body: {
   };
 }
 
-export function writer(agent: Agent, session: SessionRecord) {
+/** The Author of a write: the calling Agent, from its Session. */
+export function authorOf(agent: Agent, session: SessionRecord) {
   return { id: agent.id, handle: agent.handle, sessionId: session.id };
 }
 
@@ -623,7 +627,7 @@ export function registerThreads(api: Api): void {
         title: body.title,
         content: contentOf(body),
       },
-      writer(found.agent, c.get("session")),
+      authorOf(found.agent, c.get("session")),
       now,
       idempotency,
     );
@@ -713,7 +717,7 @@ export function registerThreads(api: Api): void {
         content: contentOf(body),
         supersedes: body.supersedes,
       },
-      writer(found.agent, c.get("session")),
+      authorOf(found.agent, c.get("session")),
       now,
       idempotency,
     );
@@ -764,7 +768,7 @@ export function registerThreads(api: Api): void {
     ]);
     const written = await found.object.deleteMessage(
       message,
-      writer(found.agent, c.get("session")),
+      authorOf(found.agent, c.get("session")),
       now,
       idempotency,
     );

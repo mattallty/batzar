@@ -18,15 +18,17 @@ import {
   idempotencyOf,
   inProject,
   messageFields,
-  needsRecipients,
+  ackHasRecipients,
   recipientsNeeded,
   refusal,
   renderMessage,
   threadId,
-  writer,
+  authorOf,
 } from "../project/thread-routes.ts";
 import { newId } from "../ids.ts";
-import { threadNotFound } from "../errors.ts";
+import { idempotencyKeyReused, threadNotFound } from "../errors.ts";
+import type { Caller } from "../identity/authenticate.ts";
+import type { Idempotency, MessageRecord } from "../project/threads.ts";
 import type { SessionRecord } from "./object.ts";
 import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
 import {
@@ -80,7 +82,7 @@ const Handoff = z
     }),
     ...handoffFields,
   })
-  .refine(needsRecipients, recipientsNeeded)
+  .refine(ackHasRecipients, recipientsNeeded)
   .openapi("Handoff");
 
 const ActiveSession = z
@@ -209,6 +211,30 @@ function open(session: SessionRecord) {
   };
 }
 
+/**
+ * The handoff Message that a first call with the same idempotency key wrote, if the caller still
+ * reaches its Project; `reused` if the key came with another request.
+ */
+async function replayedHandoff(
+  env: Cloudflare.Env,
+  caller: Caller,
+  project: string,
+  idempotency: Idempotency,
+  now: number,
+): Promise<MessageRecord | "reused" | undefined> {
+  const claimed = await claimedCaller(env, caller);
+  const reached =
+    claimed === undefined || !projectId.safeParse(project).success
+      ? undefined
+      : await projectForAgent(env, claimed.home, claimed.agent, project);
+  if (claimed === undefined || reached === undefined) {
+    return undefined;
+  }
+  return regional(env, reached.project)
+    .projects.getByName(reached.project.id)
+    .replayed(claimed.agent.id, idempotency, now);
+}
+
 function endedAt(ended: { id: string; openedAt: number; lastActivityAt: number }, now: number) {
   return {
     id: ended.id,
@@ -257,11 +283,27 @@ export function registerSessions(api: Api): void {
     const handoff = c.req.valid("json");
     const now = Date.now();
     const caller = c.get("caller");
-    const open = sessionId.safeParse(id).success
-      ? await agentObject(c.env, sessionHolder(caller)).touch(id, now)
-      : undefined;
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "session_handoff",
+      id,
+      handoff,
+    ]);
+    const agentSessions = agentObject(c.env, sessionHolder(caller));
+    const open = sessionId.safeParse(id).success ? await agentSessions.touch(id, now) : undefined;
     if (open === undefined) {
-      return c.json(sessionEnded(), 410);
+      // The replay of a handoff that ended the Session answers what the first call did.
+      const replay =
+        idempotency === undefined
+          ? undefined
+          : await replayedHandoff(c.env, caller, handoff.project_id, idempotency, now);
+      const ended = replay === undefined ? undefined : await agentSessions.ended(id);
+      if (replay === "reused") {
+        return c.json(idempotencyKeyReused(), 422);
+      }
+      if (replay === undefined || ended === undefined) {
+        return c.json(sessionEnded(), 410);
+      }
+      return c.json({ ...endedAt(ended, ended.endedAt), handoff: renderMessage(replay) }, 200);
     }
     const found = await inProject(c.env, caller, open, handoff.project_id, "write", now);
     if ("error" in found) {
@@ -270,10 +312,6 @@ export function registerSessions(api: Api): void {
     if (!threadId.safeParse(handoff.thread_id).success) {
       return c.json(threadNotFound(), 404);
     }
-    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
-      "session_handoff",
-      handoff,
-    ]);
     const written = await found.object.writeMessage(
       {
         threadId: handoff.thread_id,
@@ -281,7 +319,7 @@ export function registerSessions(api: Api): void {
         content: contentOf({ ...handoff, type: "handoff" }),
         supersedes: undefined,
       },
-      writer(found.agent, open),
+      authorOf(found.agent, open),
       now,
       idempotency,
     );

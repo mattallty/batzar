@@ -363,6 +363,40 @@ describe("A Message", () => {
     expect(superseded.status).toBe(409);
     expect(await apiError(superseded)).toBe("message_deleted");
   });
+  test("is superseded once only, even by corrections sent at the same time", async () => {
+    const agent = await claimedAgent();
+    const projectId = await project(agent);
+    const { id, message } = await discussion(agent, projectId);
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, (_, n) =>
+        write(agent, projectId, id, { body: `Fix ${n}`, supersedes: message.id }),
+      ),
+    );
+    expect(answers.map(({ status }) => status).sort((a, b) => a - b)).toEqual([
+      201, 409, 409, 409, 409,
+    ]);
+  });
+
+  test("deleted after a reader passed it reaches that reader again, as a trace", async () => {
+    const agent = await claimedAgent();
+    const projectId = await project(agent);
+    const { id, message } = await discussion(agent, projectId, { body: "token=abc" });
+    const later = await written(agent, projectId, id);
+    const { cursor } = await readProject(agent, projectId);
+
+    expect((await remove(agent, projectId, message.id)).status).toBe(200);
+
+    const since = await readProject(agent, projectId, `?after=${cursor}`);
+    expect(since.items).toEqual([
+      expect.objectContaining({ id: message.id, deleted_by: agent.agentId }),
+    ]);
+    expect(since.items[0]?.body).toBeUndefined();
+    const thread = await readThread(agent, projectId, id, `?after=${cursor}`);
+    expect(thread.items.map(({ id: shown }) => shown)).toEqual([message.id]);
+    // From the start, each Message shows once, the deleted one where it was deleted.
+    const all = await readThread(agent, projectId, id);
+    expect(all.items.map(({ id: shown }) => shown)).toEqual([later.id, message.id]);
+  });
 });
 
 describe("Reading from a cursor", () => {

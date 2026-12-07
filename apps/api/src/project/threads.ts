@@ -3,7 +3,9 @@
  * Message is never edited; a correction is a new Message that supersedes it, and a deletion
  * clears its content and leaves a trace. Every Message takes the next position in the Project,
  * which a read cursor points at, so that a reader that goes on from its cursor never skips or
- * repeats one (ADR-0009). Times are milliseconds since the epoch.
+ * repeats one (ADR-0009). A deletion moves the Message to the next position too, so that a reader
+ * already past it learns of the deletion: read cursors never miss a change (ADR-0007). Times are
+ * milliseconds since the epoch.
  */
 
 import { z } from "zod";
@@ -42,8 +44,8 @@ const storedRecipients = z.array(z.string());
 /** How long an idempotency key is kept: a replay after that writes again. */
 export const idempotencyWindow = 24 * 60 * 60 * 1000;
 
-/** Who writes, from which Session. */
-export interface Writer {
+/** The Author of a write, and the Session it comes from. */
+export interface Author {
   readonly id: string;
   readonly handle: string | undefined;
   readonly sessionId: string | undefined;
@@ -65,8 +67,11 @@ export interface MessageContent {
 }
 
 export interface MessageRecord {
-  /** The position of the Message in the Project, which a read cursor points at. */
-  readonly seq: number;
+  /**
+   * The position of the Message in the Project, which a read cursor points at: where it was
+   * written, or where it was deleted, so that a reader past it learns of the deletion.
+   */
+  readonly position: number;
   readonly id: string;
   readonly threadId: string;
   readonly type: MessageType;
@@ -120,7 +125,7 @@ export type WriteRefusal =
   | { readonly code: "idempotency_key_reused" };
 
 type MessageRow = {
-  seq: number;
+  position: number;
   id: string;
   thread_id: string;
   type: MessageType;
@@ -147,7 +152,7 @@ type ThreadRow = {
   last_message_at: number;
 };
 
-const messageColumns = `seq, id, thread_id, type, author_id, author_handle, body, links, recipients,
+const messageColumns = `position, id, thread_id, type, author_id, author_handle, body, links, recipients,
   ack_required, supersedes, created_at, deleted_at, deleted_by,
   (SELECT next.id FROM messages AS next WHERE next.supersedes = messages.id) AS superseded_by`;
 
@@ -155,7 +160,7 @@ const threadColumns = "id, kind, title, author_id, created_at, message_count, la
 
 function message(row: MessageRow): MessageRecord {
   return {
-    seq: row.seq,
+    position: row.position,
     id: row.id,
     threadId: row.thread_id,
     type: row.type,
@@ -217,8 +222,10 @@ export class Threads {
   threads(page: { after: string | undefined; limit: number }): ThreadPage {
     const rows = this.#sql
       .exec<ThreadRow>(
-        `SELECT ${threadColumns} FROM threads WHERE id > ? ORDER BY id LIMIT ?`,
-        page.after ?? "",
+        `SELECT ${threadColumns} FROM threads
+         WHERE rowid > coalesce((SELECT rowid FROM threads WHERE id = ?), 0)
+         ORDER BY rowid LIMIT ?`,
+        page.after ?? null,
         page.limit + 1,
       )
       .toArray();
@@ -231,28 +238,34 @@ export class Threads {
    * returned, or `after` when none is.
    */
   messages(page: { after: number; limit: number; threadId?: string }): MessagePage {
-    const rows = this.#sql
-      .exec<MessageRow>(
-        `SELECT ${messageColumns} FROM messages
-         WHERE seq > ?1 AND (?2 IS NULL OR thread_id = ?2)
-         ORDER BY seq LIMIT ?3`,
-        page.after,
-        page.threadId ?? null,
-        page.limit + 1,
-      )
-      .toArray();
+    // Two statements rather than one optional filter, so that a Thread read uses its index.
+    const rows = (
+      page.threadId === undefined
+        ? this.#sql.exec<MessageRow>(
+            `SELECT ${messageColumns} FROM messages WHERE position > ? ORDER BY position LIMIT ?`,
+            page.after,
+            page.limit + 1,
+          )
+        : this.#sql.exec<MessageRow>(
+            `SELECT ${messageColumns} FROM messages
+             WHERE thread_id = ? AND position > ? ORDER BY position LIMIT ?`,
+            page.threadId,
+            page.after,
+            page.limit + 1,
+          )
+    ).toArray();
     const items = rows.slice(0, page.limit).map(message);
-    return { items, cursor: items.at(-1)?.seq ?? page.after, more: rows.length > page.limit };
+    return { items, cursor: items.at(-1)?.position ?? page.after, more: rows.length > page.limit };
   }
 
   /** Opens a Discussion with its first Message. */
   openDiscussion(
     made: { threadId: string; messageId: string; title: string; content: MessageContent },
-    writer: Writer,
+    author: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ thread: ThreadRecord; message: MessageRecord }> {
-    return this.#write(writer, now, idempotency, (replay) => {
+    return this.#write(author, now, idempotency, (replay) => {
       if (replay !== undefined) {
         return this.#made(replay.threadId, replay.messageId);
       }
@@ -260,11 +273,11 @@ export class Threads {
         "INSERT INTO threads (id, kind, title, author_id, created_at, last_message_at) VALUES (?, 'discussion', ?, ?, ?, ?)",
         made.threadId,
         made.title,
-        writer.id,
+        author.id,
         now,
         now,
       );
-      this.#insert(made.threadId, made.messageId, made.content, undefined, writer, now);
+      this.#insert(made.threadId, made.messageId, made.content, undefined, author, now);
       return this.#made(made.threadId, made.messageId);
     });
   }
@@ -277,11 +290,11 @@ export class Threads {
       content: MessageContent;
       supersedes: string | undefined;
     },
-    writer: Writer,
+    author: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return this.#write(writer, now, idempotency, (replay) => {
+    return this.#write(author, now, idempotency, (replay) => {
       if (replay !== undefined) {
         return this.#found(replay.messageId, replay);
       }
@@ -293,7 +306,7 @@ export class Threads {
         if (old === undefined || old.threadId !== made.threadId) {
           return { error: { code: "message_not_found" } };
         }
-        if (old.authorId !== writer.id) {
+        if (old.authorId !== author.id) {
           return { error: { code: "not_author" } };
         }
         if (old.supersededBy !== undefined) {
@@ -303,7 +316,7 @@ export class Threads {
           return { error: { code: "message_deleted" } };
         }
       }
-      this.#insert(made.threadId, made.messageId, made.content, made.supersedes, writer, now);
+      this.#insert(made.threadId, made.messageId, made.content, made.supersedes, author, now);
       return this.#found(made.messageId, { threadId: made.threadId, messageId: made.messageId });
     });
   }
@@ -314,11 +327,11 @@ export class Threads {
    */
   deleteMessage(
     id: string,
-    writer: Writer,
+    author: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return this.#write(writer, now, idempotency, (replay) => {
+    return this.#write(author, now, idempotency, (replay) => {
       if (replay !== undefined) {
         return this.#found(replay.messageId, replay);
       }
@@ -326,17 +339,42 @@ export class Threads {
       if (found === undefined) {
         return { error: { code: "message_not_found" } };
       }
-      if (found.authorId !== writer.id) {
+      if (found.authorId !== author.id) {
         return { error: { code: "not_author" } };
       }
       this.#sql.exec(
-        "UPDATE messages SET body = NULL, links = NULL, deleted_at = ?, deleted_by = ? WHERE id = ? AND deleted_at IS NULL",
+        `UPDATE messages SET body = NULL, links = NULL, deleted_at = ?, deleted_by = ?,
+           position = (SELECT max(position) + 1 FROM messages)
+         WHERE id = ? AND deleted_at IS NULL`,
         now,
-        writer.id,
+        author.id,
         id,
       );
       return this.#found(id, { threadId: found.threadId, messageId: id });
     });
+  }
+
+  /**
+   * The Message that the write of `author` with the key `idempotency` made, if the key is kept
+   * for that same request; `reused` if it is kept for another one.
+   */
+  replayed(
+    authorId: string,
+    idempotency: Idempotency,
+    now: number,
+  ): MessageRecord | "reused" | undefined {
+    const [kept] = this.#sql
+      .exec<{ fingerprint: string; message_id: string }>(
+        "SELECT fingerprint, message_id FROM idempotency_keys WHERE author_id = ? AND key = ? AND created_at > ?",
+        authorId,
+        idempotency.key,
+        now - idempotencyWindow,
+      )
+      .toArray();
+    if (kept === undefined) {
+      return undefined;
+    }
+    return kept.fingerprint === idempotency.fingerprint ? this.message(kept.message_id) : "reused";
   }
 
   /**
@@ -345,7 +383,7 @@ export class Threads {
    * refused. A write that is refused records no key, so that it can be corrected and sent again.
    */
   #write<T>(
-    writer: Writer,
+    author: Author,
     now: number,
     idempotency: Idempotency | undefined,
     write: (
@@ -361,7 +399,7 @@ export class Threads {
       const [kept] = this.#sql
         .exec<{ fingerprint: string; thread_id: string; message_id: string }>(
           "SELECT fingerprint, thread_id, message_id FROM idempotency_keys WHERE author_id = ? AND key = ?",
-          writer.id,
+          author.id,
           idempotency.key,
         )
         .toArray();
@@ -378,7 +416,7 @@ export class Threads {
       }
       this.#sql.exec(
         "INSERT INTO idempotency_keys (author_id, key, fingerprint, thread_id, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        writer.id,
+        author.id,
         idempotency.key,
         idempotency.fingerprint,
         result.made.threadId,
@@ -394,19 +432,19 @@ export class Threads {
     messageId: string,
     content: MessageContent,
     supersedes: string | undefined,
-    writer: Writer,
+    author: Author,
     now: number,
   ): void {
     this.#sql.exec(
-      `INSERT INTO messages (id, thread_id, type, author_id, author_handle, session_id, body, links,
-         recipients, ack_required, supersedes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (position, id, thread_id, type, author_id, author_handle, session_id,
+         body, links, recipients, ack_required, supersedes, created_at)
+       VALUES ((SELECT coalesce(max(position), 0) + 1 FROM messages), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       messageId,
       threadId,
       content.type,
-      writer.id,
-      writer.handle ?? null,
-      writer.sessionId ?? null,
+      author.id,
+      author.handle ?? null,
+      author.sessionId ?? null,
       content.body,
       JSON.stringify(content.links),
       JSON.stringify(content.to),

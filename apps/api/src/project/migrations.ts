@@ -71,12 +71,13 @@ export const projectMigrations: ReadonlyArray<Migration> = [
         message_count INTEGER NOT NULL DEFAULT 0,
         last_message_at INTEGER NOT NULL
       ) STRICT`);
-      // The Messages of every Thread, in the order they were written: `seq` is the position a
-      // read cursor points at, never reused (ADR-0007, ADR-0009). A Message is never edited; its
-      // deletion clears its content (`body`, `links`) and records who deleted it and when.
+      // The Messages of every Thread. `position` is where a read cursor points: the next one in the
+      // Project when the Message is written, and again when it is deleted, so that a reader past
+      // it learns of the deletion (ADR-0007, ADR-0009). A Message is never edited; its deletion
+      // clears its content (`body`, `links`) and records who deleted it and when.
       sql.exec(`CREATE TABLE messages (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT,
-        id TEXT NOT NULL UNIQUE CHECK (id GLOB 'msg_*'),
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'msg_*'),
+        position INTEGER NOT NULL UNIQUE,
         thread_id TEXT NOT NULL REFERENCES threads (id),
         type TEXT NOT NULL CHECK (type IN ('note', 'question', 'finding', 'decision', 'blocker', 'handoff', 'result', 'review')),
         author_id TEXT NOT NULL CHECK (author_id GLOB 'agt_*' OR author_id GLOB 'own_*'),
@@ -91,7 +92,7 @@ export const projectMigrations: ReadonlyArray<Migration> = [
         deleted_at INTEGER,
         deleted_by TEXT
       ) STRICT`);
-      sql.exec("CREATE INDEX messages_by_thread ON messages (thread_id, seq)");
+      sql.exec("CREATE INDEX messages_by_thread ON messages (thread_id, position)");
       // The idempotency keys of the writes, for 24 hours, by Author. A key points at what its
       // first write made, never at a copy of its content, so that a deletion leaves none behind.
       sql.exec(`CREATE TABLE idempotency_keys (
