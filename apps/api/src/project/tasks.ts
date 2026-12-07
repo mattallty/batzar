@@ -140,11 +140,12 @@ const standing = `SELECT m.id, m.author_id, m.created_at ${standingOn("?")} ORDE
 /** A Task with a call for help standing, as an SQL condition on `t`. */
 const callingForHelp = `EXISTS (SELECT 1 ${standingOn("t.thread_id")})`;
 
-/** Whether the Agent `agentId` or its Owner `ownerId` is a Maintainer of the Project. */
-export function isMaintainer(sql: SqlStorage, agentId: string, ownerId: string): boolean {
-  return (
-    sql.exec("SELECT 1 FROM maintainers WHERE id IN (?, ?)", agentId, ownerId).toArray().length > 0
-  );
+/**
+ * Whether `id`, an Agent or an Owner, is named among the Maintainers of the Project. An Agent is
+ * not one through its Owner (GLOSSARY.md, Maintainer).
+ */
+export function isMaintainer(sql: SqlStorage, id: string): boolean {
+  return sql.exec("SELECT 1 FROM maintainers WHERE id = ?", id).toArray().length > 0;
 }
 
 /** The Tasks of one Project object, with their Leases and Dependencies. */
@@ -764,7 +765,9 @@ export class Tasks {
     return (
       row.author_id === actor.id ||
       row.author_owner_id === actor.ownerId ||
-      isMaintainer(this.#sql, actor.id, actor.ownerId)
+      // Counting a Maintainer Owner's Agents too is the older reading, which #72 removes.
+      isMaintainer(this.#sql, actor.id) ||
+      isMaintainer(this.#sql, actor.ownerId)
     );
   }
 

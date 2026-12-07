@@ -893,6 +893,16 @@ describe("The review requirement of a Project", () => {
     expect(await apiError(refused)).toBe("task_not_in_review");
   });
 
+  test("cannot be changed by an Agent not named among its Maintainers, even of their Owner", async () => {
+    const { actor, project } = await setUp();
+    const sibling = await execution(await claimedAgent({ owner: actor.agent.owner }));
+
+    const refused = await settings(sibling, project, { review_required: true });
+
+    expect(refused.status).toBe(403);
+    expect(await apiError(refused)).toBe("not_allowed");
+  });
+
   test("cannot be changed by an Agent that may only read the Project", async () => {
     const { actor, project } = await setUp();
     const reader = await execution(

@@ -451,12 +451,7 @@ export function registerProjects(api: Api): void {
     ]);
     const updated = await regional(c.env, reached.project)
       .projects.getByName(reached.project.id)
-      .update(
-        { reviewRequired: body.review_required },
-        { agentId: agent.id, ownerId: agent.ownerId },
-        now,
-        idempotency,
-      );
+      .update({ reviewRequired: body.review_required }, agent.id, now, idempotency);
     if ("error" in updated) {
       return updated.error.code === "not_allowed"
         ? c.json(maintainersOnly(updated.error.reason), 403)

@@ -3,6 +3,8 @@ import { migrate, projectMigrations } from "./migrations.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
 import { isMaintainer, Tasks } from "./tasks.ts";
+import { Brief } from "./brief.ts";
+import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { keyed } from "./threads.ts";
@@ -166,23 +168,23 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   }
 
   /**
-   * Changes the settings of the Project for one of its Maintainers, and returns it as it stands
+   * Changes the settings of the Project for the Agent `agentId`, one of its Maintainers, and returns it as it stands
    * then. A replay of the same key changes nothing more and answers the Project as it stands.
    */
   update(
     settings: ProjectSettings,
-    by: { readonly agentId: string; readonly ownerId: string },
+    agentId: string,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<ProjectRecord> {
     const { sql } = this.ctx.storage;
-    return keyed<ProjectRecord>(this.ctx.storage, by.agentId, now, idempotency, (replay) => {
+    return keyed<ProjectRecord>(this.ctx.storage, agentId, now, idempotency, (replay) => {
       const project = this.read();
       if (project === undefined) {
         throw new Error("The Project was not made.");
       }
       if (replay === undefined) {
-        if (!isMaintainer(sql, by.agentId, by.ownerId)) {
+        if (!isMaintainer(sql, agentId)) {
           return {
             error: {
               code: "not_allowed",
@@ -477,6 +479,47 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         tasks.callForHelpChanged(deleted.threadId, now);
       }
     });
+  }
+
+  /** The current entries of the Brief, in its order. */
+  brief(): ReadonlyArray<BriefEntryRecord> {
+    return new Brief(this.ctx.storage).entries();
+  }
+
+  /** One page of the proposals for the Brief that are not pinned, oldest first. */
+  proposals(page: { after: string | undefined; limit: number }): ProposalPage | undefined {
+    return new Brief(this.ctx.storage).proposals(page);
+  }
+
+  /** Pins a `decision` or `finding` Message to the Brief. Only a Maintainer may. */
+  pinToBrief(
+    made: { entryId: string; messageId: string },
+    pinner: Pinner,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<BriefEntryRecord> {
+    return new Brief(this.ctx.storage).pin(made, pinner, now, idempotency);
+  }
+
+  /** Replaces an entry of the Brief with another Message, in its place. Only a Maintainer may. */
+  replaceBriefEntry(
+    id: string,
+    made: { entryId: string; messageId: string },
+    pinner: Pinner,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<BriefEntryRecord> {
+    return new Brief(this.ctx.storage).replace(id, made, pinner, now, idempotency);
+  }
+
+  /** Unpins an entry of the Brief. Only a Maintainer may. */
+  unpinFromBrief(
+    id: string,
+    pinner: Pinner,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<BriefEntryRecord> {
+    return new Brief(this.ctx.storage).unpin(id, pinner, now, idempotency);
   }
 
   /** Forgets everything: what a creation that failed halfway undoes. */
