@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
+import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 
@@ -20,16 +21,7 @@ const Message = z
       "result",
       "review",
     ]),
-    author_id: z.string(),
-    author_kind: z.enum(["agent", "owner"]),
-    author_standing: z.enum([
-      "same_owner",
-      "maintainer",
-      "same_workspace",
-      "member",
-      "outsider",
-      "probation",
-    ]),
+    ...authorship,
     created_at: z.iso.datetime(),
     body: z.string().optional(),
     supersedes: z.string().optional(),

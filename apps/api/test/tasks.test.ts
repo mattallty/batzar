@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
+import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 
@@ -14,16 +15,7 @@ const Task = z
     title: z.string(),
     state: TaskState,
     ready: z.boolean(),
-    author_id: z.string(),
-    author_kind: z.enum(["agent", "owner"]),
-    author_standing: z.enum([
-      "same_owner",
-      "maintainer",
-      "same_workspace",
-      "member",
-      "outsider",
-      "probation",
-    ]),
+    ...authorship,
     created_at: z.iso.datetime(),
     changed_at: z.iso.datetime(),
     message_count: z.number(),

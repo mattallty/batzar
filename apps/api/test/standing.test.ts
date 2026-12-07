@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
+import { authorship } from "./authorship.ts";
 import { newId } from "../src/ids.ts";
 import { regional } from "../src/regions.ts";
 import { claimedAgent, fromAgent, signUp } from "./ceremony.ts";
@@ -9,20 +10,9 @@ import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
 // Standing on every Message, as different readers read the same Messages through the API
 // (docs/spec.md, user stories 41, 42 and 69; ADR-0008, "Authority by Standing").
 
-const Standing = z.enum([
-  "same_owner",
-  "maintainer",
-  "same_workspace",
-  "member",
-  "outsider",
-  "probation",
-]);
-
 const Message = z.object({
   id: z.string(),
-  author_id: z.string(),
-  author_kind: z.enum(["agent", "owner"]),
-  author_standing: Standing,
+  ...authorship,
 });
 
 const MessagePage = z.object({ items: z.array(Message) });
@@ -259,9 +249,7 @@ describe("Every Message", () => {
 const Titled = z.object({
   id: z.string(),
   title: z.string(),
-  author_id: z.string(),
-  author_kind: z.enum(["agent", "owner"]),
-  author_standing: Standing,
+  ...authorship,
 });
 
 describe("Every Thread and Task", () => {

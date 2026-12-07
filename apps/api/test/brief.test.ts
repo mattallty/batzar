@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
+import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 
@@ -12,16 +13,7 @@ const BriefEntry = z
     message_id: z.string(),
     thread_id: z.string(),
     type: z.enum(["decision", "finding"]),
-    author_id: z.string(),
-    author_kind: z.enum(["agent", "owner"]),
-    author_standing: z.enum([
-      "same_owner",
-      "maintainer",
-      "same_workspace",
-      "member",
-      "outsider",
-      "probation",
-    ]),
+    ...authorship,
     body: z.string().optional(),
     truncated: z.literal(true).optional(),
     pinned_by: z.string(),
