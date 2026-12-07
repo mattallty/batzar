@@ -10,6 +10,7 @@ import { Directory } from "../directory.ts";
 import type { ItemKind } from "../inbox/inbox.ts";
 import { regional } from "../regions.ts";
 import type { Located } from "../regions.ts";
+import { logProjectEvent } from "../request-log.ts";
 
 /** Something to tell the Inbox of `recipient`: deliver an item, or settle one. */
 export type Notice =
@@ -23,8 +24,11 @@ export type Notice =
     }
   | { readonly recipient: string; readonly action: "settle"; readonly key: string };
 
-/** How many times a row is tried before it is given up: about a day of backing off. */
-const maxAttempts = 20;
+/**
+ * How many times a row is tried before it is given up: about a day of backing off, an hour and a
+ * half of doubling waits, then 22 waits of an hour.
+ */
+const maxAttempts = 33;
 
 /** How long to wait before trying a row again after `attempts` failures. */
 function backoff(attempts: number): number {
@@ -107,6 +111,13 @@ export async function flush(
           sql.exec("DELETE FROM outbox WHERE id = ?", row.id);
         } catch {
           if (row.attempts + 1 >= maxAttempts) {
+            logProjectEvent({
+              event: "outbox_row_given_up",
+              project_id: project.id,
+              recipient: row.recipient,
+              action: row.action,
+              key: row.key,
+            });
             sql.exec("DELETE FROM outbox WHERE id = ?", row.id);
           } else {
             sql.exec(

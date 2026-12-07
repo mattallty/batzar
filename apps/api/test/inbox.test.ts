@@ -114,16 +114,26 @@ async function discussion(
     .parse(await response.json());
 }
 
-function acknowledge(actor: Actor, project: string, message: string) {
-  return post(actor, `/v1/projects/${project}/messages/${message}/ack`);
+function acknowledge(actor: Actor, project: string, message: string, key?: string) {
+  return post(actor, `/v1/projects/${project}/messages/${message}/ack`, {}, key);
+}
+
+/** When the Project's alarm is set for, if it is. */
+async function alarm(project: string, region: Region = "eu"): Promise<number | null> {
+  return runInDurableObject(regional(env, region).projects.getByName(project), (_instance, state) =>
+    state.storage.getAlarm(),
+  );
 }
 
 describe("A Message addressed to an Agent", () => {
   test("reaches its Inbox, which lists it until it is handled, once", async () => {
     const { actor, other, project } = await setUp();
     const thread = await discussion(actor, project, { to: [other.agent.agentId] });
+    // The write set the alarm that sends the item.
+    expect(await alarm(project)).not.toBeNull();
 
     await deliver(project);
+    expect(await alarm(project)).toBeNull();
     const [item] = (await inbox(other)).items;
     expect(item).toMatchObject({
       kind: "addressed",
@@ -176,10 +186,12 @@ describe("A Message addressed to an Agent", () => {
     const refused = await acknowledge(actor, project, thread.message.id);
     expect(refused.status).toBe(403);
     expect(await apiError(refused)).toBe("not_addressed");
-    for (let round = 0; round < 2; round++) {
-      const acknowledged = await acknowledge(other, project, thread.message.id);
-      expect(acknowledged.status).toBe(200);
-    }
+    const first = await acknowledge(other, project, thread.message.id, "ack-once");
+    expect(first.status).toBe(200);
+    const replayed = await acknowledge(other, project, thread.message.id, "ack-once");
+    expect(replayed.status).toBe(200);
+    expect(await replayed.json()).toEqual(await first.json());
+    expect((await acknowledge(other, project, thread.message.id)).status).toBe(200);
 
     await deliver(project);
     expect((await inbox(other)).items).toEqual([]);
@@ -189,6 +201,33 @@ describe("A Message addressed to an Agent", () => {
     );
     const body = z.object({ items: z.array(Message) }).parse(await read.json());
     expect(body.items[0]?.acknowledged_by?.map((ack) => ack.id)).toEqual([other.agent.agentId]);
+  });
+
+  test("once corrected, is settled, and its correction takes its place", async () => {
+    const { actor, other, project } = await setUp();
+    const thread = await discussion(actor, project, {
+      to: [other.agent.agentId],
+      ack_required: true,
+    });
+    await deliver(project);
+    const corrected = await post(actor, `/v1/projects/${project}/threads/${thread.id}/messages`, {
+      type: "question",
+      body: "Vite or Rspack? Answer before Monday.",
+      to: [other.agent.agentId],
+      ack_required: true,
+      supersedes: thread.message.id,
+    });
+    expect(corrected.status).toBe(201);
+    const correction = z.object({ id: z.string() }).parse(await corrected.json()).id;
+    await deliver(project);
+
+    expect((await inbox(other)).items.map((item) => item.message_id)).toEqual([correction]);
+    expect((await inbox(other, "?handled=true")).items.map((item) => item.message_id)).toEqual([
+      thread.message.id,
+    ]);
+    const refused = await acknowledge(other, project, thread.message.id);
+    expect(refused.status).toBe(409);
+    expect(await apiError(refused)).toBe("message_superseded");
   });
 
   test("addressed to an Owner reaches the Owner's Inbox, which the Owner reads on the website", async () => {
@@ -310,6 +349,8 @@ describe("A Lease about to lapse", () => {
     });
     const task = z.object({ id: z.string() }).parse(await created.json()).id;
     expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
+    // Taking the Lease set the alarm for its warning, 5 minutes before it lapses.
+    expect(await alarm(project)).toBe(Date.now() + 25 * minute);
 
     vi.advanceTimersByTime(26 * minute);
     await deliver(project);

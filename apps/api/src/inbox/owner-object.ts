@@ -7,8 +7,8 @@ const ownerMigrations = [inboxMigration(1)];
 
 /**
  * The Owner object: one per Owner, in the jurisdiction of its Home Region, which holds the
- * Owner's Inbox (docs/spec.md, "Modules"). Reach it through `ownerObject()`, never through the
- * binding.
+ * Owner's Inbox (docs/spec.md, "Modules"). Reach it through the `owners` of `regional()`, never
+ * through the binding.
  */
 export class OwnerObject extends DurableObject<Cloudflare.Env> {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {

@@ -439,7 +439,7 @@ export const messageAck = createRoute({
   operationId: "message_ack",
   summary: "Acknowledge a Message addressed to you",
   description:
-    "Acknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Acknowledging it again changes nothing.",
+    "Acknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Any Message addressed to you may be acknowledged, though only one with `ack_required` asks for it; a corrected one is refused, as it no longer stands. Acknowledging it again changes nothing.",
   tags: ["message"],
   security,
   middleware: [authenticate, withSession] as const,

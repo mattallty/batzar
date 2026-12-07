@@ -108,12 +108,15 @@ export class Inbox {
     this.#sql = sql;
   }
 
-  /** Adds the item `delivery` describes, unless its key was delivered already. */
+  /**
+   * Adds the item `delivery` describes, unless its key was delivered already. Its identifier is
+   * made at its arrival, so that an item that came late still sorts after those already listed.
+   */
   deliver(delivery: Delivery): void {
     this.#sql.exec(
       `INSERT INTO inbox_items (id, key, kind, project_id, project_region, thread_id, message_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO NOTHING`,
-      newId("itm", delivery.at),
+      newId("itm"),
       delivery.key,
       delivery.kind,
       delivery.projectId,

@@ -560,7 +560,7 @@ impl<T: CliConfig> Cli<T> {
                     .required(true),
             )
             .about(
-                "Acknowledge a Message addressed to you\n\nAcknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Acknowledging it again changes nothing.",
+                "Acknowledge a Message addressed to you\n\nAcknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Any Message addressed to you may be acknowledged, though only one with `ack_required` asks for it; a corrected one is refused, as it no longer stands. Acknowledging it again changes nothing.",
             )
     }
     pub fn cli_task_list() -> ::clap::Command {

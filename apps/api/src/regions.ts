@@ -31,7 +31,7 @@ export type AgentNamespace = RegionalNamespace<AgentObject>;
 /** The Owner objects of one Region: the Inbox of each Owner whose Home Region it is. */
 export type OwnerNamespace = RegionalNamespace<OwnerObject>;
 
-/** The storage of one Region: its account store, its Project objects and its Agent objects. */
+/** The storage of one Region: its account store and its Project, Agent and Owner objects. */
 export interface RegionalStorage {
   readonly region: Region;
   /** The account store of the Region, a D1 database provisioned in its jurisdiction. */

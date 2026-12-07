@@ -313,7 +313,7 @@ let response = client.message_delete()
     }
     /**Acknowledge a Message addressed to you
 
-Acknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Acknowledging it again changes nothing.
+Acknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Any Message addressed to you may be acknowledged, though only one with `ack_required` asks for it; a corrected one is refused, as it no longer stands. Acknowledging it again changes nothing.
 
 Sends a `POST` request to `/v1/projects/{project_id}/messages/{message_id}/ack`
 

@@ -784,6 +784,8 @@ export class Tasks {
       )
       .toArray();
     this.#drop(id, at);
+    // Only a Lease that lapsed tells its holder. A Session ends only when its Agent ends it, so
+    // that Agent knows; a Session that falls silent lapses its Leases by expiry first.
     if (lease !== undefined && reason === "expired") {
       send(
         this.#sql,
@@ -926,16 +928,14 @@ export class Tasks {
   #reviewRequested(id: string, resultId: string, actor: Actor, now: number): void {
     send(
       this.#sql,
-      this.#maintainers()
-        .filter((maintainer) => maintainer !== actor.id)
-        .map((recipient) => ({
-          recipient,
-          action: "deliver" as const,
-          key: reviewKey(resultId),
-          kind: "review_requested" as const,
-          threadId: id,
-          messageId: resultId,
-        })),
+      this.#reviewers(actor.id).map((recipient) => ({
+        recipient,
+        action: "deliver" as const,
+        key: reviewKey(resultId),
+        kind: "review_requested" as const,
+        threadId: id,
+        messageId: resultId,
+      })),
       now,
     );
   }
@@ -943,8 +943,8 @@ export class Tasks {
   /** Settles the request to review the result of the Task `id`, which left review. */
   #reviewSettled(id: string, now: number): void {
     const [result] = this.#sql
-      .exec<{ id: string }>(
-        "SELECT id FROM messages WHERE thread_id = ? AND type = 'result' ORDER BY position DESC LIMIT 1",
+      .exec<{ id: string; author_id: string }>(
+        "SELECT id, author_id FROM messages WHERE thread_id = ? AND type = 'result' ORDER BY position DESC LIMIT 1",
         id,
       )
       .toArray();
@@ -953,7 +953,7 @@ export class Tasks {
     }
     send(
       this.#sql,
-      this.#maintainers().map((recipient) => ({
+      this.#reviewers(result.author_id).map((recipient) => ({
         recipient,
         action: "settle" as const,
         key: reviewKey(result.id),
@@ -962,9 +962,10 @@ export class Tasks {
     );
   }
 
-  #maintainers(): Array<string> {
+  /** Who is asked to review a result of `authorId`: the Maintainers but its Author. */
+  #reviewers(authorId: string): Array<string> {
     return this.#sql
-      .exec<{ id: string }>("SELECT id FROM maintainers ORDER BY id")
+      .exec<{ id: string }>("SELECT id FROM maintainers WHERE id != ? ORDER BY id", authorId)
       .toArray()
       .map(({ id }) => id);
   }
@@ -1078,7 +1079,6 @@ export class Tasks {
   }
 }
 
-/** Whether a Dependency in `state` still holds its Task back: it is neither done nor cancelled. */
 /** The key of the Inbox item that warns of the Lease on `taskId` lapsing after `renewedAt`. */
 function leaseKey(taskId: string, renewedAt: number): string {
   return `lease:${taskId}:${String(renewedAt)}`;
@@ -1089,6 +1089,7 @@ function reviewKey(resultId: string): string {
   return `review:${resultId}`;
 }
 
+/** Whether a Dependency in `state` still holds its Task back: it is neither done nor cancelled. */
 function holdsBack(state: TaskState): boolean {
   return state !== "done" && state !== "cancelled";
 }

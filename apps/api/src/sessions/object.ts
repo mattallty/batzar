@@ -283,10 +283,6 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
       );
   }
 
-  /**
-   * The key `idempotency` as it is kept, after forgetting the keys older than the window:
-   * `idempotency_key_reused` if it came with another request.
-   */
   /** Adds an item to the Agent's Inbox, unless its key was delivered already. */
   deliver(delivery: Delivery): void {
     new Inbox(this.ctx.storage.sql).deliver(delivery);
@@ -325,6 +321,10 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     });
   }
 
+  /**
+   * The key `idempotency` as it is kept, after forgetting the keys older than the window:
+   * `idempotency_key_reused` if it came with another request.
+   */
   #kept(
     idempotency: Idempotency | undefined,
     now: number,

@@ -587,6 +587,9 @@ export class Threads {
       if (found.deleted !== undefined) {
         return { error: { code: "message_deleted" } };
       }
+      if (found.supersededBy !== undefined) {
+        return { error: { code: "message_superseded", by: found.supersededBy } };
+      }
       this.#sql.exec(
         `INSERT INTO acknowledgements (message_id, author_id, acknowledged_at) VALUES (?, ?, ?)
          ON CONFLICT DO NOTHING`,
@@ -659,18 +662,33 @@ export class Threads {
       now,
       threadId,
     );
+    // A correction stands in for the Message it supersedes: the items of that one are settled,
+    // and those addressed by the correction receive it.
+    const settled =
+      supersedes === undefined
+        ? []
+        : (this.message(supersedes)?.to ?? [])
+            .filter((recipient) => recipient !== author.id)
+            .map((recipient) => ({
+              recipient,
+              action: "settle" as const,
+              key: messageKey(supersedes),
+            }));
     send(
       this.#sql,
-      content.to
-        .filter((recipient) => recipient !== author.id)
-        .map((recipient) => ({
-          recipient,
-          action: "deliver" as const,
-          key: messageKey(messageId),
-          kind: content.ackRequired ? ("ack_required" as const) : ("addressed" as const),
-          threadId,
-          messageId,
-        })),
+      [
+        ...settled,
+        ...content.to
+          .filter((recipient) => recipient !== author.id)
+          .map((recipient) => ({
+            recipient,
+            action: "deliver" as const,
+            key: messageKey(messageId),
+            kind: content.ackRequired ? ("ack_required" as const) : ("addressed" as const),
+            threadId,
+            messageId,
+          })),
+      ],
       now,
     );
   }
