@@ -24,6 +24,7 @@ repository.workspace = true
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["env", "string"] }
 dirs = "7.0.0"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 http = "1.6.0"
 progenitor-client = "0.17.1"
 reqwest = { version = "0.13.5", features = ["form", "json", "query"] }
@@ -33,6 +34,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["macros", "rt", "time"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

@@ -13,6 +13,7 @@ mod auth;
 mod output;
 mod raw_body;
 mod session;
+mod wait;
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -38,6 +39,43 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// `batzar whoami` is `batzar whoami get`, `batzar catch-up --project-id …` is
 /// `batzar catch-up get --project-id …`.
 const BARE_GET_RESOURCES: &[&str] = &["whoami", "catch-up"];
+
+/// The exit code of a wait whose delay passed with nothing arriving.
+const EXIT_TIMED_OUT: u8 = 3;
+
+/// Set when a wait ended on its delay, so that the command exits with [`EXIT_TIMED_OUT`].
+static TIMED_OUT: AtomicBool = AtomicBool::new(false);
+
+/// The hand-written wait, which the OpenAPI document cannot describe (ADR-0003, ADR-0009).
+fn wait_command() -> Command {
+    Command::new("wait")
+        .about("Block until an item arrives in your Inbox, or a delay passes")
+        .long_about(
+            "Blocks until an item arrives in your Inbox, or the delay passes, then prints what \
+             arrived. Items that already await you arrive at once: mark them handled with \
+             `batzar inbox handle` to wait for new ones. A wait renews no Lease, but keeps your \
+             Session alive. It is a WebSocket, so it is written by hand and absent from the \
+             OpenAPI document.\n\nExits with 0 when items arrived, 3 when the delay passed, and 1 \
+             when the wait failed.",
+        )
+        .after_help(format!(
+            "Example:\n  batzar wait --timeout 5m --project-id prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA\n\n{AUTHORITY}"
+        ))
+        .arg(
+            Arg::new("timeout")
+                .long("timeout")
+                .value_name("DURATION")
+                .default_value(wait::DEFAULT_TIMEOUT)
+                .value_parser(wait::timeout)
+                .help("How long to wait, such as 30s, 5m or 1h: an hour at most"),
+        )
+        .arg(
+            Arg::new("project-id")
+                .long("project-id")
+                .value_name("PROJECT")
+                .help("Wait for the items of this Project only"),
+        )
+}
 
 /// The hand-written commands of authentication.
 fn auth_command() -> Command {
@@ -278,7 +316,7 @@ fn command() -> Command {
         }
         root = root.subcommand(command.subcommands(commands));
     }
-    root.subcommand(auth_command())
+    root.subcommand(auth_command()).subcommand(wait_command())
 }
 
 /// `task_lease_take` becomes `task-lease take`: the verb is the last word.
@@ -342,6 +380,7 @@ fn main() -> ExitCode {
         .build()
         .expect("the async runtime starts");
     match runtime.block_on(run(&matches, &api_url, &output)) {
+        Ok(()) if TIMED_OUT.load(Ordering::Relaxed) => ExitCode::from(EXIT_TIMED_OUT),
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             // A failure of a generated call was already printed by `Output::error`.
@@ -351,6 +390,56 @@ fn main() -> ExitCode {
             ExitCode::from(EXIT_FAILED_CALL)
         }
     }
+}
+
+/// Waits on the Inbox as the Session of `slot`, replacing it once if the API says it ended, and
+/// prints what arrived, or notes that the delay passed.
+async fn wait_and_print(
+    store: &auth::Store,
+    api_url: &str,
+    slot: &str,
+    wait_matches: &ArgMatches,
+    output: &Output,
+) -> Result<(), Option<serde_json::Value>> {
+    let delay = *wait_matches
+        .get_one::<Duration>("timeout")
+        .expect("the delay has a default");
+    let project = wait_matches
+        .get_one::<String>("project-id")
+        .map(String::as_str);
+    let http = http_client(None, None)?;
+    let Some(token) = auth::access_token(store, &http, api_url).await? else {
+        return Err(Some(failure(
+            "not_registered",
+            "This CLI holds no identity for this API, so it has no Inbox to wait on.",
+            "Run `batzar auth register`, then have your Owner claim you.",
+        )));
+    };
+    // One deadline for the whole wait, a Session opened again included.
+    let deadline = tokio::time::Instant::now() + delay;
+    let session_id = session::current(store, &http, api_url, &token, slot).await?;
+    let mut waited = wait::wait(api_url, &token, &session_id, project, deadline).await;
+    if let Err(refusal) = &waited
+        && session::is_refusal(refusal["code"].as_str().unwrap_or_default())
+    {
+        store.forget_session(api_url, slot, &session_id)?;
+        let opened = session::open(store, &http, api_url, &token, slot, None).await?;
+        let session_id = opened["id"].as_str().unwrap_or_default();
+        waited = wait::wait(api_url, &token, session_id, project, deadline).await;
+    }
+    match waited? {
+        wait::Waited::Arrived(arrived) if output.json => println!("{arrived}"),
+        wait::Waited::Arrived(arrived) => print!("{}", wait::readable(&arrived)),
+        wait::Waited::TimedOut => {
+            TIMED_OUT.store(true, Ordering::Relaxed);
+            if output.json {
+                println!("{}", serde_json::json!({ "items": [], "timed_out": true }));
+            } else {
+                println!("Nothing arrived before the delay passed.");
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The header that makes a write idempotent: the API answers a replay with the first result.
@@ -516,6 +605,10 @@ async fn run(
             }
             _ => unreachable!("clap only accepts the subcommands of auth"),
         };
+    }
+
+    if let Some(("wait", wait_matches)) = matches.subcommand() {
+        return wait_and_print(&store, api_url, &slot_of(matches), wait_matches, output).await;
     }
 
     // Every command carries the access token of this API's identity, renewed when it expired.

@@ -114,6 +114,14 @@ export function insufficientScope(message: string): ApiError {
   };
 }
 
+export function websocketRequired(): ApiError {
+  return {
+    code: "websocket_required",
+    message: "A wait is a WebSocket: this request did not ask to upgrade to one.",
+    hint: 'Wait with "batzar wait", which opens the WebSocket for you.',
+  };
+}
+
 export function projectNotFound(): ApiError {
   return {
     code: "project_not_found",

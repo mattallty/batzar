@@ -6,6 +6,7 @@ import {
   inboxItemNotFound,
   invalidPageToken,
   projectNotFound,
+  websocketRequired,
 } from "../errors.ts";
 import { failure, ownerOfChange } from "../identity/claim-page.ts";
 import { authenticate } from "../identity/authenticate.ts";
@@ -14,7 +15,7 @@ import { currentOwner } from "../owners/routes.ts";
 import { afterOf, pageToken, projectId } from "../project/routes.ts";
 import { regional } from "../regions.ts";
 import { agentObject, sessionHolder, withSession } from "../sessions/sessions.ts";
-import { itemKinds } from "./inbox.ts";
+import { ShownItem, renderItem } from "./inbox.ts";
 import type { InboxItem as ItemRecord } from "./inbox.ts";
 
 /**
@@ -25,29 +26,7 @@ import type { InboxItem as ItemRecord } from "./inbox.ts";
 
 const itemId = z.string().regex(/^itm_[0-9A-HJKMNP-TV-Z]{26}$/);
 
-const iso = (time: number) => new Date(time).toISOString();
-
-export const InboxItem = z
-  .object({
-    id: z.string().openapi({ example: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
-    kind: z.enum(itemKinds).openapi({
-      description:
-        "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.",
-    }),
-    project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
-    thread_id: z.string().openapi({
-      description: "The Thread it is about: a Discussion, or the Task of a review or a Lease.",
-      example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
-    }),
-    message_id: z.string().optional().openapi({
-      description: "The Message it is about: the one addressed to you, or the result to review.",
-    }),
-    created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
-    handled_at: z.string().optional().openapi({
-      description: "When it was marked handled, by you or because it no longer awaits anything.",
-    }),
-  })
-  .openapi("InboxItem");
+export const InboxItem = ShownItem;
 
 export const InboxPage = z
   .object({
@@ -119,32 +98,35 @@ export const inboxHandle = createRoute({
   },
 });
 
-function render(item: ItemRecord): z.infer<typeof InboxItem> {
-  const shown: z.infer<typeof InboxItem> = {
-    id: item.id,
-    kind: item.kind,
-    project_id: item.projectId,
-    thread_id: item.threadId,
-    created_at: iso(item.createdAt),
-  };
-  if (item.messageId !== undefined) {
-    shown.message_id = item.messageId;
-  }
-  if (item.handledAt !== undefined) {
-    shown.handled_at = iso(item.handledAt);
-  }
-  return shown;
-}
-
 export function inboxPageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
   const last = page.items.at(-1);
   return {
-    items: page.items.map(render),
+    items: page.items.map(renderItem),
     next_page: page.more && last !== undefined ? pageToken(last.id) : null,
   };
 }
 
 export function registerInbox(api: Api): void {
+  // The wait is a WebSocket, which OpenAPI does not describe: `batzar wait` is written by hand
+  // (ADR-0003, ADR-0009). The Agent object behind it hibernates while the wait is idle.
+  api.get("/v1/inbox/wait", authenticate, withSession, async (c) => {
+    if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+      return c.json(websocketRequired(), 426);
+    }
+    const project = c.req.query("project_id");
+    if (project !== undefined && !projectId.safeParse(project).success) {
+      return c.json(projectNotFound(), 404);
+    }
+    const target = new URL("https://agent/wait");
+    target.searchParams.set("session_id", c.get("session").id);
+    if (project !== undefined) {
+      target.searchParams.set("project_id", project);
+    }
+    return agentObject(c.env, sessionHolder(c.get("caller"))).fetch(
+      new Request(target, { headers: { upgrade: "websocket" } }),
+    );
+  });
+
   api.openapi(inboxList, async (c) => {
     const { handled, page_token: token, limit, project_id: project } = c.req.valid("query");
     if (project !== undefined && !projectId.safeParse(project).success) {
@@ -183,7 +165,7 @@ export function registerInbox(api: Api): void {
     if (handled === undefined) {
       return c.json(inboxItemNotFound(), 404);
     }
-    return c.json(render(handled), 200);
+    return c.json(renderItem(handled), 200);
   });
 
   api.get("/auth/inbox", async (c) => {
@@ -238,6 +220,6 @@ export function registerInbox(api: Api): void {
       const error = inboxItemNotFound();
       return failure(c, 404, error.code, error.message, error.hint);
     }
-    return c.json(render(handled));
+    return c.json(renderItem(handled));
   });
 }
