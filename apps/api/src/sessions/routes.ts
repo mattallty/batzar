@@ -1,15 +1,27 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
-import { errorResponses, invalidPageToken, projectNotFound, sessionEnded } from "../errors.ts";
+import {
+  errorResponses,
+  invalidPageToken,
+  projectNotFound,
+  sessionEnded,
+  sessionRequired,
+} from "../errors.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { regional } from "../regions.ts";
 import { projectForAgent } from "../project/projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import type { SessionRecord } from "./object.ts";
-import { sessionIdleTimeout } from "./policy.ts";
-import { endSession, openSession, recordInProject, withSession } from "./sessions.ts";
+import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
+import {
+  endSession,
+  openSession,
+  recordInProject,
+  sessionIdPattern,
+  withSession,
+} from "./sessions.ts";
 
-const sessionId = z.string().regex(/^ssn_[0-9A-HJKMNP-TV-Z]{26}$/);
+const sessionId = z.string().regex(sessionIdPattern);
 
 const Session = z
   .object({
@@ -141,7 +153,7 @@ export function registerSessions(api: Api): void {
   api.openAPIRegistry.registerComponent("securitySchemes", "session", {
     type: "apiKey",
     in: "header",
-    name: "Batzar-Session",
+    name: sessionHeader,
     description:
       'The Session the call belongs to, from "POST /v1/sessions". Every call of an Agent names one.',
   });
@@ -152,7 +164,10 @@ export function registerSessions(api: Api): void {
   });
 
   api.openapi(sessionEnd, async (c) => {
-    const id = c.req.header("Batzar-Session")?.trim() ?? "";
+    const id = c.req.header(sessionHeader)?.trim() ?? "";
+    if (id === "") {
+      return c.json(sessionRequired(), 400);
+    }
     const now = Date.now();
     const ended = sessionId.safeParse(id).success
       ? await endSession(c.env, c.get("caller"), id, now)

@@ -577,6 +577,7 @@ fn agent_list_sends_the_page_token_and_prints_each_agent() {
     let (url, api) = api_serving(vec![
         ("200 OK", REGISTERED.to_string()),
         ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
         ("200 OK", page.to_string()),
     ]);
     registered(config.path(), &url);
@@ -597,8 +598,9 @@ fn agent_list_sends_the_page_token_and_prints_each_agent() {
         .stdout(predicate::str::contains("build-bot"));
 
     let requests = api.join().unwrap();
-    let line = &requests[2].line;
+    let line = &requests[3].line;
     assert!(line.starts_with("GET /v1/agents?"), "{line}");
+    assert_eq!(requests[3].session.as_deref(), Some(SESSION_A));
     assert!(line.contains("page_token=YWd0XzAx"), "{line}");
     assert!(line.contains("limit=5"), "{line}");
 }
@@ -1080,4 +1082,76 @@ fn session_end_ends_the_kept_session_and_forgets_it() {
         .assert()
         .code(1)
         .stderr(predicate::str::starts_with("error [no_session]"));
+}
+
+#[test]
+fn a_claim_drops_the_sessions_of_the_identity_before_it() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", IDENTITY.to_string()),
+        ("200 OK", CLAIM_STARTED.to_string()),
+        ("200 OK", CLAIMED.to_string()),
+        ("201 Created", session_opened(SESSION_B)),
+        ("200 OK", CLAIMED_IDENTITY.to_string()),
+    ]);
+    registered(config.path(), &url);
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["auth", "claim", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("handle: build-bot\n"));
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[6].line, "POST /v1/sessions HTTP/1.1");
+    assert_eq!(requests[7].session.as_deref(), Some(SESSION_B));
+    assert_eq!(
+        kept_session(config.path(), &url, "default").as_deref(),
+        Some(SESSION_B)
+    );
+}
+
+#[test]
+fn session_end_keeps_the_session_when_the_api_did_not_end_it() {
+    let config = tempfile::tempdir().unwrap();
+    let failed = r#"{"code":"internal_error","message":"The server failed to handle the request.","hint":"Retry later."}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", IDENTITY.to_string()),
+        ("500 Internal Server Error", failed.to_string()),
+        ("410 Gone", SESSION_ENDED.to_string()),
+    ]);
+    registered(config.path(), &url);
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["session", "end", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with("error [internal_error]"));
+    assert_eq!(
+        kept_session(config.path(), &url, "default").as_deref(),
+        Some(SESSION_A)
+    );
+
+    // Over already: the slot keeps it no longer.
+    batzar_with_config(config.path())
+        .args(["session", "end", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with("error [session_ended]"));
+    assert_eq!(kept_session(config.path(), &url, "default"), None);
+    assert_eq!(api.join().unwrap().len(), 6);
 }

@@ -67,7 +67,7 @@ pub async fn open(
         .map(str::to_string);
     match (status.is_success(), id, body) {
         (true, Some(id), Some(body)) => {
-            store.put_session(api, slot, Some(&id))?;
+            store.put_session(api, slot, &id)?;
             Ok(body)
         }
         (_, _, Some(body)) if body.get("code").is_some_and(Value::is_string) => Err(body),

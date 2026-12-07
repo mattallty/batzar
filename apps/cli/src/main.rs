@@ -311,6 +311,8 @@ async fn run(
                     .get_one::<String>("region")
                     .map(String::as_str);
                 let registered = auth::register(&store, &http, api_url, region).await?;
+                // A new identity: the Sessions kept for the old one are no longer accepted.
+                store.forget_sessions(api_url)?;
                 output.print(&registered);
                 Ok(())
             }
@@ -337,6 +339,8 @@ async fn run(
                 };
                 let claimed =
                     auth::wait_for_claim(&store, &http, api_url, interval, patience).await?;
+                // A Claim starts the Agent's Sessions afresh: those kept from before are over.
+                store.forget_sessions(api_url)?;
                 // Who claimed it and what it may reach, as `batzar whoami` says it.
                 let token = auth::access_token(&store, &http, api_url).await?;
                 let whoami = match token {
@@ -374,24 +378,28 @@ async fn run(
     let (operation, _) =
         find_operation(matches).expect("clap only accepts the commands built from the operations");
 
-    // `session open` opens the Session of this slot, in place of the one kept.
-    if operation.operation_id() == "session_open" {
-        let opened = match session::open(&store, &http, api_url, &token, &slot).await {
-            Err(error) if error.get("code").and_then(Value::as_str) == Some("invalid_token") => {
-                let Some(renewed) = auth::renew_access_token(&store, &http, api_url).await? else {
-                    return Err(Some(error));
-                };
-                session::open(&store, &http, api_url, &renewed, &slot).await?
-            }
-            opened => opened?,
-        };
-        output.print(&opened);
-        return Ok(());
-    }
     // A refused token (revoked, or its key rotated) is renewed once, and a refused Session
     // (ended, or expired after 30 minutes of silence) is replaced once; a refused call did nothing,
     // so it runs again. `session end` never replaces the Session it was asked to end.
     let mut token_renewed = false;
+
+    // `session open` opens the Session of this slot, in place of the one kept.
+    if operation.operation_id() == "session_open" {
+        let opened = renewing(
+            &store,
+            &http,
+            api_url,
+            &mut token,
+            &mut token_renewed,
+            async |token| session::open(&store, &http, api_url, token, &slot).await,
+        )
+        .await?;
+        let Some(opened) = opened else {
+            return execute(matches, api_url, None, None, output.json, None, None).await;
+        };
+        output.print(&opened);
+        return Ok(());
+    }
 
     // `session end` ends the Session of this slot: there is none to end if none is kept.
     let ending = operation.operation_id() == "session_end";
@@ -404,20 +412,21 @@ async fn run(
                 "Nothing to do: a Session that is not used expires by itself after 30 minutes.",
             )));
         }
-        None => match session::current(&store, &http, api_url, &token, &slot).await {
-            Err(error) if error.get("code").and_then(Value::as_str) == Some("invalid_token") => {
-                token_renewed = true;
-                match auth::renew_access_token(&store, &http, api_url).await? {
-                    Some(renewed) => token = renewed,
-                    None => {
-                        return execute(matches, api_url, None, None, output.json, None, None)
-                            .await;
-                    }
-                }
-                session::current(&store, &http, api_url, &token, &slot).await?
-            }
-            current => current?,
-        },
+        None => {
+            let current = renewing(
+                &store,
+                &http,
+                api_url,
+                &mut token,
+                &mut token_renewed,
+                async |token| session::current(&store, &http, api_url, token, &slot).await,
+            )
+            .await?;
+            let Some(current) = current else {
+                return execute(matches, api_url, None, None, output.json, None, None).await;
+            };
+            current
+        }
     };
 
     let mut session_replaced = ending;
@@ -450,11 +459,44 @@ async fn run(
             session = opened["id"].as_str().unwrap_or_default().to_string();
             continue;
         }
-        if ending {
-            // Ended now, or already over: either way the slot keeps it no longer.
-            store.put_session(api_url, &slot, None)?;
+        // Ended now, or over already: either way the slot keeps it no longer. Any other failure,
+        // such as an unreachable API, leaves it kept, to end later.
+        let over = result.is_ok()
+            || raw_body::last_json().is_some_and(|body| {
+                body.get("code").and_then(Value::as_str) == Some("session_ended")
+            });
+        if ending && over {
+            store.forget_session(api_url, &slot, &session)?;
         }
         return result;
+    }
+}
+
+/// Runs `attempt` with the access token, and once more with a renewed one when the API refuses
+/// it (`invalid_token`: revoked, or its key rotated), unless it was renewed already. `Ok(None)`
+/// when the API no longer accepts the identity, which is then forgotten.
+async fn renewing<T>(
+    store: &auth::Store,
+    http: &reqwest::Client,
+    api_url: &str,
+    token: &mut String,
+    renewed: &mut bool,
+    mut attempt: impl AsyncFnMut(&str) -> Result<T, Value>,
+) -> Result<Option<T>, Value> {
+    match attempt(token).await {
+        Err(error)
+            if !*renewed && error.get("code").and_then(Value::as_str) == Some("invalid_token") =>
+        {
+            *renewed = true;
+            match auth::renew_access_token(store, http, api_url).await? {
+                Some(fresh) => {
+                    *token = fresh;
+                    attempt(token).await.map(Some)
+                }
+                None => Ok(None),
+            }
+        }
+        other => other.map(Some),
     }
 }
 

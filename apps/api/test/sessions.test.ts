@@ -135,6 +135,12 @@ describe("a Session", () => {
     expect(body.hint).toContain("POST /v1/sessions");
     expect(body.hint).toContain("Batzar-Session");
     expect((await call(agent.accessToken, null, "/v1/projects")).status).toBe(400);
+    expect((await call(agent.accessToken, null, "/v1/agents")).status).toBe(400);
+    const unnamedEnd = await call(agent.accessToken, null, "/v1/sessions/current", {
+      method: "DELETE",
+    });
+    expect(unnamedEnd.status).toBe(400);
+    expect(await apiError(unnamedEnd)).toBe("session_required");
   });
 
   test("is not asked of a call without a valid access token, which is refused for that first", async () => {
@@ -284,6 +290,27 @@ describe("the active Sessions of a Project", () => {
     expect(read.status).toBe(200);
 
     expect((await end(agent.accessToken, leaving.id)).status).toBe(200);
+
+    const sessions = await activeSessions(agent, watcher.id, project);
+    expect(sessions.items.map((session) => session.id)).toEqual([watcher.id]);
+  });
+
+  // The news of an end and a call made just before it reach the Project object in either order,
+  // which the HTTP API cannot arrange on demand: the object is asked directly, in the bad order.
+  test("leave out a Session whose end arrives before a call it made earlier", async () => {
+    const agent = await claimedAgent();
+    const watcher = await open(agent.accessToken);
+    const project = await createProject(agent, watcher.id);
+    const late = await open(agent.accessToken);
+    const object = regional(env, "eu").projects.getByName(project);
+    const now = Date.now();
+
+    await object.endSession(late.id, now);
+    await object.recordSession(
+      { id: late.id, openedAt: Date.parse(late.opened_at) },
+      { id: agent.agentId, handle: "late" },
+      now - 1,
+    );
 
     const sessions = await activeSessions(agent, watcher.id, project);
     expect(sessions.items.map((session) => session.id)).toEqual([watcher.id]);

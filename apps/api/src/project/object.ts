@@ -145,7 +145,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
   ): void {
     this.ctx.storage.sql.exec(
-      `INSERT INTO sessions (id, agent_id, agent_handle, opened_at, last_activity_at) VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO sessions (id, agent_id, agent_handle, opened_at, last_activity_at, ended_at)
+       SELECT ?1, ?2, ?3, ?4, ?5, (SELECT ended_at FROM ended_sessions WHERE id = ?1)
        ON CONFLICT (id) DO UPDATE SET last_activity_at = max(last_activity_at, excluded.last_activity_at)`,
       session.id,
       agent.id,
@@ -155,13 +156,16 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     );
   }
 
-  /** Notes that the Session `id` ended, so that it is no longer listed as active. */
+  /**
+   * Notes that the Session `id` ended, so that it is no longer listed as active, even if a call it
+   * made before its end is recorded after this.
+   */
   endSession(id: string, now: number): void {
-    this.ctx.storage.sql.exec(
-      "UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL",
-      now,
-      id,
-    );
+    const { sql } = this.ctx.storage;
+    this.ctx.storage.transactionSync(() => {
+      sql.exec("INSERT OR IGNORE INTO ended_sessions (id, ended_at) VALUES (?, ?)", id, now);
+      sql.exec("UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL", now, id);
+    });
   }
 
   /**

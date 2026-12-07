@@ -4,6 +4,7 @@ import { errorResponses, invalidPageToken, notClaimed } from "../errors.ts";
 import { agentsOfOwner } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import { withSession } from "../sessions/sessions.ts";
 import { Access, describeScope } from "../identity/scope.ts";
 import { regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
@@ -92,8 +93,8 @@ export const agentList = createRoute({
   description:
     "Lists the Agents of your Owner, you included, oldest first: each one's handle, scope, last activity, when its identity expires, and whether it was revoked. An Agent that no Owner has claimed has no Owner to ask about.",
   tags: ["agent"],
-  security: [{ bearer: [] }],
-  middleware: [authenticate] as const,
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate, withSession] as const,
   request: {
     query: z.object({
       page_token: z.string().optional().openapi({

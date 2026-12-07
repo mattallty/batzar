@@ -49,6 +49,12 @@ export const projectMigrations: ReadonlyArray<Migration> = [
         ended_at INTEGER
       ) STRICT`);
       sql.exec("CREATE INDEX sessions_by_activity ON sessions (last_activity_at)");
+      // The Sessions that ended, so that a call recorded after the end, which can arrive later
+      // than the news of the end, never lists them again.
+      sql.exec(`CREATE TABLE ended_sessions (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'ssn_*'),
+        ended_at INTEGER NOT NULL
+      ) STRICT`);
     },
   },
 ];

@@ -139,20 +139,44 @@ impl Store {
             .and_then(|mut slots| slots.remove(slot)))
     }
 
-    /// Keeps the Session of `slot` for this API, or forgets it with `None`, under the store's lock.
-    pub fn put_session(&self, api: &str, slot: &str, session: Option<&str>) -> Result<(), Value> {
+    /// Changes the Sessions kept for this API with `change`, under the store's lock.
+    fn update_sessions(
+        &self,
+        api: &str,
+        change: impl FnOnce(&mut BTreeMap<String, String>),
+    ) -> Result<(), Value> {
         let _lock = self.lock()?;
         let mut file = self.read_sessions()?;
         let slots = file.apis.entry(api.to_string()).or_default();
-        match session {
-            Some(session) => slots.insert(slot.to_string(), session.to_string()),
-            None => slots.remove(slot),
-        };
+        change(slots);
         if slots.is_empty() {
             file.apis.remove(api);
         }
         let contents = serde_json::to_vec_pretty(&file).expect("sessions serialize to JSON");
         self.write_file(&self.sessions_path(), &contents)
+    }
+
+    /// Keeps `session` as the Session of `slot` for this API.
+    pub fn put_session(&self, api: &str, slot: &str, session: &str) -> Result<(), Value> {
+        self.update_sessions(api, |slots| {
+            slots.insert(slot.to_string(), session.to_string());
+        })
+    }
+
+    /// Forgets the Session of `slot` if it is still `session`: another execution sharing the
+    /// slot may have kept a newer one meanwhile, which stays.
+    pub fn forget_session(&self, api: &str, slot: &str, session: &str) -> Result<(), Value> {
+        self.update_sessions(api, |slots| {
+            if slots.get(slot).is_some_and(|kept| kept == session) {
+                slots.remove(slot);
+            }
+        })
+    }
+
+    /// Forgets every Session kept for this API: those of an identity that just changed, whose
+    /// Sessions the API no longer accepts.
+    pub fn forget_sessions(&self, api: &str) -> Result<(), Value> {
+        self.update_sessions(api, BTreeMap::clear)
     }
 
     fn read(&self) -> Result<CredentialsFile, Value> {
@@ -228,8 +252,12 @@ impl Store {
     }
 
     fn write_file(&self, path: &Path, contents: &[u8]) -> Result<(), Value> {
+        let stem = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("batzar");
         let mut temporary = tempfile::Builder::new()
-            .prefix(".credentials.")
+            .prefix(&format!(".{stem}."))
             .suffix(".tmp")
             .tempfile_in(self.directory())
             .map_err(|error| self.write_failure(&error))?;

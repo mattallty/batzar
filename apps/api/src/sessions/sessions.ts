@@ -6,6 +6,9 @@ import type { Located } from "../regions.ts";
 import type { EndedSession, SessionRecord } from "./object.ts";
 import { sessionHeader } from "./policy.ts";
 
+/** A Session's identifier: `ssn_`, then 26 characters of Crockford's base 32. */
+export const sessionIdPattern = /^ssn_[0-9A-HJKMNP-TV-Z]{26}$/;
+
 /**
  * Whose Sessions a caller has: its Agent once claimed, in the Agent's Region; before that, its
  * registration, in the Region of its token. A Claim therefore starts the Agent's Sessions afresh,
@@ -47,8 +50,10 @@ export async function endSession(
 }
 
 /**
- * Records that the caller's Session acted in `project`: the Project lists it as active, and the
- * Agent object remembers the Project, to tell it when the Session ends.
+ * Records that the caller's Session acted in `project`: the Agent object remembers the Project,
+ * to tell it when the Session ends, then the Project lists the Session as active. In that order,
+ * and only while the Session is open, so that a Session ended meanwhile is never listed: either
+ * the Agent object already knew the Project and told it, or the Session is no longer open here.
  */
 export async function recordInProject(
   env: Cloudflare.Env,
@@ -58,10 +63,11 @@ export async function recordInProject(
   project: Located,
   now: number,
 ): Promise<void> {
-  await Promise.all([
-    agentObject(env, sessionHolder(caller)).touch(session.id, now, project),
-    regional(env, project).projects.getByName(project.id).recordSession(session, agent, now),
-  ]);
+  const open = await agentObject(env, sessionHolder(caller)).touch(session.id, now, project);
+  if (open === undefined) {
+    return;
+  }
+  await regional(env, project).projects.getByName(project.id).recordSession(session, agent, now);
 }
 
 export type SessionVariables = CallerVariables & { session: SessionRecord };
@@ -79,7 +85,7 @@ export const withSession = createMiddleware<{
   if (id === undefined || id === "") {
     return c.json(sessionRequired(), 400);
   }
-  const session = /^ssn_[0-9A-HJKMNP-TV-Z]{26}$/.test(id)
+  const session = sessionIdPattern.test(id)
     ? await agentObject(c.env, sessionHolder(c.get("caller"))).touch(id, Date.now())
     : undefined;
   if (session === undefined) {

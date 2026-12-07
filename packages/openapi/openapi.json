@@ -938,7 +938,8 @@
         ],
         "security": [
           {
-            "bearer": []
+            "bearer": [],
+            "session": []
           }
         ],
         "parameters": [
