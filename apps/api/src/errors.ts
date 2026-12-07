@@ -271,6 +271,22 @@ export function taskClosed(state: "done" | "cancelled"): ApiError {
   };
 }
 
+export function taskNotInReview(state: string): ApiError {
+  return {
+    code: "task_not_in_review",
+    message: `The Task is ${state}, not in review: there is no result to review.`,
+    hint: "Review a Task once its result sends it to in_review; task_list with state=in_review lists them.",
+  };
+}
+
+export function maintainersOnly(message: string): ApiError {
+  return {
+    code: "not_allowed",
+    message,
+    hint: "Ask one of the Maintainers that project_get lists.",
+  };
+}
+
 export function evidenceRequired(): ApiError {
   return {
     code: "evidence_required",

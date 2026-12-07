@@ -460,7 +460,11 @@ describe("an idempotency key on the creation of a Project", () => {
     const body = { name: "The website", slug: freshSlug(), region: "eu" as const };
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     // A first call reserved the key, then failed before making its Project and releasing it.
-    const fingerprint = await fingerprintOf(["project_create", body]);
+    // The fingerprint is of the request as the API reads it, its defaults filled in.
+    const fingerprint = await fingerprintOf([
+      "project_create",
+      { ...body, review_required: false },
+    ]);
     const reserved = await regional(env, { id: agent.agentId, region: "eu" })
       .agents.getByName(agent.agentId)
       .reserveProjectKey({ key: "in-flight", fingerprint }, Date.now());

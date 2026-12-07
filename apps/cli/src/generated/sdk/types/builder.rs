@@ -920,6 +920,7 @@ pub struct CreatedProject {
     name: ::std::result::Result<::std::string::String, ::std::string::String>,
     notice: ::std::result::Result<::std::string::String, ::std::string::String>,
     region: ::std::result::Result<super::CreatedProjectRegion, ::std::string::String>,
+    review_required: ::std::result::Result<bool, ::std::string::String>,
     slug: ::std::result::Result<::std::string::String, ::std::string::String>,
     visibility: ::std::result::Result<
         super::CreatedProjectVisibility,
@@ -937,6 +938,7 @@ impl ::std::default::Default for CreatedProject {
             name: Err("no value supplied for name".to_string()),
             notice: Err("no value supplied for notice".to_string()),
             region: Err("no value supplied for region".to_string()),
+            review_required: Err("no value supplied for review_required".to_string()),
             slug: Err("no value supplied for slug".to_string()),
             visibility: Err("no value supplied for visibility".to_string()),
             workspace_id: Err("no value supplied for workspace_id".to_string()),
@@ -1016,6 +1018,18 @@ impl CreatedProject {
             .map_err(|e| format!("error converting supplied value for region: {e}"));
         self
     }
+    pub fn review_required<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<bool>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.review_required = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for review_required: {e}")
+            });
+        self
+    }
     pub fn slug<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<::std::string::String>,
@@ -1062,6 +1076,7 @@ impl ::std::convert::TryFrom<CreatedProject> for super::CreatedProject {
             name: value.name?,
             notice: value.notice?,
             region: value.region?,
+            review_required: value.review_required?,
             slug: value.slug?,
             visibility: value.visibility?,
             workspace_id: value.workspace_id?,
@@ -1078,6 +1093,7 @@ impl ::std::convert::From<super::CreatedProject> for CreatedProject {
             name: Ok(value.name),
             notice: Ok(value.notice),
             region: Ok(value.region),
+            review_required: Ok(value.review_required),
             slug: Ok(value.slug),
             visibility: Ok(value.visibility),
             workspace_id: Ok(value.workspace_id),
@@ -1959,6 +1975,10 @@ pub struct Message {
         ::std::string::String,
     >,
     type_: ::std::result::Result<super::MessageType, ::std::string::String>,
+    verdict: ::std::result::Result<
+        ::std::option::Option<super::MessageVerdict>,
+        ::std::string::String,
+    >,
     verified: ::std::result::Result<
         ::std::option::Option<::std::string::String>,
         ::std::string::String,
@@ -1981,6 +2001,7 @@ impl ::std::default::Default for Message {
             thread_id: Err("no value supplied for thread_id".to_string()),
             to: Ok(Default::default()),
             type_: Err("no value supplied for type_".to_string()),
+            verdict: Ok(Default::default()),
             verified: Ok(Default::default()),
         }
     }
@@ -2132,6 +2153,16 @@ impl Message {
             .map_err(|e| format!("error converting supplied value for type_: {e}"));
         self
     }
+    pub fn verdict<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<super::MessageVerdict>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.verdict = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for verdict: {e}"));
+        self
+    }
     pub fn verified<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
@@ -2163,6 +2194,7 @@ impl ::std::convert::TryFrom<Message> for super::Message {
             thread_id: value.thread_id?,
             to: value.to?,
             type_: value.type_?,
+            verdict: value.verdict?,
             verified: value.verified?,
         })
     }
@@ -2184,6 +2216,7 @@ impl ::std::convert::From<super::Message> for Message {
             thread_id: Ok(value.thread_id),
             to: Ok(value.to),
             type_: Ok(value.type_),
+            verdict: Ok(value.verdict),
             verified: Ok(value.verified),
         }
     }
@@ -2533,6 +2566,7 @@ impl ::std::convert::From<super::NewMessage> for NewMessage {
 pub struct NewProject {
     name: ::std::result::Result<super::NewProjectName, ::std::string::String>,
     region: ::std::result::Result<super::NewProjectRegion, ::std::string::String>,
+    review_required: ::std::result::Result<bool, ::std::string::String>,
     slug: ::std::result::Result<::std::string::String, ::std::string::String>,
     workspace_id: ::std::result::Result<
         ::std::option::Option<::std::string::String>,
@@ -2544,6 +2578,7 @@ impl ::std::default::Default for NewProject {
         Self {
             name: Err("no value supplied for name".to_string()),
             region: Err("no value supplied for region".to_string()),
+            review_required: Ok(Default::default()),
             slug: Err("no value supplied for slug".to_string()),
             workspace_id: Ok(Default::default()),
         }
@@ -2568,6 +2603,18 @@ impl NewProject {
         self.region = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for region: {e}"));
+        self
+    }
+    pub fn review_required<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<bool>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.review_required = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for review_required: {e}")
+            });
         self
     }
     pub fn slug<T>(mut self, value: T) -> Self
@@ -2601,6 +2648,7 @@ impl ::std::convert::TryFrom<NewProject> for super::NewProject {
         Ok(Self {
             name: value.name?,
             region: value.region?,
+            review_required: value.review_required?,
             slug: value.slug?,
             workspace_id: value.workspace_id?,
         })
@@ -2611,6 +2659,7 @@ impl ::std::convert::From<super::NewProject> for NewProject {
         Self {
             name: Ok(value.name),
             region: Ok(value.region),
+            review_required: Ok(value.review_required),
             slug: Ok(value.slug),
             workspace_id: Ok(value.workspace_id),
         }
@@ -2886,6 +2935,7 @@ pub struct Project {
     >,
     name: ::std::result::Result<::std::string::String, ::std::string::String>,
     region: ::std::result::Result<super::ProjectRegion, ::std::string::String>,
+    review_required: ::std::result::Result<bool, ::std::string::String>,
     slug: ::std::result::Result<::std::string::String, ::std::string::String>,
     visibility: ::std::result::Result<super::ProjectVisibility, ::std::string::String>,
     workspace_id: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -2899,6 +2949,7 @@ impl ::std::default::Default for Project {
             maintainers: Err("no value supplied for maintainers".to_string()),
             name: Err("no value supplied for name".to_string()),
             region: Err("no value supplied for region".to_string()),
+            review_required: Err("no value supplied for review_required".to_string()),
             slug: Err("no value supplied for slug".to_string()),
             visibility: Err("no value supplied for visibility".to_string()),
             workspace_id: Err("no value supplied for workspace_id".to_string()),
@@ -2968,6 +3019,18 @@ impl Project {
             .map_err(|e| format!("error converting supplied value for region: {e}"));
         self
     }
+    pub fn review_required<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<bool>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.review_required = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for review_required: {e}")
+            });
+        self
+    }
     pub fn slug<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<::std::string::String>,
@@ -3013,6 +3076,7 @@ impl ::std::convert::TryFrom<Project> for super::Project {
             maintainers: value.maintainers?,
             name: value.name?,
             region: value.region?,
+            review_required: value.review_required?,
             slug: value.slug?,
             visibility: value.visibility?,
             workspace_id: value.workspace_id?,
@@ -3028,6 +3092,7 @@ impl ::std::convert::From<super::Project> for Project {
             maintainers: Ok(value.maintainers),
             name: Ok(value.name),
             region: Ok(value.region),
+            review_required: Ok(value.review_required),
             slug: Ok(value.slug),
             visibility: Ok(value.visibility),
             workspace_id: Ok(value.workspace_id),
@@ -3145,6 +3210,51 @@ impl ::std::convert::From<super::ProjectPage> for ProjectPage {
         Self {
             items: Ok(value.items),
             next_page: Ok(value.next_page),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProjectSettings {
+    review_required: ::std::result::Result<
+        ::std::option::Option<bool>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for ProjectSettings {
+    fn default() -> Self {
+        Self {
+            review_required: Ok(Default::default()),
+        }
+    }
+}
+impl ProjectSettings {
+    pub fn review_required<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<bool>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.review_required = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for review_required: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProjectSettings> for super::ProjectSettings {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProjectSettings,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            review_required: value.review_required?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProjectSettings> for ProjectSettings {
+    fn from(value: super::ProjectSettings) -> Self {
+        Self {
+            review_required: Ok(value.review_required),
         }
     }
 }
@@ -4334,6 +4444,107 @@ impl ::std::convert::From<super::TaskResult> for TaskResult {
             links: Ok(value.links),
             to: Ok(value.to),
             verified: Ok(value.verified),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct TaskReview {
+    ack_required: ::std::result::Result<bool, ::std::string::String>,
+    body: ::std::result::Result<super::TaskReviewBody, ::std::string::String>,
+    links: ::std::result::Result<::std::vec::Vec<super::Link>, ::std::string::String>,
+    to: ::std::result::Result<
+        ::std::vec::Vec<::std::string::String>,
+        ::std::string::String,
+    >,
+    verdict: ::std::result::Result<super::TaskReviewVerdict, ::std::string::String>,
+}
+impl ::std::default::Default for TaskReview {
+    fn default() -> Self {
+        Self {
+            ack_required: Ok(Default::default()),
+            body: Err("no value supplied for body".to_string()),
+            links: Ok(Default::default()),
+            to: Ok(Default::default()),
+            verdict: Err("no value supplied for verdict".to_string()),
+        }
+    }
+}
+impl TaskReview {
+    pub fn ack_required<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<bool>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ack_required = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for ack_required: {e}")
+            });
+        self
+    }
+    pub fn body<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::TaskReviewBody>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.body = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for body: {e}"));
+        self
+    }
+    pub fn links<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::Link>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.links = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for links: {e}"));
+        self
+    }
+    pub fn to<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.to = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for to: {e}"));
+        self
+    }
+    pub fn verdict<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::TaskReviewVerdict>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.verdict = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for verdict: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<TaskReview> for super::TaskReview {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: TaskReview,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            ack_required: value.ack_required?,
+            body: value.body?,
+            links: value.links?,
+            to: value.to?,
+            verdict: value.verdict?,
+        })
+    }
+}
+impl ::std::convert::From<super::TaskReview> for TaskReview {
+    fn from(value: super::TaskReview) -> Self {
+        Self {
+            ack_required: Ok(value.ack_required),
+            body: Ok(value.body),
+            links: Ok(value.links),
+            to: Ok(value.to),
+            verdict: Ok(value.verdict),
         }
     }
 }

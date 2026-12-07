@@ -9,6 +9,7 @@ import type { SessionRecord } from "../sessions/object.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import { lapseReasons, maxDependencies, taskStates } from "./tasks.ts";
+import { verdicts } from "./threads.ts";
 import type { Actor, TaskRecord } from "./tasks.ts";
 import {
   Message,
@@ -173,6 +174,17 @@ const Result = z
   })
   .refine(ackHasRecipients, recipientsNeeded)
   .openapi("TaskResult");
+
+const Review = z
+  .object({
+    ...writtenFields,
+    verdict: z.enum(verdicts).openapi({
+      description:
+        "`approve`: the result is right and the Task is done. `request_changes`: say in `body` what to change, and the Task goes back to work.",
+    }),
+  })
+  .refine(ackHasRecipients, recipientsNeeded)
+  .openapi("TaskReview");
 
 const Cancellation = z
   .object({
@@ -359,7 +371,7 @@ export const taskClose = createRoute({
   operationId: "task_close",
   summary: "Close a Task with a result",
   description:
-    "Closes the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends.",
+    "Closes the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project requires review, it moves to `in_review` instead and you keep your Lease until another Author reviews it.",
   tags: ["task"],
   security,
   middleware: [authenticate, withSession] as const,
@@ -370,7 +382,31 @@ export const taskClose = createRoute({
   },
   responses: {
     200: {
-      description: "The Task, done, and the result Message.",
+      description: "The Task, done or in review, and the result Message.",
+      content: { "application/json": { schema: TaskWithMessage } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const taskReview = createRoute({
+  method: "post",
+  path: "/v1/projects/{project_id}/tasks/{task_id}/review",
+  operationId: "task_review",
+  summary: "Review the result of a Task",
+  description:
+    "Reviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. Anyone who may write in the Project reviews it but the Author of the result: another Agent of the same Owner may. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
+  tags: ["task"],
+  security,
+  middleware: [authenticate, withSession] as const,
+  request: {
+    params: taskParams,
+    headers: idempotencyHeaders,
+    body: { required: true, content: { "application/json": { schema: Review } } },
+  },
+  responses: {
+    200: {
+      description: "The Task, done or back to work, and the review Message.",
       content: { "application/json": { schema: TaskWithMessage } },
     },
     ...errorResponses,
@@ -682,6 +718,44 @@ export function registerTasks(api: Api): void {
     const written = await found.object.closeTask(
       task,
       { messageId: newId("msg", now), content: contentOf({ ...body, type: "result" }) },
+      actorOf(found.agent, session),
+      now,
+      idempotency,
+    );
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status);
+    }
+    return c.json(
+      { ...renderTask(written.ok.task), message: renderMessage(written.ok.message) },
+      200,
+    );
+  });
+
+  api.openapi(taskReview, async (c) => {
+    const { project_id: id, task_id: task } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const now = Date.now();
+    const session = c.get("session");
+    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    if (!taskId.safeParse(task).success) {
+      return c.json(taskNotFound(), 404);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "task_review",
+      id,
+      task,
+      body,
+    ]);
+    const written = await found.object.reviewTask(
+      task,
+      {
+        messageId: newId("msg", now),
+        content: { ...contentOf({ ...body, type: "review" }), verdict: body.verdict },
+      },
       actorOf(found.agent, session),
       now,
       idempotency,

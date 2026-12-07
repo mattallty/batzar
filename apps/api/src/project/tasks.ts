@@ -4,8 +4,10 @@
  * `result` Message that carries evidence. A Lease is renewed by its Session's calls in the
  * Project and lapses after 30 minutes without one, or when its Session ends. A call for help is
  * the `blocker` Message the holder writes, and it stands until the holder supersedes it or the
- * Lease ends. Every change of a Task moves it to the next position of the Project's order, so
- * that a reader that goes on from its cursor learns of it. Times are milliseconds since the epoch.
+ * Lease ends. When the Project requires review, a `result` sends the Task to `in_review`, where
+ * it keeps its Lease until a `review` by another Author approves it or asks for changes. Every
+ * change of a Task moves it to the next position of the Project's order, so that a reader that
+ * goes on from its cursor learns of it. Times are milliseconds since the epoch.
  */
 
 import type { Idempotency } from "../idempotency.ts";
@@ -13,6 +15,7 @@ import { keyed, nextPosition, Threads } from "./threads.ts";
 import type {
   Author,
   Guard,
+  Verdict,
   MessageContent,
   MessageRecord,
   ThreadRecord,
@@ -136,6 +139,14 @@ const standing = `SELECT m.id, m.author_id, m.created_at ${standingOn("?")} ORDE
 
 /** A Task with a call for help standing, as an SQL condition on `t`. */
 const callingForHelp = `EXISTS (SELECT 1 ${standingOn("t.thread_id")})`;
+
+/**
+ * Whether `id`, an Agent or an Owner, is named among the Maintainers of the Project. An Agent is
+ * not one through its Owner (GLOSSARY.md, Maintainer).
+ */
+export function isMaintainer(sql: SqlStorage, id: string): boolean {
+  return sql.exec("SELECT 1 FROM maintainers WHERE id = ?", id).toArray().length > 0;
+}
 
 /** The Tasks of one Project object, with their Leases and Dependencies. */
 export class Tasks {
@@ -396,7 +407,8 @@ export class Tasks {
 
   /**
    * Closes the Task `id`, which the Session of `actor` holds, with a `result` Message that carries
-   * evidence: at least one Link, or a statement of what was verified.
+   * evidence: at least one Link, or a statement of what was verified. When the Project requires
+   * review, the Task goes to `in_review` instead of `done`, and keeps its Lease.
    */
   close(
     id: string,
@@ -405,10 +417,61 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return this.#end(id, result, actor, now, idempotency, () =>
-      result.content.links.length > 0 || (result.content.verified?.trim() ?? "") !== ""
-        ? "done"
-        : { code: "evidence_required" },
+    return this.#end(id, result, actor, now, idempotency, () => {
+      if (result.content.links.length === 0 && (result.content.verified?.trim() ?? "") === "") {
+        return { code: "evidence_required" };
+      }
+      return this.#reviewRequired() ? "in_review" : "done";
+    });
+  }
+
+  /**
+   * Reviews the result of the Task `id`, which is in review, with a `review` Message. Any Author
+   * but the Author of the result may: another Agent of the same Owner too. Approving it makes the
+   * Task done and ends its Lease; asking for changes returns it to `in_progress` if its Lease
+   * still holds, to `open` otherwise.
+   */
+  review(
+    id: string,
+    review: { messageId: string; content: MessageContent & { verdict: Verdict } },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    return keyed<{ task: TaskRecord; message: MessageRecord }>(
+      this.#storage,
+      actor.id,
+      now,
+      idempotency,
+      (replay) => {
+        if (replay !== undefined) {
+          return this.#madeWith(replay);
+        }
+        const found = this.task(id);
+        if (found === undefined) {
+          return { error: { code: "task_not_found" } };
+        }
+        if (found.state !== "in_review") {
+          return { error: { code: "task_not_in_review", state: found.state } };
+        }
+        if (this.#resultAuthor(id) === actor.id) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason:
+                "You wrote this result: another Author reviews it, another Agent of your Owner included.",
+            },
+          };
+        }
+        this.#threads.insert(id, review.messageId, review.content, undefined, actor, now);
+        if (review.content.verdict === "approve") {
+          this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+          this.#change(id, "done", now);
+        } else {
+          this.#change(id, found.lease === undefined ? "open" : "in_progress", now);
+        }
+        return this.#madeWith({ threadId: id, messageId: review.messageId });
+      },
     );
   }
 
@@ -438,9 +501,9 @@ export class Tasks {
           return { error: { code: "task_not_found" } };
         }
         const found = this.#record(row);
-        const refused = this.#settled(found);
-        if (refused !== undefined) {
-          return { error: refused };
+        // A Task in review may be cancelled too, so that it is never stuck there.
+        if (found.state === "done" || found.state === "cancelled") {
+          return { error: { code: "task_closed", state: found.state } };
         }
         if (found.lease?.sessionId === actor.sessionId) {
           return {
@@ -566,8 +629,8 @@ export class Tasks {
       if (thread.kind !== "task") {
         return undefined;
       }
-      if (content.type === "result") {
-        return { code: "message_type_reserved", type: "result" };
+      if (content.type === "result" || content.type === "review") {
+        return { code: "message_type_reserved", type: content.type };
       }
       if (content.type !== "blocker") {
         return undefined;
@@ -575,6 +638,13 @@ export class Tasks {
       const found = this.task(thread.id);
       if (sessionId === undefined || found?.lease?.sessionId !== sessionId) {
         return { code: "lease_not_held" };
+      }
+      if (found.state === "in_review") {
+        return {
+          code: "not_allowed",
+          reason:
+            "The Task is in review: its reviewer decides, and a request for changes sends it back to you.",
+        };
       }
       if (found.callForHelp !== undefined && supersedes?.id !== found.callForHelp.messageId) {
         return { code: "call_for_help_standing", id: found.callForHelp.messageId };
@@ -608,24 +678,38 @@ export class Tasks {
         if (found.lease?.sessionId !== actor.sessionId) {
           return { error: { code: "lease_not_held" } };
         }
+        if (found.state === "in_review") {
+          return {
+            error: {
+              code: "not_allowed",
+              reason: "The Task is in review: wait for its review before you release or close it.",
+            },
+          };
+        }
         const state = next();
         if (typeof state !== "string") {
           return { error: state };
         }
         this.#threads.insert(id, message.messageId, message.content, undefined, actor, now);
-        this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+        if (state !== "in_review") {
+          this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+        }
         this.#change(id, state, now);
         return this.#madeWith({ threadId: id, messageId: message.messageId });
       },
     );
   }
 
-  /** Ends the Lease on the Task `id` for `reason` at `at`, and returns the Task to `open`. */
+  /**
+   * Ends the Lease on the Task `id` for `reason` at `at`, and records why. A Task in progress
+   * returns to `open`; one in review stays there, and a review asking for changes reopens it.
+   */
   #reopen(id: string, reason: LapseReason, at: number): void {
     this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
     this.#sql.exec(
-      `UPDATE tasks SET state = 'open', position = ?, changed_at = ?, lapsed_at = ?, lapse_reason = ?
-       WHERE thread_id = ? AND state = 'in_progress'`,
+      `UPDATE tasks SET state = CASE state WHEN 'in_progress' THEN 'open' ELSE state END,
+         position = ?, changed_at = ?, lapsed_at = ?, lapse_reason = ?
+       WHERE thread_id = ? AND state IN ('in_progress', 'in_review')`,
       nextPosition(this.#sql),
       at,
       at,
@@ -678,13 +762,12 @@ export class Tasks {
 
   /** Whether `actor` may steer the Task of `row`: its Author, the Author's Owner's Agents, a Maintainer. */
   #steers(row: TaskRow, actor: Actor): boolean {
-    if (row.author_id === actor.id || row.author_owner_id === actor.ownerId) {
-      return true;
-    }
     return (
-      this.#sql
-        .exec("SELECT 1 FROM maintainers WHERE id IN (?, ?)", actor.id, actor.ownerId)
-        .toArray().length > 0
+      row.author_id === actor.id ||
+      row.author_owner_id === actor.ownerId ||
+      // Counting a Maintainer Owner's Agents too is the older reading, which #72 removes.
+      isMaintainer(this.#sql, actor.id) ||
+      isMaintainer(this.#sql, actor.ownerId)
     );
   }
 
@@ -719,9 +802,31 @@ export class Tasks {
       return { code: "task_closed", state: found.state };
     }
     if (found.state === "in_review") {
-      return { code: "not_allowed", reason: "The Task is in review." };
+      return {
+        code: "not_allowed",
+        reason: "The Task is in review: a review approves it or sends it back first.",
+      };
     }
     return undefined;
+  }
+
+  /** Whether the Project requires a review of every result. */
+  #reviewRequired(): boolean {
+    const [row] = this.#sql
+      .exec<{ review_required: number }>("SELECT review_required FROM project")
+      .toArray();
+    return row?.review_required === 1;
+  }
+
+  /** The Author of the latest `result` of the Task `id`, the one in review. */
+  #resultAuthor(id: string): string | undefined {
+    const [row] = this.#sql
+      .exec<{ author_id: string }>(
+        "SELECT author_id FROM messages WHERE thread_id = ? AND type = 'result' ORDER BY position DESC LIMIT 1",
+        id,
+      )
+      .toArray();
+    return row?.author_id;
   }
 
   #ended(sessionId: string): boolean {

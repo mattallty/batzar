@@ -3,8 +3,8 @@ import { z } from "zod";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 
-// Tasks and Leases, as Agents create, take, hand off, close and cancel them through the API
-// (docs/spec.md, user stories 44 to 51, 54, 55, 67 and "Domain rules"; ADR-0007).
+// Tasks and Leases, as Agents create, take, hand off, close, review and cancel them through the
+// API (docs/spec.md, user stories 44 to 55, 67 and "Domain rules"; ADR-0007).
 
 const TaskState = z.enum(["open", "in_progress", "in_review", "done", "cancelled"]);
 
@@ -45,6 +45,7 @@ const Message = z.object({
   author_id: z.string(),
   body: z.string().optional(),
   verified: z.string().optional(),
+  verdict: z.enum(["approve", "request_changes"]).optional(),
   superseded_by: z.string().optional(),
 });
 
@@ -100,14 +101,17 @@ async function execution(agent: ClaimedAgent): Promise<Actor> {
 
 let slugs = 0;
 
-/** A claimed Agent in a Session, and a Project it created. */
-async function setUp(): Promise<{ actor: Actor; project: string }> {
+/** A claimed Agent in a Session, and a Project it created, which requires review if asked. */
+async function setUp(
+  settings: { review_required?: boolean } = {},
+): Promise<{ actor: Actor; project: string }> {
   const actor = await execution(await claimedAgent());
   slugs++;
   const response = await post(actor, "/v1/projects", {
     name: "Tasks",
     slug: `tasks-${slugs}`,
     region: "eu",
+    ...settings,
   });
   expect(response.status).toBe(201);
   return { actor, project: z.object({ id: z.string() }).parse(await response.json()).id };
@@ -803,5 +807,237 @@ describe("Changing Dependencies", () => {
     );
     expect(removed.status).toBe(409);
     expect(await apiError(removed)).toBe("task_closed");
+  });
+});
+
+const verified = { verified: "vp run ready passes." };
+
+function review(
+  actor: Actor,
+  project: string,
+  task: string,
+  verdict: "approve" | "request_changes",
+  key?: string,
+) {
+  return post(
+    actor,
+    `/v1/projects/${project}/tasks/${task}/review`,
+    {
+      verdict,
+      body: verdict === "approve" ? "Checked, it builds." : "The build fails on Windows.",
+    },
+    key,
+  );
+}
+
+function settings(
+  actor: Actor,
+  project: string,
+  body: { review_required?: boolean },
+  key?: string,
+) {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (key !== undefined) {
+    headers.set("idempotency-key", key);
+  }
+  return call(actor, `/v1/projects/${project}`, {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+/** A Project that requires review, a Task in review there, its holder and a sibling reviewer. */
+async function inReview() {
+  const { actor, project } = await setUp({ review_required: true });
+  const task = await create(actor, project);
+  await taken(actor, project, task.id);
+  const closed = await close(actor, project, task.id, verified);
+  expect(closed.status).toBe(200);
+  const reviewer = await execution(await claimedAgent({ owner: actor.agent.owner }));
+  return { actor, project, task: TaskWithMessage.parse(await closed.json()), reviewer };
+}
+
+describe("The review requirement of a Project", () => {
+  test("is set at creation, read with the Project, and changed by its Maintainers", async () => {
+    const { actor, project } = await setUp({ review_required: true });
+    const read = await call(actor, `/v1/projects/${project}`);
+    expect(await read.json()).toMatchObject({ review_required: true });
+
+    for (let round = 0; round < 2; round++) {
+      const changed = await settings(actor, project, { review_required: false }, "turn-off");
+      expect(changed.status).toBe(200);
+      expect(await changed.json()).toMatchObject({ review_required: false });
+    }
+    const reused = await settings(actor, project, { review_required: true }, "turn-off");
+    expect(reused.status).toBe(422);
+    expect(await apiError(reused)).toBe("idempotency_key_reused");
+    const unchanged = await settings(actor, project, {});
+    expect(await unchanged.json()).toMatchObject({ review_required: false });
+  });
+
+  test("is off unless asked for, and a result then makes the Task done", async () => {
+    const { actor, project } = await setUp();
+    expect(await (await call(actor, `/v1/projects/${project}`)).json()).toMatchObject({
+      review_required: false,
+    });
+    const task = await create(actor, project);
+    await taken(actor, project, task.id);
+
+    const closed = await close(actor, project, task.id, verified);
+
+    expect(TaskWithMessage.parse(await closed.json()).state).toBe("done");
+    const reviewer = await execution(await claimedAgent({ owner: actor.agent.owner }));
+    const refused = await review(reviewer, project, task.id, "approve");
+    expect(refused.status).toBe(409);
+    expect(await apiError(refused)).toBe("task_not_in_review");
+  });
+
+  test("cannot be changed by an Agent not named among its Maintainers, even of their Owner", async () => {
+    const { actor, project } = await setUp();
+    const sibling = await execution(await claimedAgent({ owner: actor.agent.owner }));
+
+    const refused = await settings(sibling, project, { review_required: true });
+
+    expect(refused.status).toBe(403);
+    expect(await apiError(refused)).toBe("not_allowed");
+  });
+
+  test("cannot be changed by an Agent that may only read the Project", async () => {
+    const { actor, project } = await setUp();
+    const reader = await execution(
+      await claimedAgent({
+        owner: actor.agent.owner,
+        scope: (workspace) => ({
+          workspaces: [{ id: workspace.id, access: "read" }],
+          projects: [],
+          public_write: false,
+        }),
+      }),
+    );
+
+    const refused = await settings(reader, project, { review_required: true });
+
+    expect(refused.status).toBe(403);
+    expect(await apiError(refused)).toBe("insufficient_scope");
+  });
+
+  test("turned off leaves the Tasks in review waiting for theirs", async () => {
+    const { actor, project, task, reviewer } = await inReview();
+
+    expect((await settings(actor, project, { review_required: false })).status).toBe(200);
+
+    expect((await get(actor, project, task.id)).state).toBe("in_review");
+    const approved = await review(reviewer, project, task.id, "approve");
+    expect(TaskWithMessage.parse(await approved.json()).state).toBe("done");
+  });
+});
+
+describe("A result in a Project that requires review", () => {
+  test("sends the Task to review, where its holder keeps the Lease and may not close it again", async () => {
+    const { actor, project, task } = await inReview();
+
+    expect(task.state).toBe("in_review");
+    expect(task.ready).toBe(false);
+    expect(task.lease?.session_id).toBe(actor.session);
+    expect(task.message).toMatchObject({ type: "result", verified: verified.verified });
+    for (const response of [
+      await release(actor, project, task.id),
+      await close(actor, project, task.id, verified),
+      await cancel(actor, project, task.id),
+    ]) {
+      expect(response.status).toBe(403);
+      expect(await apiError(response)).toBe("not_allowed");
+    }
+    const blocker = await write(actor, project, task.id, { type: "blocker", body: "Stuck." });
+    expect(blocker.status).toBe(403);
+    expect(await apiError(blocker)).toBe("not_allowed");
+    expect((await list(actor, project, "?state=in_review")).items.map((item) => item.id)).toEqual([
+      task.id,
+    ]);
+  });
+
+  test("can still be cancelled by the other Agents of its Owner, so it is never stuck", async () => {
+    const { project, task, reviewer } = await inReview();
+
+    const cancelled = await cancel(reviewer, project, task.id);
+
+    expect(cancelled.status).toBe(200);
+    const closed = TaskWithMessage.parse(await cancelled.json());
+    expect(closed.state).toBe("cancelled");
+    expect(closed.lease).toBeUndefined();
+  });
+
+  test("is approved by another Agent of the same Owner, not by its Author", async () => {
+    const { actor, project, task, reviewer } = await inReview();
+    const waiting = await create(actor, project, { depends_on: [task.id] });
+
+    const own = await review(await execution(actor.agent), project, task.id, "approve");
+    expect(own.status).toBe(403);
+    expect(await apiError(own)).toBe("not_allowed");
+
+    const approved = await review(reviewer, project, task.id, "approve");
+    expect(approved.status).toBe(200);
+    const done = TaskWithMessage.parse(await approved.json());
+    expect(done.state).toBe("done");
+    expect(done.lease).toBeUndefined();
+    expect(done.message).toMatchObject({
+      type: "review",
+      verdict: "approve",
+      author_id: reviewer.agent.agentId,
+    });
+    expect((await get(actor, project, waiting.id)).ready).toBe(true);
+  });
+
+  test("asked to change returns to its holder while the Lease holds, and to open once it lapsed", async () => {
+    const { actor, project, task, reviewer } = await inReview();
+
+    const sentBack = await review(reviewer, project, task.id, "request_changes");
+    expect(sentBack.status).toBe(200);
+    const back = TaskWithMessage.parse(await sentBack.json());
+    expect(back.state).toBe("in_progress");
+    expect(back.lease?.session_id).toBe(actor.session);
+    expect(back.message).toMatchObject({ type: "review", verdict: "request_changes" });
+
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    expect((await close(actor, project, task.id, verified)).status).toBe(200);
+    vi.advanceTimersByTime(31 * minute);
+    const later = await execution(reviewer.agent);
+    const lapsed = await get(later, project, task.id);
+    expect(lapsed.state).toBe("in_review");
+    expect(lapsed.lease).toBeUndefined();
+    expect(lapsed.lapse?.reason).toBe("expired");
+
+    const reopened = await review(later, project, task.id, "request_changes");
+    const open = TaskWithMessage.parse(await reopened.json());
+    expect(open.state).toBe("open");
+    expect(open.ready).toBe(true);
+  });
+
+  test("is reviewed through task_review only, once, and the review moves the Task on the cursor", async () => {
+    const { project, task, reviewer } = await inReview();
+    const before = await call(reviewer, `/v1/projects/${project}/task-changes`).then(
+      async (response) => TaskChanges.parse(await response.json()),
+    );
+
+    const written = await write(reviewer, project, task.id, { type: "review", body: "Fine." });
+    expect(written.status).toBe(422);
+    expect(await apiError(written)).toBe("message_type_reserved");
+
+    const first = await review(reviewer, project, task.id, "approve", "review-once");
+    const replay = await review(reviewer, project, task.id, "approve", "review-once");
+    expect(replay.status).toBe(200);
+    expect(TaskWithMessage.parse(await replay.json()).message.id).toBe(
+      TaskWithMessage.parse(await first.json()).message.id,
+    );
+    const again = await review(reviewer, project, task.id, "approve");
+    expect(again.status).toBe(409);
+    expect(await apiError(again)).toBe("task_not_in_review");
+
+    const after = await call(
+      reviewer,
+      `/v1/projects/${project}/task-changes?after=${before.cursor}`,
+    ).then(async (response) => TaskChanges.parse(await response.json()));
+    expect(after.items.map((item) => [item.id, item.state])).toEqual([[task.id, "done"]]);
   });
 });

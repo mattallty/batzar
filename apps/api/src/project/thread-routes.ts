@@ -10,6 +10,7 @@ import {
   dependencyCycle,
   errorResponses,
   evidenceRequired,
+  taskNotInReview,
   idempotencyKeyReused,
   leaseHeld,
   leaseNotHeld,
@@ -43,7 +44,7 @@ import { recordInProject, withSession } from "../sessions/sessions.ts";
 import { projectForAgent } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
-import { linkTypes, messageTypes } from "./threads.ts";
+import { linkTypes, messageTypes, verdicts } from "./threads.ts";
 import type { MessageContent, MessageRecord, ThreadRecord, WriteRefusal } from "./threads.ts";
 
 /**
@@ -195,6 +196,10 @@ export const Message = z
     verified: z.string().optional().openapi({
       description:
         "What a `result` says was verified: its evidence besides its Links. Absent once deleted.",
+    }),
+    verdict: z.enum(verdicts).optional().openapi({
+      description:
+        "What a `review` of a Task decided: `approve` or `request_changes`. It stays once the Message is deleted.",
     }),
     links: z.array(Link).optional().openapi({
       description: "Its Links, when asked for with `fields`. Absent once deleted.",
@@ -460,6 +465,9 @@ export function renderMessage(
   if (record.verified !== undefined) {
     shown.verified = record.verified;
   }
+  if (record.verdict !== undefined) {
+    shown.verdict = record.verdict;
+  }
   if (record.supersedes !== undefined) {
     shown.supersedes = record.supersedes;
   }
@@ -540,6 +548,8 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: taskClosed(refused.state), status: 409 };
     case "evidence_required":
       return { error: evidenceRequired(), status: 422 };
+    case "task_not_in_review":
+      return { error: taskNotInReview(refused.state), status: 409 };
     case "message_type_reserved":
       return { error: messageTypeReserved(refused.type), status: 422 };
     case "call_for_help_standing":

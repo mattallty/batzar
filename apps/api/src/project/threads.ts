@@ -59,7 +59,13 @@ export interface MessageContent {
   readonly ackRequired: boolean;
   /** What a `result` says was verified: its evidence besides its Links. */
   readonly verified?: string | undefined;
+  /** What a `review` of a Task decides. */
+  readonly verdict?: Verdict | undefined;
 }
+
+/** What a `review` of a Task decides: the Task is done, or goes back to work. */
+export const verdicts = ["approve", "request_changes"] as const;
+export type Verdict = (typeof verdicts)[number];
 
 export interface MessageRecord {
   /**
@@ -78,6 +84,8 @@ export interface MessageRecord {
   readonly links: ReadonlyArray<Link> | undefined;
   /** What a `result` says was verified; `undefined` once deleted, or if it says nothing. */
   readonly verified: string | undefined;
+  /** What a `review` of a Task decided. It stays once the Message is deleted. */
+  readonly verdict: Verdict | undefined;
   readonly to: ReadonlyArray<string>;
   readonly ackRequired: boolean;
   readonly supersedes: string | undefined;
@@ -147,6 +155,7 @@ export type TaskRefusal =
   | { readonly code: "task_waiting"; readonly on: ReadonlyArray<string> }
   | { readonly code: "task_closed"; readonly state: "done" | "cancelled" }
   | { readonly code: "evidence_required" }
+  | { readonly code: "task_not_in_review"; readonly state: string }
   | { readonly code: "message_type_reserved"; readonly type: MessageType }
   | { readonly code: "call_for_help_standing"; readonly id: string }
   | { readonly code: "not_allowed"; readonly reason: string }
@@ -163,6 +172,7 @@ type MessageRow = {
   body: string | null;
   links: string | null;
   verified: string | null;
+  verdict: Verdict | null;
   recipients: string;
   ack_required: number;
   supersedes: string | null;
@@ -182,7 +192,7 @@ type ThreadRow = {
   last_message_at: number;
 };
 
-const messageColumns = `position, id, thread_id, type, author_id, author_handle, body, links, verified, recipients,
+const messageColumns = `position, id, thread_id, type, author_id, author_handle, body, links, verified, verdict, recipients,
   ack_required, supersedes, created_at, deleted_at, deleted_by,
   (SELECT next.id FROM messages AS next WHERE next.supersedes = messages.id) AS superseded_by`;
 
@@ -199,6 +209,7 @@ function message(row: MessageRow): MessageRecord {
     body: row.body ?? undefined,
     links: row.links === null ? undefined : storedLinks.parse(JSON.parse(row.links)),
     verified: row.verified ?? undefined,
+    verdict: row.verdict ?? undefined,
     to: storedRecipients.parse(JSON.parse(row.recipients)),
     ackRequired: row.ack_required === 1,
     supersedes: row.supersedes ?? undefined,
@@ -563,8 +574,8 @@ export class Threads {
   ): void {
     this.#sql.exec(
       `INSERT INTO messages (position, id, thread_id, type, author_id, author_handle, session_id,
-         body, links, verified, recipients, ack_required, supersedes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         body, links, verified, verdict, recipients, ack_required, supersedes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       nextPosition(this.#sql),
       messageId,
       threadId,
@@ -575,6 +586,7 @@ export class Threads {
       content.body,
       JSON.stringify(content.links),
       content.verified ?? null,
+      content.verdict ?? null,
       JSON.stringify(content.to),
       content.ackRequired ? 1 : 0,
       supersedes ?? null,

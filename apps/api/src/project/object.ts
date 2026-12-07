@@ -2,11 +2,12 @@ import { DurableObject } from "cloudflare:workers";
 import { migrate, projectMigrations } from "./migrations.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
-import { Tasks } from "./tasks.ts";
+import { isMaintainer, Tasks } from "./tasks.ts";
 import { Brief } from "./brief.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type { Idempotency } from "../idempotency.ts";
+import { keyed } from "./threads.ts";
 import type {
   MessageContent,
   MessagePage,
@@ -14,6 +15,7 @@ import type {
   ThreadPage,
   ThreadRecord,
   Author,
+  Verdict,
   Written,
 } from "./threads.ts";
 
@@ -35,6 +37,13 @@ export interface ProjectRecord {
   readonly createdAt: number;
   /** Owners and Agents, by identifier, in the order they became Maintainers. */
   readonly maintainers: ReadonlyArray<string>;
+  /** Whether a result waits for a review by another Author before its Task is done. */
+  readonly reviewRequired: boolean;
+}
+
+/** The settings of a Project that its Maintainers change. */
+export interface ProjectSettings {
+  readonly reviewRequired?: boolean | undefined;
 }
 
 type ProjectRow = {
@@ -45,6 +54,7 @@ type ProjectRow = {
   region: "eu" | "us";
   visibility: "private";
   created_at: number;
+  review_required: number;
 };
 
 /** One page of the Sessions active in a Project, and whether more follow. */
@@ -108,7 +118,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         return;
       }
       sql.exec(
-        "INSERT INTO project (singleton, id, workspace_id, slug, name, region, visibility, created_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO project (singleton, id, workspace_id, slug, name, region, visibility, created_at, review_required) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
         project.id,
         project.workspaceId,
         project.slug,
@@ -116,6 +126,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         project.region,
         project.visibility,
         project.createdAt,
+        project.reviewRequired ? 1 : 0,
       );
       for (const id of project.maintainers) {
         sql.exec("INSERT INTO maintainers (id, added_at) VALUES (?, ?)", id, project.createdAt);
@@ -133,7 +144,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     const { sql } = this.ctx.storage;
     const [row] = sql
       .exec<ProjectRow>(
-        "SELECT id, workspace_id, slug, name, region, visibility, created_at FROM project",
+        "SELECT id, workspace_id, slug, name, region, visibility, created_at, review_required FROM project",
       )
       .toArray();
     if (row === undefined) {
@@ -152,7 +163,42 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       visibility: row.visibility,
       createdAt: row.created_at,
       maintainers,
+      reviewRequired: row.review_required === 1,
     };
+  }
+
+  /**
+   * Changes the settings of the Project for the Agent `agentId`, one of its Maintainers, and returns it as it stands
+   * then. A replay of the same key changes nothing more and answers the Project as it stands.
+   */
+  update(
+    settings: ProjectSettings,
+    agentId: string,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<ProjectRecord> {
+    const { sql } = this.ctx.storage;
+    return keyed<ProjectRecord>(this.ctx.storage, agentId, now, idempotency, (replay) => {
+      const project = this.read();
+      if (project === undefined) {
+        throw new Error("The Project was not made.");
+      }
+      if (replay === undefined) {
+        if (!isMaintainer(sql, agentId)) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason: "Only the Maintainers of the Project may change its settings.",
+            },
+          };
+        }
+        if (settings.reviewRequired !== undefined) {
+          sql.exec("UPDATE project SET review_required = ?", settings.reviewRequired ? 1 : 0);
+        }
+      }
+      const updated = this.read() ?? project;
+      return { ok: updated, made: { threadId: project.id, messageId: undefined } };
+    });
   }
 
   /**
@@ -356,6 +402,19 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     const tasks = new Tasks(this.ctx.storage);
     tasks.lapse(now);
     return tasks.close(id, result, actor, now, idempotency);
+  }
+
+  /** Reviews the result of a Task in review: approves it, or asks for changes. */
+  reviewTask(
+    id: string,
+    review: { messageId: string; content: MessageContent & { verdict: Verdict } },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.review(id, review, actor, now, idempotency);
   }
 
   /** Cancels a Task with a reason. */
