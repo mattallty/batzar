@@ -292,13 +292,13 @@ let response = client.message_delete()
     }
     /**List the Tasks of a Project
 
-Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `help_wanted=true`, only those whose Lease holder calls for help.
+Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.
 
 Sends a `GET` request to `/v1/projects/{project_id}/tasks`
 
 Arguments:
 - `project_id`
-- `help_wanted`: `true` for the Tasks whose Lease holder calls for help only.
+- `call_for_help`: `true` for the Tasks whose Lease holder calls for help only.
 - `limit`: How many Tasks a page holds, 20 if left out, 100 at most.
 - `page_token`: The next_page of the previous answer; left out for the first page.
 - `ready`: `true` for the Tasks you may take now only.
@@ -306,7 +306,7 @@ Arguments:
 ```ignore
 let response = client.task_list()
     .project_id(project_id)
-    .help_wanted(help_wanted)
+    .call_for_help(call_for_help)
     .limit(limit)
     .page_token(page_token)
     .ready(ready)

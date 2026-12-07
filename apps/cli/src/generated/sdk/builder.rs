@@ -1094,7 +1094,7 @@ impl<'a> MessageDelete<'a> {
 pub struct TaskList<'a> {
     client: &'a super::Client,
     project_id: Result<::std::string::String, String>,
-    help_wanted: Result<Option<types::TaskListHelpWanted>, String>,
+    call_for_help: Result<Option<types::TaskListCallForHelp>, String>,
     limit: Result<Option<::std::num::NonZeroU64>, String>,
     page_token: Result<Option<::std::string::String>, String>,
     ready: Result<Option<types::TaskListReady>, String>,
@@ -1105,7 +1105,7 @@ impl<'a> TaskList<'a> {
         Self {
             client: client,
             project_id: Err("project_id was not initialized".to_string()),
-            help_wanted: Ok(None),
+            call_for_help: Ok(None),
             limit: Ok(None),
             page_token: Ok(None),
             ready: Ok(None),
@@ -1124,15 +1124,16 @@ impl<'a> TaskList<'a> {
             });
         self
     }
-    pub fn help_wanted<V>(mut self, value: V) -> Self
+    pub fn call_for_help<V>(mut self, value: V) -> Self
     where
-        V: std::convert::TryInto<types::TaskListHelpWanted>,
+        V: std::convert::TryInto<types::TaskListCallForHelp>,
     {
-        self.help_wanted = value
+        self.call_for_help = value
             .try_into()
             .map(Some)
             .map_err(|_| {
-                "conversion to `TaskListHelpWanted` for help_wanted failed".to_string()
+                "conversion to `TaskListCallForHelp` for call_for_help failed"
+                    .to_string()
             });
         self
     }
@@ -1186,9 +1187,17 @@ impl<'a> TaskList<'a> {
     pub async fn send(
         self,
     ) -> Result<ResponseValue<types::TaskPage>, Error<types::Error>> {
-        let Self { client, project_id, help_wanted, limit, page_token, ready, state } = self;
+        let Self {
+            client,
+            project_id,
+            call_for_help,
+            limit,
+            page_token,
+            ready,
+            state,
+        } = self;
         let project_id = project_id.map_err(Error::InvalidRequest)?;
-        let help_wanted = help_wanted.map_err(Error::InvalidRequest)?;
+        let call_for_help = call_for_help.map_err(Error::InvalidRequest)?;
         let limit = limit.map_err(Error::InvalidRequest)?;
         let page_token = page_token.map_err(Error::InvalidRequest)?;
         let ready = ready.map_err(Error::InvalidRequest)?;
@@ -1211,7 +1220,7 @@ impl<'a> TaskList<'a> {
                 ::reqwest::header::ACCEPT,
                 ::reqwest::header::HeaderValue::from_static("application/json"),
             )
-            .query(&QueryParam::new("help_wanted", &help_wanted))
+            .query(&QueryParam::new("call_for_help", &call_for_help))
             .query(&QueryParam::new("limit", &limit))
             .query(&QueryParam::new("page_token", &page_token))
             .query(&QueryParam::new("ready", &ready))

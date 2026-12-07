@@ -917,7 +917,7 @@
             ],
             "description": "The Lease held on it, if one is."
           },
-          "help": {
+          "call_for_help": {
             "type": "object",
             "properties": {
               "message_id": {
@@ -2398,7 +2398,7 @@
       "get": {
         "operationId": "task_list",
         "summary": "List the Tasks of a Project",
-        "description": "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `help_wanted=true`, only those whose Lease holder calls for help.",
+        "description": "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.",
         "tags": [
           "task"
         ],
@@ -2460,7 +2460,7 @@
             },
             "required": false,
             "description": "`true` for the Tasks whose Lease holder calls for help only.",
-            "name": "help_wanted",
+            "name": "call_for_help",
             "in": "query"
           },
           {

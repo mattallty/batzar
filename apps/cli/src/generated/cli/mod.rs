@@ -475,15 +475,15 @@ impl<T: CliConfig> Cli<T> {
     pub fn cli_task_list() -> ::clap::Command {
         ::clap::Command::new("")
             .arg(
-                ::clap::Arg::new("help-wanted")
-                    .long("help-wanted")
+                ::clap::Arg::new("call-for-help")
+                    .long("call-for-help")
                     .value_parser(
                         ::clap::builder::TypedValueParser::map(
                             ::clap::builder::PossibleValuesParser::new([
-                                types::TaskListHelpWanted::True.to_string(),
-                                types::TaskListHelpWanted::False.to_string(),
+                                types::TaskListCallForHelp::True.to_string(),
+                                types::TaskListCallForHelp::False.to_string(),
                             ]),
-                            |s| types::TaskListHelpWanted::try_from(s).unwrap(),
+                            |s| types::TaskListCallForHelp::try_from(s).unwrap(),
                         ),
                     )
                     .required(false)
@@ -547,7 +547,7 @@ impl<T: CliConfig> Cli<T> {
                     ),
             )
             .about(
-                "List the Tasks of a Project\n\nLists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `help_wanted=true`, only those whose Lease holder calls for help.",
+                "List the Tasks of a Project\n\nLists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.",
             )
     }
     pub fn cli_task_create() -> ::clap::Command {
@@ -1461,9 +1461,10 @@ impl<T: CliConfig> Cli<T> {
         matches: &::clap::ArgMatches,
     ) -> anyhow::Result<()> {
         let mut request = self.client.task_list();
-        if let Some(value) = matches.get_one::<types::TaskListHelpWanted>("help-wanted")
+        if let Some(value) = matches
+            .get_one::<types::TaskListCallForHelp>("call-for-help")
         {
-            request = request.help_wanted(value.clone());
+            request = request.call_for_help(value.clone());
         }
         if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
             request = request.limit(value.clone());

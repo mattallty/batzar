@@ -273,6 +273,11 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       now,
       idempotency,
       tasks.guard(author.sessionId),
+      (written, replaced) => {
+        if (written.type === "blocker" || replaced?.type === "blocker") {
+          tasks.callForHelpChanged(written.threadId, now);
+        }
+      },
     );
   }
 
@@ -308,7 +313,9 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return new Tasks(this.ctx.storage).create(made, dependsOn, actor, now, idempotency);
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.create(made, dependsOn, actor, now, idempotency);
   }
 
   /** Takes the Lease on a Task for the Session of `actor`. */
@@ -362,9 +369,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     return tasks.cancel(id, reason, actor, now, idempotency);
   }
 
-  /** Adds or removes a Dependency of a Task. */
-  changeDependency(
-    change: "add" | "remove",
+  /** Makes a Task wait on another. */
+  addDependency(
     id: string,
     target: string,
     actor: Actor,
@@ -373,9 +379,20 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   ): Written<TaskRecord> {
     const tasks = new Tasks(this.ctx.storage);
     tasks.lapse(now);
-    return change === "add"
-      ? tasks.addDependency(id, target, actor, now, idempotency)
-      : tasks.removeDependency(id, target, actor, now, idempotency);
+    return tasks.addDependency(id, target, actor, now, idempotency);
+  }
+
+  /** Stops a Task waiting on another. */
+  removeDependency(
+    id: string,
+    target: string,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<TaskRecord> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.removeDependency(id, target, actor, now, idempotency);
   }
 
   /** The Message an idempotent write made, if `idempotency` is kept for that same request. */
@@ -394,7 +411,13 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency);
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency, (deleted) => {
+      if (deleted.type === "blocker") {
+        tasks.callForHelpChanged(deleted.threadId, now);
+      }
+    });
   }
 
   /** Forgets everything: what a creation that failed halfway undoes. */

@@ -30,7 +30,8 @@ export const taskStates = ["open", "in_progress", "in_review", "done", "cancelle
 export type TaskState = (typeof taskStates)[number];
 
 /** Why a Lease lapsed, as its Task records it. */
-export type LapseReason = "expired" | "session_ended";
+export const lapseReasons = ["expired", "session_ended"] as const;
+export type LapseReason = (typeof lapseReasons)[number];
 
 /** The Author of a write on a Task, with what decides what it may do there. */
 export interface Actor extends Author {
@@ -62,7 +63,7 @@ export interface TaskRecord {
   readonly ready: boolean;
   readonly lease: LeaseRecord | undefined;
   /** The call for help standing on it: the holder's `blocker` Message. */
-  readonly help:
+  readonly callForHelp:
     | { readonly messageId: string; readonly authorId: string; readonly since: number }
     | undefined;
   /** How its latest Lease lapsed, if one did since it was last taken. */
@@ -85,7 +86,7 @@ export interface TaskChanges {
 export interface TaskFilter {
   readonly state?: TaskState | undefined;
   readonly ready?: boolean | undefined;
-  readonly help?: boolean | undefined;
+  readonly callForHelp?: boolean | undefined;
 }
 
 type TaskRow = {
@@ -122,20 +123,19 @@ const waiting = `EXISTS (SELECT 1 FROM dependencies AS d JOIN tasks AS dt ON dt.
   WHERE d.task_id = t.thread_id AND dt.state NOT IN ('done', 'cancelled'))`;
 
 /**
- * The call for help standing on a Task, as an SQL query on the Task `?`: the latest `blocker` its
+ * The calls for help standing on the Task `task`, an SQL expression: the `blocker` Messages its
  * Lease holder wrote since taking it, neither superseded nor deleted.
  */
-const standing = `SELECT m.id, m.author_id, m.created_at FROM leases AS l
+const standingOn = (task: string) => `FROM leases AS l
   JOIN messages AS m ON m.thread_id = l.task_id AND m.session_id = l.session_id
-  WHERE l.task_id = ? AND m.type = 'blocker' AND m.position > l.taken_position
-    AND m.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages AS n WHERE n.supersedes = m.id)
-  ORDER BY m.position DESC LIMIT 1`;
+  WHERE l.task_id = ${task} AND m.type = 'blocker' AND m.position > l.taken_position
+    AND m.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages AS n WHERE n.supersedes = m.id)`;
 
-/** The same, as an SQL condition on `t`. */
-const helpWanted = `EXISTS (SELECT 1 FROM leases AS l
-  JOIN messages AS m ON m.thread_id = l.task_id AND m.session_id = l.session_id
-  WHERE l.task_id = t.thread_id AND m.type = 'blocker' AND m.position > l.taken_position
-    AND m.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages AS n WHERE n.supersedes = m.id))`;
+/** The call for help standing on the Task `?`, the latest one. */
+const standing = `SELECT m.id, m.author_id, m.created_at ${standingOn("?")} ORDER BY m.position DESC LIMIT 1`;
+
+/** A Task with a call for help standing, as an SQL condition on `t`. */
+const callingForHelp = `EXISTS (SELECT 1 ${standingOn("t.thread_id")})`;
 
 /** The Tasks of one Project object, with their Leases and Dependencies. */
 export class Tasks {
@@ -235,8 +235,8 @@ export class Tasks {
           : `NOT (t.state = 'open' AND NOT ${waiting})`,
       );
     }
-    if (page.filter.help !== undefined) {
-      conditions.push(page.filter.help ? helpWanted : `NOT ${helpWanted}`);
+    if (page.filter.callForHelp !== undefined) {
+      conditions.push(page.filter.callForHelp ? callingForHelp : `NOT ${callingForHelp}`);
     }
     const rows = this.#sql
       .exec<TaskRow>(
@@ -282,7 +282,7 @@ export class Tasks {
         if (replay === undefined) {
           const targets = [...new Set(dependsOn)];
           if (targets.length > maxDependencies) {
-            return { error: { code: "too_many_dependencies" } };
+            return { error: { code: "too_many_dependencies", max: maxDependencies } };
           }
           for (const target of targets) {
             if (this.#row(target) === undefined) {
@@ -352,11 +352,11 @@ export class Tasks {
           },
         };
       }
-      const refused = this.#closed(found);
+      const refused = this.#settled(found);
       if (refused !== undefined) {
         return { error: refused };
       }
-      const on = found.dependsOn.filter((dependency) => isOpen(dependency.state));
+      const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
       if (on.length > 0) {
         return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
       }
@@ -438,7 +438,7 @@ export class Tasks {
           return { error: { code: "task_not_found" } };
         }
         const found = this.#record(row);
-        const refused = this.#closed(found);
+        const refused = this.#settled(found);
         if (refused !== undefined) {
           return { error: refused };
         }
@@ -488,7 +488,7 @@ export class Tasks {
         return { error: { code: "task_not_found" } };
       }
       const found = this.#record(row);
-      const refused = this.#closed(found);
+      const refused = this.#settled(found);
       if (refused !== undefined) {
         return { error: refused };
       }
@@ -503,7 +503,7 @@ export class Tasks {
       }
       if (!found.dependsOn.some((dependency) => dependency.id === target)) {
         if (found.dependsOn.length >= maxDependencies) {
-          return { error: { code: "too_many_dependencies" } };
+          return { error: { code: "too_many_dependencies", max: maxDependencies } };
         }
         const cycle = this.#path(target, id);
         if (cycle !== undefined) {
@@ -531,6 +531,10 @@ export class Tasks {
       const row = this.#row(id);
       if (row === undefined) {
         return { error: { code: "task_not_found" } };
+      }
+      const refused = this.#settled(this.#record(row));
+      if (refused !== undefined) {
+        return { error: refused };
       }
       if (!this.#steers(row, actor)) {
         return {
@@ -572,8 +576,8 @@ export class Tasks {
       if (sessionId === undefined || found?.lease?.sessionId !== sessionId) {
         return { code: "lease_not_held" };
       }
-      if (found.help !== undefined && supersedes?.id !== found.help.messageId) {
-        return { code: "call_for_help_standing", id: found.help.messageId };
+      if (found.callForHelp !== undefined && supersedes?.id !== found.callForHelp.messageId) {
+        return { code: "call_for_help_standing", id: found.callForHelp.messageId };
       }
       return undefined;
     };
@@ -630,8 +634,27 @@ export class Tasks {
     );
   }
 
-  /** Moves the Task `id` to `state` at the next position. */
+  /**
+   * Moves the Task `id` to `state` at the next position. A Task that closes no longer holds back
+   * the open Tasks that wait on it, which may become ready: they move too.
+   */
   #change(id: string, state: TaskState, now: number): void {
+    this.#move(id, state, now);
+    if (!holdsBack(state)) {
+      const waiting = this.#sql
+        .exec<{ task_id: string }>(
+          `SELECT d.task_id FROM dependencies AS d JOIN tasks AS t ON t.thread_id = d.task_id
+           WHERE d.depends_on = ? AND t.state = 'open' ORDER BY d.task_id`,
+          id,
+        )
+        .toArray();
+      for (const { task_id: dependent } of waiting) {
+        this.#move(dependent, "open", now);
+      }
+    }
+  }
+
+  #move(id: string, state: TaskState, now: number): void {
     this.#sql.exec(
       "UPDATE tasks SET state = ?, position = ?, changed_at = ? WHERE thread_id = ?",
       state,
@@ -639,6 +662,18 @@ export class Tasks {
       now,
       id,
     );
+  }
+
+  /**
+   * Moves the Task of the Thread `threadId`, if it is one, when a Message raised, superseded or
+   * deleted a call for help in it, so that a reader that follows Tasks by cursor learns of it.
+   * Call it inside the transaction of that write.
+   */
+  callForHelpChanged(threadId: string, now: number): void {
+    const row = this.#row(threadId);
+    if (row !== undefined) {
+      this.#move(threadId, row.state, now);
+    }
   }
 
   /** Whether `actor` may steer the Task of `row`: its Author, the Author's Owner's Agents, a Maintainer. */
@@ -678,7 +713,8 @@ export class Tasks {
     return undefined;
   }
 
-  #closed(found: TaskRecord): TaskRefusal | undefined {
+  /** What refuses a change of the Task `found`: closed for good, or awaiting its review. */
+  #settled(found: TaskRecord): TaskRefusal | undefined {
     if (found.state === "done" || found.state === "cancelled") {
       return { code: "task_closed", state: found.state };
     }
@@ -755,7 +791,7 @@ export class Tasks {
       ready:
         row.state === "open" &&
         lease === undefined &&
-        !dependsOn.some((dependency) => isOpen(dependency.state)),
+        !dependsOn.some((dependency) => holdsBack(dependency.state)),
       lease:
         lease === undefined
           ? undefined
@@ -766,7 +802,7 @@ export class Tasks {
               takenAt: lease.taken_at,
               expiresAt: lease.renewed_at + leaseTimeout,
             },
-      help:
+      callForHelp:
         help === undefined
           ? undefined
           : { messageId: help.id, authorId: help.author_id, since: help.created_at },
@@ -778,7 +814,7 @@ export class Tasks {
   }
 }
 
-/** Whether a Dependency in `state` still holds its Task back. */
-function isOpen(state: TaskState): boolean {
+/** Whether a Dependency in `state` still holds its Task back: it is neither done nor cancelled. */
+function holdsBack(state: TaskState): boolean {
   return state !== "done" && state !== "cancelled";
 }

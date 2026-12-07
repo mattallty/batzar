@@ -8,7 +8,7 @@ import { newId } from "../ids.ts";
 import type { SessionRecord } from "../sessions/object.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { afterOf, pageToken } from "./routes.ts";
-import { maxDependencies, taskStates } from "./tasks.ts";
+import { lapseReasons, maxDependencies, taskStates } from "./tasks.ts";
 import type { Actor, TaskRecord } from "./tasks.ts";
 import {
   Message,
@@ -85,7 +85,7 @@ const Task = z
       })
       .optional()
       .openapi({ description: "The Lease held on it, if one is." }),
-    help: z
+    call_for_help: z
       .object({
         message_id: z.string().openapi({ example: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
         author_id: z.string().openapi({ example: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
@@ -98,7 +98,7 @@ const Task = z
       }),
     lapse: z
       .object({
-        reason: z.enum(["expired", "session_ended"]).openapi({
+        reason: z.enum(lapseReasons).openapi({
           description:
             "`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.",
         }),
@@ -232,7 +232,7 @@ export const taskList = createRoute({
   operationId: "task_list",
   summary: "List the Tasks of a Project",
   description:
-    "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `help_wanted=true`, only those whose Lease holder calls for help.",
+    "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.",
   tags: ["task"],
   security,
   middleware: [authenticate, withSession] as const,
@@ -241,7 +241,7 @@ export const taskList = createRoute({
     query: z.object({
       state: TaskState.optional(),
       ready: flag.openapi({ description: "`true` for the Tasks you may take now only." }),
-      help_wanted: flag.openapi({
+      call_for_help: flag.openapi({
         description: "`true` for the Tasks whose Lease holder calls for help only.",
       }),
       page_token: z.string().optional().openapi({
@@ -471,11 +471,11 @@ function renderTask(record: TaskRecord): z.infer<typeof Task> {
       expires_at: iso(record.lease.expiresAt),
     };
   }
-  if (record.help !== undefined) {
-    shown.help = {
-      message_id: record.help.messageId,
-      author_id: record.help.authorId,
-      since: iso(record.help.since),
+  if (record.callForHelp !== undefined) {
+    shown.call_for_help = {
+      message_id: record.callForHelp.messageId,
+      author_id: record.callForHelp.authorId,
+      since: iso(record.callForHelp.since),
     };
   }
   if (record.lapse !== undefined) {
@@ -538,7 +538,8 @@ export function registerTasks(api: Api): void {
 
   api.openapi(taskList, async (c) => {
     const { project_id: id } = c.req.valid("param");
-    const { page_token: token, limit, state, ready, help_wanted: help } = c.req.valid("query");
+    const { page_token: token, limit, state, ready } = c.req.valid("query");
+    const callForHelp = c.req.valid("query").call_for_help;
     const after = token === undefined ? undefined : afterOf(token, taskId);
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
@@ -549,7 +550,7 @@ export function registerTasks(api: Api): void {
       return c.json(found.error, found.status);
     }
     const page = await found.object.tasks(
-      { after, limit, filter: { state, ready: truthy(ready), help: truthy(help) } },
+      { after, limit, filter: { state, ready: truthy(ready), callForHelp: truthy(callForHelp) } },
       now,
     );
     const last = page.items.at(-1)?.id;
@@ -757,8 +758,7 @@ export function registerTasks(api: Api): void {
       task,
       target,
     ]);
-    const written = await found.object.changeDependency(
-      "add",
+    const written = await found.object.addDependency(
       task,
       target,
       actorOf(found.agent, session),
@@ -789,8 +789,7 @@ export function registerTasks(api: Api): void {
       task,
       target,
     ]);
-    const written = await found.object.changeDependency(
-      "remove",
+    const written = await found.object.removeDependency(
       task,
       target,
       actorOf(found.agent, session),

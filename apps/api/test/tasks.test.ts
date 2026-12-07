@@ -29,7 +29,7 @@ const Task = z
         expires_at: z.iso.datetime(),
       })
       .optional(),
-    help: z
+    call_for_help: z
       .object({ message_id: z.string(), author_id: z.string(), since: z.iso.datetime() })
       .optional(),
     lapse: z
@@ -389,11 +389,15 @@ describe("A Lease", () => {
     const task = await create(actor, project);
 
     const first = await take(actor, project, task.id, "take-once");
+    expect(first.status).toBe(200);
+    expect((await release(actor, project, task.id)).status).toBe(200);
     const replay = await take(actor, project, task.id, "take-once");
 
-    expect(first.status).toBe(200);
+    // The replay answers the Task as it stands, released, and takes nothing again.
     expect(replay.status).toBe(200);
-    expect(Task.parse(await replay.json()).lease?.session_id).toBe(actor.session);
+    const replayed = Task.parse(await replay.json());
+    expect(replayed.state).toBe("open");
+    expect(replayed.lease).toBeUndefined();
   });
 });
 
@@ -483,6 +487,19 @@ describe("Cancelling a Task", () => {
     expect((await close(worker, project, task.id, { verified: "Late." })).status).toBe(409);
   });
 
+  test("cancels an open Task, and the Tasks that waited on it no longer do", async () => {
+    const { actor, project } = await setUp();
+    const task = await create(actor, project);
+    const waiting = await create(actor, project, { depends_on: [task.id] });
+
+    const response = await cancel(actor, project, task.id);
+
+    expect(response.status).toBe(200);
+    expect(TaskWithMessage.parse(await response.json()).state).toBe("cancelled");
+    expect((await get(actor, project, waiting.id)).ready).toBe(true);
+    expect((await cancel(actor, project, task.id)).status).toBe(409);
+  });
+
   test("is open to the other Agents of the Author's Owner", async () => {
     const { actor, project } = await setUp();
     const task = await create(actor, project);
@@ -513,9 +530,9 @@ describe("A call for help", () => {
     });
     expect(blocker.status).toBe(201);
     const blockerId = Message.parse(await blocker.json()).id;
-    const wanted = await list(other, project, "?help_wanted=true");
+    const wanted = await list(other, project, "?call_for_help=true");
     expect(wanted.items.map((item) => item.id)).toEqual([task.id]);
-    expect(wanted.items[0]?.help).toMatchObject({
+    expect(wanted.items[0]?.call_for_help).toMatchObject({
       message_id: blockerId,
       author_id: actor.agent.agentId,
     });
@@ -529,7 +546,7 @@ describe("A call for help", () => {
     expect(
       (await write(other, project, task.id, { type: "decision", body: "Drop it." })).status,
     ).toBe(201);
-    expect((await get(other, project, task.id)).help?.message_id).toBe(blockerId);
+    expect((await get(other, project, task.id)).call_for_help?.message_id).toBe(blockerId);
 
     const resolved = await write(actor, project, task.id, {
       type: "note",
@@ -537,8 +554,8 @@ describe("A call for help", () => {
       supersedes: blockerId,
     });
     expect(resolved.status).toBe(201);
-    expect((await get(other, project, task.id)).help).toBeUndefined();
-    expect((await list(other, project, "?help_wanted=true")).items).toEqual([]);
+    expect((await get(other, project, task.id)).call_for_help).toBeUndefined();
+    expect((await list(other, project, "?call_for_help=true")).items).toEqual([]);
   });
 
   test("ends with the Lease", async () => {
@@ -551,9 +568,9 @@ describe("A call for help", () => {
 
     expect((await release(actor, project, task.id)).status).toBe(200);
 
-    expect((await get(actor, project, task.id)).help).toBeUndefined();
+    expect((await get(actor, project, task.id)).call_for_help).toBeUndefined();
     await taken(actor, project, task.id);
-    expect((await get(actor, project, task.id)).help).toBeUndefined();
+    expect((await get(actor, project, task.id)).call_for_help).toBeUndefined();
   });
 });
 
@@ -643,5 +660,148 @@ describe("Reading Tasks from a cursor", () => {
       `/v1/projects/${project}/messages?after=${afterLapse.cursor}`,
     ).then(async (response) => MessagePage.parse(await response.json()));
     expect(messages.items).toEqual([]);
+  });
+});
+
+describe("Idempotent writes on Tasks", () => {
+  test("replay what the first write made, and write nothing more", async () => {
+    const { actor, project } = await setUp();
+    const created = await post(
+      actor,
+      `/v1/projects/${project}/tasks`,
+      { title: "Once", description: "Created once." },
+      "create-once",
+    );
+    const recreated = await post(
+      actor,
+      `/v1/projects/${project}/tasks`,
+      { title: "Once", description: "Created once." },
+      "create-once",
+    );
+    const task = TaskWithMessage.parse(await created.json());
+    expect(TaskWithMessage.parse(await recreated.json()).id).toBe(task.id);
+    expect((await list(actor, project)).items).toHaveLength(1);
+
+    const other = await create(actor, project, { title: "Other" });
+    const path = `/v1/projects/${project}/tasks/${task.id}`;
+    for (let round = 0; round < 2; round++) {
+      expect(
+        (await post(actor, `${path}/dependencies`, { depends_on: other.id }, "add-once")).status,
+      ).toBe(200);
+    }
+    for (let round = 0; round < 2; round++) {
+      const removed = await call(actor, `${path}/dependencies/${other.id}`, {
+        method: "DELETE",
+        headers: { "idempotency-key": "remove-once" },
+      });
+      expect(removed.status).toBe(200);
+    }
+    expect((await get(actor, project, task.id)).depends_on).toEqual([]);
+
+    await taken(actor, project, task.id);
+    const handoffs = [];
+    for (let round = 0; round < 2; round++) {
+      const released = await post(
+        actor,
+        `${path}/lease/release`,
+        { body: "Paused." },
+        "release-once",
+      );
+      expect(released.status).toBe(200);
+      handoffs.push(TaskWithMessage.parse(await released.json()).message.id);
+    }
+    expect(handoffs[1]).toBe(handoffs[0]);
+
+    await taken(actor, project, task.id);
+    const results = [];
+    for (let round = 0; round < 2; round++) {
+      const closed = await post(
+        actor,
+        `${path}/close`,
+        { body: "Done.", verified: "Checked." },
+        "close-once",
+      );
+      expect(closed.status).toBe(200);
+      results.push(TaskWithMessage.parse(await closed.json()).message.id);
+    }
+    expect(results[1]).toBe(results[0]);
+
+    const reasons = [];
+    for (let round = 0; round < 2; round++) {
+      const cancelled = await post(
+        actor,
+        `/v1/projects/${project}/tasks/${other.id}/cancel`,
+        { reason: "Not needed." },
+        "cancel-once",
+      );
+      expect(cancelled.status).toBe(200);
+      reasons.push(TaskWithMessage.parse(await cancelled.json()).message.id);
+    }
+    expect(reasons[1]).toBe(reasons[0]);
+    const thread = await call(actor, `/v1/projects/${project}/threads/${task.id}`);
+    expect(await thread.json()).toMatchObject({ message_count: 3 });
+  });
+});
+
+describe("The cursor of Tasks", () => {
+  test("moves a Task when a call for help is raised or ended, and when a Dependency closes", async () => {
+    const { actor, project } = await setUp();
+    const first = await create(actor, project, { title: "First" });
+    const waiting = await create(actor, project, { depends_on: [first.id] });
+    await taken(actor, project, first.id);
+    const changes = (after: string) =>
+      call(
+        actor,
+        `/v1/projects/${project}/task-changes${after === "" ? "" : `?after=${after}`}`,
+      ).then(async (response) => TaskChanges.parse(await response.json()));
+    const start = await changes("");
+
+    const blocker = Message.parse(
+      await (await write(actor, project, first.id, { type: "blocker", body: "Stuck." })).json(),
+    );
+    const raised = await changes(start.cursor);
+    expect(raised.items.map((item) => [item.id, item.call_for_help?.message_id])).toEqual([
+      [first.id, blocker.id],
+    ]);
+
+    expect(
+      (await write(actor, project, first.id, { body: "Unstuck.", supersedes: blocker.id })).status,
+    ).toBe(201);
+    const ended = await changes(raised.cursor);
+    expect(ended.items.map((item) => [item.id, item.call_for_help])).toEqual([
+      [first.id, undefined],
+    ]);
+
+    expect((await close(actor, project, first.id, { verified: "Checked." })).status).toBe(200);
+    const closed = await changes(ended.cursor);
+    expect(closed.items.map((item) => [item.id, item.state, item.ready])).toEqual([
+      [first.id, "done", false],
+      [waiting.id, "open", true],
+    ]);
+  });
+});
+
+describe("Changing Dependencies", () => {
+  test("is refused on a closed Task, and past 20 Dependencies", async () => {
+    const { actor, project } = await setUp();
+    const targets = await Promise.all(
+      Array.from({ length: 21 }, (_, index) => create(actor, project, { title: `Part ${index}` })),
+    );
+    const task = await create(actor, project, {
+      depends_on: targets.slice(0, 20).map((target) => target.id),
+    });
+
+    const past = await depend(actor, project, task.id, targets[20]?.id ?? "");
+    expect(past.status).toBe(422);
+    expect(await apiError(past)).toBe("too_many_dependencies");
+
+    expect((await cancel(actor, project, task.id)).status).toBe(200);
+    const removed = await call(
+      actor,
+      `/v1/projects/${project}/tasks/${task.id}/dependencies/${targets[0]?.id ?? ""}`,
+      { method: "DELETE" },
+    );
+    expect(removed.status).toBe(409);
+    expect(await apiError(removed)).toBe("task_closed");
   });
 });

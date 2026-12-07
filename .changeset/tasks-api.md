@@ -2,4 +2,4 @@
 "@batzar/api": minor
 ---
 
-Add Tasks: create one with its Dependencies, list the ready ones, close one with a result that carries evidence, or cancel one with a reason.
+Add Tasks: create one with a description and its Dependencies, then list the ready ones or read one.

@@ -312,10 +312,10 @@ export function dependencyCycle(path: ReadonlyArray<string>): ApiError {
   };
 }
 
-export function tooManyDependencies(): ApiError {
+export function tooManyDependencies(max: number): ApiError {
   return {
     code: "too_many_dependencies",
-    message: "A Task waits on at most 20 Dependencies.",
+    message: `A Task waits on at most ${max} Dependencies.`,
     hint: "Group some of the work into fewer Tasks, or remove a Dependency that is no longer needed.",
   };
 }

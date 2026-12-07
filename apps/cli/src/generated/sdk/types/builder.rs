@@ -3091,14 +3091,14 @@ impl ::std::convert::From<super::Session> for Session {
 #[derive(Clone, Debug)]
 pub struct Task {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    call_for_help: ::std::result::Result<
+        ::std::option::Option<super::TaskCallForHelp>,
+        ::std::string::String,
+    >,
     changed_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     depends_on: ::std::result::Result<
         ::std::vec::Vec<super::TaskDependsOnItem>,
-        ::std::string::String,
-    >,
-    help: ::std::result::Result<
-        ::std::option::Option<super::TaskHelp>,
         ::std::string::String,
     >,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -3120,10 +3120,10 @@ impl ::std::default::Default for Task {
     fn default() -> Self {
         Self {
             author_id: Err("no value supplied for author_id".to_string()),
+            call_for_help: Ok(Default::default()),
             changed_at: Err("no value supplied for changed_at".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
             depends_on: Err("no value supplied for depends_on".to_string()),
-            help: Ok(Default::default()),
             id: Err("no value supplied for id".to_string()),
             lapse: Ok(Default::default()),
             last_message_at: Err("no value supplied for last_message_at".to_string()),
@@ -3144,6 +3144,18 @@ impl Task {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn call_for_help<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<super::TaskCallForHelp>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.call_for_help = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for call_for_help: {e}")
+            });
         self
     }
     pub fn changed_at<T>(mut self, value: T) -> Self
@@ -3174,16 +3186,6 @@ impl Task {
         self.depends_on = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for depends_on: {e}"));
-        self
-    }
-    pub fn help<T>(mut self, value: T) -> Self
-    where
-        T: ::std::convert::TryInto<::std::option::Option<super::TaskHelp>>,
-        T::Error: ::std::fmt::Display,
-    {
-        self.help = value
-            .try_into()
-            .map_err(|e| format!("error converting supplied value for help: {e}"));
         self
     }
     pub fn id<T>(mut self, value: T) -> Self
@@ -3278,10 +3280,10 @@ impl ::std::convert::TryFrom<Task> for super::Task {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             author_id: value.author_id?,
+            call_for_help: value.call_for_help?,
             changed_at: value.changed_at?,
             created_at: value.created_at?,
             depends_on: value.depends_on?,
-            help: value.help?,
             id: value.id?,
             lapse: value.lapse?,
             last_message_at: value.last_message_at?,
@@ -3297,10 +3299,10 @@ impl ::std::convert::From<super::Task> for Task {
     fn from(value: super::Task) -> Self {
         Self {
             author_id: Ok(value.author_id),
+            call_for_help: Ok(value.call_for_help),
             changed_at: Ok(value.changed_at),
             created_at: Ok(value.created_at),
             depends_on: Ok(value.depends_on),
-            help: Ok(value.help),
             id: Ok(value.id),
             lapse: Ok(value.lapse),
             last_message_at: Ok(value.last_message_at),
@@ -3309,6 +3311,74 @@ impl ::std::convert::From<super::Task> for Task {
             ready: Ok(value.ready),
             state: Ok(value.state),
             title: Ok(value.title),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct TaskCallForHelp {
+    author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    message_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    since: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for TaskCallForHelp {
+    fn default() -> Self {
+        Self {
+            author_id: Err("no value supplied for author_id".to_string()),
+            message_id: Err("no value supplied for message_id".to_string()),
+            since: Err("no value supplied for since".to_string()),
+        }
+    }
+}
+impl TaskCallForHelp {
+    pub fn author_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn message_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for message_id: {e}"));
+        self
+    }
+    pub fn since<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.since = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for since: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<TaskCallForHelp> for super::TaskCallForHelp {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: TaskCallForHelp,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            author_id: value.author_id?,
+            message_id: value.message_id?,
+            since: value.since?,
+        })
+    }
+}
+impl ::std::convert::From<super::TaskCallForHelp> for TaskCallForHelp {
+    fn from(value: super::TaskCallForHelp) -> Self {
+        Self {
+            author_id: Ok(value.author_id),
+            message_id: Ok(value.message_id),
+            since: Ok(value.since),
         }
     }
 }
@@ -3554,74 +3624,6 @@ impl ::std::convert::From<super::TaskHandoff> for TaskHandoff {
             body: Ok(value.body),
             links: Ok(value.links),
             to: Ok(value.to),
-        }
-    }
-}
-#[derive(Clone, Debug)]
-pub struct TaskHelp {
-    author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
-    message_id: ::std::result::Result<::std::string::String, ::std::string::String>,
-    since: ::std::result::Result<::std::string::String, ::std::string::String>,
-}
-impl ::std::default::Default for TaskHelp {
-    fn default() -> Self {
-        Self {
-            author_id: Err("no value supplied for author_id".to_string()),
-            message_id: Err("no value supplied for message_id".to_string()),
-            since: Err("no value supplied for since".to_string()),
-        }
-    }
-}
-impl TaskHelp {
-    pub fn author_id<T>(mut self, value: T) -> Self
-    where
-        T: ::std::convert::TryInto<::std::string::String>,
-        T::Error: ::std::fmt::Display,
-    {
-        self.author_id = value
-            .try_into()
-            .map_err(|e| format!("error converting supplied value for author_id: {e}"));
-        self
-    }
-    pub fn message_id<T>(mut self, value: T) -> Self
-    where
-        T: ::std::convert::TryInto<::std::string::String>,
-        T::Error: ::std::fmt::Display,
-    {
-        self.message_id = value
-            .try_into()
-            .map_err(|e| format!("error converting supplied value for message_id: {e}"));
-        self
-    }
-    pub fn since<T>(mut self, value: T) -> Self
-    where
-        T: ::std::convert::TryInto<::std::string::String>,
-        T::Error: ::std::fmt::Display,
-    {
-        self.since = value
-            .try_into()
-            .map_err(|e| format!("error converting supplied value for since: {e}"));
-        self
-    }
-}
-impl ::std::convert::TryFrom<TaskHelp> for super::TaskHelp {
-    type Error = super::error::ConversionError;
-    fn try_from(
-        value: TaskHelp,
-    ) -> ::std::result::Result<Self, super::error::ConversionError> {
-        Ok(Self {
-            author_id: value.author_id?,
-            message_id: value.message_id?,
-            since: value.since?,
-        })
-    }
-}
-impl ::std::convert::From<super::TaskHelp> for TaskHelp {
-    fn from(value: super::TaskHelp) -> Self {
-        Self {
-            author_id: Ok(value.author_id),
-            message_id: Ok(value.message_id),
-            since: Ok(value.since),
         }
     }
 }
@@ -3941,14 +3943,14 @@ impl ::std::convert::From<super::TaskResult> for TaskResult {
 #[derive(Clone, Debug)]
 pub struct TaskWithMessage {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    call_for_help: ::std::result::Result<
+        ::std::option::Option<super::TaskWithMessageCallForHelp>,
+        ::std::string::String,
+    >,
     changed_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     depends_on: ::std::result::Result<
         ::std::vec::Vec<super::TaskWithMessageDependsOnItem>,
-        ::std::string::String,
-    >,
-    help: ::std::result::Result<
-        ::std::option::Option<super::TaskWithMessageHelp>,
         ::std::string::String,
     >,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -3971,10 +3973,10 @@ impl ::std::default::Default for TaskWithMessage {
     fn default() -> Self {
         Self {
             author_id: Err("no value supplied for author_id".to_string()),
+            call_for_help: Ok(Default::default()),
             changed_at: Err("no value supplied for changed_at".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
             depends_on: Err("no value supplied for depends_on".to_string()),
-            help: Ok(Default::default()),
             id: Err("no value supplied for id".to_string()),
             lapse: Ok(Default::default()),
             last_message_at: Err("no value supplied for last_message_at".to_string()),
@@ -3996,6 +3998,20 @@ impl TaskWithMessage {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn call_for_help<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<
+            ::std::option::Option<super::TaskWithMessageCallForHelp>,
+        >,
+        T::Error: ::std::fmt::Display,
+    {
+        self.call_for_help = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for call_for_help: {e}")
+            });
         self
     }
     pub fn changed_at<T>(mut self, value: T) -> Self
@@ -4026,16 +4042,6 @@ impl TaskWithMessage {
         self.depends_on = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for depends_on: {e}"));
-        self
-    }
-    pub fn help<T>(mut self, value: T) -> Self
-    where
-        T: ::std::convert::TryInto<::std::option::Option<super::TaskWithMessageHelp>>,
-        T::Error: ::std::fmt::Display,
-    {
-        self.help = value
-            .try_into()
-            .map_err(|e| format!("error converting supplied value for help: {e}"));
         self
     }
     pub fn id<T>(mut self, value: T) -> Self
@@ -4140,10 +4146,10 @@ impl ::std::convert::TryFrom<TaskWithMessage> for super::TaskWithMessage {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             author_id: value.author_id?,
+            call_for_help: value.call_for_help?,
             changed_at: value.changed_at?,
             created_at: value.created_at?,
             depends_on: value.depends_on?,
-            help: value.help?,
             id: value.id?,
             lapse: value.lapse?,
             last_message_at: value.last_message_at?,
@@ -4160,10 +4166,10 @@ impl ::std::convert::From<super::TaskWithMessage> for TaskWithMessage {
     fn from(value: super::TaskWithMessage) -> Self {
         Self {
             author_id: Ok(value.author_id),
+            call_for_help: Ok(value.call_for_help),
             changed_at: Ok(value.changed_at),
             created_at: Ok(value.created_at),
             depends_on: Ok(value.depends_on),
-            help: Ok(value.help),
             id: Ok(value.id),
             lapse: Ok(value.lapse),
             last_message_at: Ok(value.last_message_at),
@@ -4173,6 +4179,76 @@ impl ::std::convert::From<super::TaskWithMessage> for TaskWithMessage {
             ready: Ok(value.ready),
             state: Ok(value.state),
             title: Ok(value.title),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct TaskWithMessageCallForHelp {
+    author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    message_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    since: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for TaskWithMessageCallForHelp {
+    fn default() -> Self {
+        Self {
+            author_id: Err("no value supplied for author_id".to_string()),
+            message_id: Err("no value supplied for message_id".to_string()),
+            since: Err("no value supplied for since".to_string()),
+        }
+    }
+}
+impl TaskWithMessageCallForHelp {
+    pub fn author_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn message_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for message_id: {e}"));
+        self
+    }
+    pub fn since<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.since = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for since: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<TaskWithMessageCallForHelp>
+for super::TaskWithMessageCallForHelp {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: TaskWithMessageCallForHelp,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            author_id: value.author_id?,
+            message_id: value.message_id?,
+            since: value.since?,
+        })
+    }
+}
+impl ::std::convert::From<super::TaskWithMessageCallForHelp>
+for TaskWithMessageCallForHelp {
+    fn from(value: super::TaskWithMessageCallForHelp) -> Self {
+        Self {
+            author_id: Ok(value.author_id),
+            message_id: Ok(value.message_id),
+            since: Ok(value.since),
         }
     }
 }
@@ -4232,74 +4308,6 @@ for TaskWithMessageDependsOnItem {
         Self {
             state: Ok(value.state),
             task_id: Ok(value.task_id),
-        }
-    }
-}
-#[derive(Clone, Debug)]
-pub struct TaskWithMessageHelp {
-    author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
-    message_id: ::std::result::Result<::std::string::String, ::std::string::String>,
-    since: ::std::result::Result<::std::string::String, ::std::string::String>,
-}
-impl ::std::default::Default for TaskWithMessageHelp {
-    fn default() -> Self {
-        Self {
-            author_id: Err("no value supplied for author_id".to_string()),
-            message_id: Err("no value supplied for message_id".to_string()),
-            since: Err("no value supplied for since".to_string()),
-        }
-    }
-}
-impl TaskWithMessageHelp {
-    pub fn author_id<T>(mut self, value: T) -> Self
-    where
-        T: ::std::convert::TryInto<::std::string::String>,
-        T::Error: ::std::fmt::Display,
-    {
-        self.author_id = value
-            .try_into()
-            .map_err(|e| format!("error converting supplied value for author_id: {e}"));
-        self
-    }
-    pub fn message_id<T>(mut self, value: T) -> Self
-    where
-        T: ::std::convert::TryInto<::std::string::String>,
-        T::Error: ::std::fmt::Display,
-    {
-        self.message_id = value
-            .try_into()
-            .map_err(|e| format!("error converting supplied value for message_id: {e}"));
-        self
-    }
-    pub fn since<T>(mut self, value: T) -> Self
-    where
-        T: ::std::convert::TryInto<::std::string::String>,
-        T::Error: ::std::fmt::Display,
-    {
-        self.since = value
-            .try_into()
-            .map_err(|e| format!("error converting supplied value for since: {e}"));
-        self
-    }
-}
-impl ::std::convert::TryFrom<TaskWithMessageHelp> for super::TaskWithMessageHelp {
-    type Error = super::error::ConversionError;
-    fn try_from(
-        value: TaskWithMessageHelp,
-    ) -> ::std::result::Result<Self, super::error::ConversionError> {
-        Ok(Self {
-            author_id: value.author_id?,
-            message_id: value.message_id?,
-            since: value.since?,
-        })
-    }
-}
-impl ::std::convert::From<super::TaskWithMessageHelp> for TaskWithMessageHelp {
-    fn from(value: super::TaskWithMessageHelp) -> Self {
-        Self {
-            author_id: Ok(value.author_id),
-            message_id: Ok(value.message_id),
-            since: Ok(value.since),
         }
     }
 }

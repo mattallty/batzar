@@ -544,7 +544,7 @@ export function refusal(refused: WriteRefusal): Refused {
     case "dependency_cycle":
       return { error: dependencyCycle(refused.path), status: 409 };
     case "too_many_dependencies":
-      return { error: tooManyDependencies(), status: 422 };
+      return { error: tooManyDependencies(refused.max), status: 422 };
   }
 }
 

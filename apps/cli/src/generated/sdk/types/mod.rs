@@ -2534,13 +2534,13 @@ impl Session {
 pub struct Task {
     ///Who created it.
     pub author_id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub call_for_help: ::std::option::Option<TaskCallForHelp>,
     ///When its state, its Lease or its Dependencies last changed.
     pub changed_at: ::std::string::String,
     pub created_at: ::std::string::String,
     ///Its Dependencies, the Tasks it waits on, with their state. One that is neither done nor cancelled keeps it from being taken.
     pub depends_on: ::std::vec::Vec<TaskDependsOnItem>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub help: ::std::option::Option<TaskHelp>,
     pub id: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub lapse: ::std::option::Option<TaskLapse>,
@@ -2557,6 +2557,18 @@ pub struct Task {
 }
 impl Task {
     pub fn builder() -> builder::Task {
+        Default::default()
+    }
+}
+///The call for help standing on it: the `blocker` Message its Lease holder wrote, until the holder supersedes it or the Lease ends. Answer it with a Message in the Task addressed to the holder.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskCallForHelp {
+    pub author_id: ::std::string::String,
+    pub message_id: ::std::string::String,
+    pub since: ::std::string::String,
+}
+impl TaskCallForHelp {
+    pub fn builder() -> builder::TaskCallForHelp {
         Default::default()
     }
 }
@@ -2825,18 +2837,6 @@ impl ::schemars::JsonSchema for TaskHandoffBody {
         schema.into()
     }
 }
-///The call for help standing on it: the `blocker` Message its Lease holder wrote, until the holder supersedes it or the Lease ends. Answer it with a Message in the Task addressed to the holder.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
-pub struct TaskHelp {
-    pub author_id: ::std::string::String,
-    pub message_id: ::std::string::String,
-    pub since: ::std::string::String,
-}
-impl TaskHelp {
-    pub fn builder() -> builder::TaskHelp {
-        Default::default()
-    }
-}
 ///How its latest Lease lapsed, if one did since it was last taken.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct TaskLapse {
@@ -2934,13 +2934,13 @@ impl TaskLease {
     PartialOrd,
     schemars::JsonSchema
 )]
-pub enum TaskListHelpWanted {
+pub enum TaskListCallForHelp {
     #[serde(rename = "true")]
     True,
     #[serde(rename = "false")]
     False,
 }
-impl ::std::fmt::Display for TaskListHelpWanted {
+impl ::std::fmt::Display for TaskListCallForHelp {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::True => f.write_str("true"),
@@ -2948,7 +2948,7 @@ impl ::std::fmt::Display for TaskListHelpWanted {
         }
     }
 }
-impl ::std::str::FromStr for TaskListHelpWanted {
+impl ::std::str::FromStr for TaskListCallForHelp {
     type Err = self::error::ConversionError;
     fn from_str(
         value: &str,
@@ -2960,7 +2960,7 @@ impl ::std::str::FromStr for TaskListHelpWanted {
         }
     }
 }
-impl ::std::convert::TryFrom<&str> for TaskListHelpWanted {
+impl ::std::convert::TryFrom<&str> for TaskListCallForHelp {
     type Error = self::error::ConversionError;
     fn try_from(
         value: &str,
@@ -2968,7 +2968,7 @@ impl ::std::convert::TryFrom<&str> for TaskListHelpWanted {
         value.parse()
     }
 }
-impl ::std::convert::TryFrom<::std::string::String> for TaskListHelpWanted {
+impl ::std::convert::TryFrom<::std::string::String> for TaskListCallForHelp {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -3349,13 +3349,13 @@ impl ::std::convert::TryFrom<::std::string::String> for TaskState {
 pub struct TaskWithMessage {
     ///Who created it.
     pub author_id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub call_for_help: ::std::option::Option<TaskWithMessageCallForHelp>,
     ///When its state, its Lease or its Dependencies last changed.
     pub changed_at: ::std::string::String,
     pub created_at: ::std::string::String,
     ///Its Dependencies, the Tasks it waits on, with their state. One that is neither done nor cancelled keeps it from being taken.
     pub depends_on: ::std::vec::Vec<TaskWithMessageDependsOnItem>,
-    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-    pub help: ::std::option::Option<TaskWithMessageHelp>,
     pub id: ::std::string::String,
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub lapse: ::std::option::Option<TaskWithMessageLapse>,
@@ -3373,6 +3373,18 @@ pub struct TaskWithMessage {
 }
 impl TaskWithMessage {
     pub fn builder() -> builder::TaskWithMessage {
+        Default::default()
+    }
+}
+///The call for help standing on it: the `blocker` Message its Lease holder wrote, until the holder supersedes it or the Lease ends. Answer it with a Message in the Task addressed to the holder.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskWithMessageCallForHelp {
+    pub author_id: ::std::string::String,
+    pub message_id: ::std::string::String,
+    pub since: ::std::string::String,
+}
+impl TaskWithMessageCallForHelp {
+    pub fn builder() -> builder::TaskWithMessageCallForHelp {
         Default::default()
     }
 }
@@ -3455,18 +3467,6 @@ for TaskWithMessageDependsOnItemState {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
-    }
-}
-///The call for help standing on it: the `blocker` Message its Lease holder wrote, until the holder supersedes it or the Lease ends. Answer it with a Message in the Task addressed to the holder.
-#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
-pub struct TaskWithMessageHelp {
-    pub author_id: ::std::string::String,
-    pub message_id: ::std::string::String,
-    pub since: ::std::string::String,
-}
-impl TaskWithMessageHelp {
-    pub fn builder() -> builder::TaskWithMessageHelp {
-        Default::default()
     }
 }
 ///How its latest Lease lapsed, if one did since it was last taken.

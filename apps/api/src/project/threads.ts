@@ -142,7 +142,7 @@ export type TaskRefusal =
   | { readonly code: "call_for_help_standing"; readonly id: string }
   | { readonly code: "not_allowed"; readonly reason: string }
   | { readonly code: "dependency_cycle"; readonly path: ReadonlyArray<string> }
-  | { readonly code: "too_many_dependencies" };
+  | { readonly code: "too_many_dependencies"; readonly max: number };
 
 type MessageRow = {
   position: number;
@@ -289,6 +289,12 @@ export type Guard = (
   supersedes: MessageRecord | undefined,
 ) => WriteRefusal | undefined;
 
+/**
+ * Runs after a Message is written or deleted, inside the same transaction: what the Thread does of
+ * it. `written` is the Message as it now stands, `replaced` the one it superseded, if any.
+ */
+export type AfterWrite = (written: MessageRecord, replaced: MessageRecord | undefined) => void;
+
 /** The Threads and Messages of one Project object. */
 export class Threads {
   readonly #storage: DurableObjectStorage;
@@ -407,6 +413,7 @@ export class Threads {
     now: number,
     idempotency: Idempotency | undefined,
     guard?: Guard,
+    after?: AfterWrite,
   ): Written<MessageRecord> {
     return keyed(this.#storage, author.id, now, idempotency, (replay) => {
       if (replay?.messageId !== undefined) {
@@ -417,7 +424,12 @@ export class Threads {
         return { error: refused };
       }
       this.insert(made.threadId, made.messageId, made.content, made.supersedes, author, now);
-      return this.#found(made.messageId, { threadId: made.threadId, messageId: made.messageId });
+      const found = this.#found(made.messageId, {
+        threadId: made.threadId,
+        messageId: made.messageId,
+      });
+      after?.(found.ok, made.supersedes === undefined ? undefined : this.message(made.supersedes));
+      return found;
     });
   }
 
@@ -462,6 +474,7 @@ export class Threads {
     author: Author,
     now: number,
     idempotency: Idempotency | undefined,
+    after?: AfterWrite,
   ): Written<MessageRecord> {
     return keyed(this.#storage, author.id, now, idempotency, (replay) => {
       if (replay?.messageId !== undefined) {
@@ -484,6 +497,7 @@ export class Threads {
           nextPosition(this.#sql),
           id,
         );
+        after?.(found, undefined);
       }
       return this.#found(id, { threadId: found.threadId, messageId: id });
     });
