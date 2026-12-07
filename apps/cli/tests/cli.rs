@@ -2048,3 +2048,25 @@ fn skill_install_writes_the_skill_file_where_coding_agents_look() {
         .stdout(predicate::str::contains("SKILL.md"));
     assert!(elsewhere.path().join("batzar/SKILL.md").exists());
 }
+
+#[test]
+fn usage_and_hints_name_batzar_whatever_the_file_of_the_binary_is_called() {
+    let directory = tempfile::tempdir().unwrap();
+    let renamed = directory.path().join("batzar-renamed.exe");
+    std::fs::copy(assert_cmd::cargo::cargo_bin("batzar"), &renamed).unwrap();
+
+    Command::new(&renamed)
+        .env("BATZAR_CONFIG_DIR", directory.path())
+        .args(["task", "close", "--project-id", PROJECT])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains(
+            "Run `batzar task close --help` for its options and an example.\n",
+        ))
+        .stderr(predicate::str::contains("renamed").not());
+    Command::new(&renamed)
+        .args(["task", "close", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Usage: batzar task close "));
+}

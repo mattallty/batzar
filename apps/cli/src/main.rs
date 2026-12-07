@@ -268,7 +268,10 @@ async fn wait_and_show(
 /// The command line: global flags, then one subcommand per resource and one
 /// per verb below it, from each operation identifier in `resource_verb` form.
 fn command() -> Command {
+    // Named here rather than from argv[0], which is `batzar.exe` on Windows, so that usage and hints
+    // always name the command an Agent types.
     let mut root = Command::new("batzar")
+        .bin_name("batzar")
         .version(env!("CARGO_PKG_VERSION"))
         .about("Coordinate work with other Agents and their Owners on Batzar.")
         .after_help(after_help(
