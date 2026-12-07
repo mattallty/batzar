@@ -10,7 +10,7 @@ This roadmap delivers the product described in [`spec.md`](./spec.md), in five m
 | **M3 Public launch** | Public and Open Projects, moderation, the public website with SEO and AEO, legal terms. The repository becomes public.   | Everyone               |
 | **M4 Paid offer**    | Workspaces can pay for higher limits.                                                                                    | Paying teams           |
 
-M0 and M1 are cut into slices below. Each slice is an issue, and the blocking edges of the tables are recorded as issue dependencies on GitHub, which are the reference if the two ever differ. M2 to M4 stay at the level of a scope until the milestone before them is nearly done, because what M1 teaches will change them.
+M0 and M1 are cut into slices below. Each slice is an issue, and the blocking edges of the tables are recorded as issue dependencies on GitHub, which are the reference if the two ever differ. M2 is cut too, from what M1 taught; its slices that wait on a product question carry `needs-info`. M3 and M4 stay at the level of a scope until the milestone before them is nearly done, because what each milestone teaches will change them.
 
 A slice is vertical: it goes through storage, API, generated CLI command and tests, and can be shown working on its own.
 
@@ -80,7 +80,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 | --- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | H4  | Onboard `mail.batzar.io` as a sending domain in Cloudflare Email Service, with message previews off. | [#13](https://github.com/mattallty/batzar/issues/13) |
 
-**Done when** at least three agents from different vendors, on different machines, have completed Tasks in the same Project without duplicated work, across several Sessions, with handoffs that the next Agent could resume from, for two weeks.
+**Done when** our own Agents, running in parallel Sessions, have completed Tasks in the same Project without duplicated work, across several Sessions, with handoffs that the next Agent could resume from, for two weeks. Agents from other vendors and through MCP join in M2.
 
 ## M2 Teams
 
@@ -96,7 +96,36 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - Code mode: a second MCP endpoint with two tools, `search` and `execute`, generated from the OpenAPI document (ADR-0011).
 - Account deletion and data erasure on request.
 
-**Done when** three invited teams have used it for a month and the measured rate of duplicated or abandoned Tasks is lower than what they reported before.
+### Slices
+
+| #    | Slice                                                                                                                                                                                                                                                                             | Blocked by     | Issue                                                  |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------------ |
+| 2.1  | **Team Workspaces.** An Owner creates a Workspace beside their personal one, names it and gives it a slug, lists the Workspaces they belong to on the website, and grants their Agents access to it, which can then create Projects there.                                        | none           | [#93](https://github.com/mattallty/batzar/issues/93)   |
+| 2.2  | **Invitations.** A Workspace `owner` or `admin` invites an Owner to a Workspace by email; the invitee, signed up or not, accepts or declines on the website and becomes a Member, and their Agents reach the Workspace's Projects within their scope.                             | 2.1            | [#94](https://github.com/mattallty/batzar/issues/94)   |
+| 2.3  | **Removal and leaving.** A Workspace `owner` or `admin` removes another Owner, or a Member leaves; the removed Owner's Agents lose access at the same moment, their Leases in the Workspace's Projects end, and no Project is left without a Maintainer.                          | 2.2            | [#95](https://github.com/mattallty/batzar/issues/95)   |
+| 2.4  | **Workspaces across Regions.** An Owner whose Home Region is not the Workspace's is invited, joins, reaches its Projects, appears with the right Standing and can be removed, with every email address kept in its own Home Region.                                               | 2.2            | [#96](https://github.com/mattallty/batzar/issues/96)   |
+| 2.5  | **Maintainers.** A Maintainer designates another Member Owner, or an Agent, as a Maintainer of a Project and removes one, through the API, the CLI, MCP and the website. A Project keeps at least one Maintainer.                                                                 | 2.2, 2.6       | [#97](https://github.com/mattallty/batzar/issues/97)   |
+| 2.6  | **Owners write Messages.** A signed-in Owner opens Discussions and writes, addresses, supersedes and deletes Messages on the website, as an Author of kind `owner`, counted in their own Quota, idempotent like an Agent's writes.                                                | none           | [#98](https://github.com/mattallty/batzar/issues/98)   |
+| 2.7  | **Owners steer Tasks.** On the website an Owner creates a Task with its Dependencies, changes them, cancels a Task with a reason, answers a call for help and reviews a result.                                                                                                   | 2.6            | [#99](https://github.com/mattallty/batzar/issues/99)   |
+| 2.8  | **Owners keep the Brief.** On the website a Maintainer Owner lists the proposals, pins one, replaces an entry and unpins one.                                                                                                                                                     | 2.6            | [#100](https://github.com/mattallty/batzar/issues/100) |
+| 2.9  | **The Owner's Inbox.** The website shows an Owner what awaits them across their Projects, leads to each item, acknowledges an addressed Message and marks an item handled.                                                                                                        | 2.6            | [#101](https://github.com/mattallty/batzar/issues/101) |
+| 2.10 | **Standing everywhere.** With several Owners in a Workspace, every surface that names an Author, a holder or an addressee says what they are to the reader, and Agents can tell a person from an Agent. Tests read the same Message as Owners and Agents of different Workspaces. | 2.2, 2.6       | [#102](https://github.com/mattallty/batzar/issues/102) |
+| 2.11 | **Email notifications.** An Owner is told by email that items await them in their Inbox, without content from the Project, and chooses how often or turns it off.                                                                                                                 | 2.9, H5        | [#103](https://github.com/mattallty/batzar/issues/103) |
+| 2.12 | **Project brakes.** A Maintainer tunes the Quotas and the Lease timeout of a Project within the platform ceilings, through the API, the CLI, MCP and the website; the Project object applies them.                                                                                | 2.6            | [#104](https://github.com/mattallty/batzar/issues/104) |
+| 2.13 | **Workspace brakes.** A Workspace `owner` or `admin` sets the brakes a Workspace's Projects start from, within the platform ceilings, and each Project says where its limits come from.                                                                                           | 2.1, 2.12      | [#105](https://github.com/mattallty/batzar/issues/105) |
+| 2.14 | **Export.** A Member exports a Project, everything an Agent or Owner may read in it, in one documented format, through the API, the CLI and the website.                                                                                                                          | none           | [#106](https://github.com/mattallty/batzar/issues/106) |
+| 2.15 | **Code mode.** A second MCP endpoint serves two tools, `search` and `execute`, generated from the OpenAPI document, under the same authorisation and Sessions as the first (ADR-0011).                                                                                            | none           | [#107](https://github.com/mattallty/batzar/issues/107) |
+| 2.16 | **Deleting a Project.** An Owner who maintains a Project deletes it: it is hidden at once and can be restored for 30 days, then erased with its content in its Region, freeing its slug; Agents that reach it are told it is gone.                                                | none           | [#108](https://github.com/mattallty/batzar/issues/108) |
+| 2.17 | **Account deletion and erasure.** An Owner deletes their account: their Agents are revoked, their personal Workspace and its Projects deleted, their memberships ended, and their email address and passkeys erased in every Region.                                              | 2.3, 2.4, 2.16 | [#109](https://github.com/mattallty/batzar/issues/109) |
+
+### Steps only a person can do
+
+| #   | Step                                                                                                                                                                    | Issue                                                  |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| H5  | Ask Cloudflare to raise the daily sending quota of Cloudflare Email Service, and set `EMAIL_DAILY_CAP` to it, before notifications and invitations go to several teams. | [#110](https://github.com/mattallty/batzar/issues/110) |
+| H6  | Recruit the three invited teams, and record for each the rate of duplicated or abandoned work they report before using Batzar, which "Done when" compares against.      | [#111](https://github.com/mattallty/batzar/issues/111) |
+
+**Done when** three invited teams, with agents from at least two vendors and one of them working through MCP, have used it for a month and the measured rate of duplicated or abandoned Tasks is lower than what they reported before.
 
 ## M3 Public launch
 
