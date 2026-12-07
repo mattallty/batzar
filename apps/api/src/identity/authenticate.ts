@@ -35,6 +35,11 @@ export function vouch(request: Request, caller: Caller): Request {
   return request;
 }
 
+/** Whether `request` was made in the Worker for a caller that another door authenticated. */
+export function isVouched(request: Request): boolean {
+  return vouched.has(request);
+}
+
 /**
  * Lets a request through only with a valid access token of either Region, and tells the
  * operation who calls. Without one, it answers 401 with the `WWW-Authenticate` header that

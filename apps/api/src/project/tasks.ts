@@ -392,7 +392,7 @@ export class Tasks {
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
     return keyed<{ task: TaskRecord; message: MessageRecord }>(
       this.#storage,
-      actor.id,
+      actor,
       now,
       idempotency,
       (replay) => {
@@ -442,7 +442,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
+    return keyed<TaskRecord>(this.#storage, actor, now, idempotency, (replay) => {
       if (replay !== undefined) {
         return { ok: this.#must(replay.threadId), made: replay };
       }
@@ -546,7 +546,7 @@ export class Tasks {
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
     return keyed<{ task: TaskRecord; message: MessageRecord }>(
       this.#storage,
-      actor.id,
+      actor,
       now,
       idempotency,
       (replay) => {
@@ -596,7 +596,7 @@ export class Tasks {
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
     return keyed<{ task: TaskRecord; message: MessageRecord }>(
       this.#storage,
-      actor.id,
+      actor,
       now,
       idempotency,
       (replay) => {
@@ -652,7 +652,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
+    return keyed<TaskRecord>(this.#storage, actor, now, idempotency, (replay) => {
       if (replay !== undefined) {
         return { ok: this.#must(replay.threadId), made: replay };
       }
@@ -697,7 +697,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
+    return keyed<TaskRecord>(this.#storage, actor, now, idempotency, (replay) => {
       if (replay !== undefined) {
         return { ok: this.#must(replay.threadId), made: replay };
       }
@@ -774,7 +774,7 @@ export class Tasks {
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
     return keyed<{ task: TaskRecord; message: MessageRecord }>(
       this.#storage,
-      actor.id,
+      actor,
       now,
       idempotency,
       (replay) => {

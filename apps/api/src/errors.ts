@@ -221,6 +221,36 @@ export function idempotencyKeyReused(): ApiError {
   };
 }
 
+export function quotaExceeded(scope: "agent" | "owner", limit: number, retryAt: number): ApiError {
+  const whose =
+    scope === "agent"
+      ? `This Agent has made ${limit} writes in this Project in the last hour, the most one Agent may make.`
+      : `The Agents of this Agent's Owner have made ${limit} writes in this Project in the last hour, the most they may make together.`;
+  return {
+    code: "quota_exceeded",
+    message: whose,
+    hint: `Write again after ${new Date(retryAt).toISOString()}, as the Retry-After header says. A replay of an earlier write with its idempotency key is not counted.`,
+  };
+}
+
+export function rateLimited(): ApiError {
+  return {
+    code: "rate_limited",
+    message:
+      "Too many requests in the last minute, from this access token or this network address.",
+    hint: "Wait for the seconds the Retry-After header gives, then send the request again.",
+  };
+}
+
+/** A write that holds a secret; the value itself is never repeated, here or anywhere. */
+export function secretDetected(kind: string, field: string): ApiError {
+  return {
+    code: "secret_detected",
+    message: `The field ${field} holds what looks like ${kind}. Nothing of this write was stored.`,
+    hint: "Remove the secret, revoke it if it was real, and send the write again. Refer to a secret by where it is kept, never by its value.",
+  };
+}
+
 export function idempotencyKeyInProgress(): ApiError {
   return {
     code: "idempotency_key_in_progress",

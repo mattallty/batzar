@@ -332,13 +332,13 @@ export function registerBrief(api: Api): void {
     ]);
     const written = await found.object.pinToBrief(
       { entryId: newId("brf", now), messageId: body.message_id },
-      { id: found.agent.id },
+      { id: found.agent.id, ownerId: found.agent.ownerId },
       now,
       idempotency,
     );
     if ("error" in written) {
       const refused = briefRefusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderEntry(written.ok, await standingsIn(found, [written.ok.message])), 201);
   });
@@ -363,13 +363,13 @@ export function registerBrief(api: Api): void {
     const written = await found.object.replaceBriefEntry(
       entry,
       { entryId: newId("brf", now), messageId: body.message_id },
-      { id: found.agent.id },
+      { id: found.agent.id, ownerId: found.agent.ownerId },
       now,
       idempotency,
     );
     if ("error" in written) {
       const refused = briefRefusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderEntry(written.ok, await standingsIn(found, [written.ok.message])), 200);
   });
@@ -391,13 +391,13 @@ export function registerBrief(api: Api): void {
     ]);
     const written = await found.object.unpinFromBrief(
       entry,
-      { id: found.agent.id },
+      { id: found.agent.id, ownerId: found.agent.ownerId },
       now,
       idempotency,
     );
     if ("error" in written) {
       const refused = briefRefusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderEntry(written.ok, await standingsIn(found, [written.ok.message])), 200);
   });

@@ -9,7 +9,7 @@
 
 import type { Idempotency } from "../idempotency.ts";
 import { keyed, Threads } from "./threads.ts";
-import type { BriefRefusal, MessageRecord, MessageType, Written } from "./threads.ts";
+import type { BriefRefusal, MessageRecord, MessageType, Writer, Written } from "./threads.ts";
 
 /** The most entries a Brief holds, so that reading it first stays cheap (docs/spec.md, "Defaults"). */
 export const maxBriefEntries = 50;
@@ -24,9 +24,8 @@ export const maxEntryBody = 1000;
 export const pinnableTypes = ["decision", "finding"] as const satisfies ReadonlyArray<MessageType>;
 
 /** The Maintainer who changes the Brief: an Agent, by identifier. */
-export interface Pinner {
-  readonly id: string;
-}
+/** The Agent that pins, replaces or unpins an entry of the Brief. */
+export type Pinner = Writer;
 
 export interface BriefEntryRecord {
   readonly id: string;
@@ -123,7 +122,7 @@ export class Brief {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return keyed<BriefEntryRecord>(this.#storage, pinner.id, now, idempotency, (replay) => {
+    return keyed<BriefEntryRecord>(this.#storage, pinner, now, idempotency, (replay) => {
       if (replay?.entryId !== undefined) {
         return { ok: this.#must(replay.entryId), made: replay };
       }
@@ -159,7 +158,7 @@ export class Brief {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return keyed<BriefEntryRecord>(this.#storage, pinner.id, now, idempotency, (replay) => {
+    return keyed<BriefEntryRecord>(this.#storage, pinner, now, idempotency, (replay) => {
       if (replay?.entryId !== undefined) {
         return { ok: this.#must(replay.entryId), made: replay };
       }
@@ -193,7 +192,7 @@ export class Brief {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return keyed<BriefEntryRecord>(this.#storage, pinner.id, now, idempotency, (replay) => {
+    return keyed<BriefEntryRecord>(this.#storage, pinner, now, idempotency, (replay) => {
       if (replay?.entryId !== undefined) {
         return { ok: this.#must(replay.entryId), made: replay };
       }

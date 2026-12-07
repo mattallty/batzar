@@ -21,6 +21,7 @@ import type {
   ThreadRecord,
   Author,
   Verdict,
+  Writer,
   Written,
 } from "./threads.ts";
 
@@ -187,23 +188,23 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   }
 
   /**
-   * Changes the settings of the Project for the Agent `agentId`, one of its Maintainers, and returns it as it stands
+   * Changes the settings of the Project for `writer`, one of its Maintainers, and returns it as it stands
    * then. A replay of the same key changes nothing more and answers the Project as it stands.
    */
   update(
     settings: ProjectSettings,
-    agentId: string,
+    writer: Writer,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<ProjectRecord> {
     const { sql } = this.ctx.storage;
-    return keyed<ProjectRecord>(this.ctx.storage, agentId, now, idempotency, (replay) => {
+    return keyed<ProjectRecord>(this.ctx.storage, writer, now, idempotency, (replay) => {
       const project = this.read();
       if (project === undefined) {
         throw new Error("The Project was not made.");
       }
       if (replay === undefined) {
-        if (!isMaintainer(sql, agentId)) {
+        if (!isMaintainer(sql, writer.id)) {
           return {
             error: {
               code: "not_allowed",

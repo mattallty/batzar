@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { createApi } from "../src/app.ts";
 
@@ -51,11 +51,15 @@ describe("the error shape", () => {
   });
 
   test("answers a request that fails validation with 400 and invalid_request naming the field", async () => {
-    const response = await apiWithAnOperationThatTakesInput().request("/v1/probes", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: 42 }),
-    });
+    const response = await apiWithAnOperationThatTakesInput().request(
+      "/v1/probes",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: 42 }),
+      },
+      env,
+    );
 
     expect(response.status).toBe(400);
     const body = ErrorShape.parse(await response.json());
@@ -64,22 +68,30 @@ describe("the error shape", () => {
   });
 
   test("answers a body that is not JSON with 400 and malformed_request", async () => {
-    const response = await apiWithAnOperationThatTakesInput().request("/v1/probes", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: "{not json",
-    });
+    const response = await apiWithAnOperationThatTakesInput().request(
+      "/v1/probes",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{not json",
+      },
+      env,
+    );
 
     expect(response.status).toBe(400);
     expect(ErrorShape.parse(await response.json()).code).toBe("malformed_request");
   });
 
   test("lets a valid request through", async () => {
-    const response = await apiWithAnOperationThatTakesInput().request("/v1/probes", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "A probe" }),
-    });
+    const response = await apiWithAnOperationThatTakesInput().request(
+      "/v1/probes",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "A probe" }),
+      },
+      env,
+    );
 
     expect(response.status).toBe(201);
   });

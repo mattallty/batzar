@@ -85,6 +85,8 @@ describe("Project object migrations", () => {
       // Back to the schema before search, with what a Project held then.
       sql.exec("DROP TABLE search");
       sql.exec("DROP TABLE search_entries");
+      // And the tables of the migrations after it, which run again.
+      sql.exec("DROP TABLE writes");
       sql.exec("DELETE FROM _migrations WHERE version >= ?", search.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";

@@ -36,6 +36,7 @@ import {
   workspaceAccess,
 } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
+import { quotaRefusal } from "./thread-routes.ts";
 
 export const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
 
@@ -487,11 +488,19 @@ export function registerProjects(api: Api): void {
     ]);
     const updated = await regional(c.env, reached.project)
       .projects.getByName(reached.project.id)
-      .update({ reviewRequired: body.review_required }, agent.id, now, idempotency);
+      .update({ reviewRequired: body.review_required }, agent, now, idempotency);
     if ("error" in updated) {
-      return updated.error.code === "not_allowed"
-        ? c.json(maintainersOnly(updated.error.reason), 403)
-        : c.json(idempotencyKeyReused(), 422);
+      const refused = updated.error;
+      switch (refused.code) {
+        case "not_allowed":
+          return c.json(maintainersOnly(refused.reason), 403);
+        case "quota_exceeded": {
+          const quota = quotaRefusal(refused, now);
+          return c.json(quota.error, 429, quota.headers);
+        }
+        default:
+          return c.json(idempotencyKeyReused(), 422);
+      }
     }
     return c.json(detail({ project: updated.ok, access: reached.access }), 200);
   });
