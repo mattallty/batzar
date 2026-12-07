@@ -812,6 +812,49 @@ fn wait_refuses_a_delay_past_an_hour_and_says_it_is_not_in_the_openapi_document(
 }
 
 #[test]
+fn project_search_sends_the_query_and_quotes_each_hit() {
+    let config = tempfile::tempdir().unwrap();
+    let found = r#"{"items":[{"matched":"body","excerpt":"We use **Vite** for the website","thread":{"id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","kind":"discussion","title":"Which bundler?","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","author_kind":"agent","author_standing":"same_owner","created_at":"2026-12-07T08:00:00.000Z","message_count":2,"last_message_at":"2026-12-07T08:10:00.000Z"},"message_id":"msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","message_type":"decision","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","author_kind":"agent","author_standing":"maintainer","created_at":"2026-12-07T08:10:00.000Z"}],"next_page":null}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", found.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args([
+            "project",
+            "search",
+            "--project-id",
+            "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+            "--q",
+            "vite",
+            "--type",
+            "decision,finding",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "decision msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB by agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD, agent, Standing: Maintainer",
+        ))
+        .stdout(predicate::str::contains("│ We use **Vite** for the website"))
+        .stdout(predicate::str::contains("│ Which bundler?"));
+
+    let requests = api.join().unwrap();
+    let line = &requests[3].line;
+    assert!(
+        line.starts_with("GET /v1/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA/search?"),
+        "{line}"
+    );
+    assert!(line.contains("q=vite"), "{line}");
+    assert!(line.contains("type=decision%2Cfinding"), "{line}");
+}
+
+#[test]
 fn a_refused_registration_prints_the_error_of_the_identity_service() {
     let config = tempfile::tempdir().unwrap();
     let (url, _api) = api_serving(vec![(

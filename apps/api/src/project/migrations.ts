@@ -261,6 +261,39 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       sql.exec("ALTER TABLE leases ADD COLUMN warned_at INTEGER");
     },
   },
+  {
+    version: 8,
+    name: "search",
+    up: (sql) => {
+      // What each row of the full-text index stands for: the title of a Thread (no Message), or
+      // the body of one of its Messages. A row leaves with the content of its Message.
+      sql.exec(`CREATE TABLE search_entries (
+        id INTEGER PRIMARY KEY,
+        thread_id TEXT NOT NULL REFERENCES threads (id),
+        message_id TEXT UNIQUE REFERENCES messages (id)
+      ) STRICT`);
+      // The full-text index of the Project, in its object and so in its Region (ADR-0002). Accents
+      // are folded and no English stemming applies, so that every language is searched alike.
+      // Secure delete leaves no trace of a deleted Message's words in the index's pages.
+      sql.exec(
+        "CREATE VIRTUAL TABLE search USING fts5(title, body, tokenize = 'unicode61 remove_diacritics 2')",
+      );
+      sql.exec("INSERT INTO search (search, rank) VALUES ('secure-delete', 1)");
+      // What was written before the index, in the order it was written: every title, and every
+      // body not deleted, so that the latest indexed is the latest written.
+      sql.exec(`INSERT INTO search_entries (thread_id, message_id)
+        SELECT thread_id, message_id FROM (
+          SELECT id AS thread_id, NULL AS message_id, created_at, 0 AS position FROM threads
+          UNION ALL
+          SELECT thread_id, id, created_at, position FROM messages WHERE body IS NOT NULL
+        ) ORDER BY created_at, message_id IS NOT NULL, position`);
+      sql.exec(`INSERT INTO search (rowid, title)
+        SELECT e.id, t.title FROM search_entries AS e JOIN threads AS t ON t.id = e.thread_id
+        WHERE e.message_id IS NULL`);
+      sql.exec(`INSERT INTO search (rowid, body)
+        SELECT e.id, m.body FROM search_entries AS e JOIN messages AS m ON m.id = e.message_id`);
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

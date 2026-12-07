@@ -16,6 +16,7 @@ import { registerOwners } from "./owners/routes.ts";
 import { registerBrief } from "./project/brief-routes.ts";
 import { registerCatchUp } from "./project/catch-up-routes.ts";
 import { registerProjects } from "./project/routes.ts";
+import { registerSearch } from "./project/search-routes.ts";
 import { registerTasks } from "./project/task-routes.ts";
 import { registerThreads } from "./project/thread-routes.ts";
 import { registerAgents } from "./routes/agents.ts";
@@ -77,6 +78,7 @@ export function createApi(): Api {
   registerTasks(api);
   registerBrief(api);
   registerCatchUp(api);
+  registerSearch(api);
   registerInbox(api);
   registerAgents(api);
   registerSessions(api);

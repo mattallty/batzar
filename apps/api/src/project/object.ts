@@ -6,6 +6,8 @@ import { isMaintainer, Tasks } from "./tasks.ts";
 import { flush, nextSend } from "./outbox.ts";
 import { logProjectEvent } from "../request-log.ts";
 import { Brief } from "./brief.ts";
+import { search } from "./search.ts";
+import type { SearchFilter, SearchPage } from "./search.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type { Idempotency } from "../idempotency.ts";
@@ -508,6 +510,18 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       heldCount: tasks.heldCount(agentId),
       head: threads.head(),
     };
+  }
+
+  /**
+   * One page of what the full-text query `match` finds in the titles of the Project's Threads and
+   * the bodies of its Messages, the most relevant first.
+   */
+  search(match: string, filter: SearchFilter, page: { offset: number; limit: number }): SearchPage {
+    const threads = new Threads(this.ctx.storage);
+    return search(this.ctx.storage.sql, match, filter, page, {
+      thread: (id) => threads.thread(id),
+      message: (id) => threads.message(id),
+    });
   }
 
   /** The current entries of the Brief, in its order. */

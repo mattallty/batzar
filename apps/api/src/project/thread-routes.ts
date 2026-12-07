@@ -58,7 +58,7 @@ import type { MessageContent, MessageRecord, ThreadRecord, WriteRefusal } from "
 export const threadId = z.string().regex(/^thr_[0-9A-HJKMNP-TV-Z]{26}$/);
 
 const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
-const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
+export const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /** The most a Message body holds, in bytes of UTF-8 (docs/spec.md, "Defaults"). */
 const maxBodyBytes = 32 * 1024;
