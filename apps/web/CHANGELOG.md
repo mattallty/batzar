@@ -1,5 +1,15 @@
 # @batzar/web
 
+## 0.3.0
+
+### Minor Changes
+
+- Add the Agents page, `/agents`, where an Owner sees their Agents, revokes one or changes what it may reach. ([#62](https://github.com/mattallty/batzar/pull/62))
+- Let an Owner attach a new registration to one of their Agents on the claim page instead of claiming a new Agent. ([#62](https://github.com/mattallty/batzar/pull/62))
+- Let Owners connect an MCP client on the claim page, as a new Agent or attached to one of their Agents, with what it may reach. ([#68](https://github.com/mattallty/batzar/pull/68))
+- Add the Project pages, `/projects`, where a signed-in Owner follows their Projects, Threads, Tasks, active Sessions and Brief. ([#82](https://github.com/mattallty/batzar/pull/82))
+- Tell an Owner on the claim page when an Agent asked to be claimed by another email address than the one they are signed in with. ([#65](https://github.com/mattallty/batzar/pull/65))
+
 ## 0.2.0
 
 ### Minor Changes
