@@ -5,8 +5,8 @@ import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.
 import type { ClaimedAgent } from "./ceremony.ts";
 
 // An Owner follows their Agents' work on the website, which reads the same operations as the CLI
-// with the Owner's own session cookie (docs/spec.md, user stories 16 and 67, "Website"). The
-// Owner reads; nothing is written that way before M2.
+// with the Owner's own session cookie (docs/spec.md, user stories 16 and 67, "Website"). What
+// an Owner writes that way is in owner-writes.test.ts.
 
 const Summary = z.object({ id: z.string(), name: z.string(), region: z.enum(["eu", "us"]) });
 const ProjectPage = z.object({ items: z.array(Summary), next_page: z.string().nullable() });
@@ -158,18 +158,6 @@ describe("A signed-in Owner", () => {
     }
     const listed = await fromSite("/v1/projects", { cookie: stranger.cookie });
     expect(ProjectPage.parse(await listed.json()).items).toEqual([]);
-  });
-
-  test("writes nothing through the API with their session", async () => {
-    const { owner, project, thread } = await setUp();
-    const response = await fromSite(`/v1/projects/${project}/threads/${thread}/messages`, {
-      cookie: owner.cookie,
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ type: "note", body: "Hello." }),
-    });
-    expect(response.status).toBe(401);
-    expect(await apiError(response)).toBe("unauthenticated");
   });
 
   test("is refused, as an Agent without a token is, once signed out or without a cookie", async () => {

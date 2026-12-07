@@ -14,10 +14,23 @@ import {
   stateName,
 } from "../../auth/projects.ts";
 import { readSession, signedInHeaders } from "../../auth/session.ts";
+import {
+  emptyValues,
+  keyOf,
+  madeId,
+  messageFields,
+  newKey,
+  valuesAfter,
+  valuesOf,
+  writeAsOwner,
+} from "../../auth/writes.ts";
+import type { MessageValues, WriteRefused } from "../../auth/writes.ts";
+import MessageForm from "../../components/MessageForm.astro";
 import Page from "../../layouts/Page.astro";
 
 // Rendered for each request: one Project of the signed-in Owner, read with the operations of the
-// CLI. Titles and bodies are written by Authors and shown as untrusted text, escaped.
+// CLI. Titles and bodies are written by Authors and shown as untrusted text, escaped. Its form
+// opens a Discussion with `discussion_create`, then leads to it.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);
@@ -27,6 +40,29 @@ if (signedIn === undefined) {
 signedInHeaders(Astro.response.headers, signedIn.setCookies);
 
 const id = Astro.params.project;
+
+// A Discussion the Owner opens: sent to the API, then shown, or the form again with the refusal.
+const form =
+  Astro.request.method === "POST" && isIdentifier(id) ? await Astro.request.formData() : undefined;
+const idempotencyKey = form === undefined ? newKey() : keyOf(form);
+let values: MessageValues = emptyValues;
+let refused: WriteRefused | undefined;
+if (form !== undefined) {
+  const typed = valuesOf(form);
+  const written = await writeAsOwner(env.API, Astro.request, {
+    method: "POST",
+    path: `/v1/projects/${id}/discussions`,
+    key: idempotencyKey,
+    body: { title: typed.title, ...messageFields(typed) },
+  });
+  if (written.ok) {
+    return Astro.redirect(`/projects/${id}/threads/${madeId(written.made)}`, 303);
+  }
+  refused = written.refused;
+  values = valuesAfter(refused, typed);
+  Astro.response.status = refused.status;
+}
+
 const project = isIdentifier(id)
   ? await readAsOwner(env.API, Astro.request, `/v1/projects/${id}`, Project)
   : undefined;
@@ -174,6 +210,15 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
             </p>
           )}
         </section>
+
+        <MessageForm
+          heading="Open a Discussion"
+          submit="Open the Discussion"
+          withTitle
+          values={values}
+          idempotencyKey={idempotencyKey}
+          refused={refused}
+        />
       </>
     )
   }

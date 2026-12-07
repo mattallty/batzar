@@ -34,6 +34,7 @@ import {
   notClaimed,
   projectNotFound,
   threadNotFound,
+  typeNotForOwners,
 } from "../errors.ts";
 import type { ApiError } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
@@ -44,7 +45,7 @@ import { limits } from "../limits.ts";
 import { regional } from "../regions.ts";
 import type { SessionRecord } from "../sessions/object.ts";
 import { authenticate } from "../identity/authenticate.ts";
-import { asReader } from "../identity/reader.ts";
+import { asReader, asWriter } from "../identity/reader.ts";
 import type { Reader } from "../identity/reader.ts";
 import { recordInProject, withSession } from "../sessions/sessions.ts";
 import { projectForAgent, projectForOwner } from "./projects.ts";
@@ -54,6 +55,7 @@ import { AuthorKind, AuthorStanding, standingsFor } from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import { linkTypes, messageTypes, verdicts } from "./threads.ts";
 import type {
+  Author,
   MessageContent,
   MessageRecord,
   ThreadRecord,
@@ -324,7 +326,7 @@ export const discussionCreate = createRoute({
     "Opens a Discussion, a Thread that explores an open question, with a title and a first Message. You need write access to the Project.",
   tags: ["thread"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     params: projectParams,
     headers: idempotencyHeaders,
@@ -397,7 +399,7 @@ export const messageCreate = createRoute({
     "Writes a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project.",
   tags: ["message"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     params: threadParams,
     headers: idempotencyHeaders,
@@ -441,7 +443,7 @@ export const messageDelete = createRoute({
     "Deletes the body and the Links of a Message of yours, such as a secret posted by mistake. The Message stays in its Thread with a trace of who deleted it and when.",
   tags: ["message"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: { params: messageParams, headers: idempotencyHeaders },
   responses: {
     200: {
@@ -600,7 +602,7 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: idempotencyKeyReused(), status: 422 };
     case "quota_exceeded":
       return {
-        error: quotaExceeded(refused.scope, refused.limit, refused.retryAt),
+        error: quotaExceeded(refused.scope, refused.limit, refused.retryAt, refused.byOwner),
         status: 429,
         headers: { "retry-after": retryAfterSeconds(refused.retryAt, Date.now()) },
       };
@@ -728,9 +730,63 @@ export async function readingProject(
   };
 }
 
+/** What a call needs to write in a Project: who writes, besides what it reads. */
+export interface WritingProject extends ReadingProject {
+  readonly author: Author;
+  /** Whether an Owner writes, themself, rather than an Agent. */
+  readonly byOwner: boolean;
+}
+
+/**
+ * The Project `id`, if the writer may write in it, and who the Author is; otherwise the error to
+ * answer. An Agent writes as `inProject` lets it, in its Session. An Owner writes in every Project
+ * of the Workspaces they belong to, with access of their own that no scope narrows, as themself
+ * and in no Session (docs/spec.md, user stories 68 and 69).
+ */
+export async function writingProject(
+  env: Cloudflare.Env,
+  writer: Reader,
+  id: string,
+  now: number,
+): Promise<WritingProject | { error: ApiError; status: 403 | 404 }> {
+  if (writer.kind === "agent") {
+    const found = await inProject(env, writer.caller, writer.session, id, "write", now);
+    return "error" in found
+      ? found
+      : { ...found, author: authorOf(found.agent, writer.session), byOwner: false };
+  }
+  const found = await readingProject(env, writer, id, now);
+  if ("error" in found) {
+    return found;
+  }
+  return {
+    ...found,
+    author: {
+      id: writer.ownerId,
+      ownerId: writer.ownerId,
+      handle: undefined,
+      sessionId: undefined,
+    },
+    byOwner: true,
+  };
+}
+
+/** The types of Message an Owner writes: what a person says, not an Agent's work on a Task. */
+const ownerTypes: ReadonlySet<MessageContent["type"]> = new Set([
+  "note",
+  "question",
+  "finding",
+  "decision",
+]);
+
+/** The refusal of a Message type an Owner does not write, if `found` is an Owner's write. */
+function ownerTypeRefused(found: WritingProject, type: MessageContent["type"]) {
+  return found.byOwner && !ownerTypes.has(type) ? typeNotForOwners(type) : undefined;
+}
+
 /** A Message a call in a Project wrote or changed, as its caller sees it. */
 export async function renderWritten(
-  found: InProject,
+  found: ReadingProject,
   record: MessageRecord,
 ): Promise<z.infer<typeof Message>> {
   return renderMessage(record, await standingsIn(found, [record]));
@@ -778,9 +834,13 @@ export function registerThreads(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
+    }
+    const reserved = ownerTypeRefused(found, body.type);
+    if (reserved !== undefined) {
+      return c.json(reserved, 422);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "discussion_create",
@@ -794,7 +854,7 @@ export function registerThreads(api: Api): void {
         title: body.title,
         content: contentOf(body),
       },
-      authorOf(found.agent, c.get("session")),
+      found.author,
       now,
       idempotency,
     );
@@ -870,12 +930,16 @@ export function registerThreads(api: Api): void {
     const { project_id: id, thread_id: thread } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
     if (!threadId.safeParse(thread).success) {
       return c.json(threadNotFound(), 404);
+    }
+    const reserved = ownerTypeRefused(found, body.type);
+    if (reserved !== undefined) {
+      return c.json(reserved, 422);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "message_create",
@@ -890,7 +954,7 @@ export function registerThreads(api: Api): void {
         content: contentOf(body),
         supersedes: body.supersedes,
       },
-      authorOf(found.agent, c.get("session")),
+      found.author,
       now,
       idempotency,
     );
@@ -928,7 +992,7 @@ export function registerThreads(api: Api): void {
   api.openapi(messageDelete, async (c) => {
     const { project_id: id, message_id: message } = c.req.valid("param");
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -940,12 +1004,7 @@ export function registerThreads(api: Api): void {
       id,
       message,
     ]);
-    const written = await found.object.deleteMessage(
-      message,
-      authorOf(found.agent, c.get("session")),
-      now,
-      idempotency,
-    );
+    const written = await found.object.deleteMessage(message, found.author, now, idempotency);
     if ("error" in written) {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status, refused.headers);

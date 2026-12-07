@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { api, claimedAgent, fromAgent } from "./ceremony.ts";
+import { api, claimedAgent, fromAgent, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 import { writeQuotas } from "../src/limits.ts";
 
@@ -143,8 +143,35 @@ describe("The write quota of an Owner", () => {
     expect(refused.status).toBe(429);
     const error = ApiError.parse(await refused.json());
     expect(error.code).toBe("quota_exceeded");
-    expect(error.message).toContain("The Agents of this Agent's Owner have made 5 writes");
+    expect(error.message).toContain("This Agent's Owner and their Agents have made 5 writes");
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3500);
+  });
+});
+
+describe("The writes of an Owner on the website", () => {
+  test("count in the quota their Agents share, and only there", async () => {
+    const agent = await claimedAgent();
+    const projectId = await project(agent);
+    const threadId = await discussion(agent, projectId);
+    const write = () =>
+      postFromSite(
+        `/v1/projects/${projectId}/threads/${threadId}/messages`,
+        { type: "note", body: "From the Owner." },
+        { cookie: agent.owner.cookie },
+      );
+
+    // The Agent's Discussion and 4 notes of the Owner: 5 writes, past the 3 of one Agent.
+    for (let written = 0; written < 4; written++) {
+      expect((await write()).status).toBe(201);
+    }
+    const refused = await write();
+
+    expect(refused.status).toBe(429);
+    const error = ApiError.parse(await refused.json());
+    expect(error.code).toBe("quota_exceeded");
+    expect(error.message).toContain("You and your Agents have made 5 writes");
+    expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3500);
+    expect((await note(agent, projectId, threadId)).status).toBe(429);
   });
 });
 
