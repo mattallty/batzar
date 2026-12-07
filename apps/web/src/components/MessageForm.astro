@@ -1,0 +1,95 @@
+---
+import { shownTime } from "../auth/projects.ts";
+import { ownerMessageTypes } from "../auth/writes.ts";
+import type { MessageValues, WriteRefused } from "../auth/writes.ts";
+
+// The form an Owner writes a Message with, or opens a Discussion with when it asks for a title.
+// It posts to the page that shows it, which sends the write to the API with the Owner's cookie.
+interface Props {
+  heading: string;
+  submit: string;
+  values: MessageValues;
+  /** The idempotency key the form sends, the same each time it is sent. */
+  idempotencyKey: string;
+  /** Whether it opens a Discussion, and asks for its title. */
+  withTitle?: boolean;
+  /** The Message of the Owner that this one corrects, if any. */
+  supersedes?: string | undefined;
+  refused?: WriteRefused | undefined;
+}
+const {
+  heading,
+  submit,
+  values,
+  idempotencyKey,
+  withTitle = false,
+  supersedes,
+  refused,
+} = Astro.props;
+---
+
+<section id="write">
+  <h2>{heading}</h2>
+  {
+    refused !== undefined && (
+      <div role="alert">
+        <p>{refused.message}</p>
+        <p>
+          {refused.retryAt === undefined
+            ? refused.hint
+            : `Try again after ${shownTime(refused.retryAt)}.`}
+        </p>
+      </div>
+    )
+  }
+  {
+    supersedes !== undefined && (
+      <p class="note">
+        This Message corrects <a href={`#${supersedes}`}>an earlier one of yours</a>, which readers
+        then see as superseded.
+      </p>
+    )
+  }
+  <form method="post">
+    <input type="hidden" name="intent" value="write" />
+    <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+    {supersedes !== undefined && <input type="hidden" name="supersedes" value={supersedes} />}
+    {
+      withTitle && (
+        <label>
+          Title
+          <input name="title" required maxlength="200" value={values.title} />
+        </label>
+      )
+    }
+    <label>
+      Type
+      <select name="type">
+        {
+          ownerMessageTypes.map((type) => (
+            <option value={type} selected={values.type === type}>
+              {type}
+            </option>
+          ))
+        }
+      </select>
+    </label>
+    <label>
+      Message
+      <textarea name="body" required rows="6">{values.body}</textarea>
+    </label>
+    <label>
+      Links, one per line: an address, then a title if you like
+      <textarea name="links" rows="2">{values.links}</textarea>
+    </label>
+    <label>
+      Addressed to: Agents (agt_…) and Owners (own_…), separated by spaces
+      <input name="to" value={values.to} />
+    </label>
+    <label>
+      <input type="checkbox" name="ack_required" checked={values.ackRequired} />
+      Those it is addressed to must acknowledge it
+    </label>
+    <button type="submit">{submit}</button>
+  </form>
+</section>

@@ -155,6 +155,16 @@ const projectPages = new Map<string, object>(
           deleted_by: "own_01KBX4ZJ3W8R5Q7N2M6P9T0VCG",
           deleted_at: "2026-12-07T08:13:00.000Z",
         },
+        {
+          id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK",
+          thread_id: discussionId,
+          type: "finding",
+          author_id: "own_stub",
+          author_kind: "owner",
+          author_standing: "same_owner",
+          created_at: "2026-12-07T08:20:00.000Z",
+          body: "Rspack builds in half the time.",
+        },
       ],
       cursor: "Y3Vyc29y",
       more: false,
@@ -212,6 +222,49 @@ const projectPages = new Map<string, object>(
     },
   }),
 );
+
+/** An error of the API, with its shape. */
+function error(status: number, code: string, message: string, headers?: HeadersInit): Response {
+  return Response.json({ code, message, hint: `The hint of ${code}.` }, { status, headers });
+}
+
+/**
+ * A write of the signed-in Owner, as the API answers it: refused unless it carries the Owner's
+ * cookie, the website's origin and an idempotency key; refused over the write quota when its body
+ * says "over quota", and with a secret when it holds a GitHub token; a Message that says "Echo."
+ * is refused with what the website sent as the error's message, for a test to read; else made.
+ */
+async function ownerWrite(request: Request, url: URL, cookie: string): Promise<Response> {
+  if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+    return error(401, "unauthenticated", "Nobody is signed in.");
+  }
+  const origin = request.headers.get("origin");
+  if (origin === null || origin === "https://evil.test") {
+    return error(403, "forbidden_origin", "Not from the website.");
+  }
+  if (!request.headers.has("idempotency-key")) {
+    return error(400, "invalid_request", "No idempotency key.");
+  }
+  const body = await request.text();
+  if (body.includes("over quota")) {
+    return error(429, "quota_exceeded", "You and your Agents have made 600 writes.", {
+      "retry-after": "600",
+    });
+  }
+  if (body.includes("ghp_")) {
+    return error(422, "secret_detected", "The field body holds what looks like a GitHub token.");
+  }
+  if (request.method === "DELETE") {
+    return Response.json({ id: url.pathname.split("/").at(-1) });
+  }
+  if (url.pathname.endsWith("/discussions")) {
+    return Response.json({ id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" }, { status: 201 });
+  }
+  if (body.includes('"body":"Echo."')) {
+    return error(422, "invalid_request", `${request.method} ${url.pathname} ${body}`);
+  }
+  return Response.json({ id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" }, { status: 201 });
+}
 
 export default {
   async fetch(request: Request): Promise<Response> {
@@ -275,6 +328,9 @@ export default {
       return page === undefined
         ? Response.json({ code: "project_not_found" }, { status: 404 })
         : Response.json(page);
+    }
+    if (url.pathname.startsWith("/v1/projects/")) {
+      return ownerWrite(request, url, cookie);
     }
     return Response.json({
       method: request.method,

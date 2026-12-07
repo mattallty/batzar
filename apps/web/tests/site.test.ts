@@ -434,6 +434,166 @@ describe("the sign-in area", () => {
     }
   });
 
+  /** Sends a form of a page as the browser does: from the website's origin, with the cookie. */
+  async function send(path: string, fields: Record<string, string>, origin?: string) {
+    return get(site, path, {
+      method: "POST",
+      headers: {
+        ...signedIn,
+        origin: origin ?? new URL(await site.url).origin,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams(fields).toString(),
+    });
+  }
+
+  const threadPath = `/projects/${projectId}/threads/${discussionId}`;
+  const ownMessage = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK";
+
+  test("offers the Owner a form to open a Discussion, which leads to it once opened", async () => {
+    const html = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(html).toContain("<h2>Open a Discussion</h2>");
+    expect(html).toMatch(/<form method="post">/);
+    expect(html).toMatch(/<input type="hidden" name="idempotency_key" value="[0-9a-f-]{36}">/);
+    expect(html).toContain('name="title"');
+    const types = [...html.matchAll(/<option value="([a-z]+)"/g)].map((match) => match[1]);
+    expect(types).toEqual(["note", "question", "finding", "decision"]);
+
+    const response = await send(`/projects/${projectId}`, {
+      intent: "write",
+      idempotency_key: "form-1",
+      title: "Which host?",
+      type: "question",
+      body: "Workers or Pages?",
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe(
+      `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNW`,
+    );
+  });
+
+  test("sends the API a Message with its Links, addressees and acknowledgement", async () => {
+    const response = await send(threadPath, {
+      intent: "write",
+      idempotency_key: "form-2",
+      type: "decision",
+      body: "Echo.",
+      links: "https://github.com/example/website/pull/12 The PR\nhttps://vite.dev",
+      to: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD, own_01KBX4ZJ3W8R5Q7N2M6P9T0VCG",
+      ack_required: "on",
+    });
+    // The stand-in for the API refuses this one with what it received, so that it shows here.
+    expect(response.status).toBe(422);
+    const html = await response.text();
+    const sent = JSON.parse(
+      (/POST \/v1\/projects\/[^ ]+\/messages (\{.*?\})<\/p>/.exec(html)?.[1] ?? "{}").replaceAll(
+        "&quot;",
+        '"',
+      ),
+    ) as unknown;
+    expect(sent).toEqual({
+      type: "decision",
+      body: "Echo.",
+      links: [
+        {
+          type: "pull_request",
+          url: "https://github.com/example/website/pull/12",
+          title: "The PR",
+        },
+        { type: "url", url: "https://vite.dev" },
+      ],
+      to: ["agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD", "own_01KBX4ZJ3W8R5Q7N2M6P9T0VCG"],
+      ack_required: true,
+    });
+    // The form is shown again with what was typed, and the same idempotency key.
+    expect(html).toContain('value="form-2"');
+    expect(html).toContain("The PR");
+  });
+
+  test("shows the Thread at the Message once written", async () => {
+    const response = await send(threadPath, {
+      intent: "write",
+      idempotency_key: "form-3",
+      type: "note",
+      body: "Agreed.",
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe(`${threadPath}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VNW`);
+  });
+
+  test("lets the Owner correct and delete their own Messages only", async () => {
+    const html = await (await get(site, threadPath, { headers: signedIn })).text();
+    expect(html.match(/Correct it/g)).toHaveLength(1);
+    expect(html).toContain(`<a href="?supersede=${ownMessage}#write">Correct it</a>`);
+    expect(html.match(/Delete its content/g)).toHaveLength(1);
+    expect(html).toContain(`<input type="hidden" name="message_id" value="${ownMessage}">`);
+
+    const correcting = await (
+      await get(site, `${threadPath}?supersede=${ownMessage}`, { headers: signedIn })
+    ).text();
+    expect(correcting).toContain("<h2>Correct your Message</h2>");
+    expect(correcting).toContain(`<input type="hidden" name="supersedes" value="${ownMessage}">`);
+    expect(correcting).toContain(">Rspack builds in half the time.</textarea>");
+    expect(correcting).toMatch(/<option value="finding" selected>/);
+
+    const corrected = await send(threadPath, {
+      intent: "write",
+      idempotency_key: "form-4",
+      supersedes: ownMessage,
+      type: "finding",
+      body: "Echo.",
+    });
+    expect(await corrected.text()).toContain(`&quot;supersedes&quot;:&quot;${ownMessage}&quot;`);
+
+    const deleted = await send(threadPath, {
+      intent: "delete",
+      idempotency_key: "form-5",
+      message_id: ownMessage,
+    });
+    expect(deleted.status).toBe(303);
+    expect(deleted.headers.get("Location")).toBe(`${threadPath}#${ownMessage}`);
+  });
+
+  test("says which kind of secret a write held, and where, without showing it again", async () => {
+    const token = ["ghp", "_", "Zq8".repeat(12)].join("");
+    const response = await send(threadPath, {
+      intent: "write",
+      idempotency_key: "form-6",
+      type: "note",
+      body: `The token is ${token}.`,
+    });
+    expect(response.status).toBe(422);
+    const html = await response.text();
+    expect(html).toContain('<div role="alert">');
+    expect(html).toContain("The field body holds what looks like a GitHub token.");
+    expect(html).not.toContain(token);
+  });
+
+  test("says when to write again past the write quota", async () => {
+    const response = await send(`/projects/${projectId}`, {
+      intent: "write",
+      idempotency_key: "form-7",
+      title: "Again",
+      type: "note",
+      body: "Once more, over quota.",
+    });
+    expect(response.status).toBe(429);
+    const html = await response.text();
+    expect(html).toContain("You and your Agents have made 600 writes.");
+    expect(html).toMatch(/Try again after \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\./);
+    expect(html).toContain("Once more, over quota.");
+  });
+
+  test("refuses a form sent from another site", async () => {
+    const response = await send(
+      threadPath,
+      { intent: "write", idempotency_key: "form-8", type: "note", body: "Hello." },
+      "https://evil.test",
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get("Location")).toBeNull();
+  });
+
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {
     const response = await get(site, "/auth/code", {
       method: "POST",

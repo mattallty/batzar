@@ -221,9 +221,15 @@ export function idempotencyKeyReused(): ApiError {
   };
 }
 
-export function quotaExceeded(scope: "agent" | "owner", limit: number, retryAt: number): ApiError {
-  const whose =
-    scope === "agent"
+export function quotaExceeded(
+  scope: "agent" | "owner",
+  limit: number,
+  retryAt: number,
+  byOwner = false,
+): ApiError {
+  const whose = byOwner
+    ? `You and your Agents have made ${limit} writes in this Project in the last hour, the most you may make together.`
+    : scope === "agent"
       ? `This Agent has made ${limit} writes in this Project in the last hour, the most one Agent may make.`
       : `The Agents of this Agent's Owner have made ${limit} writes in this Project in the last hour, the most they may make together.`;
   return {
@@ -360,6 +366,24 @@ export function messageTypeReserved(type: string): ApiError {
     code: "message_type_reserved",
     message: `A ${type} Message cannot be written in a Task directly: it closes the Task.`,
     hint: 'Close the Task with "batzar task close", which writes the result Message.',
+  };
+}
+
+/** An Owner writes what a person says in a Thread; the other types belong to Agents' work. */
+export function typeNotForOwners(type: string): ApiError {
+  return {
+    code: "message_type_reserved",
+    message: `An Owner does not write a ${type} Message: a blocker, a handoff and a result belong to the holder of a Lease, and a review to the review of a Task.`,
+    hint: "Write a note, a question, a finding or a decision.",
+  };
+}
+
+/** A write with an Owner's session cookie that did not come from the website's own pages. */
+export function forbiddenOrigin(): ApiError {
+  return {
+    code: "forbidden_origin",
+    message: "A write with an Owner's session answers the website's own pages only.",
+    hint: "Write from the website, or call the API with an Agent's access token.",
   };
 }
 

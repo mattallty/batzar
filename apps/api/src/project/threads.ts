@@ -180,6 +180,8 @@ export interface QuotaExceeded {
   readonly scope: "agent" | "owner";
   readonly limit: number;
   readonly retryAt: number;
+  /** Whether the Owner wrote it themself: their writes count with their Agents' only. */
+  readonly byOwner: boolean;
 }
 
 /** What a write on the Brief is refused for (ADR-0007). */
@@ -381,7 +383,8 @@ const pointers: Keeping = {
 
 /**
  * The write quota `writer` has reached at `now`, if any: the writes of the last hour by the Agent,
- * and by all the Agents of its Owner, in a sliding window (ADR-0008). Purges the older rows.
+ * and by all the Agents of its Owner, in a sliding window (ADR-0008). An Owner who writes
+ * themself counts in the second only, with their Agents (user story 81). Purges the older rows.
  */
 function overQuota(
   sql: SqlStorage,
@@ -391,11 +394,12 @@ function overQuota(
 ): QuotaExceeded | undefined {
   const since = now - quotaWindowMs;
   sql.exec("DELETE FROM writes WHERE at <= ?", since);
+  const byOwner = writer.id === writer.ownerId;
   const counted = [
     { scope: "agent", column: "author_id", id: writer.id, limit: quotas.agent },
     { scope: "owner", column: "owner_id", id: writer.ownerId, limit: quotas.owner },
   ] as const;
-  for (const { scope, column, id, limit } of counted) {
+  for (const { scope, column, id, limit } of byOwner ? counted.slice(1) : counted) {
     const { count } = sql
       .exec<{ count: number }>(`SELECT count(*) AS count FROM writes WHERE ${column} = ?`, id)
       .one();
@@ -408,7 +412,7 @@ function overQuota(
           count - limit,
         )
         .one();
-      return { code: "quota_exceeded", scope, limit, retryAt: at + quotaWindowMs };
+      return { code: "quota_exceeded", scope, limit, retryAt: at + quotaWindowMs, byOwner };
     }
   }
   return undefined;

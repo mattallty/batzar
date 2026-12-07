@@ -496,9 +496,13 @@ export function registerProjects(api: Api): void {
         case "not_allowed":
           return c.json(maintainersOnly(refused.reason), 403);
         case "quota_exceeded":
-          return c.json(quotaExceeded(refused.scope, refused.limit, refused.retryAt), 429, {
-            "retry-after": retryAfterSeconds(refused.retryAt, now),
-          });
+          return c.json(
+            quotaExceeded(refused.scope, refused.limit, refused.retryAt, refused.byOwner),
+            429,
+            {
+              "retry-after": retryAfterSeconds(refused.retryAt, now),
+            },
+          );
         case "idempotency_key_reused":
           return c.json(idempotencyKeyReused(), 422);
         default:
