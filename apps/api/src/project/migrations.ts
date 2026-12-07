@@ -186,6 +186,20 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       sql.exec("CREATE INDEX idempotency_keys_by_age ON idempotency_keys (created_at)");
     },
   },
+  {
+    version: 5,
+    name: "review",
+    up: (sql) => {
+      // Whether a result waits for a review by another Author before its Task is done.
+      sql.exec(
+        "ALTER TABLE project ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0 CHECK (review_required IN (0, 1))",
+      );
+      // What a review of a Task decided; kept when its content is deleted, as the Task moved on it.
+      sql.exec(
+        "ALTER TABLE messages ADD COLUMN verdict TEXT CHECK (verdict IN ('approve', 'request_changes'))",
+      );
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

@@ -231,6 +231,8 @@ pub struct CreatedProject {
     pub notice: ::std::string::String,
     ///The Region that stores the Project's content. It cannot be changed.
     pub region: CreatedProjectRegion,
+    ///Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.
+    pub review_required: bool,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
     ///`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.
@@ -1011,6 +1013,9 @@ pub struct Message {
     ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
     #[serde(rename = "type")]
     pub type_: MessageType,
+    ///What a `review` of a Task decided: `approve` or `request_changes`. It stays once the Message is deleted.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub verdict: ::std::option::Option<MessageVerdict>,
     ///What a `result` says was verified: its evidence besides its Links. Absent once deleted.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub verified: ::std::option::Option<::std::string::String>,
@@ -1107,6 +1112,62 @@ impl ::std::convert::TryFrom<&str> for MessageType {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for MessageType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///What a `review` of a Task decided: `approve` or `request_changes`. It stays once the Message is deleted.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum MessageVerdict {
+    #[serde(rename = "approve")]
+    Approve,
+    #[serde(rename = "request_changes")]
+    RequestChanges,
+}
+impl ::std::fmt::Display for MessageVerdict {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Approve => f.write_str("approve"),
+            Self::RequestChanges => f.write_str("request_changes"),
+        }
+    }
+}
+impl ::std::str::FromStr for MessageVerdict {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "approve" => Ok(Self::Approve),
+            "request_changes" => Ok(Self::RequestChanges),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for MessageVerdict {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for MessageVerdict {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -1557,6 +1618,9 @@ pub struct NewProject {
     pub name: NewProjectName,
     ///The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed.
     pub region: NewProjectRegion,
+    ///Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out.
+    #[serde(default)]
+    pub review_required: bool,
     ///The Project's name in addresses, unique in its Workspace: lowercase letters, digits and inner hyphens, at most 30 characters.
     pub slug: ::std::string::String,
     ///The Workspace that will hold the Project. Your Owner's personal Workspace if left out.
@@ -1956,6 +2020,8 @@ pub struct Project {
     pub name: ::std::string::String,
     ///The Region that stores the Project's content. It cannot be changed.
     pub region: ProjectRegion,
+    ///Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.
+    pub review_required: bool,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
     ///`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.
@@ -2158,6 +2224,25 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectRegion {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///`ProjectSettings`
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug,
+    Default,
+    schemars::JsonSchema
+)]
+pub struct ProjectSettings {
+    ///Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub review_required: ::std::option::Option<bool>,
+}
+impl ProjectSettings {
+    pub fn builder() -> builder::ProjectSettings {
+        Default::default()
     }
 }
 ///`ProjectSummary`
@@ -3274,6 +3359,154 @@ impl ::schemars::JsonSchema for TaskResultVerified {
             .into_object();
         schema.string().max_length = ::std::option::Option::Some(4096u32);
         schema.into()
+    }
+}
+///`TaskReview`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskReview {
+    ///Whether those it is addressed to must acknowledge it. Needs `to`.
+    #[serde(default)]
+    pub ack_required: bool,
+    ///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+    pub body: TaskReviewBody,
+    ///At most 20 Links to what the Message is about: commits, files, issues, pages.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub links: ::std::vec::Vec<Link>,
+    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub to: ::std::vec::Vec<::std::string::String>,
+    ///`approve`: the result is right and the Task is done. `request_changes`: say in `body` what to change, and the Task goes back to work.
+    pub verdict: TaskReviewVerdict,
+}
+impl TaskReview {
+    pub fn builder() -> builder::TaskReview {
+        Default::default()
+    }
+}
+///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct TaskReviewBody(::std::string::String);
+impl ::std::ops::Deref for TaskReviewBody {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<TaskReviewBody> for ::std::string::String {
+    fn from(value: TaskReviewBody) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for TaskReviewBody {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskReviewBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskReviewBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for TaskReviewBody {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for TaskReviewBody {
+    fn schema_name() -> ::std::string::String {
+        "TaskReviewBody".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.into()
+    }
+}
+///`approve`: the result is right and the Task is done. `request_changes`: say in `body` what to change, and the Task goes back to work.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskReviewVerdict {
+    #[serde(rename = "approve")]
+    Approve,
+    #[serde(rename = "request_changes")]
+    RequestChanges,
+}
+impl ::std::fmt::Display for TaskReviewVerdict {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Approve => f.write_str("approve"),
+            Self::RequestChanges => f.write_str("request_changes"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskReviewVerdict {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "approve" => Ok(Self::Approve),
+            "request_changes" => Ok(Self::RequestChanges),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskReviewVerdict {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskReviewVerdict {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
     }
 }
 ///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.

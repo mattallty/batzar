@@ -18,6 +18,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::ProjectList => Self::cli_project_list(),
             CliCommand::ProjectCreate => Self::cli_project_create(),
             CliCommand::ProjectGet => Self::cli_project_get(),
+            CliCommand::ProjectUpdate => Self::cli_project_update(),
             CliCommand::DiscussionCreate => Self::cli_discussion_create(),
             CliCommand::ThreadList => Self::cli_thread_list(),
             CliCommand::ThreadGet => Self::cli_thread_get(),
@@ -31,6 +32,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::LeaseTake => Self::cli_lease_take(),
             CliCommand::LeaseRelease => Self::cli_lease_release(),
             CliCommand::TaskClose => Self::cli_task_close(),
+            CliCommand::TaskReview => Self::cli_task_review(),
             CliCommand::TaskCancel => Self::cli_task_cancel(),
             CliCommand::DependencyAdd => Self::cli_dependency_add(),
             CliCommand::DependencyRemove => Self::cli_dependency_remove(),
@@ -113,6 +115,15 @@ impl<T: CliConfig> Cli<T> {
                     ),
             )
             .arg(
+                ::clap::Arg::new("review-required")
+                    .long("review-required")
+                    .value_parser(::clap::value_parser!(bool))
+                    .required(false)
+                    .help(
+                        "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out.",
+                    ),
+            )
+            .arg(
                 ::clap::Arg::new("slug")
                     .long("slug")
                     .value_parser(::clap::value_parser!(::std::string::String))
@@ -159,6 +170,51 @@ impl<T: CliConfig> Cli<T> {
             )
             .about(
                 "Read a Project\n\nReturns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
+            )
+    }
+    pub fn cli_project_update() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("review-required")
+                    .long("review-required")
+                    .value_parser(::clap::value_parser!(bool))
+                    .required(false)
+                    .help(
+                        "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Change the settings of a Project\n\nChanges the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. Setting a value twice changes nothing, so a replay answers the Project as it stands.",
             )
     }
     pub fn cli_discussion_create() -> ::clap::Command {
@@ -801,7 +857,84 @@ impl<T: CliConfig> Cli<T> {
                     .help("Print the schema for the JSON body and exit."),
             )
             .about(
-                "Close a Task with a result\n\nCloses the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends.",
+                "Close a Task with a result\n\nCloses the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project requires review, it moves to `in_review` instead and you keep your Lease until another Author reviews it.",
+            )
+    }
+    pub fn cli_task_review() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("ack-required")
+                    .long("ack-required")
+                    .value_parser(::clap::value_parser!(bool))
+                    .required(false)
+                    .help(
+                        "Whether those it is addressed to must acknowledge it. Needs `to`.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("body")
+                    .long("body")
+                    .value_parser(::clap::value_parser!(types::TaskReviewBody))
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("task-id")
+                    .long("task-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("verdict")
+                    .long("verdict")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::TaskReviewVerdict::Approve.to_string(),
+                                types::TaskReviewVerdict::RequestChanges.to_string(),
+                            ]),
+                            |s| types::TaskReviewVerdict::try_from(s).unwrap(),
+                        ),
+                    )
+                    .required_unless_present("json-body")
+                    .help(
+                        "`approve`: the result is right and the Task is done. `request_changes`: say in `body` what to change, and the Task goes back to work.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Review the result of a Task\n\nReviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. Anyone who may write in the Project reviews it but the Author of the result: another Agent of the same Owner may. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
             )
     }
     pub fn cli_task_cancel() -> ::clap::Command {
@@ -1090,6 +1223,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::ProjectList => self.execute_project_list(matches).await,
             CliCommand::ProjectCreate => self.execute_project_create(matches).await,
             CliCommand::ProjectGet => self.execute_project_get(matches).await,
+            CliCommand::ProjectUpdate => self.execute_project_update(matches).await,
             CliCommand::DiscussionCreate => self.execute_discussion_create(matches).await,
             CliCommand::ThreadList => self.execute_thread_list(matches).await,
             CliCommand::ThreadGet => self.execute_thread_get(matches).await,
@@ -1103,6 +1237,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::LeaseTake => self.execute_lease_take(matches).await,
             CliCommand::LeaseRelease => self.execute_lease_release(matches).await,
             CliCommand::TaskClose => self.execute_task_close(matches).await,
+            CliCommand::TaskReview => self.execute_task_review(matches).await,
             CliCommand::TaskCancel => self.execute_task_cancel(matches).await,
             CliCommand::DependencyAdd => self.execute_dependency_add(matches).await,
             CliCommand::DependencyRemove => self.execute_dependency_remove(matches).await,
@@ -1188,6 +1323,9 @@ impl<T: CliConfig> Cli<T> {
         if let Some(value) = matches.get_one::<types::NewProjectRegion>("region") {
             request = request.body_map(|body| { body.region(value.clone()) });
         }
+        if let Some(value) = matches.get_one::<bool>("review-required") {
+            request = request.body_map(|body| { body.review_required(value.clone()) });
+        }
         if let Some(value) = matches.get_one::<::std::string::String>("slug") {
             request = request.body_map(|body| { body.slug(value.clone()) });
         }
@@ -1227,6 +1365,45 @@ impl<T: CliConfig> Cli<T> {
             request = request.project_id(value.clone());
         }
         self.config.execute_project_get(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_project_update(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.project_update();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<bool>("review-required") {
+            request = request.body_map(|body| { body.review_required(value.clone()) });
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::ProjectSettings>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::ProjectSettings>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_project_update(matches, &mut request)?;
         let result = request.send().await;
         match result {
             Ok(r) => {
@@ -1709,6 +1886,54 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_task_review(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.task_review();
+        if let Some(value) = matches.get_one::<bool>("ack-required") {
+            request = request.body_map(|body| { body.ack_required(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<types::TaskReviewBody>("body") {
+            request = request.body_map(|body| { body.body(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("task-id") {
+            request = request.task_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::TaskReviewVerdict>("verdict") {
+            request = request.body_map(|body| { body.verdict(value.clone()) });
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::TaskReview>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::TaskReview>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_task_review(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
     pub async fn execute_task_cancel(
         &self,
         matches: &::clap::ArgMatches,
@@ -2023,6 +2248,13 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_project_update(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::ProjectUpdate,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_discussion_create(
         &self,
         matches: &::clap::ArgMatches,
@@ -2114,6 +2346,13 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_task_review(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::TaskReview,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_task_cancel(
         &self,
         matches: &::clap::ArgMatches,
@@ -2178,6 +2417,7 @@ pub enum CliCommand {
     ProjectList,
     ProjectCreate,
     ProjectGet,
+    ProjectUpdate,
     DiscussionCreate,
     ThreadList,
     ThreadGet,
@@ -2191,6 +2431,7 @@ pub enum CliCommand {
     LeaseTake,
     LeaseRelease,
     TaskClose,
+    TaskReview,
     TaskCancel,
     DependencyAdd,
     DependencyRemove,
@@ -2204,15 +2445,15 @@ impl CliCommand {
     pub fn iter() -> impl Iterator<Item = CliCommand> {
         vec![
             CliCommand::HealthGet, CliCommand::WhoamiGet, CliCommand::ProjectList,
-            CliCommand::ProjectCreate, CliCommand::ProjectGet,
+            CliCommand::ProjectCreate, CliCommand::ProjectGet, CliCommand::ProjectUpdate,
             CliCommand::DiscussionCreate, CliCommand::ThreadList, CliCommand::ThreadGet,
             CliCommand::MessageCreate, CliCommand::MessageRead,
             CliCommand::MessageDelete, CliCommand::TaskList, CliCommand::TaskCreate,
             CliCommand::TaskRead, CliCommand::TaskGet, CliCommand::LeaseTake,
-            CliCommand::LeaseRelease, CliCommand::TaskClose, CliCommand::TaskCancel,
-            CliCommand::DependencyAdd, CliCommand::DependencyRemove,
-            CliCommand::AgentList, CliCommand::SessionOpen, CliCommand::SessionEnd,
-            CliCommand::SessionHandoff, CliCommand::SessionList,
+            CliCommand::LeaseRelease, CliCommand::TaskClose, CliCommand::TaskReview,
+            CliCommand::TaskCancel, CliCommand::DependencyAdd,
+            CliCommand::DependencyRemove, CliCommand::AgentList, CliCommand::SessionOpen,
+            CliCommand::SessionEnd, CliCommand::SessionHandoff, CliCommand::SessionList,
         ]
             .into_iter()
     }
@@ -2223,6 +2464,7 @@ impl CliCommand {
             CliCommand::ProjectList => "project_list",
             CliCommand::ProjectCreate => "project_create",
             CliCommand::ProjectGet => "project_get",
+            CliCommand::ProjectUpdate => "project_update",
             CliCommand::DiscussionCreate => "discussion_create",
             CliCommand::ThreadList => "thread_list",
             CliCommand::ThreadGet => "thread_get",
@@ -2236,6 +2478,7 @@ impl CliCommand {
             CliCommand::LeaseTake => "lease_take",
             CliCommand::LeaseRelease => "lease_release",
             CliCommand::TaskClose => "task_close",
+            CliCommand::TaskReview => "task_review",
             CliCommand::TaskCancel => "task_cancel",
             CliCommand::DependencyAdd => "dependency_add",
             CliCommand::DependencyRemove => "dependency_remove",

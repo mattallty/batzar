@@ -7,6 +7,7 @@ import {
   idempotencyKeyReused,
   insufficientScope,
   invalidPageToken,
+  maintainersOnly,
   notClaimed,
   projectNotFound,
   projectSlugTaken,
@@ -57,6 +58,10 @@ const Project = ProjectSummary.extend({
       "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project: at first, the Agent that made it and its Owner.",
   }),
   created_at: z.string().openapi({ example: "2026-12-06T08:00:00.000Z" }),
+  review_required: z.boolean().openapi({
+    description:
+      "Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.",
+  }),
 }).openapi("Project");
 
 const CreatedProject = Project.extend({
@@ -73,6 +78,18 @@ const ProjectPage = z
     }),
   })
   .openapi("ProjectPage");
+
+const reviewRequiredDescription =
+  "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work.";
+
+const ProjectSettings = z
+  .object({
+    review_required: z
+      .boolean()
+      .optional()
+      .openapi({ description: `${reviewRequiredDescription} Left as it is if left out.` }),
+  })
+  .openapi("ProjectSettings");
 
 const NewProject = z
   .object({
@@ -98,6 +115,10 @@ const NewProject = z
       description:
         "The Workspace that will hold the Project. Your Owner's personal Workspace if left out.",
     }),
+    review_required: z
+      .boolean()
+      .default(false)
+      .openapi({ description: `${reviewRequiredDescription} False if left out.` }),
   })
   .openapi("NewProject");
 
@@ -177,6 +198,32 @@ export const projectGet = createRoute({
   },
 });
 
+export const projectUpdate = createRoute({
+  method: "patch",
+  path: "/v1/projects/{project_id}",
+  operationId: "project_update",
+  summary: "Change the settings of a Project",
+  description:
+    "Changes the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. Setting a value twice changes nothing, so a replay answers the Project as it stands.",
+  tags: ["project"],
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate, withSession] as const,
+  request: {
+    headers: idempotencyHeaders,
+    params: z.object({
+      project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    }),
+    body: { required: true, content: { "application/json": { schema: ProjectSettings } } },
+  },
+  responses: {
+    200: {
+      description: "The Project, as it stands now.",
+      content: { "application/json": { schema: Project } },
+    },
+    ...errorResponses,
+  },
+});
+
 /** The claimed Agent that calls, and the account store of its Owner's Home Region. */
 export async function claimedCaller(
   env: Cloudflare.Env,
@@ -206,6 +253,7 @@ function detail(reached: ReachedProject) {
     ...summary(reached),
     maintainers: [...reached.project.maintainers],
     created_at: new Date(reached.project.createdAt).toISOString(),
+    review_required: reached.project.reviewRequired,
   };
 }
 
@@ -255,7 +303,16 @@ async function makeProject(
   }
   const project = await createProject(
     env,
-    { id, workspaceId, home, slug: body.slug, name: body.name, region: body.region, agent },
+    {
+      id,
+      workspaceId,
+      home,
+      slug: body.slug,
+      name: body.name,
+      region: body.region,
+      reviewRequired: body.review_required,
+      agent,
+    },
     now,
   );
   if (project === "slug_taken") {
@@ -366,5 +423,43 @@ export function registerProjects(api: Api): void {
       Date.now(),
     );
     return c.json(detail(reached), 200);
+  });
+
+  api.openapi(projectUpdate, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const caller = await claimedCaller(c.env, c.get("caller"));
+    if (caller === undefined) {
+      return c.json(notClaimed(), 403);
+    }
+    const reached = projectId.safeParse(id).success
+      ? await projectForAgent(c.env, caller.home, caller.agent, id)
+      : undefined;
+    if (reached === undefined) {
+      return c.json(projectNotFound(), 404);
+    }
+    if (reached.access !== "write") {
+      return c.json(insufficientScope("Your Owner let you read this Project, not change it."), 403);
+    }
+    const { agent } = caller;
+    if (
+      !reached.project.maintainers.some(
+        (maintainer) => maintainer === agent.id || maintainer === agent.ownerId,
+      )
+    ) {
+      return c.json(
+        maintainersOnly("Only the Maintainers of the Project may change its settings."),
+        403,
+      );
+    }
+    const now = Date.now();
+    await recordInProject(c.env, c.get("caller"), c.get("session"), agent, reached.project, now);
+    const project = await regional(c.env, reached.project)
+      .projects.getByName(reached.project.id)
+      .update({ reviewRequired: body.review_required });
+    if (project === undefined) {
+      return c.json(projectNotFound(), 404);
+    }
+    return c.json(detail({ project, access: reached.access }), 200);
   });
 }

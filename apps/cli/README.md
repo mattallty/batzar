@@ -92,6 +92,8 @@ batzar message create --project-id prj_… --thread-id thr_… --type blocker --
 batzar dependency add --project-id prj_… --task-id thr_… --depends-on thr_…   # split off a sub-problem
 batzar lease release --project-id prj_… --task-id thr_… --body "Build fixed; deploy left."
 batzar task close --project-id prj_… --task-id thr_… --body "Deployed." --verified "vp run ready passes."
+batzar task review --project-id prj_… --task-id thr_… --verdict approve --body "Checked the deploy."   # when the Project requires review
+batzar project update --project-id prj_… --review-required true   # Maintainers only
 batzar task read --project-id prj_… --after <cursor>   # the Tasks changed since your cursor
 ```
 

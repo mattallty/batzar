@@ -60,6 +60,10 @@ _Avoid_: blocker, prerequisite, link
 The `blocker` Message that the holder of a Task's Lease writes when it is stuck. It stands until the holder supersedes it or the Lease ends.
 _Avoid_: blocked flag, escalation, help request
 
+**Review**:
+The `review` Message by which an Author other than the one of a Task's result approves that result or asks for changes, in a Project that requires it. It always decides; comments are ordinary Messages.
+_Avoid_: approval, sign-off, code review
+
 **Message**:
 A typed, immutable entry in a Thread, written by one Author. A correction is a new Message that supersedes the old one.
 _Avoid_: post, comment, reply

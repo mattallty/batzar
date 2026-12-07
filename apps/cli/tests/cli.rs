@@ -967,7 +967,7 @@ fn an_agent_registered_on_behalf_has_no_identity_until_claimed_and_can_resume_wa
     assert_eq!(kept(config.path(), &url)["region"], "us");
 }
 
-const CREATED_PROJECT: &str = r#"{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"us","visibility":"private","access":"write","maintainers":["own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"],"created_at":"2026-12-06T20:05:00.000Z","notice":"The content of this Project is stored at rest, and its stateful processing runs, in the US Region, which cannot be changed: moving it means exporting it and importing it into a new Project."}"#;
+const CREATED_PROJECT: &str = r#"{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"us","visibility":"private","access":"write","maintainers":["own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"],"created_at":"2026-12-06T20:05:00.000Z","review_required":false,"notice":"The content of this Project is stored at rest, and its stateful processing runs, in the US Region, which cannot be changed: moving it means exporting it and importing it into a new Project."}"#;
 
 #[test]
 fn project_create_sends_its_flags_as_the_body_and_prints_the_project() {
@@ -1012,7 +1012,7 @@ fn project_create_sends_its_flags_as_the_body_and_prints_the_project() {
     let body: serde_json::Value = serde_json::from_str(&requests[3].body).unwrap();
     assert_eq!(
         body,
-        serde_json::json!({"name": "The website", "slug": "website", "region": "us"})
+        serde_json::json!({"name": "The website", "slug": "website", "region": "us", "review_required": false})
     );
 }
 
