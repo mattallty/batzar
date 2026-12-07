@@ -252,8 +252,8 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
       }),
       organization({
         schema: { ...workspaceModels, session: { fields: sessionWorkspaceFields } },
-        // Workspaces with several Owners come in M2; until then each Owner has one, made at
-        // sign-up.
+        // Its endpoints stay out of reach: the routes of `workspace-routes.ts` write its tables,
+        // since a Workspace's slug is published in the Directory first.
         allowUserToCreateOrganization: false,
       }),
       ...mcpAuthorisationPlugins(env, region),

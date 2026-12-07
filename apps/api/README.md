@@ -101,7 +101,23 @@ Owners sign in with a passkey, or with a 6-digit code sent to their email addres
 - **Challenges.** The challenge cookie of a passkey sign-in is signed with `AUTH_SECRET`; the API checks the signature before it uses or deletes the challenge it names.
 - **Logs.** Better Auth's logger is off: its messages can quote what a request sent, and only the request log writes to the console (ADR-0001).
 - **Email** goes out from `noreply@mail.batzar.io` through [`src/email.ts`](src/email.ts), which wraps the `send_email` binding. `EMAIL_DELIVERY` says what it does: `send` when deployed, `capture` in the tests, `log` locally, where the code is printed in the `wrangler dev` output and nothing is sent.
-- **Personal Workspace.** The first sign-in creates the Owner's personal Workspace, with a `w-` slug registered in the Directory. Every sign-in checks that it exists and that the Directory holds its slug, so that a failure halfway is repaired at the next one. `workspaces.personal_owner_id` is unique, so two sign-ins that overlap make one.
+- **Personal Workspace.** The first sign-in creates the Owner's personal Workspace, with a `w-` slug registered in the Directory, which its Owner may change later on the Workspaces page. Every sign-in checks that it exists and that the Directory holds its slug, so that a failure halfway is repaired at the next one. `workspaces.personal_owner_id` is unique, so two sign-ins that overlap make one.
+
+## Workspaces
+
+An Owner creates Workspaces beside their personal one, lists those they belong to, and renames one or changes its slug, from the website's Workspaces page ([`src/owners/workspace-routes.ts`](src/owners/workspace-routes.ts), [`src/owners/workspaces.ts`](src/owners/workspaces.ts)), on its origin like the claim page. The two that change something need the website's `Origin`.
+
+| Path                         | What it is                                                                                                                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/workspaces`       | The Owner's Workspaces, oldest first, each with the Owner's role, its Members (name and role, no email) and its Projects; and how many the Owner created of the most they may |
+| `POST /auth/workspaces`      | Creates one: `{name, slug}`. Answers 201 with `{id, slug, name, region, role}`                                                                                                |
+| `POST /auth/workspaces/{id}` | Renames it or changes its slug: `{name}`, `{slug}` or both, for an `owner` or an `admin`                                                                                      |
+
+- **On `/auth`, not `/v1`.** Owners manage Workspaces; Agents never do, so there is no `/v1` operation, CLI command or MCP tool for them. An Agent learns the Workspaces it may reach, with its access in each, from `whoami`, and creates a Project in one with `project_create` and its `workspace_id`, once its Owner grants it write there, at Claim or on the Agents page.
+- **Region.** A Workspace is stored in its creator's Home Region: its name, slug and Members are written there only, and the Directory records its identifier, its Region and its slug, never an email address.
+- **Slug.** A published identifier, unique across both Regions: it is published in the Directory before the Workspace is written, and refused with 409 `workspace_slug_taken` when another Workspace, personal or not, holds it, in the Directory or in the Region's account store. A new slug is published before the Workspace takes it and the old one withdrawn after, so it is free again at once. A change made while another changed the slug, or the Owner's role, is refused with 409 `workspace_changed`.
+- **Roles.** Those of Better Auth's organization plugin (ADR-0006, `GLOSSARY.md`): the creator is the Workspace's first `owner`. An `owner` or an `admin` renames it and changes its slug; a `member` is refused with 403 `workspace_role_required`; an Owner who is not a Member gets 404 `workspace_not_found`. The plugin's own endpoints stay out of reach (`allowUserToCreateOrganization` is false): the routes write its tables themselves, since the slug must be published in the Directory first.
+- **Ceiling.** An Owner creates at most 5 Workspaces, their personal one aside (`workspacesPerOwner` in [`src/limits.ts`](src/limits.ts)), counted by `workspaces.created_by`. The count and the insert are one statement, so that creations made at once cannot pass it; past it, 403 `workspace_limit_reached`.
 
 ## The claim page
 

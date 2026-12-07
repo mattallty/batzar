@@ -2,8 +2,9 @@
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`, one
 // Project of theirs with a Discussion, a Task and the Brief, read through `/v1` with that cookie,
 // three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
-// on behalf of another address), one MCP client asking to connect, two Agents, and echoes every
-// other request so that tests see what the website forwarded.
+// on behalf of another address), one MCP client asking to connect, two Agents, three Workspaces
+// (the personal one, one the Owner created, one they are a member of), and echoes every other
+// request so that tests see what the website forwarded.
 
 const session = {
   owner: { id: "own_stub", name: "Ada", email: "ada@example.test" },
@@ -43,6 +44,58 @@ function claimPage(state: string) {
     },
   };
 }
+
+const workspacesPage = {
+  workspaces: [
+    {
+      id: "ws_stub",
+      slug: "w-abcd2345",
+      name: "Ada's Workspace",
+      personal: true,
+      created_at: "2026-12-01T09:00:00.000Z",
+      role: "owner",
+      members: [
+        { owner_id: "own_stub", name: "Ada", role: "owner", joined_at: "2026-12-01T09:00:00.000Z" },
+      ],
+      projects: [
+        { id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", slug: "website", name: "Website", region: "eu" },
+      ],
+    },
+    {
+      id: "ws_team",
+      slug: "platform-team",
+      name: "Platform team",
+      personal: false,
+      created_at: "2026-12-02T09:00:00.000Z",
+      role: "owner",
+      members: [
+        { owner_id: "own_stub", name: "Ada", role: "owner", joined_at: "2026-12-02T09:00:00.000Z" },
+        { owner_id: "own_bob", name: "Bob", role: "member", joined_at: "2026-12-03T09:00:00.000Z" },
+      ],
+      projects: [],
+    },
+    {
+      id: "ws_theirs",
+      slug: "their-team",
+      name: "Their team",
+      personal: false,
+      created_at: "2026-12-04T09:00:00.000Z",
+      role: "member",
+      members: [
+        { owner_id: "own_eve", name: "", role: "owner", joined_at: "2026-12-04T09:00:00.000Z" },
+        {
+          owner_id: "own_stub",
+          name: "Ada",
+          role: "member",
+          joined_at: "2026-12-04T10:00:00.000Z",
+        },
+      ],
+      projects: [],
+    },
+  ],
+  created: 1,
+  limit: 5,
+};
 
 const agentsPage = {
   agents: [
@@ -257,6 +310,11 @@ export default {
             ...choices,
           })
         : Response.json({ code: "authorization_not_found" }, { status: 404 });
+    }
+    if (url.pathname === "/auth/workspaces" && request.method === "GET") {
+      return cookie.includes("batzar-eu.session_token=signed-in")
+        ? Response.json(workspacesPage)
+        : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/agents" && request.method === "GET") {
       return cookie.includes("batzar-eu.session_token=signed-in")
