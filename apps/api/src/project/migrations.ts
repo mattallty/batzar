@@ -279,12 +279,17 @@ export const projectMigrations: ReadonlyArray<Migration> = [
         "CREATE VIRTUAL TABLE search USING fts5(title, body, tokenize = 'unicode61 remove_diacritics 2')",
       );
       sql.exec("INSERT INTO search (search, rank) VALUES ('secure-delete', 1)");
-      // What was written before the index: every title, and every body not deleted, in order.
-      sql.exec("INSERT INTO search_entries (thread_id) SELECT id FROM threads ORDER BY created_at");
-      sql.exec(`INSERT INTO search (rowid, title)
-        SELECT e.id, t.title FROM search_entries AS e JOIN threads AS t ON t.id = e.thread_id`);
+      // What was written before the index, in the order it was written: every title, and every
+      // body not deleted, so that the latest indexed is the latest written.
       sql.exec(`INSERT INTO search_entries (thread_id, message_id)
-        SELECT thread_id, id FROM messages WHERE body IS NOT NULL ORDER BY position`);
+        SELECT thread_id, message_id FROM (
+          SELECT id AS thread_id, NULL AS message_id, created_at, 0 AS position FROM threads
+          UNION ALL
+          SELECT thread_id, id, created_at, position FROM messages WHERE body IS NOT NULL
+        ) ORDER BY created_at, message_id IS NOT NULL, position`);
+      sql.exec(`INSERT INTO search (rowid, title)
+        SELECT e.id, t.title FROM search_entries AS e JOIN threads AS t ON t.id = e.thread_id
+        WHERE e.message_id IS NULL`);
       sql.exec(`INSERT INTO search (rowid, body)
         SELECT e.id, m.body FROM search_entries AS e JOIN messages AS m ON m.id = e.message_id`);
     },

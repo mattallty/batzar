@@ -10,6 +10,7 @@ import { AuthorKind, AuthorStanding } from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import {
   Thread,
+  authorId,
   inProject,
   iso,
   projectParams,
@@ -27,10 +28,8 @@ import type { MessageType } from "./threads.ts";
  * (ADR-0002). A hit is compact, with an excerpt, and the Standing of its Author for the reader.
  */
 
-const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
-
 /** The most hits a page holds, and the most a search pages through. */
-const maxLimit = 50;
+const maxLimit = 100;
 const maxOffset = 1000;
 
 const SearchHit = z
@@ -81,15 +80,27 @@ const SearchPage = z
   })
   .openapi("SearchPage");
 
+function isMessageType(type: string): type is MessageType {
+  return (messageTypes as ReadonlyArray<string>).includes(type);
+}
+
 const typesParameter = z
   .string()
-  .refine(
-    (types) =>
-      types.split(",").every((type) => (messageTypes as ReadonlyArray<string>).includes(type)),
-    `Message types among ${messageTypes.join(", ")}, separated by commas.`,
-  )
+  .transform((types, context) => {
+    const listed = types.split(",");
+    const known = listed.filter(isMessageType);
+    if (known.length !== listed.length) {
+      context.addIssue({
+        code: "custom",
+        message: `Message types among ${messageTypes.join(", ")}, separated by commas.`,
+      });
+      return z.NEVER;
+    }
+    return known;
+  })
   .optional()
   .openapi({
+    type: "string",
     description:
       "Only Messages of these types, separated by commas, such as `decision,finding`. Titles are then left out.",
     example: "decision,finding",
@@ -115,8 +126,21 @@ export const projectSearch = createRoute({
         .trim()
         .min(1)
         .max(500)
-        .refine((q) => matchOf(q) !== undefined, "A search needs at least one letter or digit.")
+        .transform((q, context) => {
+          const match = matchOf(q);
+          if (match === undefined) {
+            context.addIssue({
+              code: "custom",
+              message: "A search needs at least one letter or digit.",
+            });
+            return z.NEVER;
+          }
+          return match;
+        })
         .openapi({
+          type: "string",
+          minLength: 1,
+          maxLength: 500,
           description: "What to search for, 500 characters at most.",
           example: '"build time" vite',
         }),
@@ -143,7 +167,7 @@ export const projectSearch = createRoute({
         description: "The next_page of the previous answer; left out for the first page.",
       }),
       limit: z.coerce.number().int().min(1).max(maxLimit).default(20).openapi({
-        description: "How many hits a page holds, 20 if left out, 50 at most.",
+        description: "How many hits a page holds, 20 if left out, 100 at most.",
       }),
     }),
   },
@@ -155,10 +179,6 @@ export const projectSearch = createRoute({
     ...errorResponses,
   },
 });
-
-function isMessageType(type: string): type is MessageType {
-  return (messageTypes as ReadonlyArray<string>).includes(type);
-}
 
 /** A hit as a reader sees it: compact, with what its Author is to the reader. */
 function renderHit(hit: SearchHitRecord, standings: Standings): z.infer<typeof SearchHit> {
@@ -192,20 +212,16 @@ export function registerSearch(api: Api): void {
     if (Number.isNaN(offset) || offset > maxOffset) {
       return c.json(invalidPageToken(), 400);
     }
-    const match = matchOf(query.q);
-    if (match === undefined) {
-      throw new Error("A search without a word passed validation.");
-    }
     const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
     const page = await found.object.search(
-      match,
+      query.q,
       {
         threadId: query.thread_id,
         authorId: query.author_id,
-        types: query.type?.split(",").filter(isMessageType),
+        types: query.type,
         includeSuperseded: query.include_superseded === "true",
       },
       { offset, limit: query.limit },

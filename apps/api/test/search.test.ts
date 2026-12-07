@@ -269,6 +269,16 @@ describe("A search within a Project", () => {
       ]),
     );
     expect(all.items).toHaveLength(2);
+
+    // A correction whose content is deleted still stands in for the Message it corrected, which
+    // stays superseded: found only when asked for, and the deleted correction never.
+    const unsaid = await call(asker, `/v1/projects/${id}/messages/${right}`, { method: "DELETE" });
+    expect(unsaid.status).toBe(200);
+    expect((await search(asker, id, { q: "Fridays" })).items).toEqual([]);
+    const corrected = await search(asker, id, { q: "Fridays", include_superseded: "true" });
+    expect(corrected.items.map((hit) => [hit.message_id, hit.superseded_by])).toEqual([
+      [wrong, right],
+    ]);
   });
 
   test("comes in pages", async () => {

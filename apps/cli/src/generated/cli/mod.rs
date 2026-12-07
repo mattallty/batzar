@@ -1326,7 +1326,7 @@ impl<T: CliConfig> Cli<T> {
                     .long("limit")
                     .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
                     .required(false)
-                    .help("How many hits a page holds, 20 if left out, 50 at most."),
+                    .help("How many hits a page holds, 20 if left out, 100 at most."),
             )
             .arg(
                 ::clap::Arg::new("page-token")

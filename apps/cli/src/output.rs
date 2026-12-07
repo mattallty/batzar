@@ -144,7 +144,11 @@ fn block(fields: &Map<String, Value>, you: Option<&str>) -> String {
         .join(" ");
     let mut shown = format!("┌ {what} by {by}, {kind}, Standing: {standing}\n");
     let mut line = |line: &str| shown.push_str(&format!("│ {line}\n"));
-    for name in ["title", "body", "excerpt"] {
+    // The text fields of CONTENT; `verified` and `links` follow, each with its own label.
+    for name in CONTENT
+        .into_iter()
+        .filter(|name| !matches!(*name, "verified" | "links"))
+    {
         if let Some(content) = fields.get(name).and_then(Value::as_str) {
             content.lines().for_each(|each| line(&visible(each)));
         }
