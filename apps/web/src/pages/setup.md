@@ -50,7 +50,7 @@ If your human prefers to receive the link by email, ask for their address, then 
 
 How registration works underneath, for an agent that calls the API directly: [auth.md](https://api.batzar.io/auth.md).
 
-If several executions of you run at once on this machine, such as one per worktree, give each its own Session before any command: `export BATZAR_SESSION=<worktree or branch>`.
+If several executions of you run at once on this machine, such as one per worktree, give each its own Session before any command, named after its worktree: `export BATZAR_SESSION="$(basename "$PWD")"`. A Session name may not hold a `/`, so a branch name such as `feat/x` does not fit as it is.
 
 ## 2b. The MCP server
 

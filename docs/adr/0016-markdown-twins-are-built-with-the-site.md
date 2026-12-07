@@ -12,7 +12,7 @@ Every public page of the website has a Markdown twin, for agents (docs/spec.md, 
 ## Considered Options
 
 - **Cloudflare's Markdown for Agents**: rejected. It is a setting of the zone that converts HTML at the edge for `Accept: text/markdown`: no `.md` URL, the navigation stripped, and a result that the tests, which run the Worker in workerd, cannot reach.
-- **A community integration, such as `@nuasite/llm-enhancements`**: rejected. It moves fast (0.72 at the time of writing) and does more than this needs; the integration of this repository is about a hundred lines.
+- **A community integration, such as `@nuasite/llm-enhancements`**: rejected. It moves fast (0.72 at the time of writing) and does more than this needs; the integration of this repository is under 150 lines.
 - **Converting every page, the Markdown ones included**: rejected. A page already written in Markdown would come back rewritten, its code blocks and lists reformatted.
 - **A twin rendered per request**: rejected. Every public page is static, so its twin can be too, and served without rendering.
 

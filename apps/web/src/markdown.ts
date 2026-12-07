@@ -16,7 +16,8 @@ export function twinPath(pathname: string): string | undefined {
     return "/index.md";
   }
   const last = pathname.slice(pathname.lastIndexOf("/") + 1);
-  if (last === "" || last.includes(".")) {
+  // `/index` is no page: `/` is, and its twin is `/index.md`.
+  if (last === "" || last.includes(".") || pathname === "/index") {
     return undefined;
   }
   return `${pathname}.md`;

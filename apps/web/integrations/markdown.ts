@@ -72,6 +72,11 @@ export function markdown(options: { first: Array<string> }): AstroIntegration {
           await writeFile(htmlFile, announce(html, twin));
           twins.push({ path: twin, title: made.title, description: made.description });
         }
+        for (const path of options.first) {
+          if (!twins.some((twin) => twin.path === path)) {
+            throw new Error(`batzar:markdown: ${path}, which llms.txt lists first, is no twin.`);
+          }
+        }
         const rank = (twin: Twin) => {
           const index = options.first.indexOf(twin.path);
           return index === -1 ? options.first.length : index;
@@ -87,6 +92,8 @@ export function markdown(options: { first: Array<string> }): AstroIntegration {
 
 /** A page written in Markdown: its source without the frontmatter. */
 function fromSource(source: string): Omit<Twin, "path"> & { markdown: string } {
+  source = source.replaceAll("\r\n", "\n");
+  // One-line fields only: a folded or multi-line `title` or `description` is not read.
   const match = /^---\n([\s\S]*?)\n---\n/.exec(source);
   const frontmatter = match?.[1] ?? "";
   const field = (name: string) => {

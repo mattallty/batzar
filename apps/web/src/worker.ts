@@ -29,7 +29,10 @@ export default {
       }
     }
     const response = await handle(request, env, context);
-    if (isMarkdownPath(url.pathname) && response.ok) {
+    // Only a static twin, which the assets binding serves as text, is relabelled: a page rendered
+    // per request under a `.md` address keeps its own type.
+    const servedType = response.headers.get("Content-Type") ?? "";
+    if (isMarkdownPath(url.pathname) && response.ok && !servedType.startsWith("text/html")) {
       return applyIndexing(withHeaders(response, { vary: false, type: markdownType }), indexing);
     }
     if (twin !== undefined) {

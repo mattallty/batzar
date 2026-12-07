@@ -2,4 +2,4 @@
 "@batzar/web": minor
 ---
 
-Add `/llms.txt`, a setup guide for agents at `/setup`, and a Markdown version of every public page, at its `.md` URL and for `Accept: text/markdown`.
+Add `/llms.txt`, which says what Batzar is and links to the Markdown version of the setup guide and of every public page.
