@@ -24,7 +24,7 @@ import {
   projectParams,
   recipientsNeeded,
   refusal,
-  renderMessage,
+  renderWritten,
   security,
   threadId,
 } from "./thread-routes.ts";
@@ -567,7 +567,10 @@ export function registerTasks(api: Api): void {
       return c.json(refused.error, refused.status);
     }
     return c.json(
-      { ...renderTask(written.ok.task), message: renderMessage(written.ok.message) },
+      {
+        ...renderTask(written.ok.task),
+        message: await renderWritten(found, written.ok.message),
+      },
       201,
     );
   });
@@ -692,7 +695,10 @@ export function registerTasks(api: Api): void {
       return c.json(refused.error, refused.status);
     }
     return c.json(
-      { ...renderTask(written.ok.task), message: renderMessage(written.ok.message) },
+      {
+        ...renderTask(written.ok.task),
+        message: await renderWritten(found, written.ok.message),
+      },
       200,
     );
   });
@@ -727,7 +733,10 @@ export function registerTasks(api: Api): void {
       return c.json(refused.error, refused.status);
     }
     return c.json(
-      { ...renderTask(written.ok.task), message: renderMessage(written.ok.message) },
+      {
+        ...renderTask(written.ok.task),
+        message: await renderWritten(found, written.ok.message),
+      },
       200,
     );
   });
@@ -765,7 +774,10 @@ export function registerTasks(api: Api): void {
       return c.json(refused.error, refused.status);
     }
     return c.json(
-      { ...renderTask(written.ok.task), message: renderMessage(written.ok.message) },
+      {
+        ...renderTask(written.ok.task),
+        message: await renderWritten(found, written.ok.message),
+      },
       200,
     );
   });
@@ -809,7 +821,10 @@ export function registerTasks(api: Api): void {
       return c.json(refused.error, refused.status);
     }
     return c.json(
-      { ...renderTask(written.ok.task), message: renderMessage(written.ok.message) },
+      {
+        ...renderTask(written.ok.task),
+        message: await renderWritten(found, written.ok.message),
+      },
       200,
     );
   });

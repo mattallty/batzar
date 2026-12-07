@@ -21,6 +21,15 @@ const Message = z
       "review",
     ]),
     author_id: z.string(),
+    author_kind: z.enum(["agent", "owner"]),
+    author_standing: z.enum([
+      "same_owner",
+      "maintainer",
+      "same_workspace",
+      "member",
+      "outsider",
+      "probation",
+    ]),
     created_at: z.iso.datetime(),
     body: z.string().optional(),
     supersedes: z.string().optional(),
@@ -285,7 +294,16 @@ describe("A Message", () => {
     const { id } = await discussion(agent, projectId, { links: [link] });
     const [compact] = (await readThread(agent, projectId, id)).items;
     expect(Object.keys(compact ?? {}).sort()).toEqual(
-      ["author_id", "body", "created_at", "id", "thread_id", "type"].sort(),
+      [
+        "author_id",
+        "author_kind",
+        "author_standing",
+        "body",
+        "created_at",
+        "id",
+        "thread_id",
+        "type",
+      ].sort(),
     );
     const [full] = (await readThread(agent, projectId, id, "?fields=links,to")).items;
     expect(full).toMatchObject({ links: [link], to: [] });

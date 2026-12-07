@@ -468,6 +468,14 @@ impl ::std::convert::From<super::Brief> for Brief {
 #[derive(Clone, Debug)]
 pub struct BriefEntry {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    author_kind: ::std::result::Result<
+        super::BriefEntryAuthorKind,
+        ::std::string::String,
+    >,
+    author_standing: ::std::result::Result<
+        super::BriefEntryAuthorStanding,
+        ::std::string::String,
+    >,
     body: ::std::result::Result<
         ::std::option::Option<::std::string::String>,
         ::std::string::String,
@@ -508,6 +516,8 @@ impl ::std::default::Default for BriefEntry {
     fn default() -> Self {
         Self {
             author_id: Err("no value supplied for author_id".to_string()),
+            author_kind: Err("no value supplied for author_kind".to_string()),
+            author_standing: Err("no value supplied for author_standing".to_string()),
             body: Ok(Default::default()),
             deleted_at: Ok(Default::default()),
             ended_at: Ok(Default::default()),
@@ -534,6 +544,30 @@ impl BriefEntry {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn author_kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::BriefEntryAuthorKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_kind = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_kind: {e}")
+            });
+        self
+    }
+    pub fn author_standing<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::BriefEntryAuthorStanding>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_standing = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_standing: {e}")
+            });
         self
     }
     pub fn body<T>(mut self, value: T) -> Self
@@ -688,6 +722,8 @@ impl ::std::convert::TryFrom<BriefEntry> for super::BriefEntry {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             author_id: value.author_id?,
+            author_kind: value.author_kind?,
+            author_standing: value.author_standing?,
             body: value.body?,
             deleted_at: value.deleted_at?,
             ended_at: value.ended_at?,
@@ -709,6 +745,8 @@ impl ::std::convert::From<super::BriefEntry> for BriefEntry {
     fn from(value: super::BriefEntry) -> Self {
         Self {
             author_id: Ok(value.author_id),
+            author_kind: Ok(value.author_kind),
+            author_standing: Ok(value.author_standing),
             body: Ok(value.body),
             deleted_at: Ok(value.deleted_at),
             ended_at: Ok(value.ended_at),
@@ -1946,6 +1984,11 @@ pub struct Message {
         ::std::string::String,
     >,
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    author_kind: ::std::result::Result<super::MessageAuthorKind, ::std::string::String>,
+    author_standing: ::std::result::Result<
+        super::MessageAuthorStanding,
+        ::std::string::String,
+    >,
     body: ::std::result::Result<
         ::std::option::Option<::std::string::String>,
         ::std::string::String,
@@ -1990,6 +2033,8 @@ impl ::std::default::Default for Message {
             ack_required: Ok(Default::default()),
             author_handle: Ok(Default::default()),
             author_id: Err("no value supplied for author_id".to_string()),
+            author_kind: Err("no value supplied for author_kind".to_string()),
+            author_standing: Err("no value supplied for author_standing".to_string()),
             body: Ok(Default::default()),
             created_at: Err("no value supplied for created_at".to_string()),
             deleted_at: Ok(Default::default()),
@@ -2039,6 +2084,30 @@ impl Message {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn author_kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::MessageAuthorKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_kind = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_kind: {e}")
+            });
+        self
+    }
+    pub fn author_standing<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::MessageAuthorStanding>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_standing = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_standing: {e}")
+            });
         self
     }
     pub fn body<T>(mut self, value: T) -> Self
@@ -2183,6 +2252,8 @@ impl ::std::convert::TryFrom<Message> for super::Message {
             ack_required: value.ack_required?,
             author_handle: value.author_handle?,
             author_id: value.author_id?,
+            author_kind: value.author_kind?,
+            author_standing: value.author_standing?,
             body: value.body?,
             created_at: value.created_at?,
             deleted_at: value.deleted_at?,
@@ -2205,6 +2276,8 @@ impl ::std::convert::From<super::Message> for Message {
             ack_required: Ok(value.ack_required),
             author_handle: Ok(value.author_handle),
             author_id: Ok(value.author_id),
+            author_kind: Ok(value.author_kind),
+            author_standing: Ok(value.author_standing),
             body: Ok(value.body),
             created_at: Ok(value.created_at),
             deleted_at: Ok(value.deleted_at),
