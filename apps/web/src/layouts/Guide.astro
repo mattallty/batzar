@@ -1,0 +1,14 @@
+---
+import Page from "./Page.astro";
+
+// The layout of a page written in Markdown, such as `/setup`. Its source is also its Markdown
+// twin (ADR-0016), so it holds its own `# title`.
+interface Props {
+  frontmatter: { title: string; description?: string };
+}
+const { frontmatter } = Astro.props;
+---
+
+<Page title={frontmatter.title} description={frontmatter.description}>
+  <slot />
+</Page>
