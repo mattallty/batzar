@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::output::failure;
+use crate::output::{failure, unreachable};
 
 /// The grant of the token endpoint that exchanges an identity assertion for an access token.
 const JWT_BEARER: &str = "urn:ietf:params:oauth:grant-type:jwt-bearer";
@@ -325,14 +325,6 @@ fn hint_for(code: &str) -> &'static str {
         }
         _ => "Read the auth.md document of the API (at /auth.md) for what this error means.",
     }
-}
-
-fn unreachable(error: &reqwest::Error) -> Value {
-    failure(
-        "api_unreachable",
-        format!("The API could not be reached: {error}."),
-        "Check the network and the address given with --api-url or BATZAR_API_URL, then try again.",
-    )
 }
 
 /// Reads an answer of the identity service: its JSON body on success, else its OAuth error

@@ -1,0 +1,3 @@
+# The skill file is embedded in the binary as it is checked out: LF everywhere, so that it ships the same
+# from a Windows build.
+skills/** text eol=lf

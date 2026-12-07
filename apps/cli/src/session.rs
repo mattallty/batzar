@@ -55,13 +55,7 @@ pub async fn open(
     let response = request
         .send()
         .await
-        .map_err(|error| {
-            failure(
-                "api_unreachable",
-                format!("The API could not be reached: {error}."),
-                "Check the network and the address given with --api-url or BATZAR_API_URL, then try again.",
-            )
-        })?;
+        .map_err(|error| crate::output::unreachable(&error))?;
     let status = response.status();
     let body: Option<Value> = response.json().await.ok();
     let id = body

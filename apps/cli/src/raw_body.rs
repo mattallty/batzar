@@ -11,6 +11,21 @@ use crate::generated::sdk::Client;
 
 static LAST_BODY: Mutex<Option<Vec<u8>>> = Mutex::new(None);
 
+/// The HTTP status of the last response.
+static LAST_STATUS: Mutex<Option<u16>> = Mutex::new(None);
+
+/// The HTTP status of the last response, if one arrived.
+pub fn last_status() -> Option<u16> {
+    *LAST_STATUS.lock().ok()?
+}
+
+/// Notes the HTTP status of a response received outside the generated client.
+pub fn note_status(status: u16) {
+    if let Ok(mut last) = LAST_STATUS.lock() {
+        *last = Some(status);
+    }
+}
+
 /// The body of the last response, if one arrived and is JSON.
 pub fn last_json() -> Option<serde_json::Value> {
     let body = LAST_BODY.lock().ok()?.clone()?;
@@ -31,6 +46,9 @@ impl ClientHooks<()> for Client {
         let body = response.bytes().await?.to_vec();
         if let Ok(mut last) = LAST_BODY.lock() {
             *last = Some(body.clone());
+        }
+        if let Ok(mut last) = LAST_STATUS.lock() {
+            *last = Some(status.as_u16());
         }
 
         let mut rebuilt = http::Response::new(body);
