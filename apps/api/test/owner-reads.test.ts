@@ -177,4 +177,28 @@ describe("A signed-in Owner", () => {
     expect(response.status).toBe(401);
     expect(response.headers.get("WWW-Authenticate")).toMatch(/^Bearer resource_metadata=/);
   });
+
+  test("is refused when a token comes with the cookie, which then counts for nothing", async () => {
+    const { owner } = await setUp();
+    const response = await fromSite("/v1/projects", {
+      cookie: owner.cookie,
+      headers: { authorization: "Bearer not-a-token" },
+    });
+    expect(response.status).toBe(401);
+    expect(await apiError(response)).toBe("invalid_token");
+  });
+
+  test("reads nothing through an operation not opened to Owners", async () => {
+    const { owner, project } = await setUp();
+    for (const path of [
+      "/messages",
+      "/search?q=vite",
+      "/catch-up",
+      "/proposals",
+      "/task-changes",
+    ]) {
+      const response = await fromSite(`/v1/projects/${project}${path}`, { cookie: owner.cookie });
+      expect(response.status, path).toBe(401);
+    }
+  });
 });

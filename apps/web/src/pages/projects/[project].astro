@@ -87,7 +87,7 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
                     <p class="body">{entry.body}</p>
                   )}
                   <p>
-                    <a href={threadLink(entry.thread_id)}>
+                    <a href={`${threadLink(entry.thread_id)}#${entry.message_id}`}>
                       {entry.truncated === true ? "Read the whole Message" : "Read its Thread"}
                     </a>
                   </p>

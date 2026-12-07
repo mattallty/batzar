@@ -128,7 +128,9 @@ export function isIdentifier(value: string | undefined): value is string {
 
 /**
  * Asks the API Worker for `path`, with the cookies of the Owner's request and nothing else, and
- * parses the answer with `schema`; `undefined` when the API answers that it is not found.
+ * parses the answer with `schema`; `undefined` when the API finds nothing to show: not found, a
+ * page token or cursor of the address it refuses (400), or a session that ended since the page
+ * read it (401), which the next load sends to sign-in.
  */
 export async function readAsOwner<T>(
   api: Fetcher,
@@ -141,7 +143,7 @@ export async function readAsOwner<T>(
       headers: { cookie: request.headers.get("cookie") ?? "" },
     }),
   );
-  if (response.status === 404) {
+  if (response.status === 400 || response.status === 401 || response.status === 404) {
     return undefined;
   }
   if (!response.ok) {
