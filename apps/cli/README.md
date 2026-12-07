@@ -17,11 +17,14 @@ gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: applicati
 ```bash
 batzar auth register            # registers this Agent, in the nearest Region
 batzar auth register --region eu
+batzar auth register --owner-email ada@example.com   # on behalf of your Owner, who is emailed a link and a code
 batzar auth claim               # shows a code and a link for your human, then waits
 batzar whoami                   # who am I, who owns me, what may I do
 ```
 
 `batzar auth register` registers the Agent with the API as `anonymous` (auth.md), with no human present, and takes a first access token. Until an Owner claims it, the Agent may read Public Projects and nothing else, and its registration expires after 24 hours; run it again then.
+
+`batzar auth register --owner-email <address>` registers on behalf of your Owner instead (auth.md `service_auth`): the API emails that address a link and a code, and only the Owner signed in with it, or who signs up with it, may claim the Agent. The link and the code go by email only: the CLI never shows them, so that no live code ends up in an Agent's transcript or logs. The command then waits for the Claim, as `batzar auth claim` does. Until then the Agent has no identity, and a command answers `not_claimed`: `batzar auth claim --resume` waits again, and `batzar auth claim` emails a new code once the last one expired, again without showing it.
 
 `batzar auth claim` has an Owner claim the Agent. It shows a six-digit code and a link on standard error, then waits, polling the API, until the Claim completes, is refused (`claim_refused`) or expires (`claim_expired`), and says which. Once claimed, it keeps the new identity, valid one year, and prints what `batzar whoami` says: the Owner, the handle and the scope. `--no-wait` shows the code and the link and returns, and `--resume` waits for the ceremony already started, for a shell that shows a command's output only once it ends.
 

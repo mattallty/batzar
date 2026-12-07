@@ -63,3 +63,11 @@ export async function signedCookieValue(
   );
   return valid ? value : undefined;
 }
+
+/** The key of an email address at the rate limiter: an HMAC, never the address (ADR-0001). */
+export async function emailKey(
+  env: Pick<Cloudflare.Env, "AUTH_SECRET">,
+  email: string,
+): Promise<string> {
+  return `email:${(await keyedHash(authSecret(env), email)).slice(0, 32)}`;
+}

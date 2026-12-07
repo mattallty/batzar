@@ -41,6 +41,13 @@ const states = {
         This link leads to no claim ceremony. Check that the whole link was copied, or ask the Agent
         to run <code>batzar auth claim</code> again.
       </p>
+    ) : claim === "email_mismatch" ? (
+      <p role="alert">
+        This Agent asked to be claimed by the Owner of another email address than the one you are
+        signed in with. Sign out from <a href="/account">your account</a>, open the link from the email
+        again, and sign in, or sign up, with
+        the address it was sent to.
+      </p>
     ) : claim.claim.state === "pending" ? (
       <>
         <p>

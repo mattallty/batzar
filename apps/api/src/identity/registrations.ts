@@ -3,12 +3,16 @@ import type { Located, RegionalStorage } from "../regions.ts";
 
 /**
  * The registrations of one Region's account store, and the access tokens revoked before their
- * expiry. Reached through `regional()` only. A registration holds no personal data: once claimed,
- * it names its Agent and the Agent's Region, whose account store holds the rest.
+ * expiry. Reached through `regional()` only. An `anonymous` registration holds no personal data;
+ * a `service_auth` one holds the address of the Owner it was made on behalf of until its Claim,
+ * in that Owner's Home Region or in the Region named at registration. Once claimed, a
+ * registration names its Agent and the Agent's Region, whose account store holds the rest.
  */
+export type RegistrationType = "anonymous" | "service_auth";
+
 export interface Registration {
   readonly id: string;
-  readonly type: "anonymous";
+  readonly type: RegistrationType;
   readonly status: "unclaimed" | "claimed";
   /** The claimed Agent, with the Region that stores it; `undefined` while unclaimed. */
   readonly agent: Located | undefined;
@@ -21,7 +25,7 @@ export interface Registration {
 
 interface RegistrationRow {
   id: string;
-  type: "anonymous";
+  type: RegistrationType;
   status: "unclaimed" | "claimed";
   agent_id: string | null;
   agent_region: string | null;
@@ -63,7 +67,9 @@ export async function createRegistration(
   storage: RegionalStorage,
   registration: {
     id: string;
-    type: "anonymous";
+    type: RegistrationType;
+    /** The address of a `service_auth` registration, lowercase. */
+    ownerEmail?: string;
     claimTokenHash: string;
     createdAt: number;
     expiresAt: number;
@@ -71,7 +77,7 @@ export async function createRegistration(
 ): Promise<void> {
   await storage.accounts
     .prepare(
-      "INSERT INTO agent_registrations (id, type, status, claim_token_hash, claim_token_expires_at, created_at, expires_at) VALUES (?1, ?2, 'unclaimed', ?3, ?5, ?4, ?5)",
+      "INSERT INTO agent_registrations (id, type, status, claim_token_hash, claim_token_expires_at, created_at, expires_at, owner_email) VALUES (?1, ?2, 'unclaimed', ?3, ?5, ?4, ?5, ?6)",
     )
     .bind(
       registration.id,
@@ -79,8 +85,14 @@ export async function createRegistration(
       registration.claimTokenHash,
       registration.createdAt,
       registration.expiresAt,
+      registration.ownerEmail ?? null,
     )
     .run();
+}
+
+/** Deletes a registration that was never told to anyone, with its claim ceremonies. */
+export async function deleteRegistration(storage: RegionalStorage, id: string): Promise<void> {
+  await storage.accounts.prepare("DELETE FROM agent_registrations WHERE id = ?1").bind(id).run();
 }
 
 /**
@@ -157,8 +169,24 @@ export async function registrationForClaimToken(
 }
 
 /**
- * Marks an unclaimed registration as claimed by `agent`, for one year from `now`. Returns
- * `false` when it was claimed already.
+ * The address a `service_auth` registration named, while it is unclaimed: only the Owner signed in
+ * with it may claim it. `undefined` for an `anonymous` registration, which any Owner may claim.
+ */
+export async function ownerEmailOf(
+  storage: RegionalStorage,
+  registrationId: string,
+): Promise<string | undefined> {
+  const row = await storage.accounts
+    .prepare("SELECT owner_email FROM agent_registrations WHERE id = ?1")
+    .bind(registrationId)
+    .first<{ owner_email: string | null }>();
+  return row?.owner_email ?? undefined;
+}
+
+/**
+ * Marks an unclaimed registration as claimed by `agent`, for one year from `now`, and erases the
+ * address a `service_auth` registration named, which the Claim no longer needs. Returns `false`
+ * when it was claimed already.
  */
 export async function markClaimed(
   storage: RegionalStorage,
@@ -169,7 +197,7 @@ export async function markClaimed(
 ): Promise<boolean> {
   const result = await storage.accounts
     .prepare(
-      "UPDATE agent_registrations SET status = 'claimed', agent_id = ?2, agent_region = ?3, claimed_at = ?4, expires_at = ?5 WHERE id = ?1 AND status = 'unclaimed'",
+      "UPDATE agent_registrations SET status = 'claimed', agent_id = ?2, agent_region = ?3, claimed_at = ?4, expires_at = ?5, owner_email = NULL WHERE id = ?1 AND status = 'unclaimed'",
     )
     .bind(registrationId, agent.id, agent.region, now, expiresAt)
     .run();

@@ -254,7 +254,7 @@ describe("discovery from a 401", () => {
             skill: `${origin}/auth.md`,
             identity_endpoint: `${origin}/agent/identity`,
             claim_endpoint: `${origin}/agent/identity/claim`,
-            identity_types_supported: ["anonymous"],
+            identity_types_supported: ["anonymous", "service_auth"],
           },
         });
       }
@@ -342,12 +342,13 @@ describe("POST /agent/identity", () => {
     expect(await regionRegisteredFrom({ continent: "EU" })).toBe("eu");
   });
 
-  test("a registration holds no personal data, and keeps only the hash of the claim token", async () => {
+  test("an anonymous registration holds no personal data, and keeps only the hash of the claim token", async () => {
     const body = await registered("eu");
     const columns = await regional(env, "eu")
       .accounts.prepare("SELECT name FROM pragma_table_info('agent_registrations') ORDER BY cid")
       .all<{ name: string }>();
-    // Once claimed, it names its Agent and the Agent's Region, nothing about the Owner.
+    // Once claimed, it names its Agent and the Agent's Region, nothing about the Owner. Only a
+    // service_auth registration names an address, until its Claim.
     expect(columns.results.map((column) => column.name)).toEqual([
       "id",
       "type",
@@ -357,6 +358,7 @@ describe("POST /agent/identity", () => {
       "agent_id",
       "agent_region",
       "claimed_at",
+      "owner_email",
       "created_at",
       "expires_at",
     ]);
@@ -367,12 +369,14 @@ describe("POST /agent/identity", () => {
       .first<{ claim_token_hash: string }>();
     expect(row?.claim_token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(row?.claim_token_hash).not.toContain(body.claim_token);
+    const stored = await regional(env, "eu")
+      .accounts.prepare("SELECT owner_email FROM agent_registrations WHERE id = ?1")
+      .bind(body.registration_id)
+      .first<{ owner_email: string | null }>();
+    expect(stored?.owner_email).toBeNull();
   });
 
   test("refuses the identity types it does not accept, and malformed bodies", async () => {
-    expect(
-      await oauthError(await register({ type: "service_auth", login_hint: "x@example.com" })),
-    ).toBe("service_auth_not_enabled");
     expect(await oauthError(await register({ type: "identity_assertion", assertion: "x" }))).toBe(
       "issuer_not_enabled",
     );

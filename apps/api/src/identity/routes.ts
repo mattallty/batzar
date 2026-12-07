@@ -3,12 +3,12 @@ import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
 import { newId } from "../ids.ts";
-import { siteOrigin } from "../owners/auth.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { agentOf, recordActivity } from "./agents.ts";
 import type { Agent } from "./agents.ts";
 import { latestAttempt, recordPoll, startClaim } from "./claims.ts";
+import type { StartedClaim } from "./claims.ts";
 import { addresses, issuer, jwksUri, originOf, regionsFrom } from "./issuers.ts";
 import { regionKey } from "./keys.ts";
 import { locationOf, nearestRegion } from "./nearest.ts";
@@ -26,13 +26,17 @@ import {
 import { rateLimitKey } from "./rate-limit.ts";
 import {
   createRegistration,
+  deleteRegistration,
   liveRegistration,
+  ownerEmailOf,
   registrationForClaimToken,
   revokeAccessToken,
 } from "./registrations.ts";
 import type { Registration } from "./registrations.ts";
 import { tokenScope } from "./scope.ts";
 import { newClaimToken, sha256Hex } from "./secrets.ts";
+import { claimLink, emailClaim, homeRegionOf } from "./service-auth.ts";
+import type { NotSent } from "./service-auth.ts";
 import { authSkill } from "./skill.ts";
 import {
   mintAccessToken,
@@ -92,7 +96,14 @@ function authorizationServerMetadata(origin: string, region: Region) {
 }
 
 /** The body of a registration, before its values are checked one by one. */
-const RegistrationBody = z.object({ type: z.string(), region: z.string().optional() });
+const RegistrationBody = z.object({
+  type: z.string(),
+  region: z.string().optional(),
+  login_hint: z.string().optional(),
+});
+
+/** The address a `service_auth` registration names: auth.md's `login_hint`, an email address. */
+const LoginHint = z.email().max(254);
 
 /**
  * The body of a claim ceremony's start. auth.md lets the Agent name its human's email address,
@@ -282,6 +293,107 @@ async function readForm(c: IdentityContext): Promise<URLSearchParams | undefined
   return new URLSearchParams(await c.req.text());
 }
 
+/** The ceremony as the Agent is told it: auth.md's `claim` and `claim_attempt` blocks. */
+function ceremonyAnswer(attempt: StartedClaim, link: string, now: number) {
+  return {
+    user_code: attempt.userCode,
+    verification_uri: link,
+    expires_in: Math.floor((attempt.expiresAt - now) / 1000),
+    interval: claimPollIntervalSeconds,
+  };
+}
+
+/** The answer to the Agent when its human could not be emailed. */
+function notSent(c: IdentityContext, why: NotSent) {
+  switch (why) {
+    case "rate_limited":
+      c.header("Retry-After", "60");
+      return oauthError(
+        c,
+        429,
+        "rate_limited",
+        "Too many claim emails were sent to this address in the last minute. Wait a minute, then retry.",
+      );
+    case "paused":
+      c.header("Retry-After", "3600");
+      return oauthError(
+        c,
+        503,
+        "temporarily_unavailable",
+        "Too many emails were sent by this service in the last 24 hours, so claim emails are paused. Retry in an hour, or register as anonymous and show your human the claim link and code yourself.",
+      );
+    case "failed":
+      return oauthError(
+        c,
+        502,
+        "email_not_sent",
+        "The claim email could not be sent. Retry in a moment.",
+      );
+  }
+}
+
+/**
+ * Registration on behalf of an Owner (auth.md `service_auth`): the address named in `login_hint`
+ * is emailed the claim link and code, and only the Owner signed in with it may claim the Agent
+ * (ADR-0005). The registration and the address go to the Home Region of the Owner the address
+ * belongs to, else to the Region named, or nearest; never to the Directory (ADR-0001). The answer
+ * is the same either way: it names no Region and carries no identity assertion, whose issuer
+ * would name one. The assertion comes with the Claim, as auth.md has it.
+ */
+async function registerOnBehalf(c: IdentityContext, hint: string | undefined, chosen: Region) {
+  const parsed = LoginHint.safeParse(hint?.trim());
+  if (!parsed.success) {
+    return oauthError(
+      c,
+      400,
+      "invalid_request",
+      'A service_auth registration names the email address of your human in the field login_hint, such as {"type":"service_auth","login_hint":"ada@example.com"}.',
+    );
+  }
+  const email = parsed.data.toLowerCase();
+  const home = await homeRegionOf(c.env, email);
+  const region = home ?? chosen;
+  const storage = regional(c.env, region);
+  const now = Date.now();
+  const expiresAt = now + unclaimedLifetimeMs;
+  const id = newId("reg");
+  const claimToken = newClaimToken();
+  await createRegistration(storage, {
+    id,
+    type: "service_auth",
+    ownerEmail: email,
+    claimTokenHash: await sha256Hex(claimToken),
+    createdAt: now,
+    expiresAt,
+  });
+  const emailed = await emailClaim(
+    c.env,
+    storage,
+    { id, claimTokenExpiresAt: expiresAt },
+    { email, hasAccount: home !== undefined },
+    now,
+  );
+  if (!emailed.sent) {
+    // Nothing waits on a registration whose human was not told of it.
+    await deleteRegistration(storage, id);
+    return notSent(c, emailed.why);
+  }
+  const { attempt, link } = emailed;
+  c.header("Cache-Control", "no-store");
+  return c.json(
+    {
+      registration_id: id,
+      registration_type: "service_auth",
+      claim_url: addresses(originOf(c.req.url)).claimEndpoint,
+      claim_token: claimToken,
+      claim_token_expires: iso(expiresAt),
+      post_claim_scopes: [...postClaimScopes],
+      claim: ceremonyAnswer(attempt, link, now),
+    },
+    200,
+  );
+}
+
 export function registerIdentity(api: Api): void {
   // Discovery: the 401 of an operation names this document (RFC 9728).
   api.get("/.well-known/oauth-protected-resource", (c) => {
@@ -317,8 +429,8 @@ export function registerIdentity(api: Api): void {
     return c.body(authSkill(originOf(c.req.url)));
   });
 
-  // Registration (auth.md "type: anonymous"). Rate-limited per network address first; the
-  // address goes to Cloudflare's rate limiter and is stored nowhere.
+  // Registration (auth.md "type: anonymous" and "type: service_auth"). Rate-limited per network
+  // address first; the address goes to Cloudflare's rate limiter and is stored nowhere.
   api.post("/agent/identity", async (c) => {
     const key = rateLimitKey(c.req.header("cf-connecting-ip"));
     const { success } = await c.env.REGISTRATION_RATE_LIMIT.limit({ key });
@@ -342,14 +454,6 @@ export function registerIdentity(api: Api): void {
       );
     }
     const { type, region: named } = body;
-    if (type === "service_auth") {
-      return oauthError(
-        c,
-        400,
-        "service_auth_not_enabled",
-        'Registration on behalf of an Owner is not open yet. Register with {"type":"anonymous"}.',
-      );
-    }
     if (type === "identity_assertion") {
       return oauthError(
         c,
@@ -358,16 +462,16 @@ export function registerIdentity(api: Api): void {
         'No agent provider is trusted yet. Register with {"type":"anonymous"}.',
       );
     }
-    if (type !== "anonymous") {
+    if (type !== "anonymous" && type !== "service_auth") {
       return oauthError(
         c,
         400,
         "invalid_request",
-        'The field type must be "anonymous", the identity type this service accepts.',
+        'The field type must be "anonymous" or "service_auth", the identity types this service accepts.',
       );
     }
-    const region = named ?? nearestRegion(locationOf(c.req.raw));
-    if (!isRegion(region)) {
+    const chosen = named ?? nearestRegion(locationOf(c.req.raw));
+    if (!isRegion(chosen)) {
       return oauthError(
         c,
         400,
@@ -375,6 +479,10 @@ export function registerIdentity(api: Api): void {
         'The field region must be "eu" or "us", or be left out to use the Region nearest the request.',
       );
     }
+    if (type === "service_auth") {
+      return registerOnBehalf(c, body.login_hint, chosen);
+    }
+    const region = chosen;
     const origin = originOf(c.req.url);
     const now = Date.now();
     const expiresAt = now + unclaimedLifetimeMs;
@@ -460,21 +568,36 @@ export function registerIdentity(api: Api): void {
         "An Owner has claimed this Agent already. Poll the claim grant at the token endpoint to receive its identity.",
       );
     }
-    const attempt = await startClaim(c.env, storage, registration, now);
-    const link = new URL("/claim", siteOrigin(c.env));
-    link.searchParams.set("attempt", attempt.linkToken);
+    // A registration made on behalf of an Owner emails its new code and link to that Owner again.
+    const ownerEmail =
+      registration.type === "service_auth"
+        ? await ownerEmailOf(storage, registration.id)
+        : undefined;
+    let attempt: StartedClaim;
+    if (ownerEmail === undefined) {
+      attempt = await startClaim(c.env, storage, registration, now);
+    } else {
+      const hasAccount = (await homeRegionOf(c.env, ownerEmail)) !== undefined;
+      const emailed = await emailClaim(
+        c.env,
+        storage,
+        registration,
+        { email: ownerEmail, hasAccount },
+        now,
+      );
+      if (!emailed.sent) {
+        return notSent(c, emailed.why);
+      }
+      attempt = emailed.attempt;
+    }
+    const link = claimLink(c.env, attempt.linkToken);
     c.header("Cache-Control", "no-store");
     return c.json({
       registration_id: registration.id,
       claim_attempt_id: attempt.id,
       status: "initiated",
       expires_at: iso(attempt.expiresAt),
-      claim_attempt: {
-        user_code: attempt.userCode,
-        verification_uri: link.toString(),
-        expires_in: Math.floor((attempt.expiresAt - now) / 1000),
-        interval: claimPollIntervalSeconds,
-      },
+      claim_attempt: ceremonyAnswer(attempt, link, now),
     });
   });
 

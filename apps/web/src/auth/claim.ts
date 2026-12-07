@@ -28,14 +28,15 @@ export const ClaimPage = z.object({
 export type ClaimPage = z.infer<typeof ClaimPage>;
 
 /**
- * The claim ceremony a link names, asked of the API Worker with the Owner's cookies, or
- * `undefined` when the link leads to none.
+ * The claim ceremony a link names, asked of the API Worker with the Owner's cookies;
+ * `undefined` when the link leads to none, and `email_mismatch` when the Agent asked to be
+ * claimed by the Owner of another email address (a registration on behalf of an Owner).
  */
 export async function readClaim(
   api: Fetcher,
   request: Request,
   attempt: string,
-): Promise<ClaimPage | undefined> {
+): Promise<ClaimPage | "email_mismatch" | undefined> {
   const url = new URL("/auth/claim", request.url);
   url.searchParams.set("attempt", attempt);
   const response = await api.fetch(
@@ -43,6 +44,12 @@ export async function readClaim(
   );
   if (response.status === 404) {
     return undefined;
+  }
+  if (response.status === 403) {
+    const refusal = z.object({ code: z.string() }).safeParse(await response.json());
+    if (refusal.success && refusal.data.code === "email_mismatch") {
+      return "email_mismatch";
+    }
   }
   if (!response.ok) {
     throw new Error(`The API answered ${response.status} to GET /auth/claim.`);

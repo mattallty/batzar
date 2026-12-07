@@ -662,13 +662,13 @@ describe("the sending quota", () => {
     expect(emailsTo(email)).toHaveLength(0);
   });
 
-  test("codes have 90% of the cap over 24 hours, notices the rest, and neither spends the other's", async () => {
+  test("codes have 80% of the cap over 24 hours, claim emails 10%, notices the rest, and none spends another's", async () => {
     const budget = env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget"));
     const hour = new Date().toISOString().slice(0, 13);
     const yesterday = new Date(Date.now() - 25 * 3600 * 1000).toISOString().slice(0, 13);
     await runInDurableObject(budget, async (_: EmailBudget, state) => {
       await state.storage.deleteAll();
-      await state.storage.put(`code:${hour}`, 89);
+      await state.storage.put(`code:${hour}`, 79);
       // Out of the window: neither counted nor kept.
       await state.storage.put(`code:${yesterday}`, 1000);
     });
@@ -685,7 +685,13 @@ describe("the sending quota", () => {
       notices.push(await takeFromBudget({ ...env, ...capped }, "notice"));
     }
     expect(notices.filter(Boolean)).toHaveLength(10);
-    expect(await budget.sent("code")).toBe(90);
+    const claims = [];
+    for (let index = 0; index < 11; index++) {
+      claims.push(await takeFromBudget({ ...env, ...capped }, "claim"));
+    }
+    expect(claims.filter(Boolean)).toHaveLength(10);
+    expect(await budget.sent("code")).toBe(80);
+    expect(await budget.sent("claim")).toBe(10);
     expect(await budget.sent("notice")).toBe(10);
     await runInDurableObject(budget, async (_: EmailBudget, state) => {
       expect(await state.storage.get(`code:${yesterday}`)).toBeUndefined();

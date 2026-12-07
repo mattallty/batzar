@@ -30,7 +30,7 @@ import {
 } from "./claims.ts";
 import type { ClaimAttempt } from "./claims.ts";
 import { agentsPerOwner, claimedLifetimeMs, wrongClaimCodesPerHour } from "./policy.ts";
-import { markClaimed } from "./registrations.ts";
+import { markClaimed, ownerEmailOf } from "./registrations.ts";
 import { Grant } from "./scope.ts";
 import type { AgentScope } from "./scope.ts";
 
@@ -127,6 +127,30 @@ function wrongCodesKey(ownerId: string): string {
   return `claim-wrong-codes-${ownerId}`;
 }
 
+/**
+ * Refuses an Owner other than the one a `service_auth` registration named: such an Agent is
+ * claimed only by the Owner signed in with the address it was registered on behalf of (ADR-0005).
+ * The address is not repeated: whoever holds the link learns nothing more of it.
+ */
+async function checkOwnerEmail(
+  c: ClaimContext,
+  owner: Owner,
+  storage: RegionalStorage,
+  attempt: ClaimAttempt,
+): Promise<Response | undefined> {
+  const ownerEmail = await ownerEmailOf(storage, attempt.registrationId);
+  if (ownerEmail === undefined || ownerEmail === owner.email) {
+    return undefined;
+  }
+  return failure(
+    c,
+    403,
+    "email_mismatch",
+    "This Agent asked to be claimed by the Owner of another email address than the one you are signed in with.",
+    "Sign out, open the link from the email again, and sign in, or sign up, with the address it was sent to.",
+  );
+}
+
 /** The signed-in Owner of a request that changes something, which must come from the website. */
 export async function ownerOfChange(c: ClaimContext): Promise<Checked<Owner>> {
   if (c.req.header("origin") !== siteOrigin(c.env)) {
@@ -172,6 +196,10 @@ async function checkCode(
     );
   }
   const { storage, attempt } = found;
+  const mismatch = await checkOwnerEmail(c, owner, storage, attempt);
+  if (mismatch !== undefined) {
+    return refuse(mismatch);
+  }
   const counts = regional(c.env, owner.region).accounts;
   if ((await addToCount(counts, wrongCodesKey(owner.ownerId), 60 * 60)) > wrongClaimCodesPerHour) {
     await takeFromCount(counts, wrongCodesKey(owner.ownerId));
@@ -438,6 +466,10 @@ export function registerClaimPage(api: Api): void {
         "This claim link leads to no claim ceremony.",
         "Check that the whole link was copied, or ask the Agent to run `batzar auth claim` again.",
       );
+    }
+    const mismatch = await checkOwnerEmail(c, owner, found.storage, found.attempt);
+    if (mismatch !== undefined) {
+      return mismatch;
     }
     const storage = regional(c.env, owner.region);
     c.header("Cache-Control", "no-store");
