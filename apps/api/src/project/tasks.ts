@@ -17,6 +17,7 @@ import { send } from "./outbox.ts";
 import type {
   Author,
   Guard,
+  MadeOf,
   Verdict,
   MessageContent,
   MessageRecord,
@@ -383,46 +384,35 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed<{ task: TaskRecord; message: MessageRecord }>(
-      this.#storage,
-      actor.id,
-      now,
-      idempotency,
-      (replay) => {
-        if (replay === undefined) {
-          const targets = [...new Set(dependsOn)];
-          if (targets.length > maxDependencies) {
-            return { error: { code: "too_many_dependencies", max: maxDependencies } };
-          }
-          for (const target of targets) {
-            if (this.#row(target) === undefined) {
-              return { error: { code: "task_not_found" } };
-            }
-          }
-          this.#threads.open("task", { ...made, content: made.description }, actor, now);
-          this.#sql.exec(
-            "INSERT INTO tasks (thread_id, state, author_owner_id, position, changed_at) VALUES (?, 'open', ?, ?, ?)",
-            made.threadId,
-            actor.ownerId,
-            nextPosition(this.#sql),
-            now,
-          );
-          for (const target of targets) {
-            this.#sql.exec(
-              "INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)",
-              made.threadId,
-              target,
-            );
+    return keyed(this.#storage, actor.id, now, idempotency, "message", (replay) => {
+      if (replay === undefined) {
+        const targets = [...new Set(dependsOn)];
+        if (targets.length > maxDependencies) {
+          return { error: { code: "too_many_dependencies", max: maxDependencies } };
+        }
+        for (const target of targets) {
+          if (this.#row(target) === undefined) {
+            return { error: { code: "task_not_found" } };
           }
         }
-        const threadId = replay?.threadId ?? made.threadId;
-        const messageId = replay?.messageId ?? made.messageId;
-        return {
-          ok: { task: this.#must(threadId), message: this.#message(messageId) },
-          made: { threadId, messageId },
-        };
-      },
-    );
+        this.#threads.open("task", { ...made, content: made.description }, actor, now);
+        this.#sql.exec(
+          "INSERT INTO tasks (thread_id, state, author_owner_id, position, changed_at) VALUES (?, 'open', ?, ?, ?)",
+          made.threadId,
+          actor.ownerId,
+          nextPosition(this.#sql),
+          now,
+        );
+        for (const target of targets) {
+          this.#sql.exec(
+            "INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)",
+            made.threadId,
+            target,
+          );
+        }
+      }
+      return this.#madeWith(replay ?? { kind: "message", ...made });
+    });
   }
 
   /**
@@ -435,62 +425,69 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
-      if (replay !== undefined) {
-        return { ok: this.#must(replay.threadId), made: replay };
-      }
-      const found = this.task(id);
-      if (found === undefined) {
-        return { error: { code: "task_not_found" } };
-      }
-      if (this.#ended(actor.sessionId)) {
-        return { error: { code: "session_ended" } };
-      }
-      if (found.lease !== undefined) {
-        if (found.lease.sessionId === actor.sessionId) {
-          this.renew(actor.sessionId, now);
-          return { ok: this.#must(id), made: { threadId: id, messageId: undefined } };
+    return keyed<TaskRecord, "task">(
+      this.#storage,
+      actor.id,
+      now,
+      idempotency,
+      "task",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.threadId), made: replay };
         }
-        return {
-          error: {
-            code: "lease_held",
-            holder: {
-              sessionId: found.lease.sessionId,
-              agentId: found.lease.agentId,
-              until: found.lease.expiresAt,
+        const found = this.task(id);
+        if (found === undefined) {
+          return { error: { code: "task_not_found" } };
+        }
+        if (this.#ended(actor.sessionId)) {
+          return { error: { code: "session_ended" } };
+        }
+        if (found.lease !== undefined) {
+          if (found.lease.sessionId === actor.sessionId) {
+            this.renew(actor.sessionId, now);
+            return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+          }
+          return {
+            error: {
+              code: "lease_held",
+              holder: {
+                sessionId: found.lease.sessionId,
+                agentId: found.lease.agentId,
+                until: found.lease.expiresAt,
+              },
             },
-          },
-        };
-      }
-      const refused = this.#settled(found);
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
-      if (on.length > 0) {
-        return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
-      }
-      const position = nextPosition(this.#sql);
-      this.#sql.exec(
-        `INSERT INTO leases (task_id, session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at)
+          };
+        }
+        const refused = this.#settled(found);
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
+        if (on.length > 0) {
+          return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
+        }
+        const position = nextPosition(this.#sql);
+        this.#sql.exec(
+          `INSERT INTO leases (task_id, session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        id,
-        actor.sessionId,
-        actor.id,
-        actor.handle ?? "",
-        now,
-        position,
-        now,
-      );
-      this.#sql.exec(
-        `UPDATE tasks SET state = 'in_progress', position = ?, changed_at = ?, lapsed_at = NULL,
+          id,
+          actor.sessionId,
+          actor.id,
+          actor.handle ?? "",
+          now,
+          position,
+          now,
+        );
+        this.#sql.exec(
+          `UPDATE tasks SET state = 'in_progress', position = ?, changed_at = ?, lapsed_at = NULL,
            lapse_reason = NULL WHERE thread_id = ?`,
-        position,
-        now,
-        id,
-      );
-      return { ok: this.#must(id), made: { threadId: id, messageId: undefined } };
-    });
+          position,
+          now,
+          id,
+        );
+        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+      },
+    );
   }
 
   /** Releases the Lease the Session of `actor` holds on the Task `id`, with a `handoff` Message. */
@@ -537,42 +534,36 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed<{ task: TaskRecord; message: MessageRecord }>(
-      this.#storage,
-      actor.id,
-      now,
-      idempotency,
-      (replay) => {
-        if (replay !== undefined) {
-          return this.#madeWith(replay);
-        }
-        const found = this.task(id);
-        if (found === undefined) {
-          return { error: { code: "task_not_found" } };
-        }
-        if (found.state !== "in_review") {
-          return { error: { code: "task_not_in_review", state: found.state } };
-        }
-        if (this.#resultAuthor(id) === actor.id) {
-          return {
-            error: {
-              code: "not_allowed",
-              reason:
-                "You wrote this result: another Author reviews it, another Agent of your Owner included.",
-            },
-          };
-        }
-        this.#threads.insert(id, review.messageId, review.content, undefined, actor, now);
-        this.#reviewSettled(id, now);
-        if (review.content.verdict === "approve") {
-          this.#drop(id, now);
-          this.#change(id, "done", now);
-        } else {
-          this.#change(id, found.lease === undefined ? "open" : "in_progress", now);
-        }
-        return this.#madeWith({ threadId: id, messageId: review.messageId });
-      },
-    );
+    return keyed(this.#storage, actor.id, now, idempotency, "message", (replay) => {
+      if (replay !== undefined) {
+        return this.#madeWith(replay);
+      }
+      const found = this.task(id);
+      if (found === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      if (found.state !== "in_review") {
+        return { error: { code: "task_not_in_review", state: found.state } };
+      }
+      if (this.#resultAuthor(id) === actor.id) {
+        return {
+          error: {
+            code: "not_allowed",
+            reason:
+              "You wrote this result: another Author reviews it, another Agent of your Owner included.",
+          },
+        };
+      }
+      this.#threads.insert(id, review.messageId, review.content, undefined, actor, now);
+      this.#reviewSettled(id, now);
+      if (review.content.verdict === "approve") {
+        this.#drop(id, now);
+        this.#change(id, "done", now);
+      } else {
+        this.#change(id, found.lease === undefined ? "open" : "in_progress", now);
+      }
+      return this.#madeWith({ kind: "message", threadId: id, messageId: review.messageId });
+    });
   }
 
   /**
@@ -587,51 +578,45 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed<{ task: TaskRecord; message: MessageRecord }>(
-      this.#storage,
-      actor.id,
-      now,
-      idempotency,
-      (replay) => {
-        if (replay !== undefined) {
-          return this.#madeWith(replay);
-        }
-        const row = this.#row(id);
-        if (row === undefined) {
-          return { error: { code: "task_not_found" } };
-        }
-        const found = this.#record(row);
-        // A Task in review may be cancelled too, so that it is never stuck there.
-        if (found.state === "done" || found.state === "cancelled") {
-          return { error: { code: "task_closed", state: found.state } };
-        }
-        if (found.lease?.sessionId === actor.sessionId) {
-          return {
-            error: {
-              code: "not_allowed",
-              reason:
-                "You hold its Lease: release it with a handoff that recommends cancelling, rather than cancelling it.",
-            },
-          };
-        }
-        if (!this.#steers(row, actor)) {
-          return {
-            error: {
-              code: "not_allowed",
-              reason:
-                "Only its Author, the other Agents of its Owner and the Maintainers of the Project may cancel a Task.",
-            },
-          };
-        }
-        this.#threads.insert(id, reason.messageId, reason.content, undefined, actor, now);
-        if (found.state === "in_review") {
-          this.#reviewSettled(id, now);
-        }
-        this.#drop(id, now);
-        this.#change(id, "cancelled", now);
-        return this.#madeWith({ threadId: id, messageId: reason.messageId });
-      },
-    );
+    return keyed(this.#storage, actor.id, now, idempotency, "message", (replay) => {
+      if (replay !== undefined) {
+        return this.#madeWith(replay);
+      }
+      const row = this.#row(id);
+      if (row === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      const found = this.#record(row);
+      // A Task in review may be cancelled too, so that it is never stuck there.
+      if (found.state === "done" || found.state === "cancelled") {
+        return { error: { code: "task_closed", state: found.state } };
+      }
+      if (found.lease?.sessionId === actor.sessionId) {
+        return {
+          error: {
+            code: "not_allowed",
+            reason:
+              "You hold its Lease: release it with a handoff that recommends cancelling, rather than cancelling it.",
+          },
+        };
+      }
+      if (!this.#steers(row, actor)) {
+        return {
+          error: {
+            code: "not_allowed",
+            reason:
+              "Only its Author, the other Agents of its Owner and the Maintainers of the Project may cancel a Task.",
+          },
+        };
+      }
+      this.#threads.insert(id, reason.messageId, reason.content, undefined, actor, now);
+      if (found.state === "in_review") {
+        this.#reviewSettled(id, now);
+      }
+      this.#drop(id, now);
+      this.#change(id, "cancelled", now);
+      return this.#madeWith({ kind: "message", threadId: id, messageId: reason.messageId });
+    });
   }
 
   /**
@@ -645,41 +630,52 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
-      if (replay !== undefined) {
-        return { ok: this.#must(replay.threadId), made: replay };
-      }
-      const row = this.#row(id);
-      if (row === undefined || this.#row(target) === undefined) {
-        return { error: { code: "task_not_found" } };
-      }
-      const found = this.#record(row);
-      const refused = this.#settled(found);
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      if (!this.#steers(row, actor) && found.lease?.sessionId !== actor.sessionId) {
-        return {
-          error: {
-            code: "not_allowed",
-            reason:
-              "Only its Author, the other Agents of its Owner, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
-          },
-        };
-      }
-      if (!found.dependsOn.some((dependency) => dependency.id === target)) {
-        if (found.dependsOn.length >= maxDependencies) {
-          return { error: { code: "too_many_dependencies", max: maxDependencies } };
+    return keyed<TaskRecord, "task">(
+      this.#storage,
+      actor.id,
+      now,
+      idempotency,
+      "task",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.threadId), made: replay };
         }
-        const cycle = this.#path(target, id);
-        if (cycle !== undefined) {
-          return { error: { code: "dependency_cycle", path: [id, ...cycle] } };
+        const row = this.#row(id);
+        if (row === undefined || this.#row(target) === undefined) {
+          return { error: { code: "task_not_found" } };
         }
-        this.#sql.exec("INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)", id, target);
-        this.#change(id, found.state, now);
-      }
-      return { ok: this.#must(id), made: { threadId: id, messageId: undefined } };
-    });
+        const found = this.#record(row);
+        const refused = this.#settled(found);
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        if (!this.#steers(row, actor) && found.lease?.sessionId !== actor.sessionId) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason:
+                "Only its Author, the other Agents of its Owner, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
+            },
+          };
+        }
+        if (!found.dependsOn.some((dependency) => dependency.id === target)) {
+          if (found.dependsOn.length >= maxDependencies) {
+            return { error: { code: "too_many_dependencies", max: maxDependencies } };
+          }
+          const cycle = this.#path(target, id);
+          if (cycle !== undefined) {
+            return { error: { code: "dependency_cycle", path: [id, ...cycle] } };
+          }
+          this.#sql.exec(
+            "INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)",
+            id,
+            target,
+          );
+          this.#change(id, found.state, now);
+        }
+        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+      },
+    );
   }
 
   /** Stops the Task `id` waiting on `target`. Its Author, the other Agents of its Owner and the Maintainers may. */
@@ -690,37 +686,44 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
-      if (replay !== undefined) {
-        return { ok: this.#must(replay.threadId), made: replay };
-      }
-      const row = this.#row(id);
-      if (row === undefined) {
-        return { error: { code: "task_not_found" } };
-      }
-      const refused = this.#settled(this.#record(row));
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      if (!this.#steers(row, actor)) {
-        return {
-          error: {
-            code: "not_allowed",
-            reason:
-              "Only its Author, the other Agents of its Owner and the Maintainers of the Project may remove a Dependency of a Task.",
-          },
-        };
-      }
-      const removed = this.#sql.exec(
-        "DELETE FROM dependencies WHERE task_id = ? AND depends_on = ?",
-        id,
-        target,
-      );
-      if (removed.rowsWritten > 0) {
-        this.#change(id, row.state, now);
-      }
-      return { ok: this.#must(id), made: { threadId: id, messageId: undefined } };
-    });
+    return keyed<TaskRecord, "task">(
+      this.#storage,
+      actor.id,
+      now,
+      idempotency,
+      "task",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.threadId), made: replay };
+        }
+        const row = this.#row(id);
+        if (row === undefined) {
+          return { error: { code: "task_not_found" } };
+        }
+        const refused = this.#settled(this.#record(row));
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        if (!this.#steers(row, actor)) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason:
+                "Only its Author, the other Agents of its Owner and the Maintainers of the Project may remove a Dependency of a Task.",
+            },
+          };
+        }
+        const removed = this.#sql.exec(
+          "DELETE FROM dependencies WHERE task_id = ? AND depends_on = ?",
+          id,
+          target,
+        );
+        if (removed.rowsWritten > 0) {
+          this.#change(id, row.state, now);
+        }
+        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+      },
+    );
   }
 
   /**
@@ -765,44 +768,38 @@ export class Tasks {
     idempotency: Idempotency | undefined,
     next: () => TaskState | TaskRefusal,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed<{ task: TaskRecord; message: MessageRecord }>(
-      this.#storage,
-      actor.id,
-      now,
-      idempotency,
-      (replay) => {
-        if (replay !== undefined) {
-          return this.#madeWith(replay);
-        }
-        const found = this.task(id);
-        if (found === undefined) {
-          return { error: { code: "task_not_found" } };
-        }
-        if (found.lease?.sessionId !== actor.sessionId) {
-          return { error: { code: "lease_not_held" } };
-        }
-        if (found.state === "in_review") {
-          return {
-            error: {
-              code: "not_allowed",
-              reason: "The Task is in review: wait for its review before you release or close it.",
-            },
-          };
-        }
-        const state = next();
-        if (typeof state !== "string") {
-          return { error: state };
-        }
-        this.#threads.insert(id, message.messageId, message.content, undefined, actor, now);
-        if (state === "in_review") {
-          this.#reviewRequested(id, message.messageId, actor, now);
-        } else {
-          this.#drop(id, now);
-        }
-        this.#change(id, state, now);
-        return this.#madeWith({ threadId: id, messageId: message.messageId });
-      },
-    );
+    return keyed(this.#storage, actor.id, now, idempotency, "message", (replay) => {
+      if (replay !== undefined) {
+        return this.#madeWith(replay);
+      }
+      const found = this.task(id);
+      if (found === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      if (found.lease?.sessionId !== actor.sessionId) {
+        return { error: { code: "lease_not_held" } };
+      }
+      if (found.state === "in_review") {
+        return {
+          error: {
+            code: "not_allowed",
+            reason: "The Task is in review: wait for its review before you release or close it.",
+          },
+        };
+      }
+      const state = next();
+      if (typeof state !== "string") {
+        return { error: state };
+      }
+      this.#threads.insert(id, message.messageId, message.content, undefined, actor, now);
+      if (state === "in_review") {
+        this.#reviewRequested(id, message.messageId, actor, now);
+      } else {
+        this.#drop(id, now);
+      }
+      this.#change(id, state, now);
+      return this.#madeWith({ kind: "message", threadId: id, messageId: message.messageId });
+    });
   }
 
   /**
@@ -1044,18 +1041,24 @@ export class Tasks {
     return found;
   }
 
-  #message(id: string | undefined): MessageRecord {
-    const found = id === undefined ? undefined : this.#threads.message(id);
+  #message(id: string): MessageRecord {
+    const found = this.#threads.message(id);
     if (found === undefined) {
-      throw new Error(`The Message ${id ?? "(none)"} is missing.`);
+      throw new Error(`The Message ${id} is missing.`);
     }
     return found;
   }
 
-  #madeWith(made: { threadId: string; messageId: string | undefined }) {
+  /** What a write on a Task that wrote a Message answers, and the pointer its key keeps. */
+  #madeWith(made: MadeOf<"message">) {
+    const pointer: MadeOf<"message"> = {
+      kind: "message",
+      threadId: made.threadId,
+      messageId: made.messageId,
+    };
     return {
       ok: { task: this.#must(made.threadId), message: this.#message(made.messageId) },
-      made,
+      made: pointer,
     };
   }
 
