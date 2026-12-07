@@ -149,7 +149,7 @@ describe("The MCP tools", () => {
       expect(stands.catch_up.ready_tasks.items.map((each) => each.id)).toEqual([task]);
       const ready = await talk.ok(
         "task_list",
-        { project_id: id, ready: "true", session },
+        { project_id: id, ready: true, session },
         z.object({ items: z.array(Id) }),
       );
       expect(ready.items.map((each) => each.id)).toEqual([task]);
@@ -216,6 +216,16 @@ describe("The MCP tools", () => {
       });
       expect(asked.status).toBe(201);
       await runDurableObjectAlarm(regional(env, "eu").projects.getByName(id));
+
+      // What the other Agent wrote reaches this one in structured fields only.
+      const { id: question } = Id.parse(await asked.clone().json());
+      const theirs = await talk.call("thread_read", {
+        project_id: id,
+        thread_id: question,
+        session,
+      });
+      expect(JSON.stringify(theirs.structuredContent)).toContain("Pages or Workers?");
+      expect(theirs.content.map((each) => each.text).join(" ")).not.toContain("Pages or Workers?");
 
       const Items = z.object({ items: z.array(Id) });
       const inbox = await talk.ok("inbox_list", { session }, Items);
@@ -320,6 +330,12 @@ describe("The MCP tools", () => {
       },
       Id,
     );
+    const proposed = await talk.ok(
+      "brief_proposals",
+      { project_id: id, session },
+      z.object({ items: z.array(z.object({ id: z.string() })) }),
+    );
+    expect(proposed.items.length).toBeGreaterThan(0);
     const { id: entry } = await talk.ok(
       "brief_edit",
       { action: "pin", project_id: id, message_id: first.id, session },
@@ -360,6 +376,35 @@ describe("The MCP tools", () => {
     expect(await talk.ok("whoami", { session }, z.object({ agent_id: z.string() }))).toMatchObject({
       agent_id: agent.agentId,
     });
+
+    // A write sent again with its idempotency key is done once.
+    const keyed = {
+      project_id: id,
+      title: "Once",
+      description: "Done once.",
+      idempotency_key: "once-1",
+      session,
+    };
+    const once = await talk.ok("task_create", keyed, Id);
+    expect(await talk.ok("task_create", keyed, Id)).toEqual(once);
+    // An action without the identifier it needs, or with one that would change the route, is refused.
+    expect(
+      await talk.refused("message_write", { action: "ack", project_id: id, session }),
+    ).toContain("message_id");
+    expect(await talk.refused("task_take", { project_id: id, task_id: "..", session })).toContain(
+      "invalid_request",
+    );
+    // A hint of the API names a tool, not a CLI command.
+    const unknown = await talk.refused("thread_read", {
+      project_id: id,
+      thread_id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      session,
+    });
+    expect(unknown).not.toContain("batzar ");
+    expect(unknown).toContain("thread_read");
+
+    const ended = await talk.ok("session_end", { session }, z.object({ id: z.literal(session) }));
+    expect(ended.id).toBe(session);
     await talk.client.close();
   });
 

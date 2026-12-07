@@ -64,12 +64,21 @@ export class Operations {
   readonly #origin: string;
   readonly #caller: Caller;
   readonly #declared: ReadonlySet<string>;
+  readonly #key: string | undefined;
 
-  constructor(fetch: ApiFetch, origin: string, caller: Caller, declared: ReadonlyArray<Operation>) {
+  /** `key`, if given, goes with every write as its idempotency key. */
+  constructor(
+    fetch: ApiFetch,
+    origin: string,
+    caller: Caller,
+    declared: ReadonlyArray<Operation>,
+    key?: string,
+  ) {
     this.#fetch = fetch;
     this.#origin = origin;
     this.#caller = caller;
     this.#declared = new Set(declared.map((each) => each.operationId));
+    this.#key = key;
   }
 
   /** Calls `operation`, and parses its answer with the operation's own schema. */
@@ -80,12 +89,33 @@ export class Operations {
     if (!this.#declared.has(operation.operationId)) {
       throw new Error(`A tool called ${operation.operationId}, which it does not declare.`);
     }
-    const response = await this.#fetch(this.#request(operation, call));
-    const body: unknown = await response.json();
-    if (!response.ok) {
-      return { ok: false, error: ApiError.parse(body) };
+    const request = this.#request(operation, call);
+    if (request === undefined) {
+      return {
+        ok: false,
+        error: {
+          code: "invalid_request",
+          message: "An identifier of this call is empty, or is `.` or `..`.",
+          hint: "Send the identifiers the API returned.",
+        },
+      };
     }
-    return { ok: true, value: operation.answer.parse(body) };
+    const response = await this.#fetch(request);
+    const body: unknown = await response.json().catch(() => undefined);
+    if (response.ok) {
+      return { ok: true, value: operation.answer.parse(body) };
+    }
+    const error = ApiError.safeParse(body);
+    return {
+      ok: false,
+      error: error.success
+        ? error.data
+        : {
+            code: "unexpected_response",
+            message: `The API answered ${String(response.status)} without its error shape.`,
+            hint: "Try the call again.",
+          },
+    };
   }
 
   /** Opens a wait on the caller's Inbox, as `batzar wait` does: the API's answer, upgraded. */
@@ -102,14 +132,20 @@ export class Operations {
     );
   }
 
-  #request(operation: Operation, call: Call): Request {
+  /** The request of `call`, or `undefined` if one of its identifiers would change its path. */
+  #request(operation: Operation, call: Call): Request | undefined {
+    let unsafe = false;
     const path = operation.path.replaceAll(/\{(\w+)\}/g, (_, name: string) => {
-      const value = call.params?.[name];
-      if (value === undefined) {
-        throw new Error(`${operation.operationId} needs the path parameter ${name}.`);
+      const value = call.params?.[name] ?? "";
+      // `encodeURIComponent` keeps `.` and `..`, which the URL would resolve to another route.
+      if (value === "" || value === "." || value === "..") {
+        unsafe = true;
       }
       return encodeURIComponent(value);
     });
+    if (unsafe) {
+      return undefined;
+    }
     const url = new URL(path, this.#origin);
     for (const [name, value] of Object.entries(call.query ?? {})) {
       if (value !== undefined) {
@@ -122,6 +158,9 @@ export class Operations {
     }
     if (call.body !== undefined) {
       headers.set("content-type", "application/json");
+    }
+    if (this.#key !== undefined && operation.method !== "GET") {
+      headers.set("idempotency-key", this.#key);
     }
     return vouch(
       new Request(url, {
