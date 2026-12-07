@@ -1,7 +1,7 @@
 -- The authorisation of MCP clients (ADR-0005, ADR-0011): an OAuth 2.1 grant made on the claim page
 -- by a signed-in Owner, stored in that Owner's Home Region with the Owner's account. The tables
 -- below are those of Better Auth's OAuth provider, MCP and Client ID Metadata Document plugins;
--- their table and column names are set in `src/identity/oauth-schema.ts`, and their column types
+-- their table and column names are set in `src/identity/oauth/schema.ts`, and their column types
 -- are those Better Auth expects on SQLite, like `0002`. They hold no personal data beyond the
 -- Owner's identifier: a client's name and addresses are what the client publishes about itself.
 --

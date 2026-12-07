@@ -35,7 +35,7 @@ import { rateLimitKey } from "../rate-limit.ts";
 import { createOAuthRegistration, deleteRegistration } from "../registrations.ts";
 import { tokenScope } from "../scope.ts";
 import { dropChoice, holdChoice } from "./consent-choice.ts";
-import { apiOrigin, regionOfRefreshToken } from "./plugins.ts";
+import { apiOrigin, regionOfGrantToken } from "./plugins.ts";
 
 /**
  * The OAuth endpoints of the MCP door (ADR-0005, ADR-0011), around Better Auth's.
@@ -141,7 +141,7 @@ function noStore(response: Response): Response {
 export async function mcpTokenGrant(c: OAuthContext, form: URLSearchParams): Promise<Response> {
   const grantType = form.get("grant_type");
   const value = form.get(grantType === "refresh_token" ? "refresh_token" : "code") ?? "";
-  const region = regionOfRefreshToken(value);
+  const region = regionOfGrantToken(value);
   if (region === undefined) {
     c.header("Cache-Control", "no-store");
     return c.json(
@@ -168,7 +168,7 @@ export async function revokeRefreshToken(
   c: OAuthContext,
   form: URLSearchParams,
 ): Promise<Response | undefined> {
-  const region = regionOfRefreshToken(form.get("token") ?? "");
+  const region = regionOfGrantToken(form.get("token") ?? "");
   if (region === undefined) {
     return undefined;
   }
@@ -409,7 +409,18 @@ async function consent(
   scope: Parameters<typeof tokenScope>[0],
 ) {
   const home = regional(c.env, owner.region);
-  await holdChoice(home, owner.ownerId, registrationId);
+  if (!(await holdChoice(home, owner.ownerId, registrationId))) {
+    return {
+      ok: false as const,
+      refusal: failure(
+        c,
+        409,
+        "consent_in_progress",
+        "Another of your consents to a client is being made at this moment.",
+        "Wait a few seconds, then try again.",
+      ),
+    };
+  }
   try {
     const answer = await toInstance(c, owner.region, "oauth2/consent", {
       method: "POST",
@@ -421,7 +432,7 @@ async function consent(
     });
     return await consentAnswer(c, answer, owner, chosen);
   } finally {
-    await dropChoice(home, owner.ownerId);
+    await dropChoice(home, owner.ownerId, registrationId);
   }
 }
 

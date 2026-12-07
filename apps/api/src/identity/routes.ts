@@ -55,6 +55,7 @@ import {
   mintIdentityAssertion,
   verifyAccessToken,
   verifyIdentityAssertion,
+  verifyMcpAccessToken,
 } from "./tokens.ts";
 
 /**
@@ -728,7 +729,9 @@ export function registerIdentity(api: Api): void {
     if (refreshToken !== undefined) {
       return refreshToken;
     }
-    const verified = await verifyAccessToken(c.env, originOf(c.req.url), token);
+    const verified =
+      (await verifyAccessToken(c.env, originOf(c.req.url), token)) ??
+      (await verifyMcpAccessToken(c.env, originOf(c.req.url), token));
     if (verified !== undefined) {
       await revokeAccessToken(regional(c.env, verified.region), verified);
     }

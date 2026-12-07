@@ -198,6 +198,8 @@ export interface McpAccessToken {
   readonly registrationId: string;
   readonly agentId: string;
   readonly jti: string;
+  /** Milliseconds since the epoch. */
+  readonly expiresAt: number;
 }
 
 export async function verifyMcpAccessToken(
@@ -228,5 +230,6 @@ export async function verifyMcpAccessToken(
     registrationId,
     agentId,
     jti: String(payload.jti),
+    expiresAt: Number(payload.exp) * 1000,
   };
 }

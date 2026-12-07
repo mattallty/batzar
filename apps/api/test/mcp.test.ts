@@ -267,6 +267,15 @@ function refresh(refreshToken: string): Promise<Response> {
   });
 }
 
+/** The client revokes a token at the revocation endpoint (RFC 7009). */
+function revoke(token: string): Promise<Response> {
+  return fromAgent("/oauth2/revoke", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ token, client_id: clientId }),
+  });
+}
+
 /** An MCP client of the given revision, calling the endpoint with `token`. */
 async function mcpClient(token: string, revision: "2026-07-28" | "2025-11-25"): Promise<Client> {
   const client = new Client(
@@ -529,6 +538,52 @@ describe("the Agent's lifecycle", () => {
     const answer = await refresh(tokens.refresh_token);
     expect(answer.status).toBe(400);
     expect(await oauthError(answer)).toBe("invalid_grant");
+  });
+
+  it("revokes an access token and a refresh token at the revocation endpoint (RFC 7009)", async () => {
+    const signedIn = await owner("eu");
+    const authorisation = await authorise(signedIn);
+    const { back } = await consent(signedIn, authorisation);
+    const tokens = await exchange(authorisation, back);
+    expect((await revoke(tokens.access_token)).status).toBe(200);
+    expect(await mcpStatus(tokens.access_token)).toBe(401);
+    expect((await revoke(tokens.refresh_token)).status).toBe(200);
+    expect((await refresh(tokens.refresh_token)).status).toBe(400);
+  });
+
+  it("never gives a client the Agent another consent of the same Owner chose", async () => {
+    const signedIn = await owner("eu");
+    const authorisations = [await authorise(signedIn), await authorise(signedIn)];
+    const handles = [freshHandle(), freshHandle()];
+    const answers = await Promise.all(
+      authorisations.map((authorisation, at) =>
+        postFromSite(
+          "/auth/claim/client",
+          {
+            oauth_query: authorisation.oauthQuery,
+            handle: handles[at],
+            workspaces: [],
+            projects: [],
+            public_write: false,
+          },
+          { cookie: signedIn.cookie },
+        ),
+      ),
+    );
+    for (const [at, answer] of answers.entries()) {
+      const authorisation = authorisations[at];
+      if (authorisation === undefined) {
+        continue;
+      }
+      if (answer.status === 409) {
+        expect(await answer.json()).toMatchObject({ code: "consent_in_progress" });
+        continue;
+      }
+      expect(answer.status).toBe(200);
+      const consented = Consented.parse(await answer.json());
+      const tokens = await exchange(authorisation, new URL(consented.redirect_to));
+      expect((await whoami(tokens.access_token, "2026-07-28")).handle).toBe(handles[at]);
+    }
   });
 
   it("attaches a client to an existing Agent, which then refuses the grant before it", async () => {

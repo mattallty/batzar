@@ -44,8 +44,8 @@ function ownHosts(env: OAuthBindings): Array<string> {
   return [new URL(env.API_ORIGIN).hostname, new URL(env.SITE_ORIGIN).hostname];
 }
 
-/** The refresh token as clients see it: prefixed by the Region that holds its grant. */
-export function regionOfRefreshToken(token: string): Region | undefined {
+/** The Region of an authorization code or a refresh token, which clients see prefixed by the Region that holds its grant. */
+export function regionOfGrantToken(token: string): Region | undefined {
   const prefix = token.slice(0, token.indexOf("."));
   return prefix === "eu" || prefix === "us" ? prefix : undefined;
 }
