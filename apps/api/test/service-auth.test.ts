@@ -249,6 +249,30 @@ describe("registration on behalf of an Owner", () => {
     expect(page.claim.state).toBe("superseded");
   });
 
+  test("when a new email cannot be sent, the code already in the mailbox keeps working", async () => {
+    const email = freshMailbox();
+    const body = await registered(email, "eu");
+    const failed = await createApi().fetch(
+      new Request(`${api}/agent/identity/claim`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
+        body: JSON.stringify({ claim_token: body.claim_token }),
+      }),
+      {
+        ...env,
+        EMAIL_DELIVERY: "send",
+        EMAIL: { send: () => Promise.reject(new Error("The sending quota is spent.")) },
+      },
+    );
+    expect(failed.status).toBe(502);
+    expect(await oauthError(failed)).toBe("email_not_sent");
+
+    const { cookie } = await signUp("eu", email);
+    expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
+    const completed = await complete(cookie, { attempt: body.attempt, code: body.claim.user_code });
+    expect(completed.status).toBe(200);
+  });
+
   test("emails to one address are rate-limited, from any network and either Region", async () => {
     const email = freshMailbox();
     const statuses = [];

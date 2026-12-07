@@ -848,6 +848,33 @@ fn auth_register_owner_email_registers_on_behalf_and_waits_for_the_claim() {
 }
 
 #[test]
+fn auth_register_owner_email_with_json_never_shows_the_claim_token() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, _api) = api_serving(vec![
+        ("200 OK", REGISTERED_ON_BEHALF.to_string()),
+        ("200 OK", CLAIMED_IN_US.to_string()),
+        ("200 OK", CLAIMED_IDENTITY.to_string()),
+    ]);
+    let assert = batzar_with_config(config.path())
+        .args([
+            "--json",
+            "auth",
+            "register",
+            "--owner-email",
+            "ada@example.com",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success();
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr).to_string();
+    let stdout = String::from_utf8_lossy(&assert.get_output().stdout).to_string();
+    let shown: serde_json::Value = serde_json::from_str(stderr.lines().next().unwrap()).unwrap();
+    assert_eq!(shown["claim"]["user_code"], "654321");
+    assert!(!stderr.contains("clm_secret") && !stdout.contains("clm_secret"));
+}
+
+#[test]
 fn an_agent_registered_on_behalf_has_no_identity_until_claimed_and_can_resume_waiting() {
     let config = tempfile::tempdir().unwrap();
     let (url, api) = api_serving(vec![

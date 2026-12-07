@@ -8,6 +8,7 @@ import type { Region } from "../regions.ts";
 import { agentOf, recordActivity } from "./agents.ts";
 import type { Agent } from "./agents.ts";
 import { latestAttempt, recordPoll, startClaim } from "./claims.ts";
+import type { StartedClaim } from "./claims.ts";
 import { addresses, issuer, jwksUri, originOf, regionsFrom } from "./issuers.ts";
 import { regionKey } from "./keys.ts";
 import { locationOf, nearestRegion } from "./nearest.ts";
@@ -292,6 +293,16 @@ async function readForm(c: IdentityContext): Promise<URLSearchParams | undefined
   return new URLSearchParams(await c.req.text());
 }
 
+/** The ceremony as the Agent is told it: auth.md's `claim` and `claim_attempt` blocks. */
+function ceremonyAnswer(attempt: StartedClaim, link: string, now: number) {
+  return {
+    user_code: attempt.userCode,
+    verification_uri: link,
+    expires_in: Math.floor((attempt.expiresAt - now) / 1000),
+    interval: claimPollIntervalSeconds,
+  };
+}
+
 /** The answer to the Agent when its human could not be emailed. */
 function notSent(c: IdentityContext, why: NotSent) {
   switch (why) {
@@ -340,7 +351,8 @@ async function registerOnBehalf(c: IdentityContext, hint: string | undefined, ch
     );
   }
   const email = parsed.data.toLowerCase();
-  const region = (await homeRegionOf(c.env, email)) ?? chosen;
+  const home = await homeRegionOf(c.env, email);
+  const region = home ?? chosen;
   const storage = regional(c.env, region);
   const now = Date.now();
   const expiresAt = now + unclaimedLifetimeMs;
@@ -358,7 +370,7 @@ async function registerOnBehalf(c: IdentityContext, hint: string | undefined, ch
     c.env,
     storage,
     { id, claimTokenExpiresAt: expiresAt },
-    email,
+    { email, hasAccount: home !== undefined },
     now,
   );
   if (!emailed.sent) {
@@ -376,12 +388,7 @@ async function registerOnBehalf(c: IdentityContext, hint: string | undefined, ch
       claim_token: claimToken,
       claim_token_expires: iso(expiresAt),
       post_claim_scopes: [...postClaimScopes],
-      claim: {
-        user_code: attempt.userCode,
-        verification_uri: link,
-        expires_in: Math.floor((attempt.expiresAt - now) / 1000),
-        interval: claimPollIntervalSeconds,
-      },
+      claim: ceremonyAnswer(attempt, link, now),
     },
     200,
   );
@@ -566,11 +573,18 @@ export function registerIdentity(api: Api): void {
       registration.type === "service_auth"
         ? await ownerEmailOf(storage, registration.id)
         : undefined;
-    let attempt: { id: string; userCode: string; linkToken: string; expiresAt: number };
+    let attempt: StartedClaim;
     if (ownerEmail === undefined) {
       attempt = await startClaim(c.env, storage, registration, now);
     } else {
-      const emailed = await emailClaim(c.env, storage, registration, ownerEmail, now);
+      const hasAccount = (await homeRegionOf(c.env, ownerEmail)) !== undefined;
+      const emailed = await emailClaim(
+        c.env,
+        storage,
+        registration,
+        { email: ownerEmail, hasAccount },
+        now,
+      );
       if (!emailed.sent) {
         return notSent(c, emailed.why);
       }
@@ -583,12 +597,7 @@ export function registerIdentity(api: Api): void {
       claim_attempt_id: attempt.id,
       status: "initiated",
       expires_at: iso(attempt.expiresAt),
-      claim_attempt: {
-        user_code: attempt.userCode,
-        verification_uri: link,
-        expires_in: Math.floor((attempt.expiresAt - now) / 1000),
-        interval: claimPollIntervalSeconds,
-      },
+      claim_attempt: ceremonyAnswer(attempt, link, now),
     });
   });
 

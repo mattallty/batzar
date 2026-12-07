@@ -132,14 +132,14 @@ function wrongCodesKey(ownerId: string): string {
  * claimed only by the Owner signed in with the address it was registered on behalf of (ADR-0005).
  * The address is not repeated: whoever holds the link learns nothing more of it.
  */
-async function checkAddressee(
+async function checkOwnerEmail(
   c: ClaimContext,
   owner: Owner,
   storage: RegionalStorage,
   attempt: ClaimAttempt,
 ): Promise<Response | undefined> {
-  const addressee = await ownerEmailOf(storage, attempt.registrationId);
-  if (addressee === undefined || addressee === owner.email) {
+  const ownerEmail = await ownerEmailOf(storage, attempt.registrationId);
+  if (ownerEmail === undefined || ownerEmail === owner.email) {
     return undefined;
   }
   return failure(
@@ -196,7 +196,7 @@ async function checkCode(
     );
   }
   const { storage, attempt } = found;
-  const mismatch = await checkAddressee(c, owner, storage, attempt);
+  const mismatch = await checkOwnerEmail(c, owner, storage, attempt);
   if (mismatch !== undefined) {
     return refuse(mismatch);
   }
@@ -467,7 +467,7 @@ export function registerClaimPage(api: Api): void {
         "Check that the whole link was copied, or ask the Agent to run `batzar auth claim` again.",
       );
     }
-    const mismatch = await checkAddressee(c, owner, found.storage, found.attempt);
+    const mismatch = await checkOwnerEmail(c, owner, found.storage, found.attempt);
     if (mismatch !== undefined) {
       return mismatch;
     }

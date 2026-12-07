@@ -13,7 +13,7 @@ import { addToCount, takeFromCount } from "./counters.ts";
 import { codeEmail } from "./messages.ts";
 import { personalWorkspace } from "./workspaces.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
-import { authSecret, keyedHash, signedCookieValue } from "./signing.ts";
+import { authSecret, emailKey, signedCookieValue } from "./signing.ts";
 import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
 
 /**
@@ -136,11 +136,6 @@ async function readJson<T>(c: OwnerContext, schema: z.ZodType<T>): Promise<T | u
   } catch {
     return undefined;
   }
-}
-
-/** The key of an email address at the rate limiter: an HMAC, never the address (ADR-0001). */
-export async function emailKey(env: Cloudflare.Env, email: string): Promise<string> {
-  return `email:${(await keyedHash(authSecret(env), email)).slice(0, 32)}`;
 }
 
 /**

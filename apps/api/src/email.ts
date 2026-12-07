@@ -8,11 +8,17 @@
  * - `capture`, in the tests: it is kept in `captured`, for the test to read;
  * - anything else, in local development: nothing is sent, and the message is printed.
  */
-/** A sign-in code, or a notice about the account. */
-export type EmailKind = "code" | "notice";
+/**
+ * A sign-in code, a claim link and code sent to the address an Agent named (`service_auth`), or
+ * a notice about the account.
+ */
+export type EmailKind = "code" | "claim" | "notice";
 
-/** The share of the cap kept for codes; notices have the rest, so neither spends the other's. */
-const codeShare = 0.9;
+/**
+ * The share of the cap kept for each kind; notices have the rest. No kind spends another's: an
+ * Agent that names addresses by the thousand never pauses sign-in.
+ */
+const shares = { code: 0.8, claim: 0.1 } as const;
 
 /**
  * `EMAIL_DAILY_CAP`, the emails a deployment may send in 24 hours, or `undefined` when it is
@@ -25,9 +31,10 @@ export function emailCap(env: Pick<Cloudflare.Env, "EMAIL_DAILY_CAP">): number |
 
 /**
  * Takes one email of a kind from the budget of the last 24 hours, or says no when that kind's
- * share is spent: 90% of `EMAIL_DAILY_CAP` for codes, 10% for notices. Notices about passkeys
- * and sign-ins then still go out when someone asks for codes by the thousand, and notices,
- * which a signed-in Owner can cause, never stop codes.
+ * share is spent: 80% of `EMAIL_DAILY_CAP` for codes, 10% for claim emails, 10% for notices.
+ * Notices about passkeys and sign-ins then still go out when someone asks for codes by the
+ * thousand, notices, which a signed-in Owner can cause, never stop codes, and claim emails, which
+ * an Agent causes with no Turnstile in front, never stop either.
  */
 export async function takeFromBudget(
   env: Pick<Cloudflare.Env, "EMAIL_BUDGET" | "EMAIL_DAILY_CAP">,
@@ -37,8 +44,10 @@ export async function takeFromBudget(
   if (cap === undefined) {
     return false;
   }
-  const codes = Math.floor(cap * codeShare);
-  const limit = kind === "code" ? codes : cap - codes;
+  const codes = Math.floor(cap * shares.code);
+  const claims = Math.floor(cap * shares.claim);
+  const limits = { code: codes, claim: claims, notice: cap - codes - claims };
+  const limit = limits[kind];
   const budget = env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget"));
   return budget.take(kind, limit);
 }

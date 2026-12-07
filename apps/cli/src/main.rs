@@ -132,7 +132,13 @@ fn claim_instructions(started: &serde_json::Value, json: bool) -> String {
 /// What the Agent tells its human after registering on their behalf, on standard error.
 fn on_behalf_instructions(started: &serde_json::Value, email: &str, json: bool) -> String {
     if json {
-        return started.to_string();
+        // The ceremony only: the claim token is a secret, kept in the credentials, never shown.
+        return serde_json::json!({
+            "registration_id": started["registration_id"],
+            "owner_email": email,
+            "claim": started["claim"],
+        })
+        .to_string();
     }
     let ceremony = &started["claim"];
     let minutes = ceremony["expires_in"].as_u64().unwrap_or(600).div_ceil(60);

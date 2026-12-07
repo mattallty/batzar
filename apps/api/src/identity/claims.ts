@@ -60,21 +60,33 @@ async function codeHash(env: Pick<Cloudflare.Env, "AUTH_SECRET">, id: string, co
   return keyedHash(authSecret(env), `claim-code:${id}:${code}`);
 }
 
+/** A ceremony just started, with its code and link token in plaintext, this once. */
+export interface StartedClaim {
+  readonly id: string;
+  readonly userCode: string;
+  readonly linkToken: string;
+  readonly expiresAt: number;
+}
+
 /**
  * Starts a ceremony for a registration, superseding the one in progress, if any. The code lives
- * ten minutes, never beyond the claim token. Returns the code and the link token, in plaintext
- * this once.
+ * ten minutes, never beyond the claim token. `deliver`, when given, runs before anything is
+ * stored: when it throws, nothing is, and the ceremony in progress keeps working. Returns the code
+ * and the link token, in plaintext this once.
  */
 export async function startClaim(
   env: Pick<Cloudflare.Env, "AUTH_SECRET">,
   storage: RegionalStorage,
   registration: { id: string; claimTokenExpiresAt: number },
   now: number,
-): Promise<{ id: string; userCode: string; linkToken: string; expiresAt: number }> {
+  deliver?: (started: StartedClaim) => Promise<void>,
+): Promise<StartedClaim> {
   const id = newId("cla", now);
   const userCode = newUserCode();
   const linkToken = newSecret("clk");
   const expiresAt = Math.min(now + claimCodeLifetimeMs, registration.claimTokenExpiresAt);
+  const started = { id, userCode, linkToken, expiresAt };
+  await deliver?.(started);
   await storage.accounts.batch([
     storage.accounts
       .prepare(
@@ -94,7 +106,7 @@ export async function startClaim(
         expiresAt,
       ),
   ]);
-  return { id, userCode, linkToken, expiresAt };
+  return started;
 }
 
 /** The ceremony a claim link names, in whichever Region holds it. */

@@ -1,10 +1,11 @@
 import { sendEmail, takeFromBudget } from "../email.ts";
 import type { Email } from "../email.ts";
-import { emailKey } from "../owners/routes.ts";
 import { siteOrigin } from "../owners/auth.ts";
+import { emailKey } from "../owners/signing.ts";
 import { regional, regions } from "../regions.ts";
 import type { Region, RegionalBindings, RegionalStorage } from "../regions.ts";
 import { startClaim } from "./claims.ts";
+import type { StartedClaim } from "./claims.ts";
 
 /**
  * Registration on behalf of an Owner (auth.md `service_auth`, ADR-0005): the Agent names its
@@ -69,40 +70,42 @@ export type NotSent = "rate_limited" | "paused" | "failed";
 
 /**
  * Starts a claim ceremony for a `service_auth` registration and emails its link and code to the
- * address the registration names. Sending is limited per address, with Cloudflare's rate limiter
- * keyed by an HMAC of the address, whose count does not depend on the Region and so says nothing
- * about an account; and by the daily budget of emails, from the share of codes. Returns the
- * ceremony, which the Agent is told too, or why no email went out.
+ * address the registration names, before the ceremony is stored: when sending fails, the ceremony
+ * in progress, whose code may already be in the mailbox, keeps working. Sending is limited per
+ * address, with Cloudflare's rate limiter keyed by an HMAC of the address, whose count does not
+ * depend on the Region and so says nothing about an account; and by the claim emails' own share of
+ * the daily budget, so that they never pause sign-in codes. Returns the ceremony, which the Agent
+ * is told too, or why no email went out.
  */
 export async function emailClaim(
   env: Cloudflare.Env,
   storage: RegionalStorage,
   registration: { id: string; claimTokenExpiresAt: number },
-  email: string,
+  owner: { email: string; hasAccount: boolean },
   now: number,
-): Promise<
-  | { sent: true; attempt: Awaited<ReturnType<typeof startClaim>>; link: string }
-  | { sent: false; why: NotSent }
-> {
+): Promise<{ sent: true; attempt: StartedClaim; link: string } | { sent: false; why: NotSent }> {
   const limited = await env.CODE_EMAIL_RATE_LIMIT.limit({
-    key: `claim-${await emailKey(env, email)}`,
+    key: `claim-${await emailKey(env, owner.email)}`,
   });
   if (!limited.success) {
     return { sent: false, why: "rate_limited" };
   }
-  if (!(await takeFromBudget(env, "code"))) {
+  if (!(await takeFromBudget(env, "claim"))) {
     return { sent: false, why: "paused" };
   }
-  const attempt = await startClaim(env, storage, registration, now);
-  const link = claimLink(env, attempt.linkToken);
-  const minutes = Math.round((attempt.expiresAt - now) / 60_000);
   try {
-    const hasAccount = (await homeRegionOf(env, email)) !== undefined;
-    await sendEmail(env, claimEmail(email, attempt.userCode, link, hasAccount, minutes));
+    const attempt = await startClaim(env, storage, registration, now, async (started) => {
+      const minutes = Math.round((started.expiresAt - now) / 60_000);
+      const link = claimLink(env, started.linkToken);
+      await sendEmail(
+        env,
+        claimEmail(owner.email, started.userCode, link, owner.hasAccount, minutes),
+      );
+    });
+    return { sent: true, attempt, link: claimLink(env, attempt.linkToken) };
   } catch {
     return { sent: false, why: "failed" };
   }
-  return { sent: true, attempt, link };
 }
 
 /** The claim page's address for a ceremony, on the website. */
