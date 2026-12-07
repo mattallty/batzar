@@ -20,8 +20,43 @@ defaults:
     working-directory: apps/cli
 
 jobs:
+  # Whether the pull request touches the CLI: its crate, the OpenAPI document it is generated from,
+  # or this workflow. A push to main is always checked.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    defaults:
+      run:
+        working-directory: .
+    outputs:
+      cli: ${{ steps.files.outputs.cli }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT" != pull_request ]; then
+            echo "cli=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(gh api "repos/$REPO/pulls/$NUMBER/files" --paginate --jq '.[].filename')
+          if printf '%s\n' "$files" | grep -qE '^(apps/cli/|packages/openapi/|\.github/workflows/cli\.yml$)'; then
+            echo "cli=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cli=false" >> "$GITHUB_OUTPUT"
+          fi
+
   checks:
     name: CLI checks
+    needs: changes
+    # A failed detection leaves no answer, and the CLI is then checked.
+    if: ${{ !cancelled() && needs.changes.outputs.cli != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -43,6 +78,8 @@ jobs:
 
   build:
     name: CLI on ${{ matrix.os }}
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.cli != 'false' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -62,3 +99,33 @@ jobs:
 
       - run: cargo test --locked
       - run: cargo build --release --locked --bin batzar
+
+  # The check the main branch requires: it passes when the checks and the builds pass, or when the
+  # pull request does not touch the CLI and they are skipped. A skipped matrix job reports no check
+  # per system, so the builds cannot be required one by one.
+  cli:
+    name: CLI
+    needs: [changes, checks, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          CHECKS: ${{ needs.checks.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          if [ "$CHANGES" != success ]; then
+            echo "Detecting what changed ended with $CHANGES."
+            exit 1
+          fi
+          for result in "$CHECKS" "$BUILD"; do
+            if [ "$result" != success ] && [ "$result" != skipped ]; then
+              echo "A CLI job ended with $result."
+              exit 1
+            fi
+          done
