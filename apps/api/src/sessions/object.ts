@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { z } from "@hono/zod-openapi";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { newId } from "../ids.ts";
@@ -7,8 +8,21 @@ import type { Located } from "../regions.ts";
 import { migrate } from "../project/migrations.ts";
 import type { Migration } from "../project/migrations.ts";
 import { sessionIdleTimeout } from "./policy.ts";
-import { Inbox, inboxMigration } from "../inbox/inbox.ts";
+import { Inbox, inboxMigration, renderItem } from "../inbox/inbox.ts";
 import type { Delivery, InboxItem, InboxPage, InboxQuery } from "../inbox/inbox.ts";
+
+/** What a wait asks for, kept on its WebSocket across hibernation. */
+const Waiting = z.object({ sessionId: z.string(), projectId: z.string().optional() });
+type Waiting = z.infer<typeof Waiting>;
+
+/** What the wait on `socket` asks for, if it is one. */
+function waitingOn(socket: WebSocket): Waiting | undefined {
+  const parsed = Waiting.safeParse(socket.deserializeAttachment());
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** How many items a wait sends at most when it opens on items already waiting. */
+const waitBacklog = 20;
 
 /** A Session as its Agent object holds it. Times are milliseconds since the epoch. */
 export interface SessionRecord {
@@ -283,9 +297,65 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
       );
   }
 
-  /** Adds an item to the Agent's Inbox, unless its key was delivered already. */
+  /**
+   * Adds an item to the Agent's Inbox, unless its key was delivered already, and sends it to the
+   * waits open on it.
+   */
   deliver(delivery: Delivery): void {
-    new Inbox(this.ctx.storage.sql).deliver(delivery);
+    const added = new Inbox(this.ctx.storage.sql).deliver(delivery);
+    if (added === undefined) {
+      return;
+    }
+    for (const socket of this.ctx.getWebSockets()) {
+      const waiting = waitingOn(socket);
+      if (waiting !== undefined && (waiting.projectId ?? added.projectId) === added.projectId) {
+        socket.send(JSON.stringify({ items: [renderItem(added)] }));
+      }
+    }
+  }
+
+  /**
+   * Opens a wait of the Session `sessionId` on the Agent's Inbox, or on its items of one Project:
+   * a WebSocket accepted with the Hibernation API, so that the object sleeps while it is idle
+   * (ADR-0009). The items already awaiting the Agent are sent at once, so that none that arrived
+   * between a listing and the wait is missed; later ones are sent as they arrive.
+   */
+  override fetch(request: Request): Response {
+    const url = new URL(request.url);
+    const sessionId = url.searchParams.get("session_id");
+    if (request.headers.get("upgrade")?.toLowerCase() !== "websocket" || sessionId === null) {
+      return new Response(null, { status: 426 });
+    }
+    const projectId = url.searchParams.get("project_id") ?? undefined;
+    const waiting: Waiting = projectId === undefined ? { sessionId } : { sessionId, projectId };
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server, [sessionId]);
+    server.serializeAttachment(waiting);
+    const backlog = new Inbox(this.ctx.storage.sql).list({
+      handled: false,
+      after: undefined,
+      limit: waitBacklog,
+      projectId: waiting.projectId,
+    });
+    if (backlog.items.length > 0) {
+      server.send(JSON.stringify({ items: backlog.items.map(renderItem) }));
+    }
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** A wait sends nothing the object acts on: its client only listens, then closes. */
+  override webSocketMessage(): void {}
+
+  /** A wait that ends counts as the Session's latest activity, as it kept the Session alive. */
+  override webSocketClose(socket: WebSocket): void {
+    const waiting = waitingOn(socket);
+    if (waiting !== undefined) {
+      this.ctx.storage.sql.exec(
+        "UPDATE sessions SET last_activity_at = max(last_activity_at, ?) WHERE id = ? AND ended_at IS NULL",
+        Date.now(),
+        waiting.sessionId,
+      );
+    }
   }
 
   /** Marks handled the item of `key` in the Agent's Inbox, which no longer awaits anything. */
@@ -378,7 +448,8 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
       return undefined;
     }
     const deadline = row.last_activity_at + sessionIdleTimeout;
-    if (now >= deadline) {
+    // A Session with a wait open is alive, however long the wait.
+    if (now >= deadline && this.ctx.getWebSockets(id).length === 0) {
       sql.exec(
         "UPDATE sessions SET ended_at = ?, end_reason = 'expired' WHERE id = ?",
         deadline,

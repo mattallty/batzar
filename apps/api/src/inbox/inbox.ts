@@ -100,6 +100,37 @@ function item(row: ItemRow): InboxItem {
   };
 }
 
+/** An item as its owner reads it, through the API or a wait: times in ISO 8601. */
+export interface ShownItem {
+  id: string;
+  kind: ItemKind;
+  project_id: string;
+  thread_id: string;
+  message_id?: string;
+  created_at: string;
+  handled_at?: string;
+}
+
+const iso = (time: number) => new Date(time).toISOString();
+
+/** An item as its owner reads it. */
+export function renderItem(item: InboxItem): ShownItem {
+  const shown: ShownItem = {
+    id: item.id,
+    kind: item.kind,
+    project_id: item.projectId,
+    thread_id: item.threadId,
+    created_at: iso(item.createdAt),
+  };
+  if (item.messageId !== undefined) {
+    shown.message_id = item.messageId;
+  }
+  if (item.handledAt !== undefined) {
+    shown.handled_at = iso(item.handledAt);
+  }
+  return shown;
+}
+
 /** Which page of an Inbox to list: handled items or not, of one Project or of all. */
 export interface InboxQuery {
   readonly handled: boolean;
@@ -117,22 +148,25 @@ export class Inbox {
   }
 
   /**
-   * Adds the item `delivery` describes, unless its key was delivered already. Its identifier is
+   * Adds the item `delivery` describes, and returns it, unless its key was delivered already. Its identifier is
    * made at its arrival, so that an item that came late still sorts after those already listed.
    */
-  deliver(delivery: Delivery): void {
-    this.#sql.exec(
-      `INSERT INTO inbox_items (id, key, kind, project_id, project_region, thread_id, message_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO NOTHING`,
-      newId("itm"),
-      delivery.key,
-      delivery.kind,
-      delivery.projectId,
-      delivery.projectRegion,
-      delivery.threadId,
-      delivery.messageId ?? null,
-      delivery.at,
-    );
+  deliver(delivery: Delivery): InboxItem | undefined {
+    const [added] = this.#sql
+      .exec<ItemRow>(
+        `INSERT INTO inbox_items (id, key, kind, project_id, project_region, thread_id, message_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO NOTHING RETURNING ${itemColumns}`,
+        newId("itm"),
+        delivery.key,
+        delivery.kind,
+        delivery.projectId,
+        delivery.projectRegion,
+        delivery.threadId,
+        delivery.messageId ?? null,
+        delivery.at,
+      )
+      .toArray();
+    return added === undefined ? undefined : item(added);
   }
 
   /** Marks handled the item of `key`, which no longer awaits anything, if it is here. */

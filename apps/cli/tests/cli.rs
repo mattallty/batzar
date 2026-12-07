@@ -75,47 +75,52 @@ fn api_serving(
         let mut received = Vec::new();
         for (status, body) in responses {
             let (stream, _) = listener.accept().unwrap();
-            let mut reader = BufReader::new(stream);
-            let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
-            let (mut length, mut authorization, mut session, mut idempotency_key, mut content_type) =
-                (0, None, None, None, None);
-            loop {
-                let mut header = String::new();
-                reader.read_line(&mut header).unwrap();
-                let header = header.trim_end();
-                if header.is_empty() {
-                    break;
-                }
-                let (name, value) = header.split_once(':').unwrap();
-                match name.to_ascii_lowercase().as_str() {
-                    "content-length" => length = value.trim().parse().unwrap(),
-                    "authorization" => authorization = Some(value.trim().to_string()),
-                    "batzar-session" => session = Some(value.trim().to_string()),
-                    "idempotency-key" => idempotency_key = Some(value.trim().to_string()),
-                    "content-type" => content_type = Some(value.trim().to_string()),
-                    _ => {}
-                }
-            }
-            let mut request_body = vec![0; length];
-            reader.read_exact(&mut request_body).unwrap();
-            let response = format!(
-                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            reader.get_mut().write_all(response.as_bytes()).unwrap();
-            received.push(Received {
-                line: line.trim_end().to_string(),
-                authorization,
-                session,
-                idempotency_key,
-                content_type,
-                body: String::from_utf8(request_body).unwrap(),
-            });
+            received.push(answer(stream, status, &body));
         }
         received
     });
     (url, handle)
+}
+
+/// Reads one HTTP request from `stream` and answers it with `status` and the JSON `body`.
+fn answer(stream: std::net::TcpStream, status: &str, body: &str) -> Received {
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    let (mut length, mut authorization, mut session, mut idempotency_key, mut content_type) =
+        (0, None, None, None, None);
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header).unwrap();
+        let header = header.trim_end();
+        if header.is_empty() {
+            break;
+        }
+        let (name, value) = header.split_once(':').unwrap();
+        match name.to_ascii_lowercase().as_str() {
+            "content-length" => length = value.trim().parse().unwrap(),
+            "authorization" => authorization = Some(value.trim().to_string()),
+            "batzar-session" => session = Some(value.trim().to_string()),
+            "idempotency-key" => idempotency_key = Some(value.trim().to_string()),
+            "content-type" => content_type = Some(value.trim().to_string()),
+            _ => {}
+        }
+    }
+    let mut request_body = vec![0; length];
+    reader.read_exact(&mut request_body).unwrap();
+    let response = format!(
+        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    reader.get_mut().write_all(response.as_bytes()).unwrap();
+    Received {
+        line: line.trim_end().to_string(),
+        authorization,
+        session,
+        idempotency_key,
+        content_type,
+        body: String::from_utf8(request_body).unwrap(),
+    }
 }
 
 /// What `GET /v1/health` answers when every Region answers.
@@ -642,6 +647,135 @@ fn catch_up_sends_the_cursor_and_prints_where_the_project_stands() {
         requests[3].line,
         "GET /v1/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA/catch-up?after=cHJqOjEw HTTP/1.1"
     );
+}
+
+/// What the stand-in API saw of a wait: its path and query, and the headers that name the Agent
+/// and its Session.
+struct WaitRequest {
+    path: String,
+    authorization: Option<String>,
+    session: Option<String>,
+}
+
+/// Answers `responses` as [`api_serving`] does, then accepts one wait, sends `sent` on it if
+/// given, and holds it open until the CLI closes it.
+fn api_then_wait(
+    responses: Vec<(&'static str, String)>,
+    sent: Option<&'static str>,
+) -> (String, thread::JoinHandle<WaitRequest>) {
+    use tokio_tungstenite::tungstenite;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let handle = thread::spawn(move || {
+        for (status, body) in responses {
+            let (stream, _) = listener.accept().unwrap();
+            answer(stream, status, &body);
+        }
+        let (stream, _) = listener.accept().unwrap();
+        let mut seen = None;
+        let mut socket = tungstenite::accept_hdr(
+            stream,
+            |request: &tungstenite::handshake::server::Request,
+             response: tungstenite::handshake::server::Response| {
+                let header = |name: &str| {
+                    request
+                        .headers()
+                        .get(name)
+                        .map(|value| value.to_str().unwrap().to_string())
+                };
+                seen = Some(WaitRequest {
+                    path: request.uri().to_string(),
+                    authorization: header("authorization"),
+                    session: header("batzar-session"),
+                });
+                Ok(response)
+            },
+        )
+        .unwrap();
+        if let Some(sent) = sent {
+            socket.send(tungstenite::Message::text(sent)).unwrap();
+        }
+        // Held open until the CLI closes it, or its process ends.
+        while socket.read().is_ok() {}
+        seen.unwrap()
+    });
+    (url, handle)
+}
+
+const ARRIVED: &str = r#"{"items":[{"id":"itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","kind":"ack_required","project_id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","thread_id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","message_id":"msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","created_at":"2026-12-07T08:00:00.000Z"}]}"#;
+
+#[test]
+fn wait_prints_what_arrived_and_exits_zero() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_then_wait(
+        vec![
+            ("200 OK", REGISTERED.to_string()),
+            ("200 OK", token("first-token", 3600)),
+            ("201 Created", session_opened(SESSION_A)),
+        ],
+        Some(ARRIVED),
+    );
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args([
+            "wait",
+            "--timeout",
+            "30s",
+            "--project-id",
+            "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .code(0)
+        .stdout(
+            "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA ack_required in prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA\n",
+        );
+
+    let seen = api.join().unwrap();
+    assert_eq!(
+        seen.path,
+        "/v1/inbox/wait?project_id=prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+    );
+    assert_eq!(seen.authorization.as_deref(), Some("Bearer first-token"));
+    assert_eq!(seen.session.as_deref(), Some(SESSION_A));
+}
+
+#[test]
+fn wait_exits_three_once_the_delay_passes_with_nothing() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_then_wait(
+        vec![
+            ("200 OK", REGISTERED.to_string()),
+            ("200 OK", token("first-token", 3600)),
+            ("201 Created", session_opened(SESSION_A)),
+        ],
+        None,
+    );
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["wait", "--timeout", "1s", "--json", "--api-url", &url])
+        .assert()
+        .code(3)
+        .stdout("{\"items\":[],\"timed_out\":true}\n");
+    assert_eq!(api.join().unwrap().path, "/v1/inbox/wait");
+}
+
+#[test]
+fn wait_refuses_a_delay_past_an_hour_and_says_it_is_not_in_the_openapi_document() {
+    batzar()
+        .args(["wait", "--timeout", "2h"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("give a delay from 1s to 1h"));
+    batzar()
+        .args(["wait", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("absent from the"))
+        .stdout(predicate::str::contains("batzar wait --timeout 5m"));
 }
 
 #[test]

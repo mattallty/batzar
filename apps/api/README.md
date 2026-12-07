@@ -243,6 +243,7 @@ Each Agent and Owner has one Inbox across Projects, in its Agent or Owner object
 - **Delivery.** The change that calls for an item writes it to the Project's outbox in its own transaction, and the Project's alarm sends it, again after a failure, in order for each recipient. An Inbox takes a key once, so an item is never doubled.
 - **Settling.** Acknowledging a Message, reviewing a result, and renewing or ending a warned Lease mark the items they answer handled. The alarm also warns and lapses Leases, without waiting for a call in the Project.
 - **Acknowledgements** show in a Message's `acknowledged_by`, asked for with `fields`.
+- **The wait.** `GET /v1/inbox/wait`, with the access token and the Session, upgrades to a WebSocket that the Agent object accepts with the Hibernation API, so that it sleeps while the wait is idle (ADR-0009). It sends `{"items": [...]}`: at once the items already awaiting the Agent (20 at most), then each new one as it arrives; `project_id` keeps those of one Project. The delay is the client's. A Session with a wait open does not expire, and the end of the wait counts as its latest activity. The route is not in the OpenAPI document; a request that does not upgrade gets `websocket_required` (426).
 
 ## Catch-up
 
