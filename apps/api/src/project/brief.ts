@@ -8,8 +8,16 @@
  */
 
 import type { Idempotency } from "../idempotency.ts";
+import { isMaintainer } from "./maintainers.ts";
 import { keyed, Threads } from "./threads.ts";
-import type { BriefRefusal, MessageRecord, MessageType, Writer, Written } from "./threads.ts";
+import type {
+  BriefRefusal,
+  MadeOf,
+  MessageRecord,
+  MessageType,
+  Writer,
+  Written,
+} from "./threads.ts";
 
 /** The most entries a Brief holds, so that reading it first stays cheap (docs/spec.md, "Defaults"). */
 export const maxBriefEntries = 50;
@@ -122,28 +130,35 @@ export class Brief {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return keyed<BriefEntryRecord>(this.#storage, pinner, now, idempotency, (replay) => {
-      if (replay?.entryId !== undefined) {
-        return { ok: this.#must(replay.entryId), made: replay };
-      }
-      const refused = this.#maintains(pinner) ?? this.#pinnable(made.messageId);
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      const count = this.#sql
-        .exec<{ count: number }>(
-          "SELECT count(*) AS count FROM brief_entries WHERE ended_at IS NULL",
-        )
-        .one().count;
-      if (count >= maxBriefEntries) {
-        return { error: { code: "brief_full", max: maxBriefEntries } };
-      }
-      const place = this.#sql
-        .exec<{ place: number }>("SELECT coalesce(max(place), 0) + 1 AS place FROM brief_entries")
-        .one().place;
-      this.#insert(made.entryId, place, made.messageId, undefined, pinner, now);
-      return { ok: this.#must(made.entryId), made: this.#made(made.entryId) };
-    });
+    return keyed<BriefEntryRecord, "entry">(
+      this.#storage,
+      pinner,
+      now,
+      idempotency,
+      "entry",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.entryId), made: replay };
+        }
+        const refused = this.#maintains(pinner) ?? this.#pinnable(made.messageId);
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        const count = this.#sql
+          .exec<{ count: number }>(
+            "SELECT count(*) AS count FROM brief_entries WHERE ended_at IS NULL",
+          )
+          .one().count;
+        if (count >= maxBriefEntries) {
+          return { error: { code: "brief_full", max: maxBriefEntries } };
+        }
+        const place = this.#sql
+          .exec<{ place: number }>("SELECT coalesce(max(place), 0) + 1 AS place FROM brief_entries")
+          .one().place;
+        this.#insert(made.entryId, place, made.messageId, undefined, pinner, now);
+        return { ok: this.#must(made.entryId), made: this.#made(made.entryId) };
+      },
+    );
   }
 
   /**
@@ -158,31 +173,38 @@ export class Brief {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return keyed<BriefEntryRecord>(this.#storage, pinner, now, idempotency, (replay) => {
-      if (replay?.entryId !== undefined) {
-        return { ok: this.#must(replay.entryId), made: replay };
-      }
-      const refused = this.#maintains(pinner);
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      const old = this.#current(id);
-      if (old === undefined) {
-        return { error: { code: "brief_entry_not_found" } };
-      }
-      if (old.message_id === made.messageId) {
-        return { ok: this.#must(id), made: this.#made(id) };
-      }
-      const unpinnable = this.#pinnable(made.messageId);
-      if (unpinnable !== undefined) {
-        return { error: unpinnable };
-      }
-      // The old entry leaves its place before the new one takes it, and then points at it.
-      this.#end(id, pinner, now);
-      this.#insert(made.entryId, old.place, made.messageId, id, pinner, now);
-      this.#sql.exec("UPDATE brief_entries SET replaced_by = ? WHERE id = ?", made.entryId, id);
-      return { ok: this.#must(made.entryId), made: this.#made(made.entryId) };
-    });
+    return keyed<BriefEntryRecord, "entry">(
+      this.#storage,
+      pinner,
+      now,
+      idempotency,
+      "entry",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.entryId), made: replay };
+        }
+        const refused = this.#maintains(pinner);
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        const old = this.#current(id);
+        if (old === undefined) {
+          return { error: { code: "brief_entry_not_found" } };
+        }
+        if (old.message_id === made.messageId) {
+          return { ok: this.#must(id), made: this.#made(id) };
+        }
+        const unpinnable = this.#pinnable(made.messageId);
+        if (unpinnable !== undefined) {
+          return { error: unpinnable };
+        }
+        // The old entry leaves its place before the new one takes it, and then points at it.
+        this.#end(id, pinner, now);
+        this.#insert(made.entryId, old.place, made.messageId, id, pinner, now);
+        this.#sql.exec("UPDATE brief_entries SET replaced_by = ? WHERE id = ?", made.entryId, id);
+        return { ok: this.#must(made.entryId), made: this.#made(made.entryId) };
+      },
+    );
   }
 
   /** Unpins the current entry `id`: it leaves the Brief, and its Message is not a proposal again. */
@@ -192,28 +214,32 @@ export class Brief {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return keyed<BriefEntryRecord>(this.#storage, pinner, now, idempotency, (replay) => {
-      if (replay?.entryId !== undefined) {
-        return { ok: this.#must(replay.entryId), made: replay };
-      }
-      const refused = this.#maintains(pinner);
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      if (this.#current(id) === undefined) {
-        return { error: { code: "brief_entry_not_found" } };
-      }
-      this.#end(id, pinner, now);
-      return { ok: this.#must(id), made: this.#made(id) };
-    });
+    return keyed<BriefEntryRecord, "entry">(
+      this.#storage,
+      pinner,
+      now,
+      idempotency,
+      "entry",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.entryId), made: replay };
+        }
+        const refused = this.#maintains(pinner);
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        if (this.#current(id) === undefined) {
+          return { error: { code: "brief_entry_not_found" } };
+        }
+        this.#end(id, pinner, now);
+        return { ok: this.#must(id), made: this.#made(id) };
+      },
+    );
   }
 
   /** Refuses `pinner` unless it is itself a Maintainer of the Project. */
   #maintains(pinner: Pinner): BriefRefusal | undefined {
-    const found = this.#sql
-      .exec("SELECT 1 FROM maintainers WHERE id = ?", pinner.id)
-      .toArray().length;
-    return found > 0 ? undefined : { code: "not_maintainer" };
+    return isMaintainer(this.#sql, pinner.id) ? undefined : { code: "not_maintainer" };
   }
 
   /**
@@ -284,7 +310,7 @@ export class Brief {
   }
 
   /** What a write on the entry `id` made, for its idempotency key. */
-  #made(id: string) {
+  #made(id: string): MadeOf<"entry"> {
     const [row] = this.#sql
       .exec<{ thread_id: string }>(
         "SELECT m.thread_id FROM brief_entries AS e JOIN messages AS m ON m.id = e.message_id WHERE e.id = ?",
@@ -294,7 +320,7 @@ export class Brief {
     if (row === undefined) {
       throw new Error(`The Brief entry ${id} is missing.`);
     }
-    return { threadId: row.thread_id, messageId: undefined, entryId: id };
+    return { kind: "entry", threadId: row.thread_id, entryId: id };
   }
 
   #must(id: string): BriefEntryRecord {
