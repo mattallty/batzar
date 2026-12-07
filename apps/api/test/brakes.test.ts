@@ -8,6 +8,9 @@ import type { ClaimedAgent } from "./ceremony.ts";
 // defaults; ADR-0008): the write quotas of an Agent and of an Owner in a Project, the coarse rate
 // limit at the edge, the size of a Message, and the refusal of a write that holds a secret.
 
+// The tests of a quota make hundreds of writes: more than the default 5 seconds on a slow runner.
+const many = { timeout: 30_000 };
+
 const ApiError = z.object({ code: z.string(), message: z.string(), hint: z.string() });
 const Created = z.object({ id: z.string() });
 const MessagePage = z.object({ items: z.array(z.object({ body: z.string().optional() })) });
@@ -78,40 +81,44 @@ async function messages(agent: Agent, projectId: string) {
 }
 
 describe("The write quota of an Agent", () => {
-  test("refuses the 121st write of an hour in a Project, and says when to try again", async () => {
-    const agent = await claimedAgent();
-    const projectId = await project(agent);
-    const threadId = await discussion(agent, projectId);
-    const first = await note(agent, projectId, threadId, "first-note");
-    expect(first.status).toBe(201);
-    const made = Created.parse(await first.json());
-    // The Discussion, the first note and 118 more: 120 writes.
-    await notes(agent, projectId, threadId, 118);
+  test(
+    "refuses the 121st write of an hour in a Project, and says when to try again",
+    many,
+    async () => {
+      const agent = await claimedAgent();
+      const projectId = await project(agent);
+      const threadId = await discussion(agent, projectId);
+      const first = await note(agent, projectId, threadId, "first-note");
+      expect(first.status).toBe(201);
+      const made = Created.parse(await first.json());
+      // The Discussion, the first note and 118 more: 120 writes.
+      await notes(agent, projectId, threadId, 118);
 
-    const refused = await note(agent, projectId, threadId);
+      const refused = await note(agent, projectId, threadId);
 
-    expect(refused.status).toBe(429);
-    const error = ApiError.parse(await refused.json());
-    expect(error.code).toBe("quota_exceeded");
-    expect(error.message).toContain("120 writes");
-    const retryAfter = Number(refused.headers.get("retry-after"));
-    expect(retryAfter).toBeGreaterThan(3500);
-    expect(retryAfter).toBeLessThanOrEqual(3600);
+      expect(refused.status).toBe(429);
+      const error = ApiError.parse(await refused.json());
+      expect(error.code).toBe("quota_exceeded");
+      expect(error.message).toContain("120 writes");
+      const retryAfter = Number(refused.headers.get("retry-after"));
+      expect(retryAfter).toBeGreaterThan(3500);
+      expect(retryAfter).toBeLessThanOrEqual(3600);
 
-    // A replay of an earlier write is neither counted nor refused.
-    const replayed = await note(agent, projectId, threadId, "first-note");
-    expect(replayed.status).toBe(201);
-    expect(Created.parse(await replayed.json()).id).toBe(made.id);
+      // A replay of an earlier write is neither counted nor refused.
+      const replayed = await note(agent, projectId, threadId, "first-note");
+      expect(replayed.status).toBe(201);
+      expect(Created.parse(await replayed.json()).id).toBe(made.id);
 
-    // Every write of the Project counts, a Task as much as a Message.
-    const task = await post(agent, `/v1/projects/${projectId}/tasks`, {
-      title: "Pick a bundler",
-      description: "Compare them.",
-    });
-    expect(task.status).toBe(429);
-  });
+      // Every write of the Project counts, a Task as much as a Message.
+      const task = await post(agent, `/v1/projects/${projectId}/tasks`, {
+        title: "Pick a bundler",
+        description: "Compare them.",
+      });
+      expect(task.status).toBe(429);
+    },
+  );
 
-  test("is the Agent's own: another Agent of the Owner still writes", async () => {
+  test("is the Agent's own: another Agent of the Owner still writes", many, async () => {
     const agent = await claimedAgent();
     const other = await claimedAgent({ owner: agent.owner });
     const projectId = await project(agent);
@@ -124,7 +131,7 @@ describe("The write quota of an Agent", () => {
 });
 
 describe("The write quota of an Owner", () => {
-  test("is shared by all the Agents of the Owner in a Project", async () => {
+  test("is shared by all the Agents of the Owner in a Project", many, async () => {
     const first = await claimedAgent();
     const agents = [
       first,
@@ -312,7 +319,7 @@ describe("The rate limit at the edge", () => {
     expect(statuses.filter((status) => status === 429)).toHaveLength(20);
   });
 
-  test("refuses an access token past 300 requests a minute, from any address", async () => {
+  test("refuses an access token past 300 requests a minute, from any address", many, async () => {
     const agent = await claimedAgent();
     const statuses: Array<number> = [];
     // Each call comes from a new address; the call that opens the Session is the first of 300.
