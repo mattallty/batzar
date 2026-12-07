@@ -3,7 +3,8 @@
 //! The commands for API operations are generated from the OpenAPI document
 //! into `src/generated/` by `cargo xtask generate` (ADR-0003). This file and
 //! `src/output.rs` are written by hand: global flags, the naming of commands
-//! and the output. `src/auth.rs` holds authentication, also by hand.
+//! and the output. `src/auth.rs` holds authentication and `src/session.rs` the
+//! Session of the execution, also by hand.
 
 #[rustfmt::skip]
 #[allow(clippy::all, clippy::pedantic, dead_code, unused_imports, unused_variables)]
@@ -11,6 +12,7 @@ mod generated;
 mod auth;
 mod output;
 mod raw_body;
+mod session;
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -21,6 +23,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use generated::cli::{Cli, CliCommand};
 use generated::sdk::Client;
 use output::{Output, failure};
+use serde_json::Value;
 
 /// Where the API answers unless a flag or `BATZAR_API_URL` says otherwise.
 const DEFAULT_API_URL: &str = "https://api.batzar.io";
@@ -133,6 +136,23 @@ fn command() -> Command {
                 .help("Address of the Batzar API"),
         )
         .arg(
+            Arg::new("session")
+                .long("session")
+                .global(true)
+                .env(session::VARIABLE)
+                .default_value(session::DEFAULT_SLOT)
+                .value_parser(session::slot_name)
+                .value_name("NAME")
+                .help("The slot of this execution's Session, so that executions of one Agent running at once each keep their own")
+                .long_help(
+                    "Every call belongs to a Session, one execution of this Agent, which the CLI \
+                     opens at the first command and keeps, here in a slot of this name. Executions \
+                     of the same Agent that run at the same time on this machine must each name \
+                     their own slot, such as their worktree or branch, or they share a Session and \
+                     its Leases. A name is local to this machine: the API never sees it.",
+                ),
+        )
+        .arg(
             Arg::new("json")
                 .long("json")
                 .global(true)
@@ -200,6 +220,7 @@ fn main() -> ExitCode {
     let output = Output {
         json: matches.get_flag("json"),
         token_refused: None,
+        session_refused: None,
     };
     let api_url = matches
         .get_one::<String>("api-url")
@@ -232,8 +253,21 @@ fn main() -> ExitCode {
     }
 }
 
-fn http_client(token: Option<&str>) -> Result<reqwest::Client, serde_json::Value> {
+fn http_client(
+    token: Option<&str>,
+    session: Option<&str>,
+) -> Result<reqwest::Client, serde_json::Value> {
     let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(session) = session {
+        let value = reqwest::header::HeaderValue::from_str(session).map_err(|error| {
+            failure(
+                "session_unavailable",
+                format!("The kept Session cannot be sent: {error}."),
+                "Run `batzar session open` to open a new one.",
+            )
+        })?;
+        headers.insert(session::HEADER, value);
+    }
     if let Some(token) = token {
         let mut value = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}"))
             .map_err(|error| {
@@ -270,7 +304,7 @@ async fn run(
     let store = auth::Store::locate()?;
 
     if let Some(("auth", auth_matches)) = matches.subcommand() {
-        let http = http_client(None)?;
+        let http = http_client(None, None)?;
         return match auth_matches.subcommand() {
             Some(("register", register_matches)) => {
                 let region = register_matches
@@ -306,12 +340,21 @@ async fn run(
                 // Who claimed it and what it may reach, as `batzar whoami` says it.
                 let token = auth::access_token(&store, &http, api_url).await?;
                 let whoami = match token {
-                    Some(token) => Client::new_with_client(api_url, http_client(Some(&token))?)
+                    Some(token) => {
+                        let slot = slot_of(matches);
+                        let session = session::current(&store, &http, api_url, &token, &slot)
+                            .await
+                            .ok();
+                        Client::new_with_client(
+                            api_url,
+                            http_client(Some(&token), session.as_deref())?,
+                        )
                         .whoami_get()
                         .send()
                         .await
                         .ok()
-                        .and_then(|identity| serde_json::to_value(&*identity).ok()),
+                        .and_then(|identity| serde_json::to_value(&*identity).ok())
+                    }
                     None => None,
                 };
                 let shown = whoami.unwrap_or(claimed);
@@ -323,39 +366,118 @@ async fn run(
     }
 
     // Every command carries the access token of this API's identity, renewed when it expired.
-    let http = http_client(None)?;
-    let token = auth::access_token(&store, &http, api_url).await?;
-    let Some(token) = token else {
-        return execute(matches, api_url, None, output.json, None).await;
+    let http = http_client(None, None)?;
+    let Some(mut token) = auth::access_token(&store, &http, api_url).await? else {
+        return execute(matches, api_url, None, None, output.json, None, None).await;
     };
-    let refused = Arc::new(AtomicBool::new(false));
-    let first = execute(
-        matches,
-        api_url,
-        Some(&token),
-        output.json,
-        Some(refused.clone()),
-    )
-    .await;
-    if !refused.load(Ordering::SeqCst) {
-        return first;
+    let slot = slot_of(matches);
+    let (operation, _) =
+        find_operation(matches).expect("clap only accepts the commands built from the operations");
+
+    // `session open` opens the Session of this slot, in place of the one kept.
+    if operation.operation_id() == "session_open" {
+        let opened = match session::open(&store, &http, api_url, &token, &slot).await {
+            Err(error) if error.get("code").and_then(Value::as_str) == Some("invalid_token") => {
+                let Some(renewed) = auth::renew_access_token(&store, &http, api_url).await? else {
+                    return Err(Some(error));
+                };
+                session::open(&store, &http, api_url, &renewed, &slot).await?
+            }
+            opened => opened?,
+        };
+        output.print(&opened);
+        return Ok(());
     }
-    // The API refused a token that had not expired: it was revoked, or its key rotated. A 401
-    // means the call did nothing, so it runs once more with a token fresh from the assertion.
-    let token = auth::renew_access_token(&store, &http, api_url).await?;
-    execute(matches, api_url, token.as_deref(), output.json, None).await
+    // A refused token (revoked, or its key rotated) is renewed once, and a refused Session
+    // (ended, or expired after 30 minutes of silence) is replaced once; a refused call did nothing,
+    // so it runs again. `session end` never replaces the Session it was asked to end.
+    let mut token_renewed = false;
+
+    // `session end` ends the Session of this slot: there is none to end if none is kept.
+    let ending = operation.operation_id() == "session_end";
+    let mut session = match store.session(api_url, &slot)? {
+        Some(session) => session,
+        None if ending => {
+            return Err(Some(failure(
+                "no_session",
+                format!("No Session is kept in the slot {slot}, so there is none to end."),
+                "Nothing to do: a Session that is not used expires by itself after 30 minutes.",
+            )));
+        }
+        None => match session::current(&store, &http, api_url, &token, &slot).await {
+            Err(error) if error.get("code").and_then(Value::as_str) == Some("invalid_token") => {
+                token_renewed = true;
+                match auth::renew_access_token(&store, &http, api_url).await? {
+                    Some(renewed) => token = renewed,
+                    None => {
+                        return execute(matches, api_url, None, None, output.json, None, None)
+                            .await;
+                    }
+                }
+                session::current(&store, &http, api_url, &token, &slot).await?
+            }
+            current => current?,
+        },
+    };
+
+    let mut session_replaced = ending;
+    loop {
+        let token_refused = (!token_renewed).then(|| Arc::new(AtomicBool::new(false)));
+        let session_refused = (!session_replaced).then(|| Arc::new(AtomicBool::new(false)));
+        let result = execute(
+            matches,
+            api_url,
+            Some(&token),
+            Some(&session),
+            output.json,
+            token_refused.clone(),
+            session_refused.clone(),
+        )
+        .await;
+        if token_refused.is_some_and(|refused| refused.load(Ordering::SeqCst)) {
+            token_renewed = true;
+            match auth::renew_access_token(&store, &http, api_url).await? {
+                Some(renewed) => token = renewed,
+                None => {
+                    return execute(matches, api_url, None, None, output.json, None, None).await;
+                }
+            }
+            continue;
+        }
+        if session_refused.is_some_and(|refused| refused.load(Ordering::SeqCst)) {
+            session_replaced = true;
+            let opened = session::open(&store, &http, api_url, &token, &slot).await?;
+            session = opened["id"].as_str().unwrap_or_default().to_string();
+            continue;
+        }
+        if ending {
+            // Ended now, or already over: either way the slot keeps it no longer.
+            store.put_session(api_url, &slot, None)?;
+        }
+        return result;
+    }
 }
 
-/// Runs the generated command, with `token` if any. A refused token is not printed but noted
-/// in `token_refused`, when given.
+/// The slot of this execution's Session, from `--session` or `BATZAR_SESSION`.
+fn slot_of(matches: &ArgMatches) -> String {
+    matches
+        .get_one::<String>("session")
+        .cloned()
+        .unwrap_or_else(|| session::DEFAULT_SLOT.to_string())
+}
+
+/// Runs the generated command, with `token` and `session` if any. A refused token or Session is
+/// not printed but noted in `token_refused` or `session_refused`, when given.
 async fn execute(
     matches: &ArgMatches,
     api_url: &str,
     token: Option<&str>,
+    session: Option<&str>,
     json: bool,
     token_refused: Option<Arc<AtomicBool>>,
+    session_refused: Option<Arc<AtomicBool>>,
 ) -> Result<(), Option<serde_json::Value>> {
-    let client = Client::new_with_client(api_url, http_client(token)?);
+    let client = Client::new_with_client(api_url, http_client(token, session)?);
     let (operation, operation_matches) =
         find_operation(matches).expect("clap only accepts the commands built from the operations");
     Cli::new(
@@ -363,6 +485,7 @@ async fn execute(
         Output {
             json,
             token_refused,
+            session_refused,
         },
     )
     .execute(operation, operation_matches)

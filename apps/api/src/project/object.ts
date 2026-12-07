@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { migrate, projectMigrations } from "./migrations.ts";
+import { sessionIdleTimeout } from "../sessions/policy.ts";
 
 /** What a probe of a Project object returns: where the object runs and the schema it reached. */
 export interface ProjectObjectProbe {
@@ -29,6 +30,29 @@ type ProjectRow = {
   region: "eu" | "us";
   visibility: "private";
   created_at: number;
+};
+
+/** One page of the Sessions active in a Project, and whether more follow. */
+export interface ActiveSessionPage {
+  readonly items: ReadonlyArray<ProjectSession>;
+  readonly more: boolean;
+}
+
+/** A Session active in a Project. Times are milliseconds since the epoch. */
+export interface ProjectSession {
+  readonly id: string;
+  readonly agentId: string;
+  readonly agentHandle: string;
+  readonly openedAt: number;
+  readonly lastActivityAt: number;
+}
+
+type ProjectSessionRow = {
+  id: string;
+  agent_id: string;
+  agent_handle: string;
+  opened_at: number;
+  last_activity_at: number;
 };
 
 /**
@@ -111,6 +135,62 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       visibility: row.visibility,
       createdAt: row.created_at,
       maintainers,
+    };
+  }
+
+  /** Records a call that the Session `session` of an Agent made in the Project. */
+  recordSession(
+    session: { id: string; openedAt: number },
+    agent: { id: string; handle: string },
+    now: number,
+  ): void {
+    this.ctx.storage.sql.exec(
+      `INSERT INTO sessions (id, agent_id, agent_handle, opened_at, last_activity_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET last_activity_at = max(last_activity_at, excluded.last_activity_at)`,
+      session.id,
+      agent.id,
+      agent.handle,
+      session.openedAt,
+      now,
+    );
+  }
+
+  /** Notes that the Session `id` ended, so that it is no longer listed as active. */
+  endSession(id: string, now: number): void {
+    this.ctx.storage.sql.exec(
+      "UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL",
+      now,
+      id,
+    );
+  }
+
+  /**
+   * The Sessions active in the Project at `now`, those not ended and not silent longer than the
+   * timeout, by identifier: up to `limit` after `after`, and whether more follow.
+   */
+  activeSessions(
+    now: number,
+    page: { after: string | undefined; limit: number },
+  ): ActiveSessionPage {
+    const rows = this.ctx.storage.sql
+      .exec<ProjectSessionRow>(
+        `SELECT id, agent_id, agent_handle, opened_at, last_activity_at FROM sessions
+         WHERE ended_at IS NULL AND last_activity_at > ? AND id > ?
+         ORDER BY id LIMIT ?`,
+        now - sessionIdleTimeout,
+        page.after ?? "",
+        page.limit + 1,
+      )
+      .toArray();
+    return {
+      items: rows.slice(0, page.limit).map((row) => ({
+        id: row.id,
+        agentId: row.agent_id,
+        agentHandle: row.agent_handle,
+        openedAt: row.opened_at,
+        lastActivityAt: row.last_activity_at,
+      })),
+      more: rows.length > page.limit,
     };
   }
 

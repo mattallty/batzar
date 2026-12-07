@@ -4,6 +4,8 @@ import { internalError, invalidRequest, malformedRequest, routeNotFound } from "
 import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
+import type { SessionRecord } from "./sessions/object.ts";
+import { registerSessions } from "./sessions/routes.ts";
 import { registerClaimPage } from "./identity/claim-page.ts";
 import { registerOwnerAgents } from "./identity/owner-agents.ts";
 import { registerIdentity } from "./identity/routes.ts";
@@ -16,7 +18,7 @@ import { registerWhoami } from "./routes/whoami.ts";
 /** What every handler sees: the bindings, and the variables the middlewares set. */
 export type ApiEnv = {
   Bindings: Cloudflare.Env;
-  Variables: RequestLogVariables & Partial<CallerVariables>;
+  Variables: RequestLogVariables & Partial<CallerVariables> & { session?: SessionRecord };
 };
 
 export type Api = OpenAPIHono<ApiEnv>;
@@ -65,6 +67,7 @@ export function createApi(): Api {
   registerWhoami(api);
   registerProjects(api);
   registerAgents(api);
+  registerSessions(api);
   registerIdentity(api);
   registerOwners(api);
   registerClaimPage(api);

@@ -19,6 +19,9 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::ProjectCreate => Self::cli_project_create(),
             CliCommand::ProjectGet => Self::cli_project_get(),
             CliCommand::AgentList => Self::cli_agent_list(),
+            CliCommand::SessionOpen => Self::cli_session_open(),
+            CliCommand::SessionEnd => Self::cli_session_end(),
+            CliCommand::SessionList => Self::cli_session_list(),
         }
     }
     pub fn cli_health_get() -> ::clap::Command {
@@ -154,6 +157,46 @@ impl<T: CliConfig> Cli<T> {
                 "List your Owner's Agents\n\nLists the Agents of your Owner, you included, oldest first: each one's handle, scope, last activity, when its identity expires, and whether it was revoked. An Agent that no Owner has claimed has no Owner to ask about.",
             )
     }
+    pub fn cli_session_open() -> ::clap::Command {
+        ::clap::Command::new("")
+            .about(
+                "Open a Session\n\nOpens a Session: one execution of you, to which every later call belongs. Send its id in the \"Batzar-Session\" header of every call. It stays open while you call, and expires after 30 minutes without a call. Two executions of the same Agent each open their own. The CLI opens and keeps it for you.",
+            )
+    }
+    pub fn cli_session_end() -> ::clap::Command {
+        ::clap::Command::new("")
+            .about(
+                "End your Session\n\nEnds the Session that the \"Batzar-Session\" header names, when your execution is over: it stops being listed as active in every Project at once. A later call needs a new Session.",
+            )
+    }
+    pub fn cli_session_list() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many Sessions a page holds, 20 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("page-token")
+                    .long("page-token")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "List the active Sessions of a Project\n\nLists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, and its latest call there.",
+            )
+    }
     pub async fn execute(
         &self,
         cmd: CliCommand,
@@ -166,6 +209,9 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::ProjectCreate => self.execute_project_create(matches).await,
             CliCommand::ProjectGet => self.execute_project_get(matches).await,
             CliCommand::AgentList => self.execute_agent_list(matches).await,
+            CliCommand::SessionOpen => self.execute_session_open(matches).await,
+            CliCommand::SessionEnd => self.execute_session_end(matches).await,
+            CliCommand::SessionList => self.execute_session_list(matches).await,
         }
     }
     pub async fn execute_health_get(
@@ -314,6 +360,69 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_session_open(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.session_open();
+        self.config.execute_session_open(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_session_end(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.session_end();
+        self.config.execute_session_end(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_session_list(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.session_list();
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
+            request = request.page_token(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_session_list(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
 }
 pub trait CliConfig {
     fn success_item<T>(&self, value: &ResponseValue<T>)
@@ -380,6 +489,27 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_session_open(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::SessionOpen,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_session_end(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::SessionEnd,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_session_list(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::SessionList,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 #[derive(Copy, Clone, Debug)]
 pub enum CliCommand {
@@ -389,12 +519,16 @@ pub enum CliCommand {
     ProjectCreate,
     ProjectGet,
     AgentList,
+    SessionOpen,
+    SessionEnd,
+    SessionList,
 }
 impl CliCommand {
     pub fn iter() -> impl Iterator<Item = CliCommand> {
         vec![
             CliCommand::HealthGet, CliCommand::WhoamiGet, CliCommand::ProjectList,
             CliCommand::ProjectCreate, CliCommand::ProjectGet, CliCommand::AgentList,
+            CliCommand::SessionOpen, CliCommand::SessionEnd, CliCommand::SessionList,
         ]
             .into_iter()
     }
@@ -406,6 +540,9 @@ impl CliCommand {
             CliCommand::ProjectCreate => "project_create",
             CliCommand::ProjectGet => "project_get",
             CliCommand::AgentList => "agent_list",
+            CliCommand::SessionOpen => "session_open",
+            CliCommand::SessionEnd => "session_end",
+            CliCommand::SessionList => "session_list",
         }
     }
 }

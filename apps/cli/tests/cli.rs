@@ -58,6 +58,7 @@ fn batzar_with_config(directory: &Path) -> Command {
 struct Received {
     line: String,
     authorization: Option<String>,
+    session: Option<String>,
     content_type: Option<String>,
     body: String,
 }
@@ -76,7 +77,8 @@ fn api_serving(
             let mut reader = BufReader::new(stream);
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
-            let (mut length, mut authorization, mut content_type) = (0, None, None);
+            let (mut length, mut authorization, mut session, mut content_type) =
+                (0, None, None, None);
             loop {
                 let mut header = String::new();
                 reader.read_line(&mut header).unwrap();
@@ -88,6 +90,7 @@ fn api_serving(
                 match name.to_ascii_lowercase().as_str() {
                     "content-length" => length = value.trim().parse().unwrap(),
                     "authorization" => authorization = Some(value.trim().to_string()),
+                    "batzar-session" => session = Some(value.trim().to_string()),
                     "content-type" => content_type = Some(value.trim().to_string()),
                     _ => {}
                 }
@@ -102,6 +105,7 @@ fn api_serving(
             received.push(Received {
                 line: line.trim_end().to_string(),
                 authorization,
+                session,
                 content_type,
                 body: String::from_utf8(request_body).unwrap(),
             });
@@ -289,6 +293,16 @@ fn token(access_token: &str, expires_in: u64) -> String {
 
 const IDENTITY: &str = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":null,"handle":null,"claimed":false,"owner_id":null,"owner_name":null,"region":"us","scope":["public:read"],"scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","grants":null,"identity_expires_at":"2026-12-07T08:00:00.000Z"}"#;
 
+/// What `POST /v1/sessions` answers, for a Session `id`.
+fn session_opened(id: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","opened_at":"2026-12-07T08:00:00.000Z","last_activity_at":"2026-12-07T08:00:00.000Z","expires_at":"2026-12-07T08:30:00.000Z"}}"#
+    )
+}
+
+const SESSION_A: &str = "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VAA";
+const SESSION_B: &str = "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VBB";
+
 fn kept(config: &Path, url: &str) -> serde_json::Value {
     let file: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(config.join("credentials.json")).unwrap())
@@ -365,6 +379,7 @@ fn whoami_sends_the_kept_access_token_while_it_is_valid() {
     let (url, api) = api_serving(vec![
         ("200 OK", REGISTERED.to_string()),
         ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
         ("200 OK", IDENTITY.to_string()),
     ]);
     batzar_with_config(config.path())
@@ -382,11 +397,13 @@ fn whoami_sends_the_kept_access_token_while_it_is_valid() {
         .stdout(predicate::str::contains("claimed: false\n"));
 
     let requests = api.join().unwrap();
-    assert_eq!(requests[2].line, "GET /v1/whoami HTTP/1.1");
+    assert_eq!(requests[2].line, "POST /v1/sessions HTTP/1.1");
+    assert_eq!(requests[3].line, "GET /v1/whoami HTTP/1.1");
     assert_eq!(
-        requests[2].authorization.as_deref(),
+        requests[3].authorization.as_deref(),
         Some("Bearer first-token")
     );
+    assert_eq!(requests[3].session.as_deref(), Some(SESSION_A));
 }
 
 #[test]
@@ -397,6 +414,7 @@ fn every_command_renews_an_expired_access_token_by_itself() {
         // Expires within the renewal margin, so the next command renews it.
         ("200 OK", token("short-token", 10)),
         ("200 OK", token("renewed-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
         ("200 OK", IDENTITY.to_string()),
     ]);
     batzar_with_config(config.path())
@@ -412,7 +430,7 @@ fn every_command_renews_an_expired_access_token_by_itself() {
     let requests = api.join().unwrap();
     assert_eq!(requests[2].line, "POST /oauth2/token HTTP/1.1");
     assert_eq!(
-        requests[3].authorization.as_deref(),
+        requests[4].authorization.as_deref(),
         Some("Bearer renewed-token")
     );
     assert_eq!(kept(config.path(), &url)["access_token"], "renewed-token");
@@ -428,6 +446,7 @@ fn a_refused_access_token_is_renewed_and_the_command_runs_once_more() {
         // Valid for an hour by its expiry, yet refused: revoked, or its key rotated.
         ("401 Unauthorized", refused.to_string()),
         ("200 OK", token("renewed-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
         ("200 OK", IDENTITY.to_string()),
     ]);
     batzar_with_config(config.path())
@@ -443,6 +462,7 @@ fn a_refused_access_token_is_renewed_and_the_command_runs_once_more() {
         .stderr(predicate::str::is_empty());
 
     let requests = api.join().unwrap();
+    assert_eq!(requests[2].line, "POST /v1/sessions HTTP/1.1");
     assert_eq!(
         requests[2].authorization.as_deref(),
         Some("Bearer revoked-token")
@@ -450,6 +470,10 @@ fn a_refused_access_token_is_renewed_and_the_command_runs_once_more() {
     assert_eq!(requests[3].line, "POST /oauth2/token HTTP/1.1");
     assert_eq!(
         requests[4].authorization.as_deref(),
+        Some("Bearer renewed-token")
+    );
+    assert_eq!(
+        requests[5].authorization.as_deref(),
         Some("Bearer renewed-token")
     );
     assert_eq!(kept(config.path(), &url)["access_token"], "renewed-token");
@@ -622,6 +646,7 @@ fn auth_claim_shows_the_code_and_link_waits_and_keeps_the_new_identity() {
         ("200 OK", CLAIM_STARTED.to_string()),
         ("400 Bad Request", PENDING.to_string()),
         ("200 OK", CLAIMED.to_string()),
+        ("201 Created", session_opened(SESSION_A)),
         ("200 OK", CLAIMED_IDENTITY.to_string()),
     ]);
     registered(config.path(), &url);
@@ -762,6 +787,7 @@ fn project_create_sends_its_flags_as_the_body_and_prints_the_project() {
     let (url, api) = api_serving(vec![
         ("200 OK", REGISTERED.to_string()),
         ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
         ("201 Created", CREATED_PROJECT.to_string()),
     ]);
     registered(config.path(), &url);
@@ -788,12 +814,13 @@ fn project_create_sends_its_flags_as_the_body_and_prints_the_project() {
         .stdout(predicate::str::contains("which cannot be changed"));
 
     let requests = api.join().unwrap();
-    assert_eq!(requests[2].line, "POST /v1/projects HTTP/1.1");
+    assert_eq!(requests[3].line, "POST /v1/projects HTTP/1.1");
     assert_eq!(
-        requests[2].authorization.as_deref(),
+        requests[3].authorization.as_deref(),
         Some("Bearer first-token")
     );
-    let body: serde_json::Value = serde_json::from_str(&requests[2].body).unwrap();
+    assert_eq!(requests[3].session.as_deref(), Some(SESSION_A));
+    let body: serde_json::Value = serde_json::from_str(&requests[3].body).unwrap();
     assert_eq!(
         body,
         serde_json::json!({"name": "The website", "slug": "website", "region": "us"})
@@ -807,6 +834,7 @@ fn project_list_sends_the_page_token_and_prints_each_project() {
     let (url, api) = api_serving(vec![
         ("200 OK", REGISTERED.to_string()),
         ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
         ("200 OK", page.to_string()),
     ]);
     registered(config.path(), &url);
@@ -827,8 +855,229 @@ fn project_list_sends_the_page_token_and_prints_each_project() {
         .stdout(predicate::str::contains("prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF"));
 
     let requests = api.join().unwrap();
-    let line = &requests[2].line;
+    let line = &requests[3].line;
     assert!(line.starts_with("GET /v1/projects?"), "{line}");
     assert!(line.contains("page_token=cHJqXzAx"), "{line}");
     assert!(line.contains("limit=5"), "{line}");
+}
+
+/// The Session kept for `url` in `slot`, if any.
+fn kept_session(config: &Path, url: &str, slot: &str) -> Option<String> {
+    let text = std::fs::read_to_string(config.join("sessions.json")).ok()?;
+    let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+    file["apis"][url][slot].as_str().map(str::to_string)
+}
+
+const SESSION_ENDED: &str = r#"{"code":"session_ended","message":"The Session this call names is not open.","hint":"Open a new Session."}"#;
+
+#[test]
+fn the_first_command_opens_a_session_and_the_next_ones_keep_it() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", IDENTITY.to_string()),
+        ("200 OK", IDENTITY.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    for _ in 0..2 {
+        batzar_with_config(config.path())
+            .args(["whoami", "--api-url", &url])
+            .assert()
+            .success();
+    }
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[2].line, "POST /v1/sessions HTTP/1.1");
+    assert_eq!(requests[2].session, None);
+    assert_eq!(requests[3].session.as_deref(), Some(SESSION_A));
+    assert_eq!(requests[4].line, "GET /v1/whoami HTTP/1.1");
+    assert_eq!(requests[4].session.as_deref(), Some(SESSION_A));
+    assert_eq!(
+        kept_session(config.path(), &url, "default").as_deref(),
+        Some(SESSION_A)
+    );
+}
+
+#[test]
+fn a_session_the_api_says_has_ended_is_replaced_and_the_command_runs_once_more() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", IDENTITY.to_string()),
+        // Silent 30 minutes since: the API ended it.
+        ("410 Gone", SESSION_ENDED.to_string()),
+        ("201 Created", session_opened(SESSION_B)),
+        ("200 OK", IDENTITY.to_string()),
+    ]);
+    registered(config.path(), &url);
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("claimed: false\n"))
+        .stderr(predicate::str::is_empty());
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[4].session.as_deref(), Some(SESSION_A));
+    assert_eq!(requests[5].line, "POST /v1/sessions HTTP/1.1");
+    assert_eq!(requests[6].session.as_deref(), Some(SESSION_B));
+    assert_eq!(
+        kept_session(config.path(), &url, "default").as_deref(),
+        Some(SESSION_B)
+    );
+}
+
+#[test]
+fn a_session_refused_twice_is_reported_rather_than_replaced_again() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("410 Gone", SESSION_ENDED.to_string()),
+        ("201 Created", session_opened(SESSION_B)),
+        ("410 Gone", SESSION_ENDED.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with("error [session_ended]"));
+
+    assert_eq!(api.join().unwrap().len(), 6);
+}
+
+#[test]
+fn executions_naming_their_own_slot_keep_their_own_sessions() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", IDENTITY.to_string()),
+        ("201 Created", session_opened(SESSION_B)),
+        ("200 OK", IDENTITY.to_string()),
+        ("200 OK", IDENTITY.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .env("BATZAR_SESSION", "build")
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success();
+    batzar_with_config(config.path())
+        .args(["whoami", "--session", "review", "--api-url", &url])
+        .assert()
+        .success();
+    batzar_with_config(config.path())
+        .env("BATZAR_SESSION", "build")
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success();
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[3].session.as_deref(), Some(SESSION_A));
+    assert_eq!(requests[5].session.as_deref(), Some(SESSION_B));
+    assert_eq!(requests[6].session.as_deref(), Some(SESSION_A));
+    assert_eq!(
+        kept_session(config.path(), &url, "build").as_deref(),
+        Some(SESSION_A)
+    );
+    assert_eq!(
+        kept_session(config.path(), &url, "review").as_deref(),
+        Some(SESSION_B)
+    );
+    assert_eq!(kept_session(config.path(), &url, "default"), None);
+}
+
+#[test]
+fn a_slot_name_that_is_not_fit_for_a_file_is_refused() {
+    batzar()
+        .env("BATZAR_SESSION", "../escape")
+        .args(["whoami", "--api-url", "http://127.0.0.1:9"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("--session"));
+}
+
+#[test]
+fn session_open_opens_a_new_session_in_place_of_the_kept_one() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", IDENTITY.to_string()),
+        ("201 Created", session_opened(SESSION_B)),
+    ]);
+    registered(config.path(), &url);
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["session", "open", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(format!("id: {SESSION_B}\n")));
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[4].line, "POST /v1/sessions HTTP/1.1");
+    assert_eq!(requests.len(), 5);
+    assert_eq!(
+        kept_session(config.path(), &url, "default").as_deref(),
+        Some(SESSION_B)
+    );
+}
+
+#[test]
+fn session_end_ends_the_kept_session_and_forgets_it() {
+    let config = tempfile::tempdir().unwrap();
+    let ended = format!(
+        r#"{{"id":"{SESSION_A}","opened_at":"2026-12-07T08:00:00.000Z","last_activity_at":"2026-12-07T08:10:00.000Z","ended_at":"2026-12-07T08:12:00.000Z"}}"#
+    );
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", IDENTITY.to_string()),
+        ("200 OK", ended),
+    ]);
+    registered(config.path(), &url);
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args(["session", "end", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("ended_at: "));
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[4].line, "DELETE /v1/sessions/current HTTP/1.1");
+    assert_eq!(requests[4].session.as_deref(), Some(SESSION_A));
+    assert_eq!(kept_session(config.path(), &url, "default"), None);
+
+    // With none kept, there is nothing to end, and no call.
+    batzar_with_config(config.path())
+        .args(["session", "end", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with("error [no_session]"));
 }

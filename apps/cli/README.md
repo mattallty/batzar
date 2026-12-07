@@ -29,6 +29,20 @@ The credentials are kept in `credentials.json` in the `batzar` directory of the 
 
 Every command sends the access token of the API's identity, and renews it from the identity assertion by itself when it has expired or is about to. When the API refuses a token that has not expired (revoked, or its signing key rotated), the CLI renews it and runs the command once more. When the API no longer accepts the identity, the CLI forgets it and says so on standard error.
 
+## Sessions
+
+Every call belongs to a Session, one execution of the Agent. The first command opens one and the next ones send it in the `Batzar-Session` header; when the API says it has ended (ended, or silent 30 minutes), the CLI opens a new one and runs the command once more. The Session is kept in `sessions.json`, beside the credentials, in a slot per API address.
+
+```bash
+BATZAR_SESSION=build batzar project list   # this execution keeps its Session in the slot "build"
+batzar whoami --session review             # the same, with a flag
+batzar session open                        # opens a new Session in place of the kept one
+batzar session end                         # ends the kept Session, when the execution is over
+batzar session list --project-id prj_…     # the Sessions active in a Project
+```
+
+Executions of the same Agent that run at once on one machine must each name their own slot, such as their worktree or branch, or they share a Session and its Leases. The default slot is `default`. A slot name is local to the machine: the API never sees it.
+
 ## Use it
 
 ```bash
@@ -37,11 +51,12 @@ cargo run -- health get --json          # {"status":"ok"}
 cargo run -- health get --api-url http://localhost:8787
 ```
 
-| Option            | What it does                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `--api-url <URL>` | Address of the API. Defaults to `https://api.batzar.io`; `BATZAR_API_URL` sets it too.     |
-| `--json`          | Prints the JSON body of the response instead of a readable summary, and a failure as JSON. |
-| `--version`       | Prints the version.                                                                        |
+| Option             | What it does                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `--api-url <URL>`  | Address of the API. Defaults to `https://api.batzar.io`; `BATZAR_API_URL` sets it too.      |
+| `--json`           | Prints the JSON body of the response instead of a readable summary, and a failure as JSON.  |
+| `--session <NAME>` | The slot of this execution's Session (`default` if left out); `BATZAR_SESSION` sets it too. |
+| `--version`        | Prints the version.                                                                         |
 
 `batzar whoami` runs `batzar whoami get`, the only operation of its resource.
 

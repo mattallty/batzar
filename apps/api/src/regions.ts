@@ -1,4 +1,5 @@
 import type { ProjectObject } from "./project/object.ts";
+import type { AgentObject } from "./sessions/object.ts";
 
 /**
  * The Regions in which data is stored at rest and its stateful processing runs (ADR-0001).
@@ -14,19 +15,27 @@ export interface Located {
   readonly region: Region;
 }
 
-/** A namespace of Project objects that all belong to one Region. It has no `jurisdiction()`: its Region is set. */
-export type ProjectNamespace = Pick<
-  DurableObjectNamespace<ProjectObject>,
+/** A namespace of Durable Objects that all belong to one Region. It has no `jurisdiction()`: its Region is set. */
+export type RegionalNamespace<T extends Rpc.DurableObjectBranded | undefined> = Pick<
+  DurableObjectNamespace<T>,
   "newUniqueId" | "idFromName" | "idFromString" | "get" | "getByName"
 >;
 
-/** The storage of one Region: its account store and its Project objects. */
+/** The Project objects of one Region. */
+export type ProjectNamespace = RegionalNamespace<ProjectObject>;
+
+/** The Agent objects of one Region (ADR-0013). */
+export type AgentNamespace = RegionalNamespace<AgentObject>;
+
+/** The storage of one Region: its account store, its Project objects and its Agent objects. */
 export interface RegionalStorage {
   readonly region: Region;
   /** The account store of the Region, a D1 database provisioned in its jurisdiction. */
   readonly accounts: D1Database;
   /** The Project objects of the Region: every object this namespace reaches is in its jurisdiction. */
   readonly projects: ProjectNamespace;
+  /** The Agent objects of the Region, one per Agent whose Home Region it is: their Sessions. */
+  readonly agents: AgentNamespace;
   /**
    * `jurisdiction` once deployed. `emulated` only under workerd, which runs `wrangler dev` and
    * the tests and has no jurisdictions: then nothing is placed anywhere.
@@ -34,10 +43,14 @@ export interface RegionalStorage {
   readonly placement: "jurisdiction" | "emulated";
 }
 
-/** The bindings this module reads. No other module reads `ACCOUNTS_EU`, `ACCOUNTS_US` or `PROJECTS`. */
+/**
+ * The bindings this module reads. No other module reads `ACCOUNTS_EU`, `ACCOUNTS_US`, `PROJECTS`
+ * or `AGENTS`.
+ */
 export interface RegionalBindings extends Pick<Cloudflare.Env, "ACCOUNTS_EU" | "ACCOUNTS_US"> {
   /** The whole namespace, of which each Region uses its own jurisdiction. */
   readonly PROJECTS: ProjectNamespace & { jurisdiction(jurisdiction: Region): ProjectNamespace };
+  readonly AGENTS: AgentNamespace & { jurisdiction(jurisdiction: Region): AgentNamespace };
 }
 
 export function isRegion(value: unknown): value is Region {
@@ -61,6 +74,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
       region,
       accounts,
       projects: env.PROJECTS.jurisdiction(region),
+      agents: env.AGENTS.jurisdiction(region),
       placement: "jurisdiction",
     };
   } catch (error) {
@@ -71,6 +85,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
       region,
       accounts,
       projects: emulatedJurisdiction(env.PROJECTS, region),
+      agents: emulatedJurisdiction(env.AGENTS, region),
       placement: "emulated",
     };
   }
@@ -87,7 +102,10 @@ const workerdHasNoJurisdictions = "Jurisdiction restrictions are not implemented
  * name in two Regions still reaches two objects, but nothing is placed anywhere and
  * `ctx.id.jurisdiction` is `undefined`.
  */
-function emulatedJurisdiction(namespace: ProjectNamespace, region: Region): ProjectNamespace {
+function emulatedJurisdiction<T extends Rpc.DurableObjectBranded | undefined>(
+  namespace: RegionalNamespace<T>,
+  region: Region,
+): RegionalNamespace<T> {
   return {
     newUniqueId: () => namespace.newUniqueId(),
     idFromName: (name) => namespace.idFromName(`${region}:${name}`),

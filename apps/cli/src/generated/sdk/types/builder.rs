@@ -2,6 +2,169 @@
 // Do not edit: change the API, regenerate the document, then run the task again.
 
 #[derive(Clone, Debug)]
+pub struct ActiveSession {
+    agent_handle: ::std::result::Result<::std::string::String, ::std::string::String>,
+    agent_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    last_activity_at: ::std::result::Result<
+        ::std::string::String,
+        ::std::string::String,
+    >,
+    opened_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for ActiveSession {
+    fn default() -> Self {
+        Self {
+            agent_handle: Err("no value supplied for agent_handle".to_string()),
+            agent_id: Err("no value supplied for agent_id".to_string()),
+            id: Err("no value supplied for id".to_string()),
+            last_activity_at: Err("no value supplied for last_activity_at".to_string()),
+            opened_at: Err("no value supplied for opened_at".to_string()),
+        }
+    }
+}
+impl ActiveSession {
+    pub fn agent_handle<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.agent_handle = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for agent_handle: {e}")
+            });
+        self
+    }
+    pub fn agent_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.agent_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for agent_id: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn last_activity_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.last_activity_at = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for last_activity_at: {e}")
+            });
+        self
+    }
+    pub fn opened_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.opened_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for opened_at: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ActiveSession> for super::ActiveSession {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ActiveSession,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            agent_handle: value.agent_handle?,
+            agent_id: value.agent_id?,
+            id: value.id?,
+            last_activity_at: value.last_activity_at?,
+            opened_at: value.opened_at?,
+        })
+    }
+}
+impl ::std::convert::From<super::ActiveSession> for ActiveSession {
+    fn from(value: super::ActiveSession) -> Self {
+        Self {
+            agent_handle: Ok(value.agent_handle),
+            agent_id: Ok(value.agent_id),
+            id: Ok(value.id),
+            last_activity_at: Ok(value.last_activity_at),
+            opened_at: Ok(value.opened_at),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ActiveSessionPage {
+    items: ::std::result::Result<
+        ::std::vec::Vec<super::ActiveSession>,
+        ::std::string::String,
+    >,
+    next_page: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for ActiveSessionPage {
+    fn default() -> Self {
+        Self {
+            items: Err("no value supplied for items".to_string()),
+            next_page: Err("no value supplied for next_page".to_string()),
+        }
+    }
+}
+impl ActiveSessionPage {
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::ActiveSession>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+    pub fn next_page<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.next_page = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for next_page: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ActiveSessionPage> for super::ActiveSessionPage {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ActiveSessionPage,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            items: value.items?,
+            next_page: value.next_page?,
+        })
+    }
+}
+impl ::std::convert::From<super::ActiveSessionPage> for ActiveSessionPage {
+    fn from(value: super::ActiveSessionPage) -> Self {
+        Self {
+            items: Ok(value.items),
+            next_page: Ok(value.next_page),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct AgentGrant {
     access: ::std::result::Result<super::AgentGrantAccess, ::std::string::String>,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -364,6 +527,93 @@ impl ::std::convert::From<super::CreatedProject> for CreatedProject {
             slug: Ok(value.slug),
             visibility: Ok(value.visibility),
             workspace_id: Ok(value.workspace_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct EndedSession {
+    ended_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    last_activity_at: ::std::result::Result<
+        ::std::string::String,
+        ::std::string::String,
+    >,
+    opened_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for EndedSession {
+    fn default() -> Self {
+        Self {
+            ended_at: Err("no value supplied for ended_at".to_string()),
+            id: Err("no value supplied for id".to_string()),
+            last_activity_at: Err("no value supplied for last_activity_at".to_string()),
+            opened_at: Err("no value supplied for opened_at".to_string()),
+        }
+    }
+}
+impl EndedSession {
+    pub fn ended_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ended_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ended_at: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn last_activity_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.last_activity_at = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for last_activity_at: {e}")
+            });
+        self
+    }
+    pub fn opened_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.opened_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for opened_at: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<EndedSession> for super::EndedSession {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: EndedSession,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            ended_at: value.ended_at?,
+            id: value.id?,
+            last_activity_at: value.last_activity_at?,
+            opened_at: value.opened_at?,
+        })
+    }
+}
+impl ::std::convert::From<super::EndedSession> for EndedSession {
+    fn from(value: super::EndedSession) -> Self {
+        Self {
+            ended_at: Ok(value.ended_at),
+            id: Ok(value.id),
+            last_activity_at: Ok(value.last_activity_at),
+            opened_at: Ok(value.opened_at),
         }
     }
 }
@@ -1550,6 +1800,93 @@ impl ::std::convert::From<super::RegionHealth> for RegionHealth {
         Self {
             account_store: Ok(value.account_store),
             project_object: Ok(value.project_object),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Session {
+    expires_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    last_activity_at: ::std::result::Result<
+        ::std::string::String,
+        ::std::string::String,
+    >,
+    opened_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for Session {
+    fn default() -> Self {
+        Self {
+            expires_at: Err("no value supplied for expires_at".to_string()),
+            id: Err("no value supplied for id".to_string()),
+            last_activity_at: Err("no value supplied for last_activity_at".to_string()),
+            opened_at: Err("no value supplied for opened_at".to_string()),
+        }
+    }
+}
+impl Session {
+    pub fn expires_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.expires_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for expires_at: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn last_activity_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.last_activity_at = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for last_activity_at: {e}")
+            });
+        self
+    }
+    pub fn opened_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.opened_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for opened_at: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<Session> for super::Session {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: Session,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            expires_at: value.expires_at?,
+            id: value.id?,
+            last_activity_at: value.last_activity_at?,
+            opened_at: value.opened_at?,
+        })
+    }
+}
+impl ::std::convert::From<super::Session> for Session {
+    fn from(value: super::Session) -> Self {
+        Self {
+            expires_at: Ok(value.expires_at),
+            id: Ok(value.id),
+            last_activity_at: Ok(value.last_activity_at),
+            opened_at: Ok(value.opened_at),
         }
     }
 }

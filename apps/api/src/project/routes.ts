@@ -14,6 +14,7 @@ import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import type { Caller } from "../identity/authenticate.ts";
+import { recordInProject, withSession } from "../sessions/sessions.ts";
 import { Access } from "../identity/scope.ts";
 import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
@@ -22,7 +23,7 @@ import type { ProjectRecord } from "./object.ts";
 import { createProject, projectForAgent, projectsForAgent, workspaceAccess } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 
-const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
+export const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
 
 const ProjectSummary = z
   .object({
@@ -104,8 +105,8 @@ export const projectCreate = createRoute({
   description:
     "Creates a Private Project in a Workspace of your Owner, in the Region you choose, which stores its content and cannot be changed. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.",
   tags: ["project"],
-  security: [{ bearer: [] }],
-  middleware: [authenticate] as const,
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate, withSession] as const,
   request: {
     body: { required: true, content: { "application/json": { schema: NewProject } } },
   },
@@ -126,8 +127,8 @@ export const projectList = createRoute({
   description:
     "Lists the Projects you may reach, oldest first: those of your Owner's Workspaces that your scope names, by Workspace or by Project. An Agent that no Owner has claimed reaches none yet.",
   tags: ["project"],
-  security: [{ bearer: [] }],
-  middleware: [authenticate] as const,
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate, withSession] as const,
   request: {
     query: z.object({
       page_token: z.string().optional().openapi({
@@ -155,8 +156,8 @@ export const projectGet = createRoute({
   description:
     "Returns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
   tags: ["project"],
-  security: [{ bearer: [] }],
-  middleware: [authenticate] as const,
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate, withSession] as const,
   request: {
     params: z.object({
       project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
@@ -172,7 +173,7 @@ export const projectGet = createRoute({
 });
 
 /** The claimed Agent that calls, and the account store of its Owner's Home Region. */
-async function claimedCaller(
+export async function claimedCaller(
   env: Cloudflare.Env,
   caller: Caller,
 ): Promise<{ agent: Agent; home: RegionalStorage } | undefined> {
@@ -208,14 +209,15 @@ function regionNotice(project: ProjectRecord): string {
 }
 
 /** A page token: the last identifier of the page before, encoded so that nobody depends on it. */
-function pageToken(last: string): string {
+export function pageToken(last: string): string {
   return btoa(last).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
-function afterOf(token: string): string | undefined {
+/** The identifier a page token encodes, if it is one that `pattern` accepts. */
+export function afterOf(token: string, pattern: z.ZodType<string> = projectId): string | undefined {
   try {
     const decoded = atob(token.replaceAll("-", "+").replaceAll("_", "/"));
-    return projectId.safeParse(decoded).success ? decoded : undefined;
+    return pattern.safeParse(decoded).success ? decoded : undefined;
   } catch {
     return undefined;
   }
@@ -253,6 +255,7 @@ export function registerProjects(api: Api): void {
     if (made === "slug_taken") {
       return c.json(projectSlugTaken(body.slug), 409);
     }
+    await recordInProject(c.env, c.get("caller"), c.get("session"), agent, made, Date.now());
     return c.json(
       { ...detail({ project: made, access: "write" }), notice: regionNotice(made) },
       201,
@@ -287,9 +290,17 @@ export function registerProjects(api: Api): void {
       caller === undefined || !projectId.safeParse(id).success
         ? undefined
         : await projectForAgent(c.env, caller.home, caller.agent, id);
-    if (reached === undefined) {
+    if (caller === undefined || reached === undefined) {
       return c.json(projectNotFound(), 404);
     }
+    await recordInProject(
+      c.env,
+      c.get("caller"),
+      c.get("session"),
+      caller.agent,
+      reached.project,
+      Date.now(),
+    );
     return c.json(detail(reached), 200);
   });
 }

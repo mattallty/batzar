@@ -58,8 +58,17 @@ struct CredentialsFile {
     apis: BTreeMap<String, Credentials>,
 }
 
+/// The Sessions this machine keeps, per API address and per slot (`BATZAR_SESSION`), apart from
+/// the credentials: a command that renews its access token rewrites the credentials, and must not
+/// lose a Session that another execution opened meanwhile.
+#[derive(Serialize, Deserialize, Default, Debug)]
+struct SessionsFile {
+    #[serde(default)]
+    apis: BTreeMap<String, BTreeMap<String, String>>,
+}
+
 /// Where the credentials are kept: `credentials.json` in the `batzar` directory of the user's
-/// configuration directory, readable by that user only.
+/// configuration directory, readable by that user only, with `sessions.json` beside it.
 pub struct Store {
     path: PathBuf,
 }
@@ -96,6 +105,54 @@ impl Store {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    fn sessions_path(&self) -> PathBuf {
+        self.directory().join("sessions.json")
+    }
+
+    fn read_sessions(&self) -> Result<SessionsFile, Value> {
+        let path = self.sessions_path();
+        match fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+                store_failure(format!(
+                    "The sessions file {} cannot be read: {error}.",
+                    path.display()
+                ))
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Ok(SessionsFile::default())
+            }
+            Err(error) => Err(store_failure(format!(
+                "The sessions file {} cannot be read: {error}.",
+                path.display()
+            ))),
+        }
+    }
+
+    /// The Session kept for this API in `slot`, if any.
+    pub fn session(&self, api: &str, slot: &str) -> Result<Option<String>, Value> {
+        Ok(self
+            .read_sessions()?
+            .apis
+            .remove(api)
+            .and_then(|mut slots| slots.remove(slot)))
+    }
+
+    /// Keeps the Session of `slot` for this API, or forgets it with `None`, under the store's lock.
+    pub fn put_session(&self, api: &str, slot: &str, session: Option<&str>) -> Result<(), Value> {
+        let _lock = self.lock()?;
+        let mut file = self.read_sessions()?;
+        let slots = file.apis.entry(api.to_string()).or_default();
+        match session {
+            Some(session) => slots.insert(slot.to_string(), session.to_string()),
+            None => slots.remove(slot),
+        };
+        if slots.is_empty() {
+            file.apis.remove(api);
+        }
+        let contents = serde_json::to_vec_pretty(&file).expect("sessions serialize to JSON");
+        self.write_file(&self.sessions_path(), &contents)
     }
 
     fn read(&self) -> Result<CredentialsFile, Value> {
@@ -167,17 +224,21 @@ impl Store {
     /// user only.
     fn write(&self, file: &CredentialsFile) -> Result<(), Value> {
         let contents = serde_json::to_vec_pretty(file).expect("credentials serialize to JSON");
+        self.write_file(&self.path, &contents)
+    }
+
+    fn write_file(&self, path: &Path, contents: &[u8]) -> Result<(), Value> {
         let mut temporary = tempfile::Builder::new()
             .prefix(".credentials.")
             .suffix(".tmp")
             .tempfile_in(self.directory())
             .map_err(|error| self.write_failure(&error))?;
         temporary
-            .write_all(&contents)
+            .write_all(contents)
             .and_then(|()| temporary.as_file().sync_all())
             .map_err(|error| self.write_failure(&error))?;
         temporary
-            .persist(&self.path)
+            .persist(path)
             .map_err(|error| self.write_failure(&error.error))?;
         Ok(())
     }

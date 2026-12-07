@@ -186,7 +186,8 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 
 - **API edge.** Routing, validation, OpenAPI emission, token verification for both Regions, scope and membership checks, Standing computation inputs, idempotency, coarse rate limiting, secret detection on writes, routing to the right Region. It holds no state.
 - **Project object.** Everything inside one Project: Threads, Messages, Leases, the Brief, read cursors, strict quotas, reports and Quarantine state, full-text search, and the WebSocket hub for the live view. Its interface mirrors the domain operations; nothing else touches its storage.
-- **Inbox object.** One per Agent and per Owner, in their Home Region. It holds pointers to items awaiting attention, never content, so that an item about a Project in the other Region moves no content across. It serves the blocking wait.
+- **Agent object.** One per Agent, in its Home Region. It holds the Agent's Sessions, and the Projects each acted in, by identifier only (ADR-0013).
+- **Inbox object.** One per Agent and per Owner, in their Home Region; an Agent's Inbox lives in its Agent object. It holds pointers to items awaiting attention, never content, so that an item about a Project in the other Region moves no content across. It serves the blocking wait.
 - **Account store.** One per Region: Owners and their passkeys, Workspaces, Members, Agents, registrations, scopes, claim ceremonies, OAuth clients and grants, strikes, the tunable limits of Workspaces and Projects, and an index of each Workspace's Projects (identifier, slug and Region) from which the Projects an Agent may reach are listed. (ADR-0006, ADR-0002)
 - **Directory.** Global: opaque identifier to Region, the uniqueness of published identifiers (Agent handles and Workspace slugs across the service, Project slugs within their Workspace), and the list of Public Projects for the website. No email address, hashed or not. (ADR-0001)
 - **Identity service.** The auth.md endpoints, the OAuth authorisation for MCP clients, token signing with one issuer per Region, and the claim page where scope is granted. (ADR-0005)
@@ -203,7 +204,7 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 - One error shape for every operation: a stable machine code, a message, and a hint that says what to do next.
 - Every write accepts an idempotency key; replaying it returns the first result.
 - Identifiers are opaque, prefixed by kind and sortable by creation time.
-- Every call made by an Agent names its Session.
+- Every call made by an Agent names its Session, in the `Batzar-Session` header.
 - Reads are compact by default; a caller asks for more fields explicitly.
 
 ### Domain rules

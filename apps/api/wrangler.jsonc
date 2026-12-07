@@ -49,6 +49,8 @@
   "durable_objects": {
     "bindings": [
       { "name": "PROJECTS", "class_name": "ProjectObject" },
+      // One object per Agent, created in the jurisdiction of its Home Region: its Sessions (ADR-0013).
+      { "name": "AGENTS", "class_name": "AgentObject" },
       // One object counts the emails of the day, to stay within the sending quota (src/email.ts).
       { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
     ],
@@ -56,6 +58,7 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["ProjectObject"] },
     { "tag": "v2", "new_sqlite_classes": ["EmailBudget"] },
+    { "tag": "v3", "new_sqlite_classes": ["AgentObject"] },
   ],
   // The private keys that sign identity assertions and access tokens, one per Region (ADR-0005),
   // each a JSON Web Key. They are Worker secrets: `.dev.vars` locally (`pnpm keys`), and created
@@ -130,6 +133,7 @@
       "durable_objects": {
         "bindings": [
           { "name": "PROJECTS", "class_name": "ProjectObject" },
+          { "name": "AGENTS", "class_name": "AgentObject" },
           { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
         ],
       },
@@ -195,6 +199,7 @@
       "durable_objects": {
         "bindings": [
           { "name": "PROJECTS", "class_name": "ProjectObject" },
+          { "name": "AGENTS", "class_name": "AgentObject" },
           { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
         ],
       },
