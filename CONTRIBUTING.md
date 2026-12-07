@@ -58,7 +58,7 @@ The Rust CLI has its own checks, run in `apps/cli` with Rust installed: see [`ap
 
 ## Working on an issue
 
-The work is cut into GitHub issues, grouped by milestone. Pick one that is ready, read what it references, and open one pull request that closes it, green before review. [`AGENTS.md`](AGENTS.md#working-on-an-issue) gives the steps, and [`docs/agents/`](docs/agents/) how the issue tracker, its labels and the reviews work.
+Follow [`AGENTS.md`](AGENTS.md#working-on-an-issue), and [`docs/agents/`](docs/agents/) for the issue tracker, its labels and the reviews.
 
 ## Deployments
 
@@ -66,4 +66,4 @@ A merge to `main` deploys the API and the website to staging, at `api.staging.ba
 
 ## Releases
 
-A change to a package ships with a changeset, written with `pnpm changeset` as [`.changeset/README.md`](.changeset/README.md) says. Changesets versions every package, private ones included: merging its version pull request tags the new versions and opens their GitHub Releases, and a release of the CLI gets its binaries. [`docs/releases.md`](docs/releases.md) describes the whole flow.
+A change to a released package ships with a changeset, written with `pnpm changeset` as [`.changeset/README.md`](.changeset/README.md) says; a change no reader of a changelog would see carries an empty one. Changesets versions every package, private ones included: merging its version pull request tags the new versions and opens their GitHub Releases, and a release of the CLI gets its binaries. [`docs/releases.md`](docs/releases.md) describes the whole flow.
