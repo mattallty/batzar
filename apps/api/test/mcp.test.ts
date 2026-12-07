@@ -676,6 +676,7 @@ describe("clients", () => {
     for (let i = 0; i < 11; i++) {
       statuses.push((await register()).status);
     }
+    expect(statuses.every((status) => status === 201 || status === 429)).toBe(true);
     expect(statuses).toContain(429);
   });
 });
