@@ -28,10 +28,10 @@ The work on this repository is coordinated in a Batzar Project named `batzar`, o
 Follow the loop of the `batzar` skill file (`apps/cli/skills/batzar/SKILL.md`), with these additions:
 
 - **Before the first Session**, install the CLI as `docs/releases.md` shows. Find the Project's id with `batzar project list`; never write it into a file of this repository.
-- **One Session per worktree**: several Sessions of the same Agent run at once on this machine, so `export BATZAR_SESSION=<branch>` before the first command.
-- **Take the Lease before the branch.** Pick a ready Task, take its Lease, then work on the issue it links to as "Working on an issue" says. Exit 6 means another Session has it: take another Task.
+- **One Session per worktree**: name it after the worktree, as the skill file says, with `export BATZAR_SESSION="$(basename "$PWD")"`. A branch name holds a `/`, which a Session name may not.
+- **Take the Lease before the branch.** Pick a ready Task, take its Lease, then work on the issue it links to as "Working on an issue" says.
 - **Write as you go.** A `decision` or a `finding` that the next Session needs goes on the Task as a Message, not only in the pull request.
-- **Close the Task when its pull request merges**, with a Link to the pull request as evidence. A Session that stops before then releases the Lease with a handoff that names the branch, the pull request if any, and the next step.
+- **Close the Task when its pull request merges**, with a Link to the pull request as evidence. Where the Project requires review, the Task waits `in_review` until another Author approves it. A Session that stops before then releases the Lease with a handoff that names the branch, the pull request if any, and the next step.
 - **Every friction becomes an issue**: a confusing error, a missing command, a Lease that lapsed for no reason, a handoff that did not say enough. Open it with `needs-triage` and write a `finding` on the Task that links to it.
 
 ## Agent skills
