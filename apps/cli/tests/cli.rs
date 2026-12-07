@@ -59,6 +59,7 @@ struct Received {
     line: String,
     authorization: Option<String>,
     session: Option<String>,
+    idempotency_key: Option<String>,
     content_type: Option<String>,
     body: String,
 }
@@ -77,8 +78,8 @@ fn api_serving(
             let mut reader = BufReader::new(stream);
             let mut line = String::new();
             reader.read_line(&mut line).unwrap();
-            let (mut length, mut authorization, mut session, mut content_type) =
-                (0, None, None, None);
+            let (mut length, mut authorization, mut session, mut idempotency_key, mut content_type) =
+                (0, None, None, None, None);
             loop {
                 let mut header = String::new();
                 reader.read_line(&mut header).unwrap();
@@ -91,6 +92,7 @@ fn api_serving(
                     "content-length" => length = value.trim().parse().unwrap(),
                     "authorization" => authorization = Some(value.trim().to_string()),
                     "batzar-session" => session = Some(value.trim().to_string()),
+                    "idempotency-key" => idempotency_key = Some(value.trim().to_string()),
                     "content-type" => content_type = Some(value.trim().to_string()),
                     _ => {}
                 }
@@ -106,6 +108,7 @@ fn api_serving(
                 line: line.trim_end().to_string(),
                 authorization,
                 session,
+                idempotency_key,
                 content_type,
                 body: String::from_utf8(request_body).unwrap(),
             });
@@ -1154,4 +1157,139 @@ fn session_end_keeps_the_session_when_the_api_did_not_end_it() {
         .stderr(predicate::str::starts_with("error [session_ended]"));
     assert_eq!(kept_session(config.path(), &url, "default"), None);
     assert_eq!(api.join().unwrap().len(), 6);
+}
+
+const PROJECT: &str = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF";
+const THREAD: &str = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCG";
+
+fn message(id: &str, kind: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","thread_id":"{THREAD}","type":"{kind}","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","created_at":"2026-12-07T08:00:00.000Z","body":"Done."}}"#
+    )
+}
+
+#[test]
+fn a_write_carries_one_idempotency_key_through_its_retries_and_a_new_one_next_time() {
+    let config = tempfile::tempdir().unwrap();
+    let written = message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCH", "note");
+    let thread = format!(
+        r#"{{"id":"{THREAD}","kind":"discussion","title":"Release","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","created_at":"2026-12-07T08:00:00.000Z","message_count":1,"last_message_at":"2026-12-07T08:00:00.000Z","items":[{written}],"cursor":"cA","more":false}}"#
+    );
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        // The Session went silent: the write is refused, the CLI opens another and writes again.
+        ("410 Gone", SESSION_ENDED.to_string()),
+        ("201 Created", session_opened(SESSION_B)),
+        ("201 Created", written.clone()),
+        ("201 Created", written.clone()),
+        ("201 Created", written),
+        ("200 OK", thread),
+    ]);
+    registered(config.path(), &url);
+    let write = |extra: &[&str]| {
+        let mut command = batzar_with_config(config.path());
+        command.args([
+            "message",
+            "create",
+            "--project-id",
+            PROJECT,
+            "--thread-id",
+            THREAD,
+            "--type",
+            "note",
+            "--body",
+            "Done.",
+            "--api-url",
+            &url,
+        ]);
+        command.args(extra);
+        command.assert().success();
+    };
+
+    write(&[]);
+    write(&[]);
+    write(&["--idempotency-key", "my-own-key"]);
+    batzar_with_config(config.path())
+        .args([
+            "thread",
+            "get",
+            "--project-id",
+            PROJECT,
+            "--thread-id",
+            THREAD,
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success();
+
+    let requests = api.join().unwrap();
+    let first = requests[3]
+        .idempotency_key
+        .clone()
+        .expect("a write sends a key");
+    assert_eq!(
+        requests[3].line,
+        format!("POST /v1/projects/{PROJECT}/threads/{THREAD}/messages HTTP/1.1")
+    );
+    assert_eq!(requests[4].idempotency_key, None);
+    assert_eq!(requests[5].idempotency_key.as_deref(), Some(first.as_str()));
+    let second = requests[6]
+        .idempotency_key
+        .clone()
+        .expect("a write sends a key");
+    assert_ne!(second, first);
+    assert_eq!(requests[7].idempotency_key.as_deref(), Some("my-own-key"));
+    assert_eq!(requests[8].idempotency_key, None);
+}
+
+#[test]
+fn session_handoff_writes_the_handoff_and_forgets_the_session() {
+    let config = tempfile::tempdir().unwrap();
+    let handed_off = format!(
+        r#"{{"id":"{SESSION_A}","opened_at":"2026-12-07T08:00:00.000Z","last_activity_at":"2026-12-07T08:10:00.000Z","ended_at":"2026-12-07T08:12:00.000Z","handoff":{}}}"#,
+        message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCJ", "handoff")
+    );
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", IDENTITY.to_string()),
+        ("200 OK", handed_off),
+    ]);
+    registered(config.path(), &url);
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .success();
+
+    batzar_with_config(config.path())
+        .args([
+            "session",
+            "handoff",
+            "--project-id",
+            PROJECT,
+            "--thread-id",
+            THREAD,
+            "--body",
+            "Release PR next.",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("ended_at: "));
+
+    let requests = api.join().unwrap();
+    assert_eq!(
+        requests[4].line,
+        "POST /v1/sessions/current/handoff HTTP/1.1"
+    );
+    assert_eq!(requests[4].session.as_deref(), Some(SESSION_A));
+    let body: serde_json::Value = serde_json::from_str(&requests[4].body).unwrap();
+    assert_eq!(body["thread_id"], THREAD);
+    assert_eq!(body["body"], "Release PR next.");
+    assert_eq!(kept_session(config.path(), &url, "default"), None);
 }

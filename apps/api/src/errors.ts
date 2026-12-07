@@ -163,3 +163,60 @@ export function sessionEnded(): ApiError {
     hint: 'Open a new Session with "POST /v1/sessions" and send its id in the "Batzar-Session" header. The CLI does it for you.',
   };
 }
+
+export function threadNotFound(): ApiError {
+  return {
+    code: "thread_not_found",
+    message: "The Project has no Thread with this identifier.",
+    hint: 'List the Threads of the Project with "batzar thread list".',
+  };
+}
+
+export function messageNotFound(): ApiError {
+  return {
+    code: "message_not_found",
+    message: "The Thread or the Project has no Message with this identifier.",
+    hint: 'Read the Thread with "batzar thread get" to find the Message.',
+  };
+}
+
+export function notAuthor(): ApiError {
+  return {
+    code: "not_author",
+    message: "Only the Author of a Message may supersede or delete it.",
+    hint: "To answer a Message of someone else, write a new Message in its Thread.",
+  };
+}
+
+export function messageSuperseded(by: string): ApiError {
+  return {
+    code: "message_superseded",
+    message: `The Message was already superseded, by ${by}.`,
+    hint: `Supersede ${by}, the current version, instead.`,
+  };
+}
+
+export function messageDeleted(): ApiError {
+  return {
+    code: "message_deleted",
+    message: "The Message was deleted, so it cannot be superseded.",
+    hint: "Write a new Message, without superseding the deleted one.",
+  };
+}
+
+export function idempotencyKeyReused(): ApiError {
+  return {
+    code: "idempotency_key_reused",
+    message:
+      "This idempotency key was already used, within the last 24 hours, for a different request.",
+    hint: "Send each new write with a new idempotency key, and repeat a key only to replay the same request.",
+  };
+}
+
+export function invalidCursor(): ApiError {
+  return {
+    code: "invalid_cursor",
+    message: "The cursor was not given by a read of this Project.",
+    hint: "Send the cursor of a previous read of the same Project unchanged, or leave it out to read from the start.",
+  };
+}

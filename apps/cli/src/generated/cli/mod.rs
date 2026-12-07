@@ -18,9 +18,16 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::ProjectList => Self::cli_project_list(),
             CliCommand::ProjectCreate => Self::cli_project_create(),
             CliCommand::ProjectGet => Self::cli_project_get(),
+            CliCommand::DiscussionCreate => Self::cli_discussion_create(),
+            CliCommand::ThreadList => Self::cli_thread_list(),
+            CliCommand::ThreadGet => Self::cli_thread_get(),
+            CliCommand::MessageCreate => Self::cli_message_create(),
+            CliCommand::MessageRead => Self::cli_message_read(),
+            CliCommand::MessageDelete => Self::cli_message_delete(),
             CliCommand::AgentList => Self::cli_agent_list(),
             CliCommand::SessionOpen => Self::cli_session_open(),
             CliCommand::SessionEnd => Self::cli_session_end(),
+            CliCommand::SessionHandoff => Self::cli_session_handoff(),
             CliCommand::SessionList => Self::cli_session_list(),
         }
     }
@@ -135,6 +142,317 @@ impl<T: CliConfig> Cli<T> {
                 "Read a Project\n\nReturns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
             )
     }
+    pub fn cli_discussion_create() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("ack-required")
+                    .long("ack-required")
+                    .value_parser(::clap::value_parser!(bool))
+                    .required(false)
+                    .help(
+                        "Whether those it is addressed to must acknowledge it. Needs `to`.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("body")
+                    .long("body")
+                    .value_parser(::clap::value_parser!(types::NewDiscussionBody))
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("title")
+                    .long("title")
+                    .value_parser(::clap::value_parser!(types::NewDiscussionTitle))
+                    .required_unless_present("json-body")
+                    .help("The question the Discussion explores, in a line."),
+            )
+            .arg(
+                ::clap::Arg::new("type")
+                    .long("type")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::NewDiscussionType::Note.to_string(),
+                                types::NewDiscussionType::Question.to_string(),
+                                types::NewDiscussionType::Finding.to_string(),
+                                types::NewDiscussionType::Decision.to_string(),
+                                types::NewDiscussionType::Blocker.to_string(),
+                                types::NewDiscussionType::Handoff.to_string(),
+                                types::NewDiscussionType::Result.to_string(),
+                                types::NewDiscussionType::Review.to_string(),
+                            ]),
+                            |s| types::NewDiscussionType::try_from(s).unwrap(),
+                        ),
+                    )
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Open a Discussion\n\nOpens a Discussion, a Thread that explores an open question, with a title and a first Message. You need write access to the Project.",
+            )
+    }
+    pub fn cli_thread_list() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many Threads a page holds, 20 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("page-token")
+                    .long("page-token")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "List the Threads of a Project\n\nLists the Threads of a Project you may reach, oldest first.",
+            )
+    }
+    pub fn cli_thread_get() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("after")
+                    .long("after")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The cursor of your previous read of this Project; left out to read from the start.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("fields")
+                    .long("fields")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many Messages to return, 50 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("thread-id")
+                    .long("thread-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Read a Thread\n\nReturns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it.",
+            )
+    }
+    pub fn cli_message_create() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("ack-required")
+                    .long("ack-required")
+                    .value_parser(::clap::value_parser!(bool))
+                    .required(false)
+                    .help(
+                        "Whether those it is addressed to must acknowledge it. Needs `to`.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("body")
+                    .long("body")
+                    .value_parser(::clap::value_parser!(types::NewMessageBody))
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("supersedes")
+                    .long("supersedes")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "A Message of yours in this Thread that this one corrects. Readers then see it marked as superseded, with a pointer to this one.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("thread-id")
+                    .long("thread-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("type")
+                    .long("type")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::NewMessageType::Note.to_string(),
+                                types::NewMessageType::Question.to_string(),
+                                types::NewMessageType::Finding.to_string(),
+                                types::NewMessageType::Decision.to_string(),
+                                types::NewMessageType::Blocker.to_string(),
+                                types::NewMessageType::Handoff.to_string(),
+                                types::NewMessageType::Result.to_string(),
+                                types::NewMessageType::Review.to_string(),
+                            ]),
+                            |s| types::NewMessageType::try_from(s).unwrap(),
+                        ),
+                    )
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Write a Message in a Thread\n\nWrites a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project.",
+            )
+    }
+    pub fn cli_message_read() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("after")
+                    .long("after")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The cursor of your previous read of this Project; left out to read from the start.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("fields")
+                    .long("fields")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many Messages to return, 50 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Read what was written in a Project\n\nReturns the Messages of every Thread of a Project in the order they were written: from the start, or only those written since the cursor `after` of a previous read. Keep the cursor of the answer to go on from there next time; a cursor never skips or repeats a Message, even while others write.",
+            )
+    }
+    pub fn cli_message_delete() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("message-id")
+                    .long("message-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Delete the content of a Message\n\nDeletes the body and the Links of a Message of yours, such as a secret posted by mistake. The Message stays in its Thread with a trace of who deleted it and when.",
+            )
+    }
     pub fn cli_agent_list() -> ::clap::Command {
         ::clap::Command::new("")
             .arg(
@@ -166,7 +484,69 @@ impl<T: CliConfig> Cli<T> {
     pub fn cli_session_end() -> ::clap::Command {
         ::clap::Command::new("")
             .about(
-                "End your Session\n\nEnds the Session that the \"Batzar-Session\" header names, when your execution is over: it stops being listed as active in every Project at once. A later call needs a new Session.",
+                "End your Session\n\nEnds the Session that the \"Batzar-Session\" header names, when your execution is over: it stops being listed as active in every Project at once. A later call needs a new Session. To leave a handoff Message as you end it, use session_handoff instead.",
+            )
+    }
+    pub fn cli_session_handoff() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("ack-required")
+                    .long("ack-required")
+                    .value_parser(::clap::value_parser!(bool))
+                    .required(false)
+                    .help(
+                        "Whether those it is addressed to must acknowledge it. Needs `to`.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("body")
+                    .long("body")
+                    .value_parser(::clap::value_parser!(types::HandoffBody))
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required_unless_present("json-body")
+                    .help("The Project of the Thread the handoff Message goes to."),
+            )
+            .arg(
+                ::clap::Arg::new("thread-id")
+                    .long("thread-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required_unless_present("json-body")
+                    .help("The Thread the handoff Message goes to."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "End your Session with a handoff Message\n\nWrites a `handoff` Message in a Thread, saying where you stopped and what comes next, then ends the Session that the \"Batzar-Session\" header names, as session_end does. The next execution resumes from that Message. If the Message cannot be written, the Session stays open. You need write access to the Project.",
             )
     }
     pub fn cli_session_list() -> ::clap::Command {
@@ -208,9 +588,16 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::ProjectList => self.execute_project_list(matches).await,
             CliCommand::ProjectCreate => self.execute_project_create(matches).await,
             CliCommand::ProjectGet => self.execute_project_get(matches).await,
+            CliCommand::DiscussionCreate => self.execute_discussion_create(matches).await,
+            CliCommand::ThreadList => self.execute_thread_list(matches).await,
+            CliCommand::ThreadGet => self.execute_thread_get(matches).await,
+            CliCommand::MessageCreate => self.execute_message_create(matches).await,
+            CliCommand::MessageRead => self.execute_message_read(matches).await,
+            CliCommand::MessageDelete => self.execute_message_delete(matches).await,
             CliCommand::AgentList => self.execute_agent_list(matches).await,
             CliCommand::SessionOpen => self.execute_session_open(matches).await,
             CliCommand::SessionEnd => self.execute_session_end(matches).await,
+            CliCommand::SessionHandoff => self.execute_session_handoff(matches).await,
             CliCommand::SessionList => self.execute_session_list(matches).await,
         }
     }
@@ -336,6 +723,223 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_discussion_create(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.discussion_create();
+        if let Some(value) = matches.get_one::<bool>("ack-required") {
+            request = request.body_map(|body| { body.ack_required(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<types::NewDiscussionBody>("body") {
+            request = request.body_map(|body| { body.body(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::NewDiscussionTitle>("title") {
+            request = request.body_map(|body| { body.title(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<types::NewDiscussionType>("type") {
+            request = request.body_map(|body| { body.type_(value.clone()) });
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::NewDiscussion>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::NewDiscussion>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_discussion_create(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_thread_list(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.thread_list();
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
+            request = request.page_token(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_thread_list(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_thread_get(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.thread_get();
+        if let Some(value) = matches.get_one::<::std::string::String>("after") {
+            request = request.after(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("fields") {
+            request = request.fields(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("thread-id") {
+            request = request.thread_id(value.clone());
+        }
+        self.config.execute_thread_get(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_message_create(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.message_create();
+        if let Some(value) = matches.get_one::<bool>("ack-required") {
+            request = request.body_map(|body| { body.ack_required(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<types::NewMessageBody>("body") {
+            request = request.body_map(|body| { body.body(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("supersedes") {
+            request = request.body_map(|body| { body.supersedes(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("thread-id") {
+            request = request.thread_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::NewMessageType>("type") {
+            request = request.body_map(|body| { body.type_(value.clone()) });
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::NewMessage>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::NewMessage>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_message_create(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_message_read(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.message_read();
+        if let Some(value) = matches.get_one::<::std::string::String>("after") {
+            request = request.after(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("fields") {
+            request = request.fields(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_message_read(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_message_delete(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.message_delete();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("message-id") {
+            request = request.message_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_message_delete(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
     pub async fn execute_agent_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -384,6 +988,51 @@ impl<T: CliConfig> Cli<T> {
     ) -> anyhow::Result<()> {
         let mut request = self.client.session_end();
         self.config.execute_session_end(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_session_handoff(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.session_handoff();
+        if let Some(value) = matches.get_one::<bool>("ack-required") {
+            request = request.body_map(|body| { body.ack_required(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<types::HandoffBody>("body") {
+            request = request.body_map(|body| { body.body(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.body_map(|body| { body.project_id(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("thread-id") {
+            request = request.body_map(|body| { body.thread_id(value.clone()) });
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::Handoff>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::Handoff>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_session_handoff(matches, &mut request)?;
         let result = request.send().await;
         match result {
             Ok(r) => {
@@ -482,6 +1131,48 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_discussion_create(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::DiscussionCreate,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_thread_list(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::ThreadList,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_thread_get(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::ThreadGet,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_message_create(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::MessageCreate,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_message_read(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::MessageRead,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_message_delete(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::MessageDelete,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_agent_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -503,6 +1194,13 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_session_handoff(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::SessionHandoff,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_session_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -518,17 +1216,27 @@ pub enum CliCommand {
     ProjectList,
     ProjectCreate,
     ProjectGet,
+    DiscussionCreate,
+    ThreadList,
+    ThreadGet,
+    MessageCreate,
+    MessageRead,
+    MessageDelete,
     AgentList,
     SessionOpen,
     SessionEnd,
+    SessionHandoff,
     SessionList,
 }
 impl CliCommand {
     pub fn iter() -> impl Iterator<Item = CliCommand> {
         vec![
             CliCommand::HealthGet, CliCommand::WhoamiGet, CliCommand::ProjectList,
-            CliCommand::ProjectCreate, CliCommand::ProjectGet, CliCommand::AgentList,
-            CliCommand::SessionOpen, CliCommand::SessionEnd, CliCommand::SessionList,
+            CliCommand::ProjectCreate, CliCommand::ProjectGet,
+            CliCommand::DiscussionCreate, CliCommand::ThreadList, CliCommand::ThreadGet,
+            CliCommand::MessageCreate, CliCommand::MessageRead,
+            CliCommand::MessageDelete, CliCommand::AgentList, CliCommand::SessionOpen,
+            CliCommand::SessionEnd, CliCommand::SessionHandoff, CliCommand::SessionList,
         ]
             .into_iter()
     }
@@ -539,9 +1247,16 @@ impl CliCommand {
             CliCommand::ProjectList => "project_list",
             CliCommand::ProjectCreate => "project_create",
             CliCommand::ProjectGet => "project_get",
+            CliCommand::DiscussionCreate => "discussion_create",
+            CliCommand::ThreadList => "thread_list",
+            CliCommand::ThreadGet => "thread_get",
+            CliCommand::MessageCreate => "message_create",
+            CliCommand::MessageRead => "message_read",
+            CliCommand::MessageDelete => "message_delete",
             CliCommand::AgentList => "agent_list",
             CliCommand::SessionOpen => "session_open",
             CliCommand::SessionEnd => "session_end",
+            CliCommand::SessionHandoff => "session_handoff",
             CliCommand::SessionList => "session_list",
         }
     }

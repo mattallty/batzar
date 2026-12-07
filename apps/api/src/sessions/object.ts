@@ -118,6 +118,24 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     });
   }
 
+  /** The Session `id` if it has ended, with when it did. */
+  ended(id: string): (SessionRecord & { readonly endedAt: number }) | undefined {
+    const [row] = this.ctx.storage.sql
+      .exec<SessionRow & { ended_at: number }>(
+        "SELECT id, opened_at, last_activity_at, ended_at FROM sessions WHERE id = ? AND ended_at IS NOT NULL",
+        id,
+      )
+      .toArray();
+    return row === undefined
+      ? undefined
+      : {
+          id: row.id,
+          openedAt: row.opened_at,
+          lastActivityAt: row.last_activity_at,
+          endedAt: row.ended_at,
+        };
+  }
+
   /** The Session `id` while it is open; ended as expired if it stayed silent too long. */
   #open(id: string, now: number): SessionRecord | undefined {
     const { sql } = this.ctx.storage;

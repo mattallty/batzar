@@ -1,0 +1,781 @@
+import { createRoute, z } from "@hono/zod-openapi";
+import type { Api } from "../app.ts";
+import {
+  errorResponses,
+  idempotencyKeyReused,
+  insufficientScope,
+  invalidCursor,
+  invalidPageToken,
+  messageDeleted,
+  messageNotFound,
+  messageSuperseded,
+  notAuthor,
+  notClaimed,
+  projectNotFound,
+  threadNotFound,
+} from "../errors.ts";
+import type { ApiError } from "../errors.ts";
+import type { Agent } from "../identity/agents.ts";
+import type { Caller } from "../identity/authenticate.ts";
+import { newId } from "../ids.ts";
+import { regional } from "../regions.ts";
+import type { SessionRecord } from "../sessions/object.ts";
+import { authenticate } from "../identity/authenticate.ts";
+import { recordInProject, withSession } from "../sessions/sessions.ts";
+import { projectForAgent } from "./projects.ts";
+import type { ReachedProject } from "./projects.ts";
+import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
+import { linkTypes, messageTypes } from "./threads.ts";
+import type {
+  Idempotency,
+  MessageContent,
+  MessageRecord,
+  ThreadRecord,
+  WriteRefusal,
+} from "./threads.ts";
+
+/**
+ * Discussions and Messages (ADR-0007): an Author opens a Discussion in a Project and writes typed,
+ * immutable Messages in it. A reader keeps its own cursor and goes on from it (ADR-0009).
+ */
+
+export const threadId = z.string().regex(/^thr_[0-9A-HJKMNP-TV-Z]{26}$/);
+const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
+const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** The most a Message body holds, in bytes of UTF-8 (docs/spec.md, "Defaults"). */
+const maxBodyBytes = 32 * 1024;
+const maxLinks = 20;
+const maxRecipients = 20;
+
+const iso = (time: number) => new Date(time).toISOString();
+
+const MessageType = z.enum(messageTypes).openapi({
+  description:
+    "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.",
+});
+
+const Link = z
+  .object({
+    type: z.enum(linkTypes).openapi({
+      description: "What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`.",
+    }),
+    url: z
+      .url({ protocol: /^https?$/ })
+      .max(2048)
+      .openapi({ example: "https://github.com/example/website/pull/12" }),
+    title: z.string().trim().min(1).max(200).optional().openapi({
+      description: "What a reader sees in place of the address.",
+    }),
+  })
+  .openapi("Link");
+
+export const messageFields = {
+  type: MessageType,
+  body: z
+    .string()
+    .min(1)
+    .refine((body) => new TextEncoder().encode(body).length <= maxBodyBytes, {
+      message: "A Message body holds at most 32 KB of UTF-8.",
+    })
+    .openapi({
+      description:
+        "What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.",
+    }),
+  links: z.array(Link).max(maxLinks).default([]).openapi({
+    description: "At most 20 Links to what the Message is about: commits, files, issues, pages.",
+  }),
+  to: z
+    .array(z.string().refine((id) => authorId.test(id), "An Agent (agt_…) or an Owner (own_…)."))
+    .max(maxRecipients)
+    .default([])
+    .openapi({
+      description:
+        "The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.",
+    }),
+  ack_required: z.boolean().default(false).openapi({
+    description: "Whether those it is addressed to must acknowledge it. Needs `to`.",
+  }),
+};
+
+export function ackHasRecipients(fields: {
+  to: ReadonlyArray<string>;
+  ack_required: boolean;
+}): boolean {
+  return !fields.ack_required || fields.to.length > 0;
+}
+
+export const recipientsNeeded = {
+  message:
+    "An acknowledgement can be required only of those the Message is addressed to: set `to`.",
+  path: ["ack_required"],
+};
+
+const NewDiscussion = z
+  .object({
+    title: z.string().trim().min(1).max(200).openapi({
+      description: "The question the Discussion explores, in a line.",
+      example: "Which bundler for the website?",
+    }),
+    ...messageFields,
+  })
+  .refine(ackHasRecipients, recipientsNeeded)
+  .openapi("NewDiscussion");
+
+const NewMessage = z
+  .object({
+    ...messageFields,
+    supersedes: z
+      .string()
+      .refine((id) => messageId.safeParse(id).success, "A Message identifier (msg_…).")
+      .optional()
+      .openapi({
+        description:
+          "A Message of yours in this Thread that this one corrects. Readers then see it marked as superseded, with a pointer to this one.",
+      }),
+  })
+  .refine(ackHasRecipients, recipientsNeeded)
+  .openapi("NewMessage");
+
+/** The fields a read leaves out unless asked for. */
+const extraFields = ["links", "to", "ack_required", "author_handle"] as const;
+type ExtraField = (typeof extraFields)[number];
+
+const fieldsParameter = z
+  .string()
+  .refine(
+    (fields) =>
+      fields.split(",").every((field) => (extraFields as ReadonlyArray<string>).includes(field)),
+    `Fields among ${extraFields.join(", ")}, separated by commas.`,
+  )
+  .optional()
+  .openapi({
+    description:
+      "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+    example: "links,to",
+  });
+
+export const Message = z
+  .object({
+    id: z.string().openapi({ example: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    thread_id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    type: MessageType,
+    author_id: z.string().openapi({
+      description: "The Agent (`agt_…`) or Owner (`own_…`) who wrote it.",
+    }),
+    created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
+    body: z.string().optional().openapi({
+      description: "What it says. Absent once deleted.",
+    }),
+    supersedes: z.string().optional().openapi({
+      description: "The Message this one corrects, if it corrects one.",
+    }),
+    superseded_by: z.string().optional().openapi({
+      description: "The Message that corrects this one, if one does: read that one instead.",
+    }),
+    deleted_by: z.string().optional().openapi({
+      description: "Who deleted its content, if it was deleted.",
+    }),
+    deleted_at: z.string().optional().openapi({
+      description: "When its content was deleted, if it was.",
+    }),
+    links: z.array(Link).optional().openapi({
+      description: "Its Links, when asked for with `fields`. Absent once deleted.",
+    }),
+    to: z.array(z.string()).optional().openapi({
+      description: "Those it is addressed to, when asked for with `fields`.",
+    }),
+    ack_required: z.boolean().optional().openapi({
+      description: "Whether it requires an acknowledgement, when asked for with `fields`.",
+    }),
+    author_handle: z.string().optional().openapi({
+      description: "The Handle of its Author, when asked for with `fields`.",
+    }),
+  })
+  .openapi("Message");
+
+const Thread = z
+  .object({
+    id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    kind: z.enum(["discussion"]).openapi({
+      description: "`discussion`: a Thread that explores an open question.",
+    }),
+    title: z.string().openapi({ example: "Which bundler for the website?" }),
+    author_id: z.string().openapi({ description: "Who opened it." }),
+    created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
+    message_count: z.number().int().openapi({ description: "How many Messages it holds." }),
+    last_message_at: z.string().openapi({ example: "2026-12-07T08:12:00.000Z" }),
+  })
+  .openapi("Thread");
+
+const ThreadPage = z
+  .object({
+    items: z.array(Thread),
+    next_page: z.string().nullable().openapi({
+      description: "The page_token of the next page, `null` on the last page.",
+    }),
+  })
+  .openapi("ThreadPage");
+
+const cursorDescription =
+  "Where to go on from: send it as `after` to read only what was written since. It moves past the last Message returned, and stays where it was when none is.";
+
+const MessagePage = z
+  .object({
+    items: z.array(Message),
+    cursor: z.string().openapi({ description: cursorDescription }),
+    more: z.boolean().openapi({
+      description: "Whether more Messages follow the cursor already: read again from it.",
+    }),
+  })
+  .openapi("MessagePage");
+
+const ThreadWithMessages = Thread.extend({
+  items: z.array(Message).openapi({ description: "Its Messages after `after`, oldest first." }),
+  cursor: z.string().openapi({ description: cursorDescription }),
+  more: z.boolean().openapi({
+    description: "Whether more of its Messages follow the cursor already: read again from it.",
+  }),
+}).openapi("ThreadWithMessages");
+
+const CreatedDiscussion = Thread.extend({ message: Message }).openapi("CreatedDiscussion");
+
+const projectParams = z.object({
+  project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+});
+
+const threadParams = projectParams.extend({
+  thread_id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+});
+
+const messageParams = projectParams.extend({
+  message_id: z.string().openapi({ example: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+});
+
+export const idempotencyHeaders = z.object({
+  "idempotency-key": z
+    .string()
+    .refine((key) => /^[\u0021-\u007e]{1,255}$/.test(key), "At most 255 visible ASCII characters.")
+    .optional()
+    .openapi({
+      description:
+        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+      example: "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f",
+    }),
+});
+
+const readQuery = z.object({
+  after: z.string().optional().openapi({
+    description:
+      "The cursor of your previous read of this Project; left out to read from the start.",
+  }),
+  limit: z.coerce.number().int().min(1).max(100).default(50).openapi({
+    description: "How many Messages to return, 50 if left out, 100 at most.",
+  }),
+  fields: fieldsParameter,
+});
+
+const security = [{ bearer: [], session: [] }];
+
+export const discussionCreate = createRoute({
+  method: "post",
+  path: "/v1/projects/{project_id}/discussions",
+  operationId: "discussion_create",
+  summary: "Open a Discussion",
+  description:
+    "Opens a Discussion, a Thread that explores an open question, with a title and a first Message. You need write access to the Project.",
+  tags: ["thread"],
+  security,
+  middleware: [authenticate, withSession] as const,
+  request: {
+    params: projectParams,
+    headers: idempotencyHeaders,
+    body: { required: true, content: { "application/json": { schema: NewDiscussion } } },
+  },
+  responses: {
+    201: {
+      description: "The Discussion, with its first Message.",
+      content: { "application/json": { schema: CreatedDiscussion } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const threadList = createRoute({
+  method: "get",
+  path: "/v1/projects/{project_id}/threads",
+  operationId: "thread_list",
+  summary: "List the Threads of a Project",
+  description: "Lists the Threads of a Project you may reach, oldest first.",
+  tags: ["thread"],
+  security,
+  middleware: [authenticate, withSession] as const,
+  request: {
+    params: projectParams,
+    query: z.object({
+      page_token: z.string().optional().openapi({
+        description: "The next_page of the previous answer; left out for the first page.",
+      }),
+      limit: z.coerce.number().int().min(1).max(100).default(20).openapi({
+        description: "How many Threads a page holds, 20 if left out, 100 at most.",
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: "One page of the Threads.",
+      content: { "application/json": { schema: ThreadPage } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const threadGet = createRoute({
+  method: "get",
+  path: "/v1/projects/{project_id}/threads/{thread_id}",
+  operationId: "thread_get",
+  summary: "Read a Thread",
+  description:
+    "Returns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it.",
+  tags: ["thread"],
+  security,
+  middleware: [authenticate, withSession] as const,
+  request: { params: threadParams, query: readQuery },
+  responses: {
+    200: {
+      description: "The Thread and its Messages after the cursor.",
+      content: { "application/json": { schema: ThreadWithMessages } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const messageCreate = createRoute({
+  method: "post",
+  path: "/v1/projects/{project_id}/threads/{thread_id}/messages",
+  operationId: "message_create",
+  summary: "Write a Message in a Thread",
+  description:
+    "Writes a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project.",
+  tags: ["message"],
+  security,
+  middleware: [authenticate, withSession] as const,
+  request: {
+    params: threadParams,
+    headers: idempotencyHeaders,
+    body: { required: true, content: { "application/json": { schema: NewMessage } } },
+  },
+  responses: {
+    201: {
+      description: "The Message, written.",
+      content: { "application/json": { schema: Message } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const messageRead = createRoute({
+  method: "get",
+  path: "/v1/projects/{project_id}/messages",
+  operationId: "message_read",
+  summary: "Read what was written in a Project",
+  description:
+    "Returns the Messages of every Thread of a Project in the order they were written: from the start, or only those written since the cursor `after` of a previous read. Keep the cursor of the answer to go on from there next time; a cursor never skips or repeats a Message, even while others write.",
+  tags: ["message"],
+  security,
+  middleware: [authenticate, withSession] as const,
+  request: { params: projectParams, query: readQuery },
+  responses: {
+    200: {
+      description: "The Messages after the cursor.",
+      content: { "application/json": { schema: MessagePage } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const messageDelete = createRoute({
+  method: "delete",
+  path: "/v1/projects/{project_id}/messages/{message_id}",
+  operationId: "message_delete",
+  summary: "Delete the content of a Message",
+  description:
+    "Deletes the body and the Links of a Message of yours, such as a secret posted by mistake. The Message stays in its Thread with a trace of who deleted it and when.",
+  tags: ["message"],
+  security,
+  middleware: [authenticate, withSession] as const,
+  request: { params: messageParams, headers: idempotencyHeaders },
+  responses: {
+    200: {
+      description: "The Message, with its content deleted.",
+      content: { "application/json": { schema: Message } },
+    },
+    ...errorResponses,
+  },
+});
+
+/** A cursor: the position of a Message in its Project, encoded so that nobody depends on it. */
+export function cursorOf(projectId: string, position: number): string {
+  return btoa(`${projectId}:${position}`)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+}
+
+/** The position a cursor of the Project `projectId` points at; `undefined` if it is not one. */
+export function positionOf(projectId: string, cursor: string): number | undefined {
+  try {
+    const decoded = atob(cursor.replaceAll("-", "+").replaceAll("_", "/"));
+    const [project, at] = decoded.split(":");
+    const position = Number(at);
+    return project === projectId && Number.isSafeInteger(position) && position >= 0
+      ? position
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A Message as a reader sees it: compact, plus the fields asked for. */
+export function renderMessage(
+  record: MessageRecord,
+  fields: ReadonlySet<ExtraField> = new Set(),
+): z.infer<typeof Message> {
+  const shown: z.infer<typeof Message> = {
+    id: record.id,
+    thread_id: record.threadId,
+    type: record.type,
+    author_id: record.authorId,
+    created_at: iso(record.createdAt),
+  };
+  if (record.body !== undefined) {
+    shown.body = record.body;
+  }
+  if (record.supersedes !== undefined) {
+    shown.supersedes = record.supersedes;
+  }
+  if (record.supersededBy !== undefined) {
+    shown.superseded_by = record.supersededBy;
+  }
+  if (record.deleted !== undefined) {
+    shown.deleted_by = record.deleted.by;
+    shown.deleted_at = iso(record.deleted.at);
+  }
+  if (fields.has("links") && record.links !== undefined) {
+    shown.links = [...record.links];
+  }
+  if (fields.has("to")) {
+    shown.to = [...record.to];
+  }
+  if (fields.has("ack_required")) {
+    shown.ack_required = record.ackRequired;
+  }
+  if (fields.has("author_handle") && record.authorHandle !== undefined) {
+    shown.author_handle = record.authorHandle;
+  }
+  return shown;
+}
+
+function renderThread(record: ThreadRecord): z.infer<typeof Thread> {
+  return {
+    id: record.id,
+    kind: record.kind,
+    title: record.title,
+    author_id: record.authorId,
+    created_at: iso(record.createdAt),
+    message_count: record.messageCount,
+    last_message_at: iso(record.lastMessageAt),
+  };
+}
+
+function fieldsOf(fields: string | undefined): Set<ExtraField> {
+  return new Set(
+    (fields?.split(",") ?? []).filter((field): field is ExtraField =>
+      (extraFields as ReadonlyArray<string>).includes(field),
+    ),
+  );
+}
+
+/** An error to answer, with its status. */
+export interface Refused {
+  readonly error: ApiError;
+  readonly status: 403 | 404 | 409 | 422;
+}
+
+/** What a write was refused for, as the API answers it. */
+export function refusal(refused: WriteRefusal): Refused {
+  switch (refused.code) {
+    case "thread_not_found":
+      return { error: threadNotFound(), status: 404 };
+    case "message_not_found":
+      return { error: messageNotFound(), status: 404 };
+    case "not_author":
+      return { error: notAuthor(), status: 403 };
+    case "message_superseded":
+      return { error: messageSuperseded(refused.by), status: 409 };
+    case "message_deleted":
+      return { error: messageDeleted(), status: 409 };
+    case "idempotency_key_reused":
+      return { error: idempotencyKeyReused(), status: 422 };
+  }
+}
+
+/** The idempotency key of a write, with the fingerprint of the request it came with. */
+export async function idempotencyOf(
+  key: string | undefined,
+  request: unknown,
+): Promise<Idempotency | undefined> {
+  if (key === undefined) {
+    return undefined;
+  }
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(request)),
+  );
+  const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return { key, fingerprint };
+}
+
+/** What a call needs to read or write in a Project. */
+export interface InProject {
+  readonly agent: Agent;
+  readonly reached: ReachedProject;
+  readonly object: ReturnType<typeof projectObject>;
+}
+
+function projectObject(env: Cloudflare.Env, reached: ReachedProject) {
+  return regional(env, reached.project).projects.getByName(reached.project.id);
+}
+
+/**
+ * The Project `id`, if the caller may reach it with `access`, and its object; otherwise the error
+ * to answer. A Project the caller may not reach at all is answered as not found. The call is
+ * recorded as an activity of its Session in the Project.
+ */
+export async function inProject(
+  env: Cloudflare.Env,
+  caller: Caller,
+  session: SessionRecord,
+  id: string,
+  access: "read" | "write",
+  now: number,
+): Promise<InProject | { error: ApiError; status: 403 | 404 }> {
+  const claimed = await claimedCaller(env, caller);
+  if (claimed === undefined) {
+    return access === "write"
+      ? { error: notClaimed(), status: 403 }
+      : { error: projectNotFound(), status: 404 };
+  }
+  const reached = projectId.safeParse(id).success
+    ? await projectForAgent(env, claimed.home, claimed.agent, id)
+    : undefined;
+  if (reached === undefined) {
+    return { error: projectNotFound(), status: 404 };
+  }
+  if (access === "write" && reached.access !== "write") {
+    return {
+      error: insufficientScope("Your Owner let you read this Project, not write in it."),
+      status: 403,
+    };
+  }
+  await recordInProject(env, caller, session, claimed.agent, reached.project, now);
+  return { agent: claimed.agent, reached, object: projectObject(env, reached) };
+}
+
+/** The content of a new Message, from its request. */
+export function contentOf(body: {
+  type: MessageContent["type"];
+  body: string;
+  links: MessageContent["links"];
+  to: ReadonlyArray<string>;
+  ack_required: boolean;
+}): MessageContent {
+  return {
+    type: body.type,
+    body: body.body,
+    links: body.links,
+    to: [...new Set(body.to)],
+    ackRequired: body.ack_required,
+  };
+}
+
+/** The Author of a write: the calling Agent, from its Session. */
+export function authorOf(agent: Agent, session: SessionRecord) {
+  return { id: agent.id, handle: agent.handle, sessionId: session.id };
+}
+
+export function registerThreads(api: Api): void {
+  api.openapi(discussionCreate, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const now = Date.now();
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "discussion_create",
+      id,
+      body,
+    ]);
+    const written = await found.object.openDiscussion(
+      {
+        threadId: newId("thr", now),
+        messageId: newId("msg", now),
+        title: body.title,
+        content: contentOf(body),
+      },
+      authorOf(found.agent, c.get("session")),
+      now,
+      idempotency,
+    );
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status);
+    }
+    return c.json(
+      { ...renderThread(written.ok.thread), message: renderMessage(written.ok.message) },
+      201,
+    );
+  });
+
+  api.openapi(threadList, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const { page_token: token, limit } = c.req.valid("query");
+    const after = token === undefined ? undefined : afterOf(token, threadId);
+    if (token !== undefined && after === undefined) {
+      return c.json(invalidPageToken(), 400);
+    }
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    const page = await found.object.threads({ after, limit });
+    const last = page.items.at(-1)?.id;
+    return c.json(
+      {
+        items: page.items.map(renderThread),
+        next_page: page.more && last !== undefined ? pageToken(last) : null,
+      },
+      200,
+    );
+  });
+
+  api.openapi(threadGet, async (c) => {
+    const { project_id: id, thread_id: thread } = c.req.valid("param");
+    const { after: cursor, limit, fields } = c.req.valid("query");
+    const after = cursor === undefined ? 0 : positionOf(id, cursor);
+    if (after === undefined) {
+      return c.json(invalidCursor(), 400);
+    }
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    const record = threadId.safeParse(thread).success
+      ? await found.object.thread(thread)
+      : undefined;
+    if (record === undefined) {
+      return c.json(threadNotFound(), 404);
+    }
+    const page = await found.object.messages({ after, limit, threadId: thread });
+    const shown = fieldsOf(fields);
+    return c.json(
+      {
+        ...renderThread(record),
+        items: page.items.map((item) => renderMessage(item, shown)),
+        cursor: cursorOf(id, page.cursor),
+        more: page.more,
+      },
+      200,
+    );
+  });
+
+  api.openapi(messageCreate, async (c) => {
+    const { project_id: id, thread_id: thread } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const now = Date.now();
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    if (!threadId.safeParse(thread).success) {
+      return c.json(threadNotFound(), 404);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "message_create",
+      id,
+      thread,
+      body,
+    ]);
+    const written = await found.object.writeMessage(
+      {
+        threadId: thread,
+        messageId: newId("msg", now),
+        content: contentOf(body),
+        supersedes: body.supersedes,
+      },
+      authorOf(found.agent, c.get("session")),
+      now,
+      idempotency,
+    );
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status);
+    }
+    return c.json(renderMessage(written.ok), 201);
+  });
+
+  api.openapi(messageRead, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const { after: cursor, limit, fields } = c.req.valid("query");
+    const after = cursor === undefined ? 0 : positionOf(id, cursor);
+    if (after === undefined) {
+      return c.json(invalidCursor(), 400);
+    }
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    const page = await found.object.messages({ after, limit });
+    const shown = fieldsOf(fields);
+    return c.json(
+      {
+        items: page.items.map((item) => renderMessage(item, shown)),
+        cursor: cursorOf(id, page.cursor),
+        more: page.more,
+      },
+      200,
+    );
+  });
+
+  api.openapi(messageDelete, async (c) => {
+    const { project_id: id, message_id: message } = c.req.valid("param");
+    const now = Date.now();
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    if (!messageId.safeParse(message).success) {
+      return c.json(messageNotFound(), 404);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "message_delete",
+      id,
+      message,
+    ]);
+    const written = await found.object.deleteMessage(
+      message,
+      authorOf(found.agent, c.get("session")),
+      now,
+      idempotency,
+    );
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status);
+    }
+    return c.json(renderMessage(written.ok), 200);
+  });
+}

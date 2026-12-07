@@ -1,6 +1,17 @@
 import { DurableObject } from "cloudflare:workers";
 import { migrate, projectMigrations } from "./migrations.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
+import { Threads } from "./threads.ts";
+import type {
+  Idempotency,
+  MessageContent,
+  MessagePage,
+  MessageRecord,
+  ThreadPage,
+  ThreadRecord,
+  Author,
+  Written,
+} from "./threads.ts";
 
 /** What a probe of a Project object returns: where the object runs and the schema it reached. */
 export interface ProjectObjectProbe {
@@ -196,6 +207,65 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       })),
       more: rows.length > page.limit,
     };
+  }
+
+  /** The Thread `id`, if the Project has one. */
+  thread(id: string): ThreadRecord | undefined {
+    return new Threads(this.ctx.storage).thread(id);
+  }
+
+  /** One page of the Threads of the Project, oldest first. */
+  threads(page: { after: string | undefined; limit: number }): ThreadPage {
+    return new Threads(this.ctx.storage).threads(page);
+  }
+
+  /** The Messages written after the position `after`, of one Thread or of the whole Project. */
+  messages(page: { after: number; limit: number; threadId?: string }): MessagePage {
+    return new Threads(this.ctx.storage).messages(page);
+  }
+
+  /** Opens a Discussion with its first Message. */
+  openDiscussion(
+    made: { threadId: string; messageId: string; title: string; content: MessageContent },
+    author: Author,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ thread: ThreadRecord; message: MessageRecord }> {
+    return new Threads(this.ctx.storage).openDiscussion(made, author, now, idempotency);
+  }
+
+  /** Writes a Message in a Thread, superseding another if asked. */
+  writeMessage(
+    made: {
+      threadId: string;
+      messageId: string;
+      content: MessageContent;
+      supersedes: string | undefined;
+    },
+    author: Author,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<MessageRecord> {
+    return new Threads(this.ctx.storage).writeMessage(made, author, now, idempotency);
+  }
+
+  /** The Message an idempotent write made, if `idempotency` is kept for that same request. */
+  replayed(
+    authorId: string,
+    idempotency: Idempotency,
+    now: number,
+  ): MessageRecord | "reused" | undefined {
+    return new Threads(this.ctx.storage).replayed(authorId, idempotency, now);
+  }
+
+  /** Clears the content of a Message, leaving a trace. */
+  deleteMessage(
+    id: string,
+    author: Author,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<MessageRecord> {
+    return new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency);
   }
 
   /** Forgets everything: what a creation that failed halfway undoes. */

@@ -11,11 +11,31 @@ import { authenticate } from "../identity/authenticate.ts";
 import { regional } from "../regions.ts";
 import { projectForAgent } from "../project/projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
+import {
+  Message,
+  contentOf,
+  idempotencyHeaders,
+  idempotencyOf,
+  inProject,
+  messageFields,
+  ackHasRecipients,
+  recipientsNeeded,
+  refusal,
+  renderMessage,
+  threadId,
+  authorOf,
+} from "../project/thread-routes.ts";
+import { newId } from "../ids.ts";
+import { idempotencyKeyReused, threadNotFound } from "../errors.ts";
+import type { Caller } from "../identity/authenticate.ts";
+import type { Idempotency, MessageRecord } from "../project/threads.ts";
 import type { SessionRecord } from "./object.ts";
 import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
 import {
+  agentObject,
   endSession,
   openSession,
+  sessionHolder,
   recordInProject,
   sessionIdPattern,
   withSession,
@@ -43,6 +63,27 @@ const Session = z
 const EndedSession = Session.omit({ expires_at: true })
   .extend({ ended_at: z.string().openapi({ example: "2026-12-07T08:20:00.000Z" }) })
   .openapi("EndedSession");
+
+const HandedOffSession = EndedSession.extend({
+  handoff: Message.openapi({ description: "The handoff Message, written as the Session ended." }),
+}).openapi("HandedOffSession");
+
+const { type: _type, ...handoffFields } = messageFields;
+
+const Handoff = z
+  .object({
+    project_id: z.string().openapi({
+      description: "The Project of the Thread the handoff Message goes to.",
+      example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+    }),
+    thread_id: z.string().openapi({
+      description: "The Thread the handoff Message goes to.",
+      example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+    }),
+    ...handoffFields,
+  })
+  .refine(ackHasRecipients, recipientsNeeded)
+  .openapi("Handoff");
 
 const ActiveSession = z
   .object({
@@ -91,7 +132,7 @@ export const sessionEnd = createRoute({
   operationId: "session_end",
   summary: "End your Session",
   description:
-    'Ends the Session that the "Batzar-Session" header names, when your execution is over: it stops being listed as active in every Project at once. A later call needs a new Session.',
+    'Ends the Session that the "Batzar-Session" header names, when your execution is over: it stops being listed as active in every Project at once. A later call needs a new Session. To leave a handoff Message as you end it, use session_handoff instead.',
   tags: ["session"],
   security: [{ bearer: [], session: [] }],
   middleware: [authenticate] as const,
@@ -99,6 +140,29 @@ export const sessionEnd = createRoute({
     200: {
       description: "The Session, ended.",
       content: { "application/json": { schema: EndedSession } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const sessionHandoff = createRoute({
+  method: "post",
+  path: "/v1/sessions/current/handoff",
+  operationId: "session_handoff",
+  summary: "End your Session with a handoff Message",
+  description:
+    'Writes a `handoff` Message in a Thread, saying where you stopped and what comes next, then ends the Session that the "Batzar-Session" header names, as session_end does. The next execution resumes from that Message. If the Message cannot be written, the Session stays open. You need write access to the Project.',
+  tags: ["session"],
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate] as const,
+  request: {
+    headers: idempotencyHeaders,
+    body: { required: true, content: { "application/json": { schema: Handoff } } },
+  },
+  responses: {
+    200: {
+      description: "The Session, ended, and the handoff Message.",
+      content: { "application/json": { schema: HandedOffSession } },
     },
     ...errorResponses,
   },
@@ -147,6 +211,39 @@ function open(session: SessionRecord) {
   };
 }
 
+/**
+ * The handoff Message that a first call with the same idempotency key wrote, if the caller still
+ * reaches its Project; `reused` if the key came with another request.
+ */
+async function replayedHandoff(
+  env: Cloudflare.Env,
+  caller: Caller,
+  project: string,
+  idempotency: Idempotency,
+  now: number,
+): Promise<MessageRecord | "reused" | undefined> {
+  const claimed = await claimedCaller(env, caller);
+  const reached =
+    claimed === undefined || !projectId.safeParse(project).success
+      ? undefined
+      : await projectForAgent(env, claimed.home, claimed.agent, project);
+  if (claimed === undefined || reached === undefined) {
+    return undefined;
+  }
+  return regional(env, reached.project)
+    .projects.getByName(reached.project.id)
+    .replayed(claimed.agent.id, idempotency, now);
+}
+
+function endedAt(ended: { id: string; openedAt: number; lastActivityAt: number }, now: number) {
+  return {
+    id: ended.id,
+    opened_at: iso(ended.openedAt),
+    last_activity_at: iso(ended.lastActivityAt),
+    ended_at: iso(now),
+  };
+}
+
 export function registerSessions(api: Api): void {
   // The Session that a call names travels in a header, which every operation of an Agent but
   // `session_open` requires; the CLI sends it by itself, as it sends the access token (ADR-0003).
@@ -175,15 +272,66 @@ export function registerSessions(api: Api): void {
     if (ended === undefined) {
       return c.json(sessionEnded(), 410);
     }
-    return c.json(
+    return c.json(endedAt(ended, now), 200);
+  });
+
+  api.openapi(sessionHandoff, async (c) => {
+    const id = c.req.header(sessionHeader)?.trim() ?? "";
+    if (id === "") {
+      return c.json(sessionRequired(), 400);
+    }
+    const handoff = c.req.valid("json");
+    const now = Date.now();
+    const caller = c.get("caller");
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "session_handoff",
+      id,
+      handoff,
+    ]);
+    const agentSessions = agentObject(c.env, sessionHolder(caller));
+    const open = sessionId.safeParse(id).success ? await agentSessions.touch(id, now) : undefined;
+    if (open === undefined) {
+      // The replay of a handoff that ended the Session answers what the first call did.
+      const replay =
+        idempotency === undefined
+          ? undefined
+          : await replayedHandoff(c.env, caller, handoff.project_id, idempotency, now);
+      const ended = replay === undefined ? undefined : await agentSessions.ended(id);
+      if (replay === "reused") {
+        return c.json(idempotencyKeyReused(), 422);
+      }
+      if (replay === undefined || ended === undefined) {
+        return c.json(sessionEnded(), 410);
+      }
+      return c.json({ ...endedAt(ended, ended.endedAt), handoff: renderMessage(replay) }, 200);
+    }
+    const found = await inProject(c.env, caller, open, handoff.project_id, "write", now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    if (!threadId.safeParse(handoff.thread_id).success) {
+      return c.json(threadNotFound(), 404);
+    }
+    const written = await found.object.writeMessage(
       {
-        id: ended.id,
-        opened_at: iso(ended.openedAt),
-        last_activity_at: iso(ended.lastActivityAt),
-        ended_at: iso(now),
+        threadId: handoff.thread_id,
+        messageId: newId("msg", now),
+        content: contentOf({ ...handoff, type: "handoff" }),
+        supersedes: undefined,
       },
-      200,
+      authorOf(found.agent, open),
+      now,
+      idempotency,
     );
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status);
+    }
+    const ended = await endSession(c.env, caller, id, now);
+    if (ended === undefined) {
+      return c.json(sessionEnded(), 410);
+    }
+    return c.json({ ...endedAt(ended, now), handoff: renderMessage(written.ok) }, 200);
   });
 
   api.openapi(sessionList, async (c) => {
