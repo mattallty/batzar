@@ -9,6 +9,8 @@
  */
 
 import { z } from "zod";
+import { idempotencyWindow } from "../idempotency.ts";
+import type { Idempotency } from "../idempotency.ts";
 
 /** The closed list of Message types (docs/spec.md, "Domain rules"). */
 export const messageTypes = [
@@ -41,20 +43,11 @@ const storedLinks = z.array(
 );
 const storedRecipients = z.array(z.string());
 
-/** How long an idempotency key is kept: a replay after that writes again. */
-export const idempotencyWindow = 24 * 60 * 60 * 1000;
-
 /** The Author of a write, and the Session it comes from. */
 export interface Author {
   readonly id: string;
   readonly handle: string | undefined;
   readonly sessionId: string | undefined;
-}
-
-/** An idempotency key, and the fingerprint of the request that came with it. */
-export interface Idempotency {
-  readonly key: string;
-  readonly fingerprint: string;
 }
 
 /** What a new Message says. */

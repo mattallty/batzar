@@ -38,17 +38,21 @@ pub fn slot_name(name: &str) -> Result<String, String> {
     }
 }
 
-/// Opens a new Session and keeps it in `slot`. Returns the API's answer.
+/// Opens a new Session and keeps it in `slot`. Returns the API's answer. With `idempotency_key`,
+/// a retry of the same opening returns the Session the first one opened.
 pub async fn open(
     store: &Store,
     http: &reqwest::Client,
     api: &str,
     token: &str,
     slot: &str,
+    idempotency_key: Option<&str>,
 ) -> Result<Value, Value> {
-    let response = http
-        .post(format!("{api}/v1/sessions"))
-        .bearer_auth(token)
+    let mut request = http.post(format!("{api}/v1/sessions")).bearer_auth(token);
+    if let Some(key) = idempotency_key {
+        request = request.header("idempotency-key", key);
+    }
+    let response = request
         .send()
         .await
         .map_err(|error| {
@@ -92,7 +96,7 @@ pub async fn current(
     if let Some(id) = store.session(api, slot)? {
         return Ok(id);
     }
-    let opened = open(store, http, api, token, slot).await?;
+    let opened = open(store, http, api, token, slot, None).await?;
     Ok(opened["id"].as_str().unwrap_or_default().to_string())
 }
 

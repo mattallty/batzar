@@ -188,6 +188,11 @@ export async function projectsOfOwner(
 }
 
 export interface NewProject {
+  /**
+   * The identifier to give it, when an earlier attempt to make the same Project may have begun:
+   * the steps that attempt completed are then found done rather than taken.
+   */
+  readonly id?: string;
   /** The Workspace, in the account store `home` of its Home Region. */
   readonly workspaceId: string;
   readonly home: RegionalStorage;
@@ -198,18 +203,29 @@ export interface NewProject {
   readonly agent: Agent;
 }
 
+/** Whether the index of `made`'s Workspace gives its slug to the Project `id`. */
+async function isIndexedAs(made: NewProject, id: string): Promise<boolean> {
+  const row = await made.home.accounts
+    .prepare("SELECT id FROM projects WHERE workspace_id = ?1 AND slug = ?2")
+    .bind(made.workspaceId, made.slug)
+    .first<{ id: string }>();
+  return row?.id === id;
+}
+
 /**
  * Makes a Project: its identifier and slug in the Directory, which keeps the slug unique in its
  * Workspace; then its object, in the jurisdiction of its Region; then its entry in the index of
  * its Workspace, last, so that no list shows a Project half made. A step that fails undoes the
  * ones before it. Returns `slug_taken` when the Workspace already has a Project with that slug.
+ * Every step can be made again for the same identifier, so that a retry completes a Project an
+ * earlier attempt left half made, or finds it made.
  */
 export async function createProject(
   env: Cloudflare.Env,
   made: NewProject,
   now: number = Date.now(),
 ): Promise<ProjectRecord | "slug_taken"> {
-  const id = newId("prj", now);
+  const id = made.id ?? newId("prj", now);
   const located = { id, region: made.region } satisfies Located;
   const name: PublishedName = {
     kind: "project_slug",
@@ -251,7 +267,7 @@ export async function createProject(
       )
       .bind(id, made.workspaceId, made.slug, made.region)
       .run();
-    if (indexed.meta.changes !== 1) {
+    if (indexed.meta.changes !== 1 && !(await isIndexedAs(made, id))) {
       await undo();
       return "slug_taken";
     }

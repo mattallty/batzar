@@ -3,7 +3,8 @@ import { sessionEnded, sessionRequired } from "../errors.ts";
 import type { CallerVariables, Caller } from "../identity/authenticate.ts";
 import { regional } from "../regions.ts";
 import type { Located } from "../regions.ts";
-import type { EndedSession, SessionRecord } from "./object.ts";
+import type { Idempotency } from "../idempotency.ts";
+import type { EndedSession, Keyed, SessionRecord } from "./object.ts";
 import { sessionHeader } from "./policy.ts";
 
 /** A Session's identifier: `ssn_`, then 26 characters of Crockford's base 32. */
@@ -23,27 +24,36 @@ export function agentObject(env: Cloudflare.Env, holder: Located) {
   return regional(env, holder).agents.getByName(holder.id);
 }
 
-export async function openSession(env: Cloudflare.Env, caller: Caller, now: number) {
-  return agentObject(env, sessionHolder(caller)).open(now);
+/** Opens a Session for the caller; see `AgentObject.open` for what a replay of `idempotency` does. */
+export async function openSession(
+  env: Cloudflare.Env,
+  caller: Caller,
+  now: number,
+  idempotency?: Idempotency,
+): Promise<Keyed<SessionRecord | undefined>> {
+  return agentObject(env, sessionHolder(caller)).open(now, idempotency);
 }
 
 /**
  * Ends the caller's Session `id`, and tells each Project it acted in, so that the Project stops
- * listing it at once. `undefined` if the Session was not open.
+ * listing it at once. `undefined` if the Session was not open. A replay of `idempotency` returns
+ * the Session as the first call ended it, and tells its Projects again, which changes nothing in
+ * those that already know.
  */
 export async function endSession(
   env: Cloudflare.Env,
   caller: Caller,
   id: string,
   now: number,
-): Promise<EndedSession | undefined> {
-  const ended = await agentObject(env, sessionHolder(caller)).end(id, now);
-  if (ended === undefined) {
-    return undefined;
+  idempotency?: Idempotency,
+): Promise<Keyed<EndedSession | undefined>> {
+  const ended = await agentObject(env, sessionHolder(caller)).end(id, now, idempotency);
+  if (ended === "idempotency_key_reused" || ended === undefined) {
+    return ended;
   }
   await Promise.all(
     ended.projects.map((project) =>
-      regional(env, project).projects.getByName(project.id).endSession(id, now),
+      regional(env, project).projects.getByName(project.id).endSession(ended.id, ended.endedAt),
     ),
   );
   return ended;

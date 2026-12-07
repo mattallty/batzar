@@ -1,8 +1,9 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, test } from "vite-plus/test";
+import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
+import { idempotencyOf } from "../src/idempotency.ts";
 import {
   apiError,
   claimedAgent,
@@ -78,6 +79,12 @@ async function list(agent: Pick<ClaimedAgent, "accessToken">, query = "") {
 
 function get(agent: Pick<ClaimedAgent, "accessToken">, id: string): Promise<Response> {
   return call(agent.accessToken, `/v1/projects/${id}`);
+}
+
+/** The fingerprint the API takes of `request`, to stand in for a call made earlier. */
+async function fingerprintOf(request: unknown): Promise<string> {
+  const idempotency = await idempotencyOf("any", request);
+  return idempotency?.fingerprint ?? "";
 }
 
 /** The Project an object holds under the emulated name of a Region (src/regions.ts). */
@@ -388,5 +395,91 @@ describe("an Agent that no Owner has claimed", () => {
 
     expect(response.status).toBe(401);
     expect(response.headers.get("www-authenticate")).toMatch(/resource_metadata=/);
+  });
+});
+
+function createWithKey(
+  agent: Pick<ClaimedAgent, "accessToken">,
+  body: { name: string; slug: string; region: Region },
+  key: string,
+): Promise<Response> {
+  return call(agent.accessToken, "/v1/projects", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": key },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("an idempotency key on the creation of a Project", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("replays the first creation instead of making a second Project", async () => {
+    const agent = await claimedAgent();
+    const body = { name: "The website", slug: freshSlug(), region: "eu" as const };
+
+    const first = await createWithKey(agent, body, "create-once");
+    const replay = await createWithKey(agent, body, "create-once");
+
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    const made = Created.parse(await first.json());
+    expect(Created.parse(await replay.json())).toEqual(made);
+    expect((await list(agent)).items.map(({ id }) => id)).toEqual([made.id]);
+  });
+
+  test("is refused for a different request, and belongs to its Author", async () => {
+    const agent = await claimedAgent();
+    const body = { name: "The website", slug: freshSlug(), region: "eu" as const };
+    expect((await createWithKey(agent, body, "key")).status).toBe(201);
+
+    const reused = await createWithKey(agent, { ...body, slug: freshSlug() }, "key");
+
+    expect(reused.status).toBe(422);
+    expect(await apiError(reused)).toBe("idempotency_key_reused");
+    const other = await claimedAgent();
+    expect((await createWithKey(other, body, "key")).status).toBe(201);
+  });
+
+  test("of a refused creation can be used again once the request is corrected", async () => {
+    const agent = await claimedAgent();
+    const taken = (await created(agent)).slug;
+    const body = { name: "The website", slug: taken, region: "eu" as const };
+
+    const refused = await createWithKey(agent, body, "retry");
+    expect(refused.status).toBe(409);
+    expect(await apiError(refused)).toBe("project_slug_taken");
+    // The same request again is refused again, rather than replayed as a success.
+    expect((await createWithKey(agent, body, "retry")).status).toBe(409);
+    expect((await createWithKey(agent, { ...body, slug: freshSlug() }, "retry")).status).toBe(201);
+  });
+
+  test("still being handled answers that it is in progress, until its reservation lapses", async () => {
+    const agent = await claimedAgent({ region: "eu" });
+    const body = { name: "The website", slug: freshSlug(), region: "eu" as const };
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    // A first call reserved the key, then failed before making its Project and releasing it.
+    const fingerprint = await fingerprintOf(["project_create", body]);
+    const reserved = await regional(env, { id: agent.agentId, region: "eu" })
+      .agents.getByName(agent.agentId)
+      .reserveProjectKey({ key: "in-flight", fingerprint }, Date.now());
+    if (reserved === "idempotency_key_reused") {
+      throw new Error("The key was new.");
+    }
+
+    const pending = await createWithKey(agent, body, "in-flight");
+    expect(pending.status).toBe(409);
+    expect(await apiError(pending)).toBe("idempotency_key_in_progress");
+
+    vi.advanceTimersByTime(61 * 1000);
+    const retried = await createWithKey(agent, body, "in-flight");
+    expect(retried.status).toBe(201);
+    const made = Created.parse(await retried.json());
+    // The Project takes the identifier fixed when the key was first reserved.
+    expect(made.id).toBe(reserved.projectId);
+    expect(Created.parse(await (await createWithKey(agent, body, "in-flight")).json())).toEqual(
+      made,
+    );
   });
 });

@@ -205,14 +205,29 @@ impl<'a> ProjectList<'a> {
 #[derive(Debug, Clone)]
 pub struct ProjectCreate<'a> {
     client: &'a super::Client,
+    idempotency_key: Result<Option<::std::string::String>, String>,
     body: Result<types::builder::NewProject, String>,
 }
 impl<'a> ProjectCreate<'a> {
     pub fn new(client: &'a super::Client) -> Self {
         Self {
             client: client,
+            idempotency_key: Ok(None),
             body: Ok(::std::default::Default::default()),
         }
+    }
+    pub fn idempotency_key<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.idempotency_key = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for idempotency_key failed"
+                    .to_string()
+            });
+        self
     }
     pub fn body<V>(mut self, value: V) -> Self
     where
@@ -236,17 +251,21 @@ impl<'a> ProjectCreate<'a> {
     pub async fn send(
         self,
     ) -> Result<ResponseValue<types::CreatedProject>, Error<types::Error>> {
-        let Self { client, body } = self;
+        let Self { client, idempotency_key, body } = self;
+        let idempotency_key = idempotency_key.map_err(Error::InvalidRequest)?;
         let body = body
             .and_then(|v| types::NewProject::try_from(v).map_err(|e| e.to_string()))
             .map_err(Error::InvalidRequest)?;
         let url = format!("{}/v1/projects", client.baseurl,);
-        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(1usize);
+        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(2usize);
         header_map
             .append(
                 ::reqwest::header::HeaderName::from_static("api-version"),
                 ::reqwest::header::HeaderValue::from_static(super::Client::api_version()),
             );
+        if let Some(value) = idempotency_key {
+            header_map.append("idempotency-key", value.to_string().try_into()?);
+        }
         #[allow(unused_mut)]
         let mut request = client
             .client
@@ -1162,23 +1181,44 @@ impl<'a> AgentList<'a> {
 #[derive(Debug, Clone)]
 pub struct SessionOpen<'a> {
     client: &'a super::Client,
+    idempotency_key: Result<Option<::std::string::String>, String>,
 }
 impl<'a> SessionOpen<'a> {
     pub fn new(client: &'a super::Client) -> Self {
-        Self { client: client }
+        Self {
+            client: client,
+            idempotency_key: Ok(None),
+        }
+    }
+    pub fn idempotency_key<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.idempotency_key = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for idempotency_key failed"
+                    .to_string()
+            });
+        self
     }
     ///Sends a `POST` request to `/v1/sessions`
     pub async fn send(
         self,
     ) -> Result<ResponseValue<types::Session>, Error<types::Error>> {
-        let Self { client } = self;
+        let Self { client, idempotency_key } = self;
+        let idempotency_key = idempotency_key.map_err(Error::InvalidRequest)?;
         let url = format!("{}/v1/sessions", client.baseurl,);
-        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(1usize);
+        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(2usize);
         header_map
             .append(
                 ::reqwest::header::HeaderName::from_static("api-version"),
                 ::reqwest::header::HeaderValue::from_static(super::Client::api_version()),
             );
+        if let Some(value) = idempotency_key {
+            header_map.append("idempotency-key", value.to_string().try_into()?);
+        }
         #[allow(unused_mut)]
         let mut request = client
             .client
@@ -1214,23 +1254,44 @@ impl<'a> SessionOpen<'a> {
 #[derive(Debug, Clone)]
 pub struct SessionEnd<'a> {
     client: &'a super::Client,
+    idempotency_key: Result<Option<::std::string::String>, String>,
 }
 impl<'a> SessionEnd<'a> {
     pub fn new(client: &'a super::Client) -> Self {
-        Self { client: client }
+        Self {
+            client: client,
+            idempotency_key: Ok(None),
+        }
+    }
+    pub fn idempotency_key<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.idempotency_key = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for idempotency_key failed"
+                    .to_string()
+            });
+        self
     }
     ///Sends a `DELETE` request to `/v1/sessions/current`
     pub async fn send(
         self,
     ) -> Result<ResponseValue<types::EndedSession>, Error<types::Error>> {
-        let Self { client } = self;
+        let Self { client, idempotency_key } = self;
+        let idempotency_key = idempotency_key.map_err(Error::InvalidRequest)?;
         let url = format!("{}/v1/sessions/current", client.baseurl,);
-        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(1usize);
+        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(2usize);
         header_map
             .append(
                 ::reqwest::header::HeaderName::from_static("api-version"),
                 ::reqwest::header::HeaderValue::from_static(super::Client::api_version()),
             );
+        if let Some(value) = idempotency_key {
+            header_map.append("idempotency-key", value.to_string().try_into()?);
+        }
         #[allow(unused_mut)]
         let mut request = client
             .client

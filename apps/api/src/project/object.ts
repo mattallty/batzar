@@ -2,8 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { migrate, projectMigrations } from "./migrations.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
+import type { Idempotency } from "../idempotency.ts";
 import type {
-  Idempotency,
   MessageContent,
   MessagePage,
   MessageRecord,

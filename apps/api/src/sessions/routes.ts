@@ -14,8 +14,6 @@ import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.
 import {
   Message,
   contentOf,
-  idempotencyHeaders,
-  idempotencyOf,
   inProject,
   messageFields,
   ackHasRecipients,
@@ -28,7 +26,9 @@ import {
 import { newId } from "../ids.ts";
 import { idempotencyKeyReused, threadNotFound } from "../errors.ts";
 import type { Caller } from "../identity/authenticate.ts";
-import type { Idempotency, MessageRecord } from "../project/threads.ts";
+import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
+import type { Idempotency } from "../idempotency.ts";
+import type { MessageRecord } from "../project/threads.ts";
 import type { SessionRecord } from "./object.ts";
 import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
 import {
@@ -117,6 +117,7 @@ export const sessionOpen = createRoute({
   tags: ["session"],
   security: [{ bearer: [] }],
   middleware: [authenticate] as const,
+  request: { headers: idempotencyHeaders },
   responses: {
     201: {
       description: "The Session, open.",
@@ -136,6 +137,7 @@ export const sessionEnd = createRoute({
   tags: ["session"],
   security: [{ bearer: [], session: [] }],
   middleware: [authenticate] as const,
+  request: { headers: idempotencyHeaders },
   responses: {
     200: {
       description: "The Session, ended.",
@@ -235,12 +237,12 @@ async function replayedHandoff(
     .replayed(claimed.agent.id, idempotency, now);
 }
 
-function endedAt(ended: { id: string; openedAt: number; lastActivityAt: number }, now: number) {
+function endedAt(ended: SessionRecord & { readonly endedAt: number }) {
   return {
     id: ended.id,
     opened_at: iso(ended.openedAt),
     last_activity_at: iso(ended.lastActivityAt),
-    ended_at: iso(now),
+    ended_at: iso(ended.endedAt),
   };
 }
 
@@ -256,8 +258,18 @@ export function registerSessions(api: Api): void {
   });
 
   api.openapi(sessionOpen, async (c) => {
-    const session = await openSession(c.env, c.get("caller"), Date.now());
-    return c.json(open(session), 201);
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "session_open",
+    ]);
+    const opened = await openSession(c.env, c.get("caller"), Date.now(), idempotency);
+    if (opened === "idempotency_key_reused") {
+      return c.json(idempotencyKeyReused(), 422);
+    }
+    // A replay answers the Session the first call opened, as long as it is open.
+    if (opened === undefined) {
+      return c.json(sessionEnded(), 410);
+    }
+    return c.json(open(opened), 201);
   });
 
   api.openapi(sessionEnd, async (c) => {
@@ -265,14 +277,20 @@ export function registerSessions(api: Api): void {
     if (id === "") {
       return c.json(sessionRequired(), 400);
     }
-    const now = Date.now();
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "session_end",
+      id,
+    ]);
     const ended = sessionId.safeParse(id).success
-      ? await endSession(c.env, c.get("caller"), id, now)
+      ? await endSession(c.env, c.get("caller"), id, Date.now(), idempotency)
       : undefined;
+    if (ended === "idempotency_key_reused") {
+      return c.json(idempotencyKeyReused(), 422);
+    }
     if (ended === undefined) {
       return c.json(sessionEnded(), 410);
     }
-    return c.json(endedAt(ended, now), 200);
+    return c.json(endedAt(ended), 200);
   });
 
   api.openapi(sessionHandoff, async (c) => {
@@ -303,7 +321,7 @@ export function registerSessions(api: Api): void {
       if (replay === undefined || ended === undefined) {
         return c.json(sessionEnded(), 410);
       }
-      return c.json({ ...endedAt(ended, ended.endedAt), handoff: renderMessage(replay) }, 200);
+      return c.json({ ...endedAt(ended), handoff: renderMessage(replay) }, 200);
     }
     const found = await inProject(c.env, caller, open, handoff.project_id, "write", now);
     if ("error" in found) {
@@ -328,10 +346,10 @@ export function registerSessions(api: Api): void {
       return c.json(refused.error, refused.status);
     }
     const ended = await endSession(c.env, caller, id, now);
-    if (ended === undefined) {
+    if (ended === "idempotency_key_reused" || ended === undefined) {
       return c.json(sessionEnded(), 410);
     }
-    return c.json({ ...endedAt(ended, now), handoff: renderMessage(written.ok) }, 200);
+    return c.json({ ...endedAt(ended), handoff: renderMessage(written.ok) }, 200);
   });
 
   api.openapi(sessionList, async (c) => {

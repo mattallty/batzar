@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
-import { apiError, claimedAgent, fromAgent, register } from "./ceremony.ts";
+import { apiError, claimedAgent, form, fromAgent, jwtBearer, register } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 
 // Sessions, as an Agent opens, uses and ends them through the API (docs/spec.md, user stories 65
@@ -259,6 +259,92 @@ function handOff(token: string, session: string, body: unknown): Promise<Respons
     body: JSON.stringify(body),
   });
 }
+
+function openWithKey(token: string, key: string): Promise<Response> {
+  return fromAgent("/v1/sessions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "idempotency-key": key },
+  });
+}
+
+function endWithKey(token: string, session: string, key: string): Promise<Response> {
+  return call(token, session, "/v1/sessions/current", {
+    method: "DELETE",
+    headers: { "idempotency-key": key },
+  });
+}
+
+describe("an idempotency key", () => {
+  test("on the opening of a Session replays the Session it opened, while it is open", async () => {
+    const agent = await claimedAgent();
+
+    const first = await openWithKey(agent.accessToken, "open-1");
+    const replay = await openWithKey(agent.accessToken, "open-1");
+
+    expect(first.status).toBe(201);
+    expect(replay.status).toBe(201);
+    const session = Session.parse(await first.json());
+    expect(Session.parse(await replay.json()).id).toBe(session.id);
+    expect((await openWithKey(agent.accessToken, "open-2")).status).toBe(201);
+
+    expect((await end(agent.accessToken, session.id)).status).toBe(200);
+    const after = await openWithKey(agent.accessToken, "open-1");
+    expect(after.status).toBe(410);
+    expect(await apiError(after)).toBe("session_ended");
+  });
+
+  test("on the end of a Session replays the first end", async () => {
+    const agent = await claimedAgent();
+    const session = await open(agent.accessToken);
+
+    const first = await endWithKey(agent.accessToken, session.id, "end-1");
+    const replay = await endWithKey(agent.accessToken, session.id, "end-1");
+
+    expect(first.status).toBe(200);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual(await first.json());
+    expect((await endWithKey(agent.accessToken, session.id, "end-2")).status).toBe(410);
+  });
+
+  test("is kept 24 hours, then forgotten: the same request writes again", async () => {
+    const agent = await claimedAgent();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const first = Session.parse(await (await openWithKey(agent.accessToken, "daily")).json());
+    vi.advanceTimersByTime(24 * 60 * minute - minute);
+    // The access token lasts an hour: the Agent takes a new one, as the CLI would.
+    const renewed = await form("/oauth2/token", {
+      grant_type: jwtBearer,
+      assertion: agent.identityAssertion,
+    });
+    const token = z.object({ access_token: z.string() }).parse(await renewed.json()).access_token;
+
+    // Still kept: the replay answers the Session it opened, which has expired since.
+    expect((await openWithKey(token, "daily")).status).toBe(410);
+    vi.advanceTimersByTime(minute);
+    const again = await openWithKey(token, "daily");
+
+    expect(again.status).toBe(201);
+    expect(Session.parse(await again.json()).id).not.toBe(first.id);
+  });
+
+  test("is refused for a different request, and belongs to its Author", async () => {
+    const agent = await claimedAgent();
+    const one = await open(agent.accessToken);
+    const two = await open(agent.accessToken);
+    expect((await endWithKey(agent.accessToken, one.id, "key")).status).toBe(200);
+
+    const otherSession = await endWithKey(agent.accessToken, two.id, "key");
+    expect(otherSession.status).toBe(422);
+    expect(await apiError(otherSession)).toBe("idempotency_key_reused");
+    const otherOperation = await openWithKey(agent.accessToken, "key");
+    expect(otherOperation.status).toBe(422);
+    expect(await apiError(otherOperation)).toBe("idempotency_key_reused");
+    expect((await whoami(agent.accessToken, two.id)).status).toBe(200);
+
+    const other = await claimedAgent();
+    expect((await openWithKey(other.accessToken, "key")).status).toBe(201);
+  });
+});
 
 describe("a handoff", () => {
   test("writes a handoff Message in a Thread, then ends the Session", async () => {
