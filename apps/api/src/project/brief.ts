@@ -14,6 +14,12 @@ import type { BriefRefusal, MessageRecord, MessageType, Written } from "./thread
 /** The most entries a Brief holds, so that reading it first stays cheap (docs/spec.md, "Defaults"). */
 export const maxBriefEntries = 50;
 
+/**
+ * The most characters of a Message body an entry shows; the rest is read in its Thread. With
+ * `maxBriefEntries`, it bounds the Brief whatever is pinned, without refusing a long Message.
+ */
+export const maxEntryBody = 1000;
+
 /** The types of Message that may be pinned: the proposals. */
 export const pinnableTypes = ["decision", "finding"] as const satisfies ReadonlyArray<MessageType>;
 

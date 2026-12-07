@@ -157,7 +157,7 @@ impl Brief {
 pub struct BriefEntry {
     ///Who wrote the Message.
     pub author_id: ::std::string::String,
-    ///What the Message says. Absent if its Author deleted its content since.
+    ///What the Message says, its first 1000 characters at most. Absent if its Author deleted its content since.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub body: ::std::option::Option<::std::string::String>,
     ///When the Author deleted the content of the Message, if they did.
@@ -186,6 +186,9 @@ pub struct BriefEntry {
     pub superseded_by: ::std::option::Option<::std::string::String>,
     ///The Thread of that Message.
     pub thread_id: ::std::string::String,
+    ///`true` when the body was cut: read the whole Message in its Thread.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub truncated: ::std::option::Option<bool>,
     ///`decision`: what was decided. `finding`: a fact that was learnt.
     #[serde(rename = "type")]
     pub type_: BriefEntryType,

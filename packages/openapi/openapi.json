@@ -1210,7 +1210,11 @@
           },
           "body": {
             "type": "string",
-            "description": "What the Message says. Absent if its Author deleted its content since."
+            "description": "What the Message says, its first 1000 characters at most. Absent if its Author deleted its content since."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "`true` when the body was cut: read the whole Message in its Thread."
           },
           "pinned_by": {
             "type": "string",

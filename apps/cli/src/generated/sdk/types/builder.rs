@@ -501,6 +501,7 @@ pub struct BriefEntry {
         ::std::string::String,
     >,
     thread_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    truncated: ::std::result::Result<::std::option::Option<bool>, ::std::string::String>,
     type_: ::std::result::Result<super::BriefEntryType, ::std::string::String>,
 }
 impl ::std::default::Default for BriefEntry {
@@ -519,6 +520,7 @@ impl ::std::default::Default for BriefEntry {
             replaces: Ok(Default::default()),
             superseded_by: Ok(Default::default()),
             thread_id: Err("no value supplied for thread_id".to_string()),
+            truncated: Ok(Default::default()),
             type_: Err("no value supplied for type_".to_string()),
         }
     }
@@ -658,6 +660,16 @@ impl BriefEntry {
             .map_err(|e| format!("error converting supplied value for thread_id: {e}"));
         self
     }
+    pub fn truncated<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<bool>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.truncated = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for truncated: {e}"));
+        self
+    }
     pub fn type_<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<super::BriefEntryType>,
@@ -688,6 +700,7 @@ impl ::std::convert::TryFrom<BriefEntry> for super::BriefEntry {
             replaces: value.replaces?,
             superseded_by: value.superseded_by?,
             thread_id: value.thread_id?,
+            truncated: value.truncated?,
             type_: value.type_?,
         })
     }
@@ -708,6 +721,7 @@ impl ::std::convert::From<super::BriefEntry> for BriefEntry {
             replaces: Ok(value.replaces),
             superseded_by: Ok(value.superseded_by),
             thread_id: Ok(value.thread_id),
+            truncated: Ok(value.truncated),
             type_: Ok(value.type_),
         }
     }

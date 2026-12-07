@@ -14,6 +14,7 @@ const BriefEntry = z
     type: z.enum(["decision", "finding"]),
     author_id: z.string(),
     body: z.string().optional(),
+    truncated: z.literal(true).optional(),
     pinned_by: z.string(),
     pinned_at: z.iso.datetime(),
     replaces: z.string().optional(),
@@ -92,7 +93,7 @@ async function setUp(): Promise<{ maintainer: Actor; member: Actor; project: str
 /** Opens a Discussion whose first Message is a `type` that says `body`, and returns that Message. */
 async function propose(actor: Actor, project: string, body: string, type = "decision") {
   const response = await post(actor, `/v1/projects/${project}/discussions`, {
-    title: `About ${body}`,
+    title: `About ${body.slice(0, 40)}`,
     type,
     body,
   });
@@ -372,6 +373,26 @@ describe("The Brief", () => {
     const replaced = await replace(maintainer, project, first.id, extra.id);
     expect(replaced.status).toBe(200);
     expect(await brief(maintainer, project)).toHaveLength(50);
+  });
+});
+
+describe("A long Message", () => {
+  test("is pinned whole, and its entry shows its first 1,000 characters", async () => {
+    const { maintainer, project } = await setUp();
+    const long = "é".repeat(999) + "🙂" + "x".repeat(500);
+    const decision = await propose(maintainer, project, long);
+    const entry = await pinned(maintainer, project, decision.id);
+    expect(entry.truncated).toBe(true);
+    expect(entry.body).toBe("é".repeat(999) + "🙂");
+
+    const [shown] = await brief(maintainer, project);
+    expect(shown).toEqual(entry);
+
+    const thread = await call(maintainer, `/v1/projects/${project}/threads/${entry.thread_id}`);
+    const read = z
+      .object({ items: z.array(z.object({ body: z.string() })) })
+      .parse(await thread.json());
+    expect(read.items[0]?.body).toBe(long);
   });
 });
 

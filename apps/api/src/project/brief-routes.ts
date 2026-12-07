@@ -11,7 +11,7 @@ import { authenticate } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { withSession } from "../sessions/sessions.ts";
-import { maxBriefEntries, pinnableTypes } from "./brief.ts";
+import { maxBriefEntries, maxEntryBody, pinnableTypes } from "./brief.ts";
 import type { BriefEntryRecord } from "./brief.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import {
@@ -50,8 +50,14 @@ const BriefEntry = z
       description: "`decision`: what was decided. `finding`: a fact that was learnt.",
     }),
     author_id: z.string().openapi({ description: "Who wrote the Message." }),
-    body: z.string().optional().openapi({
-      description: "What the Message says. Absent if its Author deleted its content since.",
+    body: z
+      .string()
+      .optional()
+      .openapi({
+        description: `What the Message says, its first ${maxEntryBody} characters at most. Absent if its Author deleted its content since.`,
+      }),
+    truncated: z.boolean().optional().openapi({
+      description: "`true` when the body was cut: read the whole Message in its Thread.",
     }),
     pinned_by: z.string().openapi({ description: "The Maintainer who pinned it." }),
     pinned_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
@@ -245,7 +251,12 @@ function renderEntry(record: BriefEntryRecord): z.infer<typeof BriefEntry> {
     pinned_at: iso(record.pinnedAt),
   };
   if (message.body !== undefined) {
-    shown.body = message.body;
+    // By characters, never inside one: a body is cut between code points.
+    const characters = Array.from(message.body);
+    shown.body = characters.slice(0, maxEntryBody).join("");
+    if (characters.length > maxEntryBody) {
+      shown.truncated = true;
+    }
   }
   if (record.replaces !== undefined) {
     shown.replaces = record.replaces;
