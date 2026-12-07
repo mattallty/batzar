@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { createApi } from "../src/app.ts";
 
@@ -79,11 +79,15 @@ describe("the request log", () => {
     );
     const lines = captureLogs();
 
-    const response = await api.request("/v1/probes/prb_123?filter=confidential-query", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: "confidential-content" }),
-    });
+    const response = await api.request(
+      "/v1/probes/prb_123?filter=confidential-query",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: "confidential-content" }),
+      },
+      env,
+    );
 
     expect(await response.json()).toEqual({ text: "echo confidential-content" });
     expect(lines).toHaveLength(1);

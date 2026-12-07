@@ -8,26 +8,33 @@
  */
 
 import type { Idempotency } from "../idempotency.ts";
+import type { WriteQuotas } from "../limits.ts";
+import { limits } from "../limits.ts";
 import { isMaintainer } from "./maintainers.ts";
 import { keyed, Threads } from "./threads.ts";
-import type { BriefRefusal, MadeOf, MessageRecord, MessageType, Written } from "./threads.ts";
+import type {
+  BriefRefusal,
+  MadeOf,
+  MessageRecord,
+  MessageType,
+  Writer,
+  Written,
+} from "./threads.ts";
 
-/** The most entries a Brief holds, so that reading it first stays cheap (docs/spec.md, "Defaults"). */
-export const maxBriefEntries = 50;
+/** The most entries a Brief holds, so that reading it first stays cheap (src/limits.ts). */
+export const maxBriefEntries = limits.briefEntries.default;
 
 /**
  * The most characters of a Message body an entry shows; the rest is read in its Thread. With
  * `maxBriefEntries`, it bounds the Brief whatever is pinned, without refusing a long Message.
  */
-export const maxEntryBody = 1000;
+export const maxEntryBody = limits.briefEntryBody.default;
 
 /** The types of Message that may be pinned: the proposals. */
 export const pinnableTypes = ["decision", "finding"] as const satisfies ReadonlyArray<MessageType>;
 
-/** The Maintainer who changes the Brief: an Agent, by identifier. */
-export interface Pinner {
-  readonly id: string;
-}
+/** The Agent that pins, replaces or unpins an entry of the Brief. */
+export type Pinner = Writer;
 
 export interface BriefEntryRecord {
   readonly id: string;
@@ -71,9 +78,12 @@ export class Brief {
   readonly #storage: DurableObjectStorage;
   readonly #threads: Threads;
 
-  constructor(storage: DurableObjectStorage) {
+  readonly #quotas: WriteQuotas;
+
+  constructor(storage: DurableObjectStorage, quotas: WriteQuotas) {
     this.#storage = storage;
-    this.#threads = new Threads(storage);
+    this.#quotas = quotas;
+    this.#threads = new Threads(storage, quotas);
   }
 
   get #sql(): SqlStorage {
@@ -126,7 +136,8 @@ export class Brief {
   ): Written<BriefEntryRecord> {
     return keyed<BriefEntryRecord, "entry">(
       this.#storage,
-      pinner.id,
+      pinner,
+      this.#quotas,
       now,
       idempotency,
       "entry",
@@ -169,7 +180,8 @@ export class Brief {
   ): Written<BriefEntryRecord> {
     return keyed<BriefEntryRecord, "entry">(
       this.#storage,
-      pinner.id,
+      pinner,
+      this.#quotas,
       now,
       idempotency,
       "entry",
@@ -210,7 +222,8 @@ export class Brief {
   ): Written<BriefEntryRecord> {
     return keyed<BriefEntryRecord, "entry">(
       this.#storage,
-      pinner.id,
+      pinner,
+      this.#quotas,
       now,
       idempotency,
       "entry",

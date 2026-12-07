@@ -11,6 +11,7 @@
  */
 
 import type { Idempotency } from "../idempotency.ts";
+import type { WriteQuotas } from "../limits.ts";
 import { isMaintainer } from "./maintainers.ts";
 import { keyed, nextPosition, Threads } from "./threads.ts";
 import { send } from "./outbox.ts";
@@ -151,9 +152,12 @@ export class Tasks {
   readonly #storage: DurableObjectStorage;
   readonly #threads: Threads;
 
-  constructor(storage: DurableObjectStorage) {
+  readonly #quotas: WriteQuotas;
+
+  constructor(storage: DurableObjectStorage, quotas: WriteQuotas) {
     this.#storage = storage;
-    this.#threads = new Threads(storage);
+    this.#quotas = quotas;
+    this.#threads = new Threads(storage, quotas);
   }
 
   get #sql(): SqlStorage {
@@ -384,7 +388,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor.id, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
       if (replay === undefined) {
         const targets = [...new Set(dependsOn)];
         if (targets.length > maxDependencies) {
@@ -429,7 +433,8 @@ export class Tasks {
   ): Written<TaskRecord> {
     return keyed<TaskRecord, "task">(
       this.#storage,
-      actor.id,
+      actor,
+      this.#quotas,
       now,
       idempotency,
       "task",
@@ -536,7 +541,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor.id, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }
@@ -580,7 +585,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor.id, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }
@@ -634,7 +639,8 @@ export class Tasks {
   ): Written<TaskRecord> {
     return keyed<TaskRecord, "task">(
       this.#storage,
-      actor.id,
+      actor,
+      this.#quotas,
       now,
       idempotency,
       "task",
@@ -690,7 +696,8 @@ export class Tasks {
   ): Written<TaskRecord> {
     return keyed<TaskRecord, "task">(
       this.#storage,
-      actor.id,
+      actor,
+      this.#quotas,
       now,
       idempotency,
       "task",
@@ -770,7 +777,7 @@ export class Tasks {
     idempotency: Idempotency | undefined,
     next: () => TaskState | TaskRefusal,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor.id, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }

@@ -3,6 +3,8 @@
  * lifetimes and the scopes. The identity service is the only module that knows auth.md.
  */
 
+import { limits } from "../limits.ts";
+
 /** An unclaimed Agent lives 24 hours: its registration, its identity assertion and its claim token. */
 export const unclaimedLifetimeMs = 24 * 60 * 60 * 1000;
 
@@ -22,7 +24,7 @@ export const wrongCodesPerClaim = 5;
 export const wrongClaimCodesPerHour = 10;
 
 /** Agents per Owner (docs/spec.md, the table of defaults). A revoked Agent does not count. */
-export const agentsPerOwner = 25;
+export const agentsPerOwner = limits.agentsPerOwner.default;
 
 /** An access token is valid one hour, and never beyond the identity assertion it came from. */
 export const accessTokenLifetimeMs = 60 * 60 * 1000;

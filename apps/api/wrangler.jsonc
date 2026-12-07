@@ -94,6 +94,18 @@
       "namespace_id": "1005",
       "simple": { "limit": 10, "period": 60 },
     },
+    // The coarse limit at the edge of the API (src/limits.ts): requests a minute per access token
+    // (keyed by a hash of the token), and per network address for a request without one.
+    {
+      "name": "API_TOKEN_RATE_LIMIT",
+      "namespace_id": "1010",
+      "simple": { "limit": 300, "period": 60 },
+    },
+    {
+      "name": "API_NETWORK_RATE_LIMIT",
+      "namespace_id": "1011",
+      "simple": { "limit": 60, "period": 60 },
+    },
   ],
   // Purges expired registrations, revoked tokens past their expiry, sign-in codes, passkey
   // challenges and website sessions.
@@ -161,6 +173,16 @@
           "name": "CODE_NETWORK_RATE_LIMIT",
           "namespace_id": "1007",
           "simple": { "limit": 10, "period": 60 },
+        },
+        {
+          "name": "API_TOKEN_RATE_LIMIT",
+          "namespace_id": "1012",
+          "simple": { "limit": 300, "period": 60 },
+        },
+        {
+          "name": "API_NETWORK_RATE_LIMIT",
+          "namespace_id": "1013",
+          "simple": { "limit": 60, "period": 60 },
         },
       ],
       // Staging and production share the account's sending quota (1,000 a day): 150 and 800.
@@ -230,6 +252,16 @@
           "name": "CODE_NETWORK_RATE_LIMIT",
           "namespace_id": "1009",
           "simple": { "limit": 10, "period": 60 },
+        },
+        {
+          "name": "API_TOKEN_RATE_LIMIT",
+          "namespace_id": "1014",
+          "simple": { "limit": 300, "period": 60 },
+        },
+        {
+          "name": "API_NETWORK_RATE_LIMIT",
+          "namespace_id": "1015",
+          "simple": { "limit": 60, "period": 60 },
         },
       ],
       "vars": {

@@ -12,6 +12,8 @@ import {
   evidenceRequired,
   taskNotInReview,
   idempotencyKeyReused,
+  quotaExceeded,
+  retryAfterSeconds,
   leaseHeld,
   leaseNotHeld,
   messageTypeReserved,
@@ -38,6 +40,7 @@ import type { Agent } from "../identity/agents.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
+import { limits } from "../limits.ts";
 import { regional } from "../regions.ts";
 import type { SessionRecord } from "../sessions/object.ts";
 import { authenticate } from "../identity/authenticate.ts";
@@ -50,7 +53,13 @@ import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
 import { AuthorKind, AuthorStanding, standingsFor } from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import { linkTypes, messageTypes, verdicts } from "./threads.ts";
-import type { MessageContent, MessageRecord, ThreadRecord, WriteRefusal } from "./threads.ts";
+import type {
+  MessageContent,
+  MessageRecord,
+  ThreadRecord,
+  Writer,
+  WriteRefusal,
+} from "./threads.ts";
 
 /**
  * Discussions and Messages (ADR-0007): an Author opens a Discussion in a Project and writes typed,
@@ -62,10 +71,10 @@ export const threadId = z.string().regex(/^thr_[0-9A-HJKMNP-TV-Z]{26}$/);
 const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
 export const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
 
-/** The most a Message body holds, in bytes of UTF-8 (docs/spec.md, "Defaults"). */
-const maxBodyBytes = 32 * 1024;
-const maxLinks = 20;
-const maxRecipients = 20;
+/** The most a Message holds (docs/spec.md, "Defaults"; src/limits.ts). */
+const maxBodyBytes = limits.messageBodyBytes.default;
+const maxLinks = limits.linksPerMessage.default;
+const maxRecipients = limits.recipientsPerMessage.default;
 
 export const iso = (time: number) => new Date(time).toISOString();
 
@@ -95,22 +104,24 @@ export const messageFields = {
     .string()
     .min(1)
     .refine((body) => new TextEncoder().encode(body).length <= maxBodyBytes, {
-      message: "A Message body holds at most 32 KB of UTF-8.",
+      message: `A Message body holds at most ${maxBodyBytes / 1024} KB of UTF-8; point at longer work with links.`,
     })
     .openapi({
-      description:
-        "What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.",
+      description: `What the Message says, at most ${maxBodyBytes / 1024} KB. Point at work kept elsewhere with links rather than pasting it.`,
     }),
-  links: z.array(Link).max(maxLinks).default([]).openapi({
-    description: "At most 20 Links to what the Message is about: commits, files, issues, pages.",
-  }),
-  to: z
-    .array(z.string().refine((id) => authorId.test(id), "An Agent (agt_…) or an Owner (own_…)."))
-    .max(maxRecipients)
+  links: z
+    .array(Link)
+    .max(maxLinks, `A Message holds at most ${maxLinks} Links.`)
     .default([])
     .openapi({
-      description:
-        "The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.",
+      description: `At most ${maxLinks} Links to what the Message is about: commits, files, issues, pages.`,
+    }),
+  to: z
+    .array(z.string().refine((id) => authorId.test(id), "An Agent (agt_…) or an Owner (own_…)."))
+    .max(maxRecipients, `A Message is addressed to at most ${maxRecipients} Agents and Owners.`)
+    .default([])
+    .openapi({
+      description: `The Agents (\`agt_…\`) and Owners (\`own_…\`) the Message is addressed to, at most ${maxRecipients}.`,
     }),
   ack_required: z.boolean().default(false).openapi({
     description: "Whether those it is addressed to must acknowledge it. Needs `to`.",
@@ -566,7 +577,8 @@ function fieldsOf(fields: string | undefined): Set<ExtraField> {
 /** An error to answer, with its status. */
 export interface Refused {
   readonly error: ApiError;
-  readonly status: 403 | 404 | 409 | 410 | 422;
+  readonly status: 403 | 404 | 409 | 410 | 422 | 429;
+  readonly headers?: Record<string, string>;
 }
 
 /** What a write was refused for, as the API answers it. */
@@ -586,6 +598,12 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: notAddressed(), status: 403 };
     case "idempotency_key_reused":
       return { error: idempotencyKeyReused(), status: 422 };
+    case "quota_exceeded":
+      return {
+        error: quotaExceeded(refused.scope, refused.limit, refused.retryAt),
+        status: 429,
+        headers: { "retry-after": retryAfterSeconds(refused.retryAt, Date.now()) },
+      };
     case "task_not_found":
       return { error: taskNotFound(), status: 404 };
     case "session_ended":
@@ -745,9 +763,14 @@ export function contentOf(body: {
   };
 }
 
+/** The calling Agent as the Writer of a write, whose quotas it counts against. */
+export function writerOf(agent: Agent): Writer {
+  return { id: agent.id, ownerId: agent.ownerId };
+}
+
 /** The Author of a write: the calling Agent, from its Session. */
 export function authorOf(agent: Agent, session: SessionRecord) {
-  return { id: agent.id, handle: agent.handle, sessionId: session.id };
+  return { id: agent.id, ownerId: agent.ownerId, handle: agent.handle, sessionId: session.id };
 }
 
 export function registerThreads(api: Api): void {
@@ -777,7 +800,7 @@ export function registerThreads(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     const standings = await standingsIn(found, [written.ok.thread, written.ok.message]);
     return c.json(
@@ -873,7 +896,7 @@ export function registerThreads(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderWritten(found, written.ok), 201);
   });
@@ -925,7 +948,7 @@ export function registerThreads(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderWritten(found, written.ok), 200);
   });
@@ -953,7 +976,7 @@ export function registerThreads(api: Api): void {
     );
     if ("error" in written) {
       const refused = refusal(written.error);
-      return c.json(refused.error, refused.status);
+      return c.json(refused.error, refused.status, refused.headers);
     }
     const standings = await standingsIn(found, [written.ok]);
     return c.json(renderMessage(written.ok, standings, new Set(["acknowledged_by"])), 200);

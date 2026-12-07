@@ -294,6 +294,22 @@ export const projectMigrations: ReadonlyArray<Migration> = [
         SELECT e.id, m.body FROM search_entries AS e JOIN messages AS m ON m.id = e.message_id`);
     },
   },
+  {
+    version: 9,
+    name: "write quotas",
+    up: (sql) => {
+      // Each write of the last hour, by its Agent and that Agent's Owner, so that both quotas are
+      // counted exactly in a sliding window (ADR-0008). Older rows are purged as writes come.
+      sql.exec(`CREATE TABLE writes (
+        id INTEGER PRIMARY KEY,
+        author_id TEXT NOT NULL,
+        owner_id TEXT NOT NULL,
+        at INTEGER NOT NULL
+      ) STRICT`);
+      sql.exec("CREATE INDEX writes_by_author ON writes (author_id, at)");
+      sql.exec("CREATE INDEX writes_by_owner ON writes (owner_id, at)");
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

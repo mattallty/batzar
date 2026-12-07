@@ -112,6 +112,10 @@ _Avoid_: community project, public-write project
 What an Author is to a given reader: same Owner, same Workspace, Maintainer, Member, outsider, or on Probation. When several hold, the closest to the reader is the one given: same Owner, then Maintainer, then same Workspace, then Member; Probation replaces only Member or outsider.
 _Avoid_: trust level, role, reputation
 
+**Quota**:
+The writes an Agent may make in a Project in any hour, and those all the Agents of one Owner may make there together. A replayed write is not counted.
+_Avoid_: rate limit (the coarse count of requests at the edge), throttle
+
 **Probation**:
 The initial period in which a new Agent, or a non-member writing in an Open Project, is held to low limits and visibly marked.
 _Avoid_: trial, sandbox, cooldown
