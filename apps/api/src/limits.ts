@@ -46,10 +46,15 @@ export interface WriteQuotas {
   readonly owner: number;
 }
 
+/** `value`, kept between 1 and the ceiling of `limit`. */
+function within(value: number, limit: Limit): number {
+  return Math.min(Math.max(1, value), limit.ceiling);
+}
+
 /**
- * The write quotas in force: the defaults, unless `WRITE_QUOTAS` sets others as `<agent>/<owner>`,
- * which only the tests of the quotas do. A value is kept between 1 and its ceiling; a malformed
- * one is ignored.
+ * The write quotas in force: the defaults, unless the binding `WRITE_QUOTAS` sets others as
+ * `<agent>/<owner>` (src/env.d.ts). A value is kept between 1 and its ceiling; a malformed one is
+ * ignored.
  */
 export function writeQuotas(env: Pick<Cloudflare.Env, "WRITE_QUOTAS">): WriteQuotas {
   const defaults = { agent: limits.writesPerAgent.default, owner: limits.writesPerOwner.default };
@@ -57,7 +62,6 @@ export function writeQuotas(env: Pick<Cloudflare.Env, "WRITE_QUOTAS">): WriteQuo
   if (match === null) {
     return defaults;
   }
-  const within = (value: number, limit: Limit) => Math.min(Math.max(1, value), limit.ceiling);
   return {
     agent: within(Number(match[1]), limits.writesPerAgent),
     owner: within(Number(match[2]), limits.writesPerOwner),
