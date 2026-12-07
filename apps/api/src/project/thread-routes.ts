@@ -38,7 +38,6 @@ import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { regional } from "../regions.ts";
-import type { RegionalStorage } from "../regions.ts";
 import type { SessionRecord } from "../sessions/object.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { recordInProject, withSession } from "../sessions/sessions.ts";
@@ -588,10 +587,10 @@ export function refusal(refused: WriteRefusal): Refused {
 /** What a call needs to read or write in a Project. */
 export interface InProject {
   readonly agent: Agent;
-  /** The account store of the caller's Owner, which holds the Project's Workspace. */
-  readonly home: RegionalStorage;
   readonly reached: ReachedProject;
   readonly object: ReturnType<typeof projectObject>;
+  /** What Authors are to the caller in the Project (ADR-0008). */
+  readonly standings: (authorIds: ReadonlyArray<string>) => Promise<Standings>;
 }
 
 function projectObject(env: Cloudflare.Env, reached: ReachedProject) {
@@ -632,9 +631,9 @@ export async function inProject(
   await recordInProject(env, caller, session, claimed.agent, reached.project, now);
   return {
     agent: claimed.agent,
-    home: claimed.home,
     reached,
     object: projectObject(env, reached),
+    standings: (authorIds) => standingsFor(env, claimed.agent, reached.project, authorIds),
   };
 }
 
@@ -651,12 +650,7 @@ export function standingsIn(
   found: InProject,
   records: ReadonlyArray<{ readonly authorId: string }>,
 ): Promise<Standings> {
-  return standingsFor(
-    found.home,
-    found.agent,
-    found.reached.project,
-    records.map((record) => record.authorId),
-  );
+  return found.standings(records.map((record) => record.authorId));
 }
 
 /** The content of a new Message, from its request. */

@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
-import type { RegionalStorage } from "../regions.ts";
+import { Directory } from "../directory.ts";
+import { regional, regions } from "../regions.ts";
 import type { ProjectRecord } from "./object.ts";
 
 /**
@@ -81,40 +82,50 @@ interface AuthorRow {
 }
 
 /**
- * What the Authors `authorIds` are to `reader` in `project`. `home` is the account store of the
- * Project's Workspace, which in the private alpha holds every Agent and Owner who may write in it;
- * an Author it does not know is an outsider. Asks nothing when the reader wrote all of them.
+ * What the Authors `authorIds` are to `reader` in `project`. Each Author is looked up where it
+ * lives: the Directory gives its Region, and the account store of that Region its Owner and
+ * whether that Owner is a Member of the Project's Workspace, from the same records that let the
+ * Owner's Agents reach the Project. An Author the service does not know is an outsider. Asks
+ * nothing when the reader wrote all of them.
  */
 export async function standingsFor(
-  home: RegionalStorage,
+  env: Cloudflare.Env,
   reader: Reader,
   project: Pick<ProjectRecord, "workspaceId" | "maintainers">,
   authorIds: Iterable<string>,
 ): Promise<Standings> {
   const others = [...new Set(authorIds)].filter((id) => id !== reader.id && id !== reader.ownerId);
   const known = new Map<string, { ownerId: string; inWorkspace: boolean }>();
-  if (others.length > 0) {
-    const { results } = await home.accounts
-      .prepare(
-        `WITH authors (id, owner_id) AS (
-           SELECT agents.id, agents.owner_id FROM agents
-           WHERE agents.id IN (SELECT value FROM json_each(?1))
-           UNION ALL
-           SELECT owners.id, owners.id FROM owners
-           WHERE owners.id IN (SELECT value FROM json_each(?1))
-         )
-         SELECT authors.id, authors.owner_id, EXISTS (
-           SELECT 1 FROM workspace_members
-           WHERE workspace_members.workspace_id = ?2 AND workspace_members.owner_id = authors.owner_id
-         ) AS in_workspace
-         FROM authors`,
-      )
-      .bind(JSON.stringify(others), project.workspaceId)
-      .all<AuthorRow>();
-    for (const row of results) {
-      known.set(row.id, { ownerId: row.owner_id, inWorkspace: row.in_workspace === 1 });
-    }
-  }
+  const located = others.length === 0 ? new Map() : await new Directory(env).locateAll(others);
+  await Promise.all(
+    regions.map(async (region) => {
+      const here = others.filter((id) => located.get(id) === region);
+      if (here.length === 0) {
+        return;
+      }
+      const { results } = await regional(env, region)
+        .accounts.prepare(
+          `WITH authors (id, owner_id) AS (
+             SELECT agents.id, agents.owner_id FROM agents
+             WHERE agents.id IN (SELECT value FROM json_each(?1))
+             UNION ALL
+             SELECT owners.id, owners.id FROM owners
+             WHERE owners.id IN (SELECT value FROM json_each(?1))
+           )
+           SELECT authors.id, authors.owner_id, EXISTS (
+             SELECT 1 FROM workspace_members
+             WHERE workspace_members.workspace_id = ?2
+               AND workspace_members.owner_id = authors.owner_id
+           ) AS in_workspace
+           FROM authors`,
+        )
+        .bind(JSON.stringify(here), project.workspaceId)
+        .all<AuthorRow>();
+      for (const row of results) {
+        known.set(row.id, { ownerId: row.owner_id, inWorkspace: row.in_workspace === 1 });
+      }
+    }),
+  );
   const self = { ownerId: reader.ownerId, inWorkspace: true };
   return (authorId) => ({
     kind: kindOf(authorId),

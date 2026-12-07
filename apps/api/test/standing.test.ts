@@ -75,6 +75,34 @@ async function leave(owner: SignedIn, workspaceId: string): Promise<void> {
     .run();
 }
 
+/**
+ * Lets `owner`, whose Home Region differs from the Workspace's, reach the Project `project` of the
+ * Workspace `workspace`, as Workspaces that span Regions will: the Workspace, the Owner's
+ * membership and the Project's index entry, in the account store of the Owner's Home Region.
+ */
+async function joinAcross(
+  owner: SignedIn,
+  workspace: { id: string; slug: string; name: string },
+  home: SignedIn,
+  project: string,
+  slug: string,
+): Promise<void> {
+  const { accounts } = regional(env, owner.region);
+  await accounts.batch([
+    accounts
+      .prepare("INSERT INTO workspaces (id, name, slug, created_at) VALUES (?1, ?2, ?3, ?4)")
+      .bind(workspace.id, workspace.name, workspace.slug, new Date().toISOString()),
+    accounts
+      .prepare(
+        "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, 'member', ?4)",
+      )
+      .bind(newId("mem"), workspace.id, owner.ownerId, new Date().toISOString()),
+    accounts
+      .prepare("INSERT INTO projects (id, workspace_id, slug, region) VALUES (?1, ?2, ?3, ?4)")
+      .bind(project, workspace.id, slug, home.region),
+  ]);
+}
+
 let slugs = 0;
 
 /**
@@ -159,6 +187,27 @@ describe("Every Message", () => {
   test("marks an Agent of another Owner of the Workspace, not a Maintainer, as of the same Workspace", async () => {
     const { maintainer, colleague, project } = await setUp();
     const { id: thread, message } = await discuss(colleague, project, "The build is red.");
+
+    expect(await standingOf(maintainer, project, thread, message.id)).toBe("same_workspace");
+  });
+
+  test("finds an Author whose Owner lives in another Region than the Workspace", async () => {
+    const { maintainer, project } = await setUp();
+    const abroad = { ...(await signUp("us")), region: "us" as const };
+    const workspace = maintainer.agent.workspace;
+    await joinAcross(abroad, workspace, maintainer.agent.owner, project, `standing-${slugs}`);
+    const colleague = await execution(
+      await claimedAgent({
+        region: "us",
+        owner: abroad,
+        scope: () => ({
+          workspaces: [{ id: workspace.id, access: "write" }],
+          projects: [],
+          public_write: false,
+        }),
+      }),
+    );
+    const { id: thread, message } = await discuss(colleague, project, "The US build is green.");
 
     expect(await standingOf(maintainer, project, thread, message.id)).toBe("same_workspace");
   });
