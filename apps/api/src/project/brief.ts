@@ -8,6 +8,7 @@
  */
 
 import type { Idempotency } from "../idempotency.ts";
+import { isMaintainer } from "./maintainers.ts";
 import { keyed, Threads } from "./threads.ts";
 import type { BriefRefusal, MessageRecord, MessageType, Written } from "./threads.ts";
 
@@ -211,10 +212,7 @@ export class Brief {
 
   /** Refuses `pinner` unless it is itself a Maintainer of the Project. */
   #maintains(pinner: Pinner): BriefRefusal | undefined {
-    const found = this.#sql
-      .exec("SELECT 1 FROM maintainers WHERE id = ?", pinner.id)
-      .toArray().length;
-    return found > 0 ? undefined : { code: "not_maintainer" };
+    return isMaintainer(this.#sql, pinner.id) ? undefined : { code: "not_maintainer" };
   }
 
   /**
