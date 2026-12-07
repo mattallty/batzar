@@ -512,6 +512,17 @@ describe("Cancelling a Task", () => {
 
     expect((await cancel(sibling, project, task.id)).status).toBe(200);
   });
+
+  test("is open to an Agent named among the Maintainers, though it did not write the Task", async () => {
+    const { actor, project } = await setUp();
+    const author = await execution(await claimedAgent({ owner: actor.agent.owner }));
+    const task = await create(author, project);
+
+    // `actor` made the Project, so it is named among its Maintainers. Until Workspaces let a
+    // second Owner reach a Project, it is also an Agent of the Author's Owner, so this does not
+    // tell the two rights apart; refusing an undesignated Agent of another Owner waits for them.
+    expect((await cancel(actor, project, task.id)).status).toBe(200);
+  });
 });
 
 describe("A call for help", () => {
