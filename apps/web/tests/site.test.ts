@@ -298,6 +298,16 @@ describe("the sign-in area", () => {
     expect(unknown).toContain("This link leads to no claim ceremony.");
   });
 
+  test("tells an Owner signed in with another address than the one an Agent named to switch", async () => {
+    const html = await (
+      await get(site, "/claim?attempt=clk_elsewhere", {
+        headers: { cookie: "batzar-eu.session_token=signed-in" },
+      })
+    ).text();
+    expect(html).toContain("asked to be claimed by the Owner of another email address");
+    expect(html).not.toContain("Claim this Agent");
+  });
+
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {
     const response = await get(site, "/auth/code", {
       method: "POST",

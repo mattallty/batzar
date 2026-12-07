@@ -139,7 +139,7 @@ async function readJson<T>(c: OwnerContext, schema: z.ZodType<T>): Promise<T | u
 }
 
 /** The key of an email address at the rate limiter: an HMAC, never the address (ADR-0001). */
-async function emailKey(env: Cloudflare.Env, email: string): Promise<string> {
+export async function emailKey(env: Cloudflare.Env, email: string): Promise<string> {
   return `email:${(await keyedHash(authSecret(env), email)).slice(0, 32)}`;
 }
 
@@ -681,14 +681,21 @@ export function registerOwners(api: Api): void {
  */
 export async function currentOwner(
   c: OwnerContext,
-): Promise<{ region: Region; ownerId: string; setCookies: Array<string> } | undefined> {
+): Promise<
+  { region: Region; ownerId: string; email: string; setCookies: Array<string> } | undefined
+> {
   const jar = cookies(c.req.header("cookie"));
   const found = await signedInOwner(
     c,
     regions.filter((candidate) => jar.has(cookieName(c, candidate, "session_token"))),
   );
   return (
-    found && { region: found.region, ownerId: found.session.user.id, setCookies: found.setCookies }
+    found && {
+      region: found.region,
+      ownerId: found.session.user.id,
+      email: found.session.user.email.toLowerCase(),
+      setCookies: found.setCookies,
+    }
   );
 }
 

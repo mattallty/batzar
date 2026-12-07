@@ -106,10 +106,20 @@ export function json(path: string, body: unknown): Promise<Response> {
   });
 }
 
-/** Signs an Owner up with an emailed code, and returns the session cookie and the Owner. */
-export async function signUp(region: Region): Promise<{ cookie: string; ownerId: string }> {
+/** A mailbox that no other test of these files writes to. */
+export function freshMailbox(): string {
   mailboxes++;
-  const email = `claimer${mailboxes}@example.com`;
+  return `claimer${mailboxes}-${Date.now().toString(36)}@example.com`;
+}
+
+/**
+ * Signs an Owner up with an emailed code, or in when the address has an account already, and
+ * returns the session cookie and the Owner.
+ */
+export async function signUp(
+  region: Region,
+  email = freshMailbox(),
+): Promise<{ cookie: string; ownerId: string }> {
   const sent = await postFromSite("/auth/code", { email, region, turnstile_token: human });
   expect(sent.status).toBe(200);
   const code = /\b(\d{6})\b/.exec(captured.findLast((m) => m.to === email)?.subject ?? "")?.[1];

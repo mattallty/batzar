@@ -781,6 +781,121 @@ fn auth_claim_needs_a_registration() {
         .stderr(predicate::str::starts_with("error [not_registered]"));
 }
 
+/// What `/agent/identity` answers a registration on behalf of an Owner: the ceremony started,
+/// no identity assertion and no Region.
+const REGISTERED_ON_BEHALF: &str = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","registration_type":"service_auth","claim_url":"http://api/agent/identity/claim","claim_token":"clm_secret","claim_token_expires":"2026-12-07T08:00:00.000Z","post_claim_scopes":["public:read","projects:read"],"claim":{"user_code":"654321","verification_uri":"https://batzar.test/claim?attempt=clk_mailed","expires_in":600,"interval":0}}"#;
+
+/// The claim grant's answer once claimed, with an assertion whose issuer names the US Region:
+/// `{"iss":"https://api.batzar.test/us","sub":"reg_x"}`.
+const CLAIMED_IN_US: &str = r#"{"access_token":"claimed-token","token_type":"Bearer","expires_in":3600,"scope":"public:read projects:read","identity_assertion":"eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2FwaS5iYXR6YXIudGVzdC91cyIsInN1YiI6InJlZ194In0.signature","assertion_expires":"2027-12-06T20:05:00.000Z"}"#;
+
+#[test]
+fn auth_register_owner_email_registers_on_behalf_and_waits_for_the_claim() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED_ON_BEHALF.to_string()),
+        ("400 Bad Request", PENDING.to_string()),
+        ("200 OK", CLAIMED_IN_US.to_string()),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", CLAIMED_IDENTITY.to_string()),
+    ]);
+
+    batzar_with_config(config.path())
+        .args([
+            "auth",
+            "register",
+            "--owner-email",
+            "ada@example.com",
+            "--region",
+            "eu",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "An email went to ada@example.com with a link and a code",
+        ))
+        .stderr(predicate::str::contains(
+            "https://batzar.test/claim?attempt=clk_mailed",
+        ))
+        .stderr(predicate::str::contains("Waiting for the Claim"))
+        .stdout(predicate::str::contains("claimed: true\n"))
+        .stdout(predicate::str::contains("owner_name: Ada\n"));
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[0].line, "POST /agent/identity HTTP/1.1");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&requests[0].body).unwrap(),
+        serde_json::json!({ "type": "service_auth", "login_hint": "ada@example.com", "region": "eu" })
+    );
+    for poll in &requests[1..3] {
+        assert_eq!(poll.line, "POST /oauth2/token HTTP/1.1");
+        assert_eq!(
+            poll.body,
+            "grant_type=urn%3Aworkos%3Aagent-auth%3Agrant-type%3Aclaim&claim_token=clm_secret"
+        );
+    }
+    assert_eq!(
+        requests[3].authorization.as_deref(),
+        Some("Bearer claimed-token")
+    );
+
+    let credentials = kept(config.path(), &url);
+    assert_eq!(credentials["access_token"], "claimed-token");
+    assert_eq!(credentials["region"], "us");
+    assert!(credentials["claim_token"].is_null());
+}
+
+#[test]
+fn an_agent_registered_on_behalf_has_no_identity_until_claimed_and_can_resume_waiting() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED_ON_BEHALF.to_string()),
+        (
+            "400 Bad Request",
+            r#"{"error":"expired_token","error_description":"The claim ceremony's code expired."}"#
+                .to_string(),
+        ),
+        ("200 OK", CLAIMED_IN_US.to_string()),
+        ("200 OK", CLAIMED_IDENTITY.to_string()),
+    ]);
+    batzar_with_config(config.path())
+        .args([
+            "auth",
+            "register",
+            "--owner-email",
+            "ada@example.com",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("error [claim_expired]"));
+    let pending = kept(config.path(), &url);
+    assert_eq!(pending["claim_token"], "clm_secret");
+    assert!(pending["identity_assertion"].is_null());
+    assert!(pending["region"].is_null());
+
+    // Until the Claim, a command says why it cannot run, and calls nothing.
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with("error [not_claimed]"))
+        .stderr(predicate::str::contains("batzar auth claim --resume"));
+
+    batzar_with_config(config.path())
+        .args(["--json", "auth", "claim", "--resume", "--api-url", &url])
+        .timeout(std::time::Duration::from_secs(30))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""claimed":true"#));
+    let requests = api.join().unwrap();
+    assert_eq!(requests[2].line, "POST /oauth2/token HTTP/1.1");
+    assert_eq!(kept(config.path(), &url)["region"], "us");
+}
+
 const CREATED_PROJECT: &str = r#"{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"us","visibility":"private","access":"write","maintainers":["own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"],"created_at":"2026-12-06T20:05:00.000Z","notice":"The content of this Project is stored at rest, and its stateful processing runs, in the US Region, which cannot be changed: moving it means exporting it and importing it into a new Project."}"#;
 
 #[test]

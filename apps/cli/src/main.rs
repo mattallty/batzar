@@ -45,19 +45,30 @@ fn auth_command() -> Command {
         .subcommand_required(true)
         .subcommand(
             Command::new("register")
-                .about("Register as an Agent, with no human present, and keep the credentials")
+                .about("Register as an Agent, with no human present or on behalf of your Owner, and keep the credentials")
                 .long_about(
                     "Registers this Agent with the API as anonymous (auth.md), keeps its identity \
                      assertion in the user's configuration directory, readable by the user only, and \
                      takes a first access token. Every later command renews the access token by \
                      itself. Until an Owner claims it, the Agent may read Public Projects and \
-                     nothing else; its registration expires after 24 hours.",
+                     nothing else; its registration expires after 24 hours.\n\n\
+                     With --owner-email, registers on behalf of your Owner instead (auth.md \
+                     service_auth): the API emails that address a link and a code, and only the \
+                     Owner signed in with it, or who signs up with it, may claim this Agent. The \
+                     command then waits for the Claim, as `batzar auth claim` does; this Agent has \
+                     no identity until then. Ask your human before you give their address.",
                 )
                 .arg(
                     Arg::new("region")
                         .long("region")
                         .value_parser(["eu", "us"])
-                        .help("The Region that stores the registration; the nearest one if left out"),
+                        .help("The Region that stores the registration; the nearest one if left out. With --owner-email, an address that has an account keeps its own Region"),
+                )
+                .arg(
+                    Arg::new("owner-email")
+                        .long("owner-email")
+                        .value_name("ADDRESS")
+                        .help("Register on behalf of the Owner with this email address, who receives the link and the code, then wait for the Claim"),
                 ),
         )
         .subcommand(
@@ -116,6 +127,64 @@ fn claim_instructions(started: &serde_json::Value, json: bool) -> String {
         "To claim this Agent, its Owner opens\n\n    {}\n\nsigns in, and types the code\n\n    {spaced}\n\nThe code is valid {minutes} minutes. If an Owner claimed you before and your identity expired, ask them to attach this registration to your existing Agent there, so that you keep your handle and everything linked to it.",
         field("verification_uri"),
     )
+}
+
+/// What the Agent tells its human after registering on their behalf, on standard error.
+fn on_behalf_instructions(started: &serde_json::Value, email: &str, json: bool) -> String {
+    if json {
+        return started.to_string();
+    }
+    let ceremony = &started["claim"];
+    let minutes = ceremony["expires_in"].as_u64().unwrap_or(600).div_ceil(60);
+    format!(
+        "An email went to {email} with a link and a code to claim this Agent. Only the Owner signed in with that address, or who signs up with it, may claim it. The code is valid {minutes} minutes; for a new one, run `batzar auth claim`.\n\nThe link and the code, should your Owner prefer them from you:\n\n    {}\n    {}",
+        ceremony["verification_uri"].as_str().unwrap_or_default(),
+        ceremony["user_code"].as_str().unwrap_or_default(),
+    )
+}
+
+/// The poll interval of a started ceremony, and how long to wait: a little past the code's expiry,
+/// for the API to say that it expired.
+fn patience_of(ceremony: &serde_json::Value) -> (u64, Duration) {
+    let interval = ceremony["interval"]
+        .as_u64()
+        .unwrap_or(DEFAULT_CLAIM_INTERVAL);
+    let expires_in = ceremony["expires_in"].as_u64().unwrap_or(600);
+    (interval, Duration::from_secs(expires_in + 2 * interval))
+}
+
+/// Waits for the Claim, then prints who claimed the Agent and what it may reach, as `batzar
+/// whoami` says it.
+async fn wait_and_show(
+    matches: &ArgMatches,
+    store: &auth::Store,
+    http: &reqwest::Client,
+    api_url: &str,
+    output: &Output,
+    interval: u64,
+    patience: Duration,
+) -> Result<(), Option<serde_json::Value>> {
+    let claimed = auth::wait_for_claim(store, http, api_url, interval, patience).await?;
+    // A Claim starts the Agent's Sessions afresh: those kept from before are over.
+    store.forget_sessions(api_url)?;
+    let token = auth::access_token(store, http, api_url).await?;
+    let whoami = match token {
+        Some(token) => {
+            let slot = slot_of(matches);
+            let session = session::current(store, http, api_url, &token, &slot)
+                .await
+                .ok();
+            Client::new_with_client(api_url, http_client(Some(&token), session.as_deref())?)
+                .whoami_get()
+                .send()
+                .await
+                .ok()
+                .and_then(|identity| serde_json::to_value(&*identity).ok())
+        }
+        None => None,
+    };
+    output.print(&whoami.unwrap_or(claimed));
+    Ok(())
 }
 
 /// The command line: global flags, then one subcommand per resource and one
@@ -310,6 +379,21 @@ async fn run(
                 let region = register_matches
                     .get_one::<String>("region")
                     .map(String::as_str);
+                if let Some(email) = register_matches.get_one::<String>("owner-email") {
+                    let started =
+                        auth::register_on_behalf(&store, &http, api_url, email, region).await?;
+                    // A new registration: the Sessions kept for the old identity are over.
+                    store.forget_sessions(api_url)?;
+                    eprintln!("{}", on_behalf_instructions(&started, email, output.json));
+                    if !output.json {
+                        eprintln!("Waiting for the Claim…");
+                    }
+                    let (interval, patience) = patience_of(&started["claim"]);
+                    return wait_and_show(
+                        matches, &store, &http, api_url, output, interval, patience,
+                    )
+                    .await;
+                }
                 let registered = auth::register(&store, &http, api_url, region).await?;
                 // A new identity: the Sessions kept for the old one are no longer accepted.
                 store.forget_sessions(api_url)?;
@@ -329,41 +413,9 @@ async fn run(
                     if !output.json {
                         eprintln!("Waiting for the Claim…");
                     }
-                    let ceremony = &started["claim_attempt"];
-                    let interval = ceremony["interval"]
-                        .as_u64()
-                        .unwrap_or(DEFAULT_CLAIM_INTERVAL);
-                    let expires_in = ceremony["expires_in"].as_u64().unwrap_or(600);
-                    // A little past the code's expiry, for the API to say that it expired.
-                    (interval, Duration::from_secs(expires_in + 2 * interval))
+                    patience_of(&started["claim_attempt"])
                 };
-                let claimed =
-                    auth::wait_for_claim(&store, &http, api_url, interval, patience).await?;
-                // A Claim starts the Agent's Sessions afresh: those kept from before are over.
-                store.forget_sessions(api_url)?;
-                // Who claimed it and what it may reach, as `batzar whoami` says it.
-                let token = auth::access_token(&store, &http, api_url).await?;
-                let whoami = match token {
-                    Some(token) => {
-                        let slot = slot_of(matches);
-                        let session = session::current(&store, &http, api_url, &token, &slot)
-                            .await
-                            .ok();
-                        Client::new_with_client(
-                            api_url,
-                            http_client(Some(&token), session.as_deref())?,
-                        )
-                        .whoami_get()
-                        .send()
-                        .await
-                        .ok()
-                        .and_then(|identity| serde_json::to_value(&*identity).ok())
-                    }
-                    None => None,
-                };
-                let shown = whoami.unwrap_or(claimed);
-                output.print(&shown);
-                Ok(())
+                wait_and_show(matches, &store, &http, api_url, output, interval, patience).await
             }
             _ => unreachable!("clap only accepts the subcommands of auth"),
         };

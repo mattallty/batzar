@@ -35,9 +35,17 @@ pub const CONFIG_DIR_VARIABLE: &str = "BATZAR_CONFIG_DIR";
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Credentials {
     pub registration_id: String,
-    pub region: String,
+    /// The Region that stores the registration. Unknown while a registration made on behalf of
+    /// an Owner waits for its Claim: the API does not say it, so as not to tell whether the
+    /// Owner's address has an account. The identity assertion names it once claimed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// Empty while a registration made on behalf of an Owner waits for its Claim, which brings
+    /// the first identity assertion.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub identity_assertion: String,
-    /// When the identity assertion expires, as the API said it (ISO 8601).
+    /// When the identity assertion expires, as the API said it (ISO 8601); until the Claim of a
+    /// registration made on behalf of an Owner, when its claim token does.
     pub identity_expires_at: String,
     /// Kept for the claim ceremony, then dropped. auth.md asks to hold it in memory, but the
     /// ceremony is a later command of its own (`batzar auth claim`), so it waits here, as
@@ -302,9 +310,11 @@ const REGISTER_AND_ATTACH: &str = "Run `batzar auth register`, then `batzar auth
 /// What to do after an error of the identity service, by its code.
 fn hint_for(code: &str) -> &'static str {
     match code {
-        "rate_limited" => {
-            "Too many registrations from this network: wait a minute, then try again."
+        "rate_limited" => "Wait a minute, then try again.",
+        "temporarily_unavailable" => {
+            "Try again in an hour, or run `batzar auth register` without --owner-email and `batzar auth claim`, and give your Owner the code and the link yourself."
         }
+        "email_not_sent" => "Try again in a moment.",
         "invalid_grant" => REGISTER_AND_ATTACH,
         "invalid_request" => "Update the CLI: the API refused the form of its request.",
         "claim_expired" | "expired_token" => {
@@ -422,7 +432,7 @@ pub async fn register(
 
     let mut credentials = Credentials {
         registration_id: text(&body, "registration_id")?,
-        region: text(&body, "region")?,
+        region: Some(text(&body, "region")?),
         identity_assertion: text(&body, "identity_assertion")?,
         identity_expires_at: text(&body, "assertion_expires")?,
         claim_token: body
@@ -445,6 +455,79 @@ pub async fn register(
         "identity_expires_at": credentials.identity_expires_at,
         "credentials": store.path().display().to_string(),
     }))
+}
+
+/// Registers this Agent on behalf of its Owner (auth.md `service_auth`): the API emails `email`
+/// the claim link and code, and answers with the ceremony already started, but with no identity
+/// assertion, which comes with the Claim. Keeps the claim token, to wait for the Claim, and
+/// returns the API's answer, whose `claim` holds the code and the link.
+pub async fn register_on_behalf(
+    store: &Store,
+    http: &reqwest::Client,
+    api: &str,
+    email: &str,
+    region: Option<&str>,
+) -> Result<Value, Value> {
+    let mut request = json!({ "type": "service_auth", "login_hint": email });
+    if let Some(region) = region {
+        request["region"] = json!(region);
+    }
+    let response = http
+        .post(format!("{api}/agent/identity"))
+        .json(&request)
+        .send()
+        .await
+        .map_err(|error| unreachable(&error))?;
+    let body = answer(response).await?;
+    let ceremony = body.get("claim").cloned().unwrap_or(Value::Null);
+    for field in ["user_code", "verification_uri"] {
+        text(&ceremony, field)?;
+    }
+    let credentials = Credentials {
+        registration_id: text(&body, "registration_id")?,
+        region: None,
+        identity_assertion: String::new(),
+        identity_expires_at: text(&body, "claim_token_expires")?,
+        claim_token: Some(text(&body, "claim_token")?),
+        access_token: None,
+        access_token_expires_at: None,
+    };
+    store.put(api, Some(credentials))?;
+    Ok(body)
+}
+
+/// The Region an identity assertion's issuer names (`<API origin>/<region>`, ADR-0005), read
+/// without checking its signature: the API checks it, the CLI only keeps what it says.
+fn region_of(assertion: &str) -> Option<String> {
+    let payload = assertion.split('.').nth(1)?;
+    let claims: Value = serde_json::from_slice(&base64url_decode(payload)?).ok()?;
+    let issuer = claims.get("iss")?.as_str()?;
+    issuer.rsplit('/').next().map(str::to_string)
+}
+
+/// Decodes unpadded base64url, as JSON Web Tokens use it.
+fn base64url_decode(text: &str) -> Option<Vec<u8>> {
+    let mut bits: u32 = 0;
+    let mut count = 0;
+    let mut bytes = Vec::with_capacity(text.len() * 3 / 4);
+    for character in text.bytes() {
+        let value = match character {
+            b'A'..=b'Z' => character - b'A',
+            b'a'..=b'z' => character - b'a' + 26,
+            b'0'..=b'9' => character - b'0' + 52,
+            b'-' => 62,
+            b'_' => 63,
+            b'=' => break,
+            _ => return None,
+        };
+        bits = (bits << 6) | u32::from(value);
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            bytes.push(u8::try_from((bits >> count) & 0xff).ok()?);
+        }
+    }
+    Some(bytes)
 }
 
 /// The credentials of this API, with the claim token they keep until the Claim.
@@ -516,6 +599,9 @@ pub async fn wait_for_claim(
             Ok(body) => {
                 credentials.identity_assertion = text(&body, "identity_assertion")?;
                 credentials.identity_expires_at = text(&body, "assertion_expires")?;
+                if let Some(region) = region_of(&credentials.identity_assertion) {
+                    credentials.region = Some(region);
+                }
                 credentials.access_token = Some(text(&body, "access_token")?);
                 let expires_in = body.get("expires_in").and_then(Value::as_u64).unwrap_or(0);
                 credentials.access_token_expires_at = Some(now_secs() + expires_in);
@@ -564,6 +650,13 @@ pub async fn access_token(
     let Some(mut credentials) = store.get(api)? else {
         return Ok(None);
     };
+    if credentials.identity_assertion.is_empty() {
+        return Err(failure(
+            "not_claimed",
+            "This Agent was registered on behalf of its Owner, who has not claimed it yet: it has no identity until then.",
+            "Run `batzar auth claim --resume` to wait for the Claim, or `batzar auth claim` to email your Owner a new code if the last one expired.",
+        ));
+    }
     if let (Some(token), Some(expires_at)) = (
         &credentials.access_token,
         credentials.access_token_expires_at,
@@ -625,7 +718,7 @@ mod tests {
     fn credentials(id: &str) -> Credentials {
         Credentials {
             registration_id: id.into(),
-            region: "eu".into(),
+            region: Some("eu".into()),
             identity_assertion: "assertion".into(),
             identity_expires_at: "2026-12-07T00:00:00.000Z".into(),
             claim_token: None,
@@ -715,6 +808,14 @@ mod tests {
         for index in 0..8 {
             assert!(store.get(&format!("https://{index}")).unwrap().is_some());
         }
+    }
+
+    #[test]
+    fn the_region_is_read_from_the_issuer_of_an_identity_assertion() {
+        // {"iss":"https://api.batzar.test/us","sub":"reg_x"}
+        let assertion = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2FwaS5iYXR6YXIudGVzdC91cyIsInN1YiI6InJlZ194In0.signature";
+        assert_eq!(region_of(assertion).as_deref(), Some("us"));
+        assert_eq!(region_of("not-a-token"), None);
     }
 
     #[test]

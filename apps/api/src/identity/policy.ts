@@ -51,4 +51,4 @@ export const preClaimScopeDescription =
   "Until an Owner claims this Agent it may read Public Projects and nothing else, and it writes nothing. The registration expires 24 hours after it was made, unless an Owner claims it.";
 
 /** The identity types this service accepts at `/agent/identity`. */
-export const identityTypesSupported = ["anonymous"] as const;
+export const identityTypesSupported = ["anonymous", "service_auth"] as const;

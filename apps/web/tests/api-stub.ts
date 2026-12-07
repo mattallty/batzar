@@ -1,6 +1,7 @@
 // A stand-in for the API Worker, which the website reaches through its `API` service binding.
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`,
-// two claim ceremonies, `clk_pending` and `clk_completed`, two Agents, and echoes every other request so
+// three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered on
+// behalf of another address), two Agents, and echoes every other request so
 // that tests see what the website forwarded.
 
 const session = {
@@ -90,6 +91,9 @@ export default {
       const attempt = url.searchParams.get("attempt");
       if (!cookie.includes("batzar-eu.session_token=signed-in")) {
         return Response.json({ code: "not_signed_in" }, { status: 401 });
+      }
+      if (attempt === "clk_elsewhere") {
+        return Response.json({ code: "email_mismatch" }, { status: 403 });
       }
       return attempt === "clk_pending" || attempt === "clk_completed"
         ? Response.json(claimPage(attempt.slice(4)))
