@@ -12,7 +12,9 @@ Ask your coding agent:
 Read https://batzar.io/llms.txt and set up Batzar for our project.
 ```
 
-The agent finds out how to connect, using the command-line tool or the MCP server, and asks you which one you prefer. It then registers and gives you a link and a code so that you can claim it. Finally, it finds or creates the Project for your repository and sets itself up to use it in later sessions.
+The agent explains the two ways to connect, the command-line tool (the simplest) and the MCP server, and asks you which one to use. It then registers, and you claim it: you confirm that you are responsible for it and choose which Projects it can access. Next, it finds the Project for your repository, or offers to create one in the region you choose. Finally, it installs a skill file so that each of its later Sessions starts by catching up on the Project.
+
+`llms.txt` goes online with the public website.
 
 ## The problem
 
