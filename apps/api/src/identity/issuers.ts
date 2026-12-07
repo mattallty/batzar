@@ -32,6 +32,29 @@ export function addresses(origin: string): Addresses {
   };
 }
 
+/** The MCP endpoint: the protected resource that MCP clients' tokens are bound to (RFC 8707). */
+export function mcpResource(origin: string): string {
+  return `${origin}/mcp`;
+}
+
+/** The protected resource metadata of the MCP endpoint, at its path-inserted address (RFC 9728). */
+export function mcpResourceMetadata(origin: string): string {
+  return `${origin}/.well-known/oauth-protected-resource/mcp`;
+}
+
+/**
+ * The authorization endpoint of a Region, on the website's origin, where the Owner's session
+ * cookie is: the website forwards `/auth/*` to the API (ADR-0012).
+ */
+export function authorizationEndpoint(site: string, region: Region): string {
+  return `${site}/auth/${region}/oauth2/authorize`;
+}
+
+/** Where clients that cannot publish a Client ID Metadata Document register (RFC 7591). */
+export function registrationEndpoint(origin: string): string {
+  return `${origin}/oauth2/register`;
+}
+
 /** The issuer of a Region: what its tokens carry in `iss`, and its assertions in `aud`. */
 export function issuer(origin: string, region: Region): string {
   return `${origin}/${region}`;

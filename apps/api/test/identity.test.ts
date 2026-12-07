@@ -248,8 +248,13 @@ describe("discovery from a 401", () => {
           token_endpoint: `${origin}/oauth2/token`,
           revocation_endpoint: `${origin}/oauth2/revoke`,
           jwks_uri: `${server}/.well-known/jwks.json`,
-          grant_types_supported: [jwtBearer, "urn:workos:agent-auth:grant-type:claim"],
-          response_types_supported: [],
+          grant_types_supported: [
+            "authorization_code",
+            "refresh_token",
+            jwtBearer,
+            "urn:workos:agent-auth:grant-type:claim",
+          ],
+          response_types_supported: ["code"],
           agent_auth: {
             skill: `${origin}/auth.md`,
             identity_endpoint: `${origin}/agent/identity`,
@@ -575,7 +580,7 @@ describe("POST /oauth2/token", () => {
         await call("/oauth2/token", {
           method: "POST",
           headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: "x" }),
+          body: new URLSearchParams({ grant_type: "client_credentials" }),
         }),
       ),
     ).toBe("unsupported_grant_type");

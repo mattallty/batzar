@@ -18,8 +18,12 @@
     "types": "wrangler types --include-runtime=false --strict-vars=false"
   },
   "dependencies": {
+    "@better-auth/cimd": "catalog:",
+    "@better-auth/mcp": "catalog:",
+    "@better-auth/oauth-provider": "catalog:",
     "@better-auth/passkey": "catalog:",
     "@hono/zod-openapi": "catalog:",
+    "@modelcontextprotocol/server": "catalog:",
     "better-auth": "catalog:",
     "hono": "catalog:",
     "jose": "catalog:",
@@ -29,6 +33,7 @@
     "@batzar/openapi": "workspace:*",
     "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
+    "@modelcontextprotocol/client": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:",

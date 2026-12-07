@@ -9,6 +9,9 @@
   "vars": {
     // The website, which forwards `/auth/*` here: the origin and relying party of Owner sign-in.
     "SITE_ORIGIN": "http://localhost:4321",
+    // The API's own origin, as clients reach it: the issuer of each Region's tokens and the MCP
+    // endpoint that the tokens of MCP clients are bound to (ADR-0005, ADR-0011).
+    "API_ORIGIN": "http://localhost:8787",
     // Local development sends no email and prints it instead (src/email.ts).
     "EMAIL_DELIVERY": "log",
     // Emails a day at most, codes and notices together; codes stop at 90% (src/email.ts).
@@ -160,6 +163,7 @@
       // creates with the environment's widget (docs/deployment.md).
       "vars": {
         "SITE_ORIGIN": "https://staging.batzar.io",
+        "API_ORIGIN": "https://api.staging.batzar.io",
         "EMAIL_DELIVERY": "send",
         "EMAIL_DAILY_CAP": "150",
       },
@@ -223,6 +227,7 @@
       ],
       "vars": {
         "SITE_ORIGIN": "https://batzar.io",
+        "API_ORIGIN": "https://api.batzar.io",
         "EMAIL_DELIVERY": "send",
         "EMAIL_DAILY_CAP": "800",
       },

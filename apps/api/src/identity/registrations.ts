@@ -8,7 +8,7 @@ import type { Located, RegionalStorage } from "../regions.ts";
  * in that Owner's Home Region or in the Region named at registration. Once claimed, a
  * registration names its Agent and the Agent's Region, whose account store holds the rest.
  */
-export type RegistrationType = "anonymous" | "service_auth";
+export type RegistrationType = "anonymous" | "service_auth" | "oauth";
 
 export interface Registration {
   readonly id: string;
@@ -88,6 +88,43 @@ export async function createRegistration(
       registration.ownerEmail ?? null,
     )
     .run();
+}
+
+/**
+ * Stores the registration of an MCP client's grant (ADR-0005): made on the claim page, so claimed
+ * at once for `agent`, until `expiresAt`. It has no claim token, since no ceremony is polled.
+ */
+export async function createOAuthRegistration(
+  storage: RegionalStorage,
+  registration: { id: string; agent: Located; createdAt: number; expiresAt: number },
+): Promise<void> {
+  await storage.accounts
+    .prepare(
+      "INSERT INTO agent_registrations (id, type, status, agent_id, agent_region, claimed_at, created_at, expires_at) VALUES (?1, 'oauth', 'claimed', ?2, ?3, ?4, ?4, ?5)",
+    )
+    .bind(
+      registration.id,
+      registration.agent.id,
+      registration.agent.region,
+      registration.createdAt,
+      registration.expiresAt,
+    )
+    .run();
+}
+
+/** A registration that is claimed and has not expired at `now`. */
+export async function claimedRegistration(
+  storage: RegionalStorage,
+  id: string,
+  now: number,
+): Promise<Registration | undefined> {
+  const row = await storage.accounts
+    .prepare(
+      `SELECT ${columns} FROM agent_registrations WHERE id = ?1 AND status = 'claimed' AND expires_at > ?2`,
+    )
+    .bind(id, now)
+    .first<RegistrationRow>();
+  return row === null ? undefined : fromRow(row);
 }
 
 /** Deletes a registration that was never told to anyone, with its claim ceremonies. */

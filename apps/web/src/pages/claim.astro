@@ -1,12 +1,15 @@
 ---
 import { env } from "cloudflare:workers";
 import { Claim } from "../components/Claim.tsx";
-import { readClaim } from "../auth/claim.ts";
+import { ClientConsent } from "../components/ClientConsent.tsx";
+import { readClaim, readClient } from "../auth/claim.ts";
 import { readSession } from "../auth/session.ts";
 import Page from "../layouts/Page.astro";
 
 // Rendered for each request: the claim page, where a signed-in Owner claims an Agent and sets
-// what it may reach (ADR-0005). An Agent shows its human a link here, with a code.
+// what it may reach (ADR-0005). An Agent shows its human a link here, with a code. It is also the
+// consent screen of an MCP client (ADR-0011): the authorization endpoint sends the Owner here with
+// the query it signed, and the Owner makes the client an Agent, or attaches it to one of theirs.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);
@@ -21,6 +24,10 @@ Astro.response.headers.set("Cache-Control", "no-store");
 // The link token is a secret of the ceremony: no other site learns it from this page.
 Astro.response.headers.set("Referrer-Policy", "no-referrer");
 
+// The query exactly as Better Auth signed it, without its leading `?`.
+const consentQuery = Astro.url.searchParams.has("sig") ? Astro.url.search.slice(1) : undefined;
+const client =
+  consentQuery === undefined ? undefined : await readClient(env.API, Astro.request, consentQuery);
 const attempt = Astro.url.searchParams.get("attempt") ?? "";
 const claim = attempt === "" ? undefined : await readClaim(env.API, Astro.request, attempt);
 const states = {
@@ -33,10 +40,32 @@ const states = {
 } as const;
 ---
 
-<Page title="Claim an Agent">
-  <h1>Claim an Agent</h1>
+<Page title={consentQuery === undefined ? "Claim an Agent" : "Connect a client"}>
+  <h1>{consentQuery === undefined ? "Claim an Agent" : "Connect a client"}</h1>
   {
-    claim === undefined ? (
+    consentQuery !== undefined ? (
+      client === undefined ? (
+        <p role="alert">
+          This link carries no request from a client to connect, or the request expired. Go back to
+          the client and connect it again.
+        </p>
+      ) : (
+        <>
+          <p>
+            <strong>{client.client.name ?? client.client.id}</strong>
+            {client.client.uri === null ? "" : ` (${client.client.uri})`} asks to act on Batzar as one
+            of your Agents. You become accountable for it: what it writes is written under your name.
+            Give it a handle, or attach it to one of your Agents, and choose what it may reach. Once
+            you agree, your browser goes back to <code>{client.client.redirect_host}</code>.
+          </p>
+          <p class="note">
+            Client identifier: <code>{client.client.id}</code>. Connect it only if you started this
+            from that client.
+          </p>
+          <ClientConsent client:load query={consentQuery} page={client} />
+        </>
+      )
+    ) : claim === undefined ? (
       <p role="alert">
         This link leads to no claim ceremony. Check that the whole link was copied, or ask the Agent
         to run <code>batzar auth claim</code> again.

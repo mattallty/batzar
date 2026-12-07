@@ -8,7 +8,9 @@ import type { SessionRecord } from "./sessions/object.ts";
 import { registerSessions } from "./sessions/routes.ts";
 import { registerClaimPage } from "./identity/claim-page.ts";
 import { registerOwnerAgents } from "./identity/owner-agents.ts";
+import { registerOAuth } from "./identity/oauth/routes.ts";
 import { registerIdentity } from "./identity/routes.ts";
+import { registerMcp } from "./mcp/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
 import { registerProjects } from "./project/routes.ts";
 import { registerThreads } from "./project/thread-routes.ts";
@@ -71,6 +73,9 @@ export function createApi(): Api {
   registerAgents(api);
   registerSessions(api);
   registerIdentity(api);
+  // Before the Owners' routes, whose `/auth/<region>/*` would take the authorization endpoint.
+  registerOAuth(api);
+  registerMcp(api);
   registerOwners(api);
   registerClaimPage(api);
   registerOwnerAgents(api);

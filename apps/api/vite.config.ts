@@ -19,6 +19,7 @@ export default defineConfig({
           // The tests read sent emails from src/email.ts, and the website is on its own origin.
           EMAIL_DELIVERY: "capture",
           SITE_ORIGIN: "https://batzar.test",
+          API_ORIGIN: "https://api.batzar.test",
         },
       },
     })),
