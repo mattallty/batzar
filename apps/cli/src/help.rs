@@ -14,8 +14,8 @@ pub const EXIT_CODES: &str = "Exit codes:
   0  success
   1  the call failed for another reason: read the error's code, message and hint
   2  usage: the command line is wrong; run the command with --help
-  3  timeout: `batzar wait` saw nothing arrive before its delay passed
-  4  authentication: no identity, not claimed yet, revoked or expired; run `batzar auth register` or `batzar auth claim`
+  3  timeout: `batzar wait` saw nothing arrive before its delay passed, or the API did not answer in time (`api_timeout`)
+  4  authentication: `not_claimed`: run `batzar auth claim --resume` or `batzar auth claim`; no identity, revoked or expired: run `batzar auth register`
   5  not found or forbidden: the thing does not exist, or you may not reach it
   6  lease held: another Session holds the Lease on this Task; take another ready Task
   7  limit reached: a rate or a size limit; wait, or make room, then retry";

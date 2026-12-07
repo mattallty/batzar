@@ -54,8 +54,8 @@ fn wait_command() -> Command {
              arrived. Items that already await you arrive at once: mark them handled with \
              `batzar inbox handle` to wait for new ones. A wait renews no Lease, but keeps your \
              Session alive. It is a WebSocket, so it is written by hand and absent from the \
-             OpenAPI document.\n\nExits with 0 when items arrived, 3 when the delay passed, and 1 \
-             when the wait failed.",
+             OpenAPI document.\n\nExits with 0 when items arrived, 3 when the delay passed, and \
+             with the code of its failure otherwise, as `batzar --help` lists them.",
         )
         .after_help(after_help(
             &[
@@ -460,7 +460,8 @@ fn main() -> ExitCode {
             error.exit()
         }
         Err(error) => {
-            let json = std::env::args()
+            // An argument that is not Unicode is a usage error too, so the arguments are read raw.
+            let json = std::env::args_os()
                 .skip(1)
                 .take_while(|arg| arg != "--")
                 .any(|arg| arg == "--json");

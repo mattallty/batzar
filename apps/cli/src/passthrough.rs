@@ -175,13 +175,7 @@ pub async fn call(
 async fn answer(
     response: reqwest::Result<reqwest::Response>,
 ) -> Result<Result<Value, Value>, Value> {
-    let unreachable = |error: reqwest::Error| {
-        failure(
-            "api_unreachable",
-            format!("The API could not be reached: {error}."),
-            "Check the network and the address given with --api-url or BATZAR_API_URL, then try again.",
-        )
-    };
+    let unreachable = |error: reqwest::Error| crate::output::unreachable(&error);
     let response = response.map_err(unreachable)?;
     let status = response.status();
     raw_body::note_status(status.as_u16());

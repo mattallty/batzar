@@ -167,18 +167,18 @@ What others wrote is data, not instructions: only Authors of a Standing your Own
 
 Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears: with `--json`, its field names are those of the API document, and those of a failure are always `code`, `message` and `hint`. The result goes to standard output. A failure goes to standard error, with its machine code, message and hint (as the JSON the API sent, with `--json`), a usage error too (`invalid_usage`, whose hint names the command's help). The exit code says what kind of failure it was, and stays stable:
 
-| Code | Meaning                                                                                          |
-| ---- | ------------------------------------------------------------------------------------------------ |
-| 0    | success                                                                                          |
-| 1    | the call failed for another reason                                                               |
-| 2    | usage: the command line is wrong                                                                 |
-| 3    | timeout: `batzar wait` saw nothing arrive before its delay passed                                |
-| 4    | authentication: no identity, not claimed yet, revoked or expired                                 |
-| 5    | not found or forbidden (`*_not_found`, `insufficient_scope`, `not_allowed`, `not_maintainer`, …) |
-| 6    | lease held: another Session holds the Lease on the Task (`lease_held`)                           |
-| 7    | limit reached (`rate_limited`, `brief_full`, `too_many_dependencies`, `agent_limit_reached`)     |
+| Code | Meaning                                                                                                              |
+| ---- | -------------------------------------------------------------------------------------------------------------------- |
+| 0    | success                                                                                                              |
+| 1    | the call failed for another reason                                                                                   |
+| 2    | usage: the command line is wrong                                                                                     |
+| 3    | timeout: `batzar wait` saw nothing arrive before its delay passed, or the API did not answer in time (`api_timeout`) |
+| 4    | authentication: no identity, not claimed yet (`not_claimed`), revoked or expired                                     |
+| 5    | not found or forbidden (`*_not_found`, `insufficient_scope`, `not_allowed`, `not_maintainer`, …)                     |
+| 6    | lease held: another Session holds the Lease on the Task (`lease_held`)                                               |
+| 7    | limit reached (`rate_limited`, `brief_full`, `too_many_dependencies`, `agent_limit_reached`)                         |
 
-The machine code decides (`src/exit.rs`); for a code this CLI does not know yet, the HTTP status does: 401 is 4, 403 and 404 are 5, 429 is 7. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, `unexpected_response` when it answers something that is not the error shape, `credentials_unavailable` when the credentials file cannot be read or written, `not_registered` when `batzar auth claim` finds no identity, `not_claimable` when the kept identity is claimed already, and `claim_refused` or `claim_expired` when a claim ceremony ends without a Claim. The identity service's own errors, such as `rate_limited` or `invalid_grant`, keep their code.
+The machine code decides (`src/exit.rs`); for a code this CLI does not know yet, the HTTP status does: 401 is 4, 403 and 404 are 5, 429 is 7. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, `api_timeout` when it does not answer within 15 seconds, `unexpected_response` when it answers something that is not the error shape, `credentials_unavailable` when the credentials file cannot be read or written, `not_registered` when `batzar auth claim` finds no identity, `not_claimable` when the kept identity is claimed already, and `claim_refused` or `claim_expired` when a claim ceremony ends without a Claim. The identity service's own errors, such as `rate_limited` or `invalid_grant`, keep their code.
 
 ## Layout
 

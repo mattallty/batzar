@@ -8,7 +8,7 @@ use serde_json::Value;
 pub const FAILED: u8 = 1;
 /// The command line is wrong: clap's own code.
 pub const USAGE: u8 = 2;
-/// `batzar wait` saw nothing arrive before its delay passed.
+/// `batzar wait` saw nothing arrive before its delay passed, or the API did not answer in time.
 pub const TIMED_OUT: u8 = 3;
 /// No identity, not claimed yet, revoked or expired.
 pub const AUTHENTICATION: u8 = 4;
@@ -64,6 +64,9 @@ pub fn of(failure: &Value, status: Option<u16>) -> u8 {
     if LIMIT_CODES.contains(&code) {
         return LIMIT_REACHED;
     }
+    if code == "api_timeout" {
+        return TIMED_OUT;
+    }
     match status {
         Some(401) => AUTHENTICATION,
         Some(403 | 404) => NOT_FOUND_OR_FORBIDDEN,
@@ -96,6 +99,7 @@ mod tests {
         assert_eq!(of(&code("brief_full"), Some(409)), LIMIT_REACHED);
         assert_eq!(of(&code("evidence_required"), Some(422)), FAILED);
         assert_eq!(of(&code("api_unreachable"), None), FAILED);
+        assert_eq!(of(&code("api_timeout"), None), TIMED_OUT);
     }
 
     #[test]

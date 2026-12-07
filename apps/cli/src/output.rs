@@ -32,6 +32,24 @@ pub fn last_failure() -> Option<Value> {
     LAST_FAILURE.lock().ok()?.clone()
 }
 
+/// A call that got no answer: `api_timeout` when the API did not answer within the CLI's delay,
+/// which exits as a timeout, `api_unreachable` otherwise.
+pub fn unreachable(error: &reqwest::Error) -> Value {
+    if error.is_timeout() {
+        failure(
+            "api_timeout",
+            format!("The API did not answer in time: {error}."),
+            "Try again in a moment; a write sent with the same idempotency key is not made twice.",
+        )
+    } else {
+        failure(
+            "api_unreachable",
+            format!("The API could not be reached: {error}."),
+            "Check the network and the address given with --api-url or BATZAR_API_URL, then try again.",
+        )
+    }
+}
+
 /// A failure in the single error shape of the API: `code`, `message`, `hint`.
 pub fn failure(code: &str, message: impl Into<String>, hint: &str) -> Value {
     serde_json::json!({ "code": code, "message": message.into(), "hint": hint })
@@ -399,11 +417,7 @@ fn api_error() -> Option<Value> {
 /// Turns any failure of a call into the error shape of the API.
 fn describe<T: Serialize + std::fmt::Debug>(error: &Error<T>) -> Value {
     match error {
-        Error::CommunicationError(error) | Error::ResponseBodyError(error) => failure(
-            "api_unreachable",
-            format!("The API could not be reached: {error}."),
-            "Check the network and the address given with --api-url or BATZAR_API_URL, then try again.",
-        ),
+        Error::CommunicationError(error) | Error::ResponseBodyError(error) => unreachable(error),
         // The API answered with its error shape, even if this CLI's copy of it is older.
         Error::ErrorResponse(_)
         | Error::InvalidResponsePayload(..)
