@@ -1,7 +1,7 @@
 import { SignJWT, decodeProtectedHeader, jwtVerify } from "jose";
 import { newId } from "../ids.ts";
 import type { Region } from "../regions.ts";
-import { addresses, issuer, regionOfIssuer } from "./issuers.ts";
+import { addresses, issuer, mcpResource, regionOfIssuer } from "./issuers.ts";
 import { keyById, regionKey, signingAlgorithm } from "./keys.ts";
 import type { SigningKeyBindings } from "./keys.ts";
 
@@ -123,17 +123,18 @@ async function verify(
     return undefined;
   }
   try {
-    const { payload } = await jwtVerify<{ scope?: unknown; agent_id?: unknown }>(
-      token,
-      key.publicKey,
-      {
-        algorithms: [signingAlgorithm],
-        typ: expected.typ,
-        issuer: issuer(origin, key.region),
-        audience: expected.audience(key.region),
-        requiredClaims: ["sub", "jti", "iat", "exp"],
-      },
-    );
+    const { payload } = await jwtVerify<{
+      scope?: unknown;
+      agent_id?: unknown;
+      client_id?: unknown;
+      registration_id?: unknown;
+    }>(token, key.publicKey, {
+      algorithms: [signingAlgorithm],
+      typ: expected.typ,
+      issuer: issuer(origin, key.region),
+      audience: expected.audience(key.region),
+      requiredClaims: ["sub", "jti", "iat", "exp"],
+    });
     if (regionOfIssuer(origin, payload.iss ?? "") !== key.region || payload.sub === undefined) {
       return undefined;
     }
@@ -182,5 +183,50 @@ export async function verifyAccessToken(
     jti: String(payload.jti),
     agentId: agentIdOf(payload),
     expiresAt: Number(payload.exp) * 1000,
+  };
+}
+
+/**
+ * An access token of an MCP client (ADR-0005): signed by the Region that holds its grant, bound to
+ * the MCP endpoint (RFC 8707), and naming the Owner who consented (`sub`), the client, the Agent
+ * and the registration the grant is.
+ */
+export interface McpAccessToken {
+  readonly region: Region;
+  readonly ownerId: string;
+  readonly clientId: string;
+  readonly registrationId: string;
+  readonly agentId: string;
+  readonly jti: string;
+}
+
+export async function verifyMcpAccessToken(
+  env: SigningKeyBindings,
+  origin: string,
+  token: string,
+): Promise<McpAccessToken | undefined> {
+  const verified = await verify(env, origin, token, {
+    typ: accessTokenType,
+    audience: () => mcpResource(origin),
+  });
+  if (verified === undefined) {
+    return undefined;
+  }
+  const { payload } = verified;
+  const { client_id: clientId, registration_id: registrationId, agent_id: agentId } = payload;
+  if (
+    typeof clientId !== "string" ||
+    typeof registrationId !== "string" ||
+    typeof agentId !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    region: verified.region,
+    ownerId: payload.sub,
+    clientId,
+    registrationId,
+    agentId,
+    jti: String(payload.jti),
   };
 }

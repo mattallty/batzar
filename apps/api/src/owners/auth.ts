@@ -4,6 +4,7 @@ import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "b
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { organization } from "better-auth/plugins/organization";
 import { sendEmail, takeFromBudget } from "../email.ts";
+import { mcpAuthorisationPlugins } from "../identity/oauth/plugins.ts";
 import type { Email } from "../email.ts";
 import { newId } from "../ids.ts";
 import type { IdKind } from "../ids.ts";
@@ -36,8 +37,12 @@ import {
  * organization plugin. Its endpoints live under `/auth/<region>`; the website forwards
  * `/auth/*` to the API, so that, for the browser, they are on the website's origin.
  *
- * Nothing outside `src/owners` calls Better Auth. The routes in `routes.ts` decide which
- * Region a request belongs to and expose only part of each instance.
+ * Each instance is also the OAuth authorization server of its Region for MCP clients, through the
+ * plugins of `src/identity/oauth` (ADR-0005, ADR-0011).
+ *
+ * Nothing outside `src/owners` and `src/identity/oauth` calls Better Auth. The routes in
+ * `routes.ts` and `src/identity/oauth/routes.ts` decide which Region a request belongs to and
+ * expose only part of each instance.
  */
 export type OwnerAuth = ReturnType<typeof createOwnerAuth>;
 
@@ -86,6 +91,9 @@ function kindOf(model: string): IdKind {
     case "workspace_invitations":
       return "inv";
     default:
+      if (model.startsWith("oauth") || model === "jwks") {
+        return "oau";
+      }
       return "ver";
   }
 }
@@ -248,6 +256,7 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         // sign-up.
         allowUserToCreateOrganization: false,
       }),
+      ...mcpAuthorisationPlugins(env, region),
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {

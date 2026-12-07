@@ -1,7 +1,7 @@
 // A stand-in for the API Worker, which the website reaches through its `API` service binding.
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`,
 // three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered on
-// behalf of another address), two Agents, and echoes every other request so
+// behalf of another address), one MCP client asking to connect, two Agents, and echoes every other request so
 // that tests see what the website forwarded.
 
 const session = {
@@ -98,6 +98,24 @@ export default {
       return attempt === "clk_pending" || attempt === "clk_completed"
         ? Response.json(claimPage(attempt.slice(4)))
         : Response.json({ code: "claim_not_found" }, { status: 404 });
+    }
+    if (url.pathname === "/auth/claim/client" && request.method === "GET") {
+      if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+        return Response.json({ code: "not_signed_in" }, { status: 401 });
+      }
+      const { claim: _claim, ...choices } = claimPage("pending");
+      return url.searchParams.get("client_id") === "https://client.example.test/client.json" &&
+        url.searchParams.has("sig")
+        ? Response.json({
+            client: {
+              id: "https://client.example.test/client.json",
+              name: "Example Assistant",
+              uri: "https://client.example.test",
+              redirect_host: "127.0.0.1:33418",
+            },
+            ...choices,
+          })
+        : Response.json({ code: "authorization_not_found" }, { status: 404 });
     }
     if (url.pathname === "/auth/agents" && request.method === "GET") {
       return cookie.includes("batzar-eu.session_token=signed-in")

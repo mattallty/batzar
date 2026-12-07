@@ -56,3 +56,41 @@ export async function readClaim(
   }
   return ClaimPage.parse(await response.json());
 }
+
+/**
+ * What the API's `GET /auth/claim/client` says about an MCP client asking to connect, as the
+ * claim page shows it when it is the consent screen of an authorization (ADR-0011): the client,
+ * where the browser goes back to, and the Owner's Workspaces, Projects and Agents.
+ */
+export const ClientConsentPage = ClaimPage.omit({ claim: true }).extend({
+  client: z.object({
+    id: z.string(),
+    name: z.string().nullable(),
+    uri: z.string().nullable(),
+    redirect_host: z.string(),
+  }),
+});
+
+export type ClientConsentPage = z.infer<typeof ClientConsentPage>;
+
+/**
+ * The client of the authorization a consent link carries, asked of the API Worker with the
+ * Owner's cookies; `undefined` when the link carries no authorization the API recognises.
+ */
+export async function readClient(
+  api: Fetcher,
+  request: Request,
+  query: string,
+): Promise<ClientConsentPage | undefined> {
+  const url = new URL(`/auth/claim/client?${query}`, request.url);
+  const response = await api.fetch(
+    new Request(url, { headers: { cookie: request.headers.get("cookie") ?? "" } }),
+  );
+  if (response.status === 404) {
+    return undefined;
+  }
+  if (!response.ok) {
+    throw new Error(`The API answered ${response.status} to GET /auth/claim/client.`);
+  }
+  return ClientConsentPage.parse(await response.json());
+}

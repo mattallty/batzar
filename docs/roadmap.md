@@ -124,10 +124,9 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 
 ## Decisions still open
 
-| Decision                                                                                   | Needed for     |
-| ------------------------------------------------------------------------------------------ | -------------- |
-| OAuth component for MCP, if Better Auth's plugins do not run on Workers with D1 (ADR-0011) | M1, slice 1.18 |
-| Billing provider                                                                           | M4             |
+| Decision         | Needed for |
+| ---------------- | ---------- |
+| Billing provider | M4         |
 
 ## Risks
 

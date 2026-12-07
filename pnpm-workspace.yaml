@@ -15,13 +15,18 @@ catalog:
   "@cloudflare/vitest-plugin": 1.10.3
   "@cloudflare/workers-types": 5.20261203.1
   "@hono/zod-openapi": 1.6.4
+  "@modelcontextprotocol/server": 2.4.0
+  "@modelcontextprotocol/client": 2.4.0
   "@types/node": 26.6.11
   "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
-  "@better-auth/passkey": 1.7.29
+  "@better-auth/passkey": 1.7.30
+  "@better-auth/cimd": 1.7.30
+  "@better-auth/mcp": 1.7.30
+  "@better-auth/oauth-provider": 1.7.30
   "@simplewebauthn/browser": 14.0.0
   astro: 7.4.14
-  better-auth: 1.7.29
+  better-auth: 1.7.30
   react: 19.3.1
   react-dom: 19.3.1
   hono: 4.13.23
@@ -50,3 +55,17 @@ permissions:
     build: true
   workerd:
     build: true
+
+minimumReleaseAgeExclude:
+  - "@better-auth/cimd@1.7.30"
+  - "@better-auth/core@1.7.30"
+  - "@better-auth/drizzle-adapter@1.7.30"
+  - "@better-auth/kysely-adapter@1.7.30"
+  - "@better-auth/mcp@1.7.30"
+  - "@better-auth/memory-adapter@1.7.30"
+  - "@better-auth/mongo-adapter@1.7.30"
+  - "@better-auth/oauth-provider@1.7.30"
+  - "@better-auth/passkey@1.7.30"
+  - "@better-auth/prisma-adapter@1.7.30"
+  - "@better-auth/telemetry@1.7.30"
+  - better-auth@1.7.30

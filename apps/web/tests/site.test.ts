@@ -257,6 +257,44 @@ describe("the sign-in area", () => {
     expect(html).toContain('<option value="agt_stub">Attach to build-bot</option>');
   });
 
+  test("is the consent screen of an MCP client: a handle or an Agent to attach to, and a scope", async () => {
+    const query =
+      "response_type=code&client_id=https%3A%2F%2Fclient.example.test%2Fclient.json&redirect_uri=http%3A%2F%2F127.0.0.1%3A33418%2Fcallback&exp=1&sig=abc";
+    const signedOut = await get(site, `/claim?${query}`);
+    expect(signedOut.status).toBe(303);
+    expect(signedOut.headers.get("Location")).toBe(
+      `/sign-in?next=${encodeURIComponent(`/claim?${query}`)}`,
+    );
+    const response = await get(site, `/claim?${query}`, {
+      headers: { cookie: "batzar-eu.session_token=signed-in" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+    const html = await response.text();
+    expect(html).toContain("Connect a client");
+    expect(html).toContain("Example Assistant");
+    expect(html).toContain("127.0.0.1:33418");
+    expect(html).toMatch(
+      /<astro-island\b[^>]*\bcomponent-export="ClientConsent"[^>]*\bclient="load"/,
+    );
+    expect(html).not.toMatch(/<input[^>]*\bname="code"/);
+    expect(html).toMatch(/<input[^>]*\bname="handle"/);
+    expect(html).toContain('<option value="agt_stub">Attach to build-bot</option>');
+    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"/);
+    expect(html).toContain("Connect Example Assistant");
+    expect(html).toContain("Refuse");
+  });
+
+  test("says when a consent link carries no request from a client", async () => {
+    const html = await (
+      await get(site, "/claim?client_id=https%3A%2F%2Felsewhere.test%2Fc.json&sig=abc", {
+        headers: { cookie: "batzar-eu.session_token=signed-in" },
+      })
+    ).text();
+    expect(html).toContain("This link carries no request from a client to connect");
+  });
+
   test("sends a visitor without a session from the Agents page to sign-in", async () => {
     const response = await get(site, "/agents");
     expect(response.status).toBe(303);

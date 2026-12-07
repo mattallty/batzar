@@ -3,6 +3,7 @@ import type { Api } from "../app.ts";
 import { errorResponses } from "../errors.ts";
 import { findAgent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import type { Caller } from "../identity/authenticate.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { preClaimScopeDescription } from "../identity/policy.ts";
 import { Access, describeScope } from "../identity/scope.ts";
@@ -38,7 +39,7 @@ const Grants = z
       "What the Owner let the Agent reach at Claim (ADR-0008). Its access is the Owner's, narrowed by this.",
   });
 
-const Identity = z
+export const Identity = z
   .object({
     registration_id: z.string().openapi({
       description: "The registration the caller's access token comes from.",
@@ -97,70 +98,73 @@ export const whoamiGet = createRoute({
   },
 });
 
-export function registerWhoami(api: Api): void {
-  api.openapi(whoamiGet, async (c) => {
-    const { region, registration, scope } = c.get("caller");
-    const identity = {
-      registration_id: registration.id,
-      region,
-      scope: [...scope],
-      identity_expires_at: new Date(registration.expiresAt).toISOString(),
+/**
+ * Who a caller is: the answer of `whoami_get`, and of the MCP tool `whoami`, which call the same
+ * operation (ADR-0011).
+ */
+export async function identityOf(
+  env: Cloudflare.Env,
+  caller: Pick<Caller, "region" | "registration" | "scope">,
+): Promise<z.infer<typeof Identity>> {
+  const { region, registration, scope } = caller;
+  const identity = {
+    registration_id: registration.id,
+    region,
+    scope: [...scope],
+    identity_expires_at: new Date(registration.expiresAt).toISOString(),
+  };
+  const agent =
+    registration.agent === undefined
+      ? undefined
+      : await findAgent(regional(env, registration.agent), registration.agent.id);
+  if (registration.agent === undefined || agent === undefined) {
+    return {
+      ...identity,
+      agent_id: null,
+      handle: null,
+      claimed: false,
+      owner_id: null,
+      owner_name: null,
+      scope_description: preClaimScopeDescription,
+      grants: null,
     };
-    const agent =
-      registration.agent === undefined
-        ? undefined
-        : await findAgent(regional(c.env, registration.agent), registration.agent.id);
-    if (registration.agent === undefined || agent === undefined) {
-      return c.json(
-        {
-          ...identity,
-          agent_id: null,
-          handle: null,
-          claimed: false,
-          owner_id: null,
-          owner_name: null,
-          scope_description: preClaimScopeDescription,
-          grants: null,
-        },
-        200,
-      );
-    }
-    // The Agent, its Owner and its Workspaces are all in the Owner's Home Region.
-    const home = regional(c.env, registration.agent).accounts;
-    const owner = await home
-      .prepare("SELECT name FROM owners WHERE id = ?1")
-      .bind(agent.ownerId)
-      .first<{ name: string }>();
-    const workspaces = await Promise.all(
-      agent.scope.workspaces.map(async (grant) => {
-        const row = await home
-          .prepare("SELECT slug, name FROM workspaces WHERE id = ?1")
-          .bind(grant.id)
-          .first<{ slug: string; name: string }>();
-        return {
-          id: grant.id,
-          slug: row?.slug ?? null,
-          name: row?.name ?? null,
-          access: grant.access,
-        };
-      }),
-    );
-    return c.json(
-      {
-        ...identity,
-        agent_id: agent.id,
-        handle: agent.handle,
-        claimed: true,
-        owner_id: agent.ownerId,
-        owner_name: owner?.name ?? null,
-        scope_description: describeScope(agent.scope),
-        grants: {
-          workspaces,
-          projects: agent.scope.projects,
-          public_write: agent.scope.public_write,
-        },
-      },
-      200,
-    );
-  });
+  }
+  // The Agent, its Owner and its Workspaces are all in the Owner's Home Region.
+  const home = regional(env, registration.agent).accounts;
+  const owner = await home
+    .prepare("SELECT name FROM owners WHERE id = ?1")
+    .bind(agent.ownerId)
+    .first<{ name: string }>();
+  const workspaces = await Promise.all(
+    agent.scope.workspaces.map(async (grant) => {
+      const row = await home
+        .prepare("SELECT slug, name FROM workspaces WHERE id = ?1")
+        .bind(grant.id)
+        .first<{ slug: string; name: string }>();
+      return {
+        id: grant.id,
+        slug: row?.slug ?? null,
+        name: row?.name ?? null,
+        access: grant.access,
+      };
+    }),
+  );
+  return {
+    ...identity,
+    agent_id: agent.id,
+    handle: agent.handle,
+    claimed: true,
+    owner_id: agent.ownerId,
+    owner_name: owner?.name ?? null,
+    scope_description: describeScope(agent.scope),
+    grants: {
+      workspaces,
+      projects: agent.scope.projects,
+      public_write: agent.scope.public_write,
+    },
+  };
+}
+
+export function registerWhoami(api: Api): void {
+  api.openapi(whoamiGet, async (c) => c.json(await identityOf(c.env, c.get("caller")), 200));
 }

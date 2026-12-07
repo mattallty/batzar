@@ -114,6 +114,25 @@ export async function workspacesOf(storage: RegionalStorage, ownerId: string) {
   return results;
 }
 
+/**
+ * What the claim page offers the Owner to choose from: their Workspaces and Projects, for the
+ * scope, and their Agents that are not revoked, to attach a registration to.
+ */
+export async function ownerChoices(env: Cloudflare.Env, owner: Pick<Owner, "region" | "ownerId">) {
+  const storage = regional(env, owner.region);
+  return {
+    workspaces: await workspacesOf(storage, owner.ownerId),
+    projects: await projectsOfOwner(env, storage, owner.ownerId),
+    agents: {
+      count: await countAgents(storage, owner.ownerId),
+      limit: agentsPerOwner,
+      items: (await agentsOfOwner(storage, owner.ownerId)).items
+        .filter((agent) => agent.revokedAt === undefined)
+        .map((agent) => ({ id: agent.id, handle: agent.handle, scope: agent.scope })),
+    },
+  };
+}
+
 /** What the page shows of a ceremony: `pending` while its code can still be used. */
 function stateOf(attempt: ClaimAttempt, now: number): string {
   if (attempt.status === "initiated") {
@@ -327,7 +346,7 @@ export async function checkScope(
   };
 }
 
-function handleTaken(c: ClaimContext, handle: string) {
+export function handleTaken(c: ClaimContext, handle: string) {
   return failure(
     c,
     409,
@@ -337,7 +356,7 @@ function handleTaken(c: ClaimContext, handle: string) {
   );
 }
 
-function agentLimitReached(c: ClaimContext) {
+export function agentLimitReached(c: ClaimContext) {
   return failure(
     c,
     403,
@@ -347,7 +366,7 @@ function agentLimitReached(c: ClaimContext) {
   );
 }
 
-function agentNotFound(c: ClaimContext) {
+export function agentNotFound(c: ClaimContext) {
   return failure(
     c,
     404,
@@ -471,23 +490,13 @@ export function registerClaimPage(api: Api): void {
     if (mismatch !== undefined) {
       return mismatch;
     }
-    const storage = regional(c.env, owner.region);
     c.header("Cache-Control", "no-store");
     return c.json({
       claim: {
         state: stateOf(found.attempt, Date.now()),
         expires_at: new Date(found.attempt.expiresAt).toISOString(),
       },
-      workspaces: await workspacesOf(storage, owner.ownerId),
-      projects: await projectsOfOwner(c.env, storage, owner.ownerId),
-      agents: {
-        count: await countAgents(storage, owner.ownerId),
-        limit: agentsPerOwner,
-        // The Agents a new registration can be attached to: those not revoked.
-        items: (await agentsOfOwner(storage, owner.ownerId)).items
-          .filter((agent) => agent.revokedAt === undefined)
-          .map((agent) => ({ id: agent.id, handle: agent.handle, scope: agent.scope })),
-      },
+      ...(await ownerChoices(c.env, owner)),
     });
   });
 

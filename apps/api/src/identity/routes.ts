@@ -9,14 +9,25 @@ import { agentOf, recordActivity } from "./agents.ts";
 import type { Agent } from "./agents.ts";
 import { latestAttempt, recordPoll, startClaim } from "./claims.ts";
 import type { StartedClaim } from "./claims.ts";
-import { addresses, issuer, jwksUri, originOf, regionsFrom } from "./issuers.ts";
+import {
+  addresses,
+  authorizationEndpoint,
+  issuer,
+  jwksUri,
+  mcpResource,
+  originOf,
+  regionsFrom,
+  registrationEndpoint,
+} from "./issuers.ts";
 import { regionKey } from "./keys.ts";
+import { mcpTokenGrant, revokeRefreshToken } from "./oauth/routes.ts";
 import { locationOf, nearestRegion } from "./nearest.ts";
 import {
   accessTokenLifetimeMs,
   claimGrant,
   claimPollIntervalSeconds,
   identityTypesSupported,
+  mcpScopes,
   postClaimScopes,
   preClaimScopeDescription,
   preClaimScopes,
@@ -37,6 +48,7 @@ import { tokenScope } from "./scope.ts";
 import { newClaimToken, sha256Hex } from "./secrets.ts";
 import { claimLink, emailClaim, homeRegionOf } from "./service-auth.ts";
 import type { NotSent } from "./service-auth.ts";
+import { siteOrigin } from "../owners/auth.ts";
 import { authSkill } from "./skill.ts";
 import {
   mintAccessToken,
@@ -68,24 +80,34 @@ function oauthError(
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
-/** The metadata of the authorization server of one Region (RFC 8414 with auth.md's `agent_auth`). */
-function authorizationServerMetadata(origin: string, region: Region) {
+/**
+ * The metadata of the authorization server of one Region (RFC 8414): auth.md's grants and
+ * `agent_auth` block for agents that register themselves, and the authorization code flow for MCP
+ * clients, whose consent screen is the claim page (ADR-0005). The endpoints are shared by both
+ * Regions; only the issuer differs.
+ */
+function authorizationServerMetadata(origin: string, region: Region, site: string) {
   const at = addresses(origin);
   return {
     issuer: issuer(origin, region),
     resource: at.resource,
     authorization_servers: [issuer(origin, region)],
-    scopes_supported: [...postClaimScopes],
+    scopes_supported: [...mcpScopes],
     bearer_methods_supported: ["header"],
+    authorization_endpoint: authorizationEndpoint(site, region),
     token_endpoint: at.tokenEndpoint,
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint: at.revocationEndpoint,
     revocation_endpoint_auth_methods_supported: ["none"],
+    registration_endpoint: registrationEndpoint(origin),
     jwks_uri: jwksUri(origin, region),
-    grant_types_supported: [jwtBearerGrant, claimGrant],
-    // Required by RFC 8414; empty, since there is no authorization endpoint: tokens come from
-    // the jwt-bearer grant only.
-    response_types_supported: [],
+    grant_types_supported: ["authorization_code", "refresh_token", jwtBearerGrant, claimGrant],
+    response_types_supported: ["code"],
+    response_modes_supported: ["query"],
+    code_challenge_methods_supported: ["S256"],
+    // RFC 9207: the issuer comes back with the code, against mix-up attacks.
+    authorization_response_iss_parameter_supported: true,
+    client_id_metadata_document_supported: true,
     agent_auth: {
       skill: at.skill,
       identity_endpoint: at.identityEndpoint,
@@ -413,11 +435,26 @@ export function registerIdentity(api: Api): void {
   // There is no document at the root: its issuer would have to be the bare origin (RFC 8414
   // section 3.3), which issues no token; clients start from the protected resource metadata.
   api.get("/.well-known/oauth-authorization-server/:region{eu|us}", (c) =>
-    c.json(authorizationServerMetadata(originOf(c.req.url), regionParam(c))),
+    c.json(authorizationServerMetadata(originOf(c.req.url), regionParam(c), siteOrigin(c.env))),
   );
   api.get("/:region{eu|us}/.well-known/oauth-authorization-server", (c) =>
-    c.json(authorizationServerMetadata(originOf(c.req.url), regionParam(c))),
+    c.json(authorizationServerMetadata(originOf(c.req.url), regionParam(c), siteOrigin(c.env))),
   );
+
+  // The MCP endpoint's own metadata (RFC 9728), which its 401 names: the same authorization
+  // servers, for a resource of its own, so that its tokens serve nowhere else (RFC 8707).
+  api.get("/.well-known/oauth-protected-resource/mcp", (c) => {
+    const origin = originOf(c.req.url);
+    const nearest = nearestRegion(locationOf(c.req.raw));
+    return c.json({
+      resource: mcpResource(origin),
+      resource_name: "Batzar MCP",
+      resource_documentation: addresses(origin).skill,
+      authorization_servers: regionsFrom(nearest).map((region) => issuer(origin, region)),
+      scopes_supported: [...mcpScopes],
+      bearer_methods_supported: ["header"],
+    });
+  });
 
   api.get("/:region{eu|us}/.well-known/jwks.json", async (c) => {
     const key = await regionKey(c.env, regionParam(c));
@@ -619,12 +656,16 @@ export function registerIdentity(api: Api): void {
     if (grantType === claimGrant) {
       return claimGrantAnswer(c, form);
     }
+    // The grants of MCP clients, made on the claim page (ADR-0005).
+    if (grantType === "authorization_code" || grantType === "refresh_token") {
+      return mcpTokenGrant(c, form);
+    }
     if (grantType !== jwtBearerGrant) {
       return oauthError(
         c,
         400,
         "unsupported_grant_type",
-        `The grant type must be ${jwtBearerGrant}, or ${claimGrant} to poll a claim ceremony.`,
+        `The grant type must be ${jwtBearerGrant}, or ${claimGrant} to poll a claim ceremony, or, for an MCP client, authorization_code or refresh_token.`,
       );
     }
     const assertion = form.get("assertion");
@@ -681,6 +722,11 @@ export function registerIdentity(api: Api): void {
         "invalid_request",
         "Send the parameter token in a form-encoded body (content-type: application/x-www-form-urlencoded).",
       );
+    }
+    // The refresh token of an MCP client names the Region that holds its grant.
+    const refreshToken = await revokeRefreshToken(c, form ?? new URLSearchParams());
+    if (refreshToken !== undefined) {
+      return refreshToken;
     }
     const verified = await verifyAccessToken(c.env, originOf(c.req.url), token);
     if (verified !== undefined) {

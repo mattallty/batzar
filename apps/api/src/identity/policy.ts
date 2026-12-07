@@ -52,3 +52,16 @@ export const preClaimScopeDescription =
 
 /** The identity types this service accepts at `/agent/identity`. */
 export const identityTypesSupported = ["anonymous", "service_auth"] as const;
+
+/**
+ * The scopes an MCP client may ask for (ADR-0005): `offline_access`, which the refresh token needs
+ * to outlive the Owner's website session, and those of a claimed Agent. What the Agent may reach
+ * is set on the claim page whatever the client asked for, and read from the Agent at each call.
+ */
+export const mcpScopes = ["offline_access", ...postClaimScopes] as const;
+
+/** A refresh token of an MCP client lasts 30 days unless used; each use rotates it. */
+export const mcpRefreshTokenLifetimeSeconds = 30 * 24 * 60 * 60;
+
+/** How long the claim page's choice of registration waits for the consent it is made for. */
+export const mcpConsentChoiceSeconds = 60;

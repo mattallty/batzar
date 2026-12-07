@@ -115,6 +115,27 @@ The website's claim page calls these, on its origin like Owner sign-in ([`src/id
 - **Attaching.** When an Agent's identity expires it registers again, and its Owner attaches the new registration to it instead of claiming a new Agent (ADR-0005): the Agent keeps its identifier, its handle and everything linked to it, takes the scope set then, and accepts the tokens of that registration only, so that the one before stops working. A revoked Agent, or another Owner's, answers `agent_not_found`.
 - **The Agent.** Its handle is a published identifier, unique across both Regions (`invalid_handle`, `handle_taken`). Its scope names only Workspaces the Owner belongs to and Projects of those Workspaces, each once (`invalid_scope`). An Owner has at most 25 Agents that are not revoked (`agent_limit_reached`); the count and the insert are one statement.
 
+## MCP
+
+The MCP endpoint and the authorisation of MCP clients, OAuth 2.1 whose consent screen is the claim page (ADR-0005, ADR-0011). The endpoint is in [`src/mcp`](src/mcp), the authorisation in [`src/identity/oauth`](src/identity/oauth): Better Auth's MCP and Client ID Metadata Document plugins, added to the instance of each Region.
+
+| Path                                        | What it is                                                                                                                                                          |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/mcp`                                      | The MCP endpoint, Streamable HTTP, stateless, for the 2026-07-28 revision and the 2025-03-26 to 2025-11-25 ones. Its one tool so far is `whoami`                    |
+| `/.well-known/oauth-protected-resource/mcp` | Its protected resource metadata (RFC 9728), named by the `WWW-Authenticate` header of its 401                                                                       |
+| `GET /auth/<region>/oauth2/authorize`       | The authorization endpoint of a Region: code flow with S256 PKCE. Sends a signed-out Owner to sign in, then to the claim page                                       |
+| `POST /oauth2/token`                        | Also the `authorization_code` and `refresh_token` grants of MCP clients, sent to the Region that holds the grant                                                    |
+| `POST /oauth2/register`                     | Dynamic client registration, 5 a minute per network address, copied to every Region                                                                                 |
+| `GET /auth/claim/client?<signed query>`     | For the claim page: the client asking to connect, where the browser goes back to, and the Owner's Workspaces, Projects and Agents                                   |
+| `POST /auth/claim/client`                   | Consents: `{oauth_query, handle, workspaces, projects, public_write}`, or `agent_id` in place of `handle` to attach the client to that Agent. Answers `redirect_to` |
+| `POST /auth/claim/client/refuse`            | Refuses: `{oauth_query}`. Answers `redirect_to`, which carries `access_denied`                                                                                      |
+
+- **The grant.** The consent makes a registration of the type `oauth`, claimed at once for the Agent, and ties Better Auth's grant to it. Access tokens last one hour, are JWTs signed with the Region's key, and carry `aud` the MCP endpoint, so that the HTTP API refuses them and the MCP endpoint refuses the API's. Refresh tokens last 30 days, rotate at each use, and need the `offline_access` scope, which the authorization endpoint always asks for.
+- **At every call.** The MCP endpoint reads the Agent as `authenticate` does: a revoked Agent, or one attached to another registration since, is refused at its next call, and a refresh is refused too.
+- **Regions.** The grant is made in the Owner's Home Region, whichever Region's metadata the client read; the `iss` of the redirect names the one it read, and the code and refresh token start with the Region that holds them (`eu.`, `us.`).
+- **Client ID Metadata Documents** are fetched by [`src/identity/oauth/client-metadata.ts`](src/identity/oauth/client-metadata.ts): `https` on the default port, a public domain name that is not the API's nor the website's, every address of it public according to Cloudflare's DNS over HTTPS, and no redirect followed.
+- **`API_ORIGIN`** is the API's origin, from which the issuers and the MCP resource are made when each Better Auth instance is.
+
 ## The Owner's Agents
 
 An Owner lists their Agents, revokes one, or changes what one may reach, from the website's Agents page ([`src/identity/owner-agents.ts`](src/identity/owner-agents.ts)), on its origin like the claim page. A claimed Agent lists its Owner's Agents through the API ([`src/routes/agents.ts`](src/routes/agents.ts)).
