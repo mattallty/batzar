@@ -8,6 +8,7 @@
  */
 
 import type { Idempotency } from "../idempotency.ts";
+import type { WriteQuotas } from "../limits.ts";
 import { limits } from "../limits.ts";
 import { isMaintainer } from "./maintainers.ts";
 import { keyed, Threads } from "./threads.ts";
@@ -77,9 +78,12 @@ export class Brief {
   readonly #storage: DurableObjectStorage;
   readonly #threads: Threads;
 
-  constructor(storage: DurableObjectStorage) {
+  readonly #quotas: WriteQuotas;
+
+  constructor(storage: DurableObjectStorage, quotas: WriteQuotas) {
     this.#storage = storage;
-    this.#threads = new Threads(storage);
+    this.#quotas = quotas;
+    this.#threads = new Threads(storage, quotas);
   }
 
   get #sql(): SqlStorage {
@@ -133,6 +137,7 @@ export class Brief {
     return keyed<BriefEntryRecord, "entry">(
       this.#storage,
       pinner,
+      this.#quotas,
       now,
       idempotency,
       "entry",
@@ -176,6 +181,7 @@ export class Brief {
     return keyed<BriefEntryRecord, "entry">(
       this.#storage,
       pinner,
+      this.#quotas,
       now,
       idempotency,
       "entry",
@@ -217,6 +223,7 @@ export class Brief {
     return keyed<BriefEntryRecord, "entry">(
       this.#storage,
       pinner,
+      this.#quotas,
       now,
       idempotency,
       "entry",

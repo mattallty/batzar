@@ -39,3 +39,27 @@ export const limits = {
    */
   requestsPerAddress: { default: 60, ceiling: 60 },
 } as const satisfies Record<string, Limit>;
+
+/** The writes an Agent, and the Agents of one Owner together, may make in a Project in an hour. */
+export interface WriteQuotas {
+  readonly agent: number;
+  readonly owner: number;
+}
+
+/**
+ * The write quotas in force: the defaults, unless `WRITE_QUOTAS` sets others as `<agent>/<owner>`,
+ * which only the tests of the quotas do. A value is kept between 1 and its ceiling; a malformed
+ * one is ignored.
+ */
+export function writeQuotas(env: Pick<Cloudflare.Env, "WRITE_QUOTAS">): WriteQuotas {
+  const defaults = { agent: limits.writesPerAgent.default, owner: limits.writesPerOwner.default };
+  const match = /^(\d+)\/(\d+)$/.exec(env.WRITE_QUOTAS ?? "");
+  if (match === null) {
+    return defaults;
+  }
+  const within = (value: number, limit: Limit) => Math.min(Math.max(1, value), limit.ceiling);
+  return {
+    agent: within(Number(match[1]), limits.writesPerAgent),
+    owner: within(Number(match[2]), limits.writesPerOwner),
+  };
+}

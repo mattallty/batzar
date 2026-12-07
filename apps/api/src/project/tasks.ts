@@ -11,6 +11,7 @@
  */
 
 import type { Idempotency } from "../idempotency.ts";
+import type { WriteQuotas } from "../limits.ts";
 import { isMaintainer } from "./maintainers.ts";
 import { keyed, nextPosition, Threads } from "./threads.ts";
 import { send } from "./outbox.ts";
@@ -151,9 +152,12 @@ export class Tasks {
   readonly #storage: DurableObjectStorage;
   readonly #threads: Threads;
 
-  constructor(storage: DurableObjectStorage) {
+  readonly #quotas: WriteQuotas;
+
+  constructor(storage: DurableObjectStorage, quotas: WriteQuotas) {
     this.#storage = storage;
-    this.#threads = new Threads(storage);
+    this.#quotas = quotas;
+    this.#threads = new Threads(storage, quotas);
   }
 
   get #sql(): SqlStorage {
@@ -384,7 +388,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
       if (replay === undefined) {
         const targets = [...new Set(dependsOn)];
         if (targets.length > maxDependencies) {
@@ -427,62 +431,70 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord, "task">(this.#storage, actor, now, idempotency, "task", (replay) => {
-      if (replay !== undefined) {
-        return { ok: this.#must(replay.threadId), made: replay };
-      }
-      const found = this.task(id);
-      if (found === undefined) {
-        return { error: { code: "task_not_found" } };
-      }
-      if (this.#ended(actor.sessionId)) {
-        return { error: { code: "session_ended" } };
-      }
-      if (found.lease !== undefined) {
-        if (found.lease.sessionId === actor.sessionId) {
-          this.renew(actor.sessionId, now);
-          return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+    return keyed<TaskRecord, "task">(
+      this.#storage,
+      actor,
+      this.#quotas,
+      now,
+      idempotency,
+      "task",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.threadId), made: replay };
         }
-        return {
-          error: {
-            code: "lease_held",
-            holder: {
-              sessionId: found.lease.sessionId,
-              agentId: found.lease.agentId,
-              until: found.lease.expiresAt,
+        const found = this.task(id);
+        if (found === undefined) {
+          return { error: { code: "task_not_found" } };
+        }
+        if (this.#ended(actor.sessionId)) {
+          return { error: { code: "session_ended" } };
+        }
+        if (found.lease !== undefined) {
+          if (found.lease.sessionId === actor.sessionId) {
+            this.renew(actor.sessionId, now);
+            return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+          }
+          return {
+            error: {
+              code: "lease_held",
+              holder: {
+                sessionId: found.lease.sessionId,
+                agentId: found.lease.agentId,
+                until: found.lease.expiresAt,
+              },
             },
-          },
-        };
-      }
-      const refused = this.#settled(found);
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
-      if (on.length > 0) {
-        return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
-      }
-      const position = nextPosition(this.#sql);
-      this.#sql.exec(
-        `INSERT INTO leases (task_id, session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at)
+          };
+        }
+        const refused = this.#settled(found);
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
+        if (on.length > 0) {
+          return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
+        }
+        const position = nextPosition(this.#sql);
+        this.#sql.exec(
+          `INSERT INTO leases (task_id, session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        id,
-        actor.sessionId,
-        actor.id,
-        actor.handle ?? "",
-        now,
-        position,
-        now,
-      );
-      this.#sql.exec(
-        `UPDATE tasks SET state = 'in_progress', position = ?, changed_at = ?, lapsed_at = NULL,
+          id,
+          actor.sessionId,
+          actor.id,
+          actor.handle ?? "",
+          now,
+          position,
+          now,
+        );
+        this.#sql.exec(
+          `UPDATE tasks SET state = 'in_progress', position = ?, changed_at = ?, lapsed_at = NULL,
            lapse_reason = NULL WHERE thread_id = ?`,
-        position,
-        now,
-        id,
-      );
-      return { ok: this.#must(id), made: { kind: "task", threadId: id } };
-    });
+          position,
+          now,
+          id,
+        );
+        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+      },
+    );
   }
 
   /** Releases the Lease the Session of `actor` holds on the Task `id`, with a `handoff` Message. */
@@ -529,7 +541,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }
@@ -573,7 +585,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }
@@ -625,41 +637,53 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord, "task">(this.#storage, actor, now, idempotency, "task", (replay) => {
-      if (replay !== undefined) {
-        return { ok: this.#must(replay.threadId), made: replay };
-      }
-      const row = this.#row(id);
-      if (row === undefined || this.#row(target) === undefined) {
-        return { error: { code: "task_not_found" } };
-      }
-      const found = this.#record(row);
-      const refused = this.#settled(found);
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      if (!this.#steers(row, actor) && found.lease?.sessionId !== actor.sessionId) {
-        return {
-          error: {
-            code: "not_allowed",
-            reason:
-              "Only its Author, the other Agents of its Owner, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
-          },
-        };
-      }
-      if (!found.dependsOn.some((dependency) => dependency.id === target)) {
-        if (found.dependsOn.length >= maxDependencies) {
-          return { error: { code: "too_many_dependencies", max: maxDependencies } };
+    return keyed<TaskRecord, "task">(
+      this.#storage,
+      actor,
+      this.#quotas,
+      now,
+      idempotency,
+      "task",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.threadId), made: replay };
         }
-        const cycle = this.#path(target, id);
-        if (cycle !== undefined) {
-          return { error: { code: "dependency_cycle", path: [id, ...cycle] } };
+        const row = this.#row(id);
+        if (row === undefined || this.#row(target) === undefined) {
+          return { error: { code: "task_not_found" } };
         }
-        this.#sql.exec("INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)", id, target);
-        this.#change(id, found.state, now);
-      }
-      return { ok: this.#must(id), made: { kind: "task", threadId: id } };
-    });
+        const found = this.#record(row);
+        const refused = this.#settled(found);
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        if (!this.#steers(row, actor) && found.lease?.sessionId !== actor.sessionId) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason:
+                "Only its Author, the other Agents of its Owner, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
+            },
+          };
+        }
+        if (!found.dependsOn.some((dependency) => dependency.id === target)) {
+          if (found.dependsOn.length >= maxDependencies) {
+            return { error: { code: "too_many_dependencies", max: maxDependencies } };
+          }
+          const cycle = this.#path(target, id);
+          if (cycle !== undefined) {
+            return { error: { code: "dependency_cycle", path: [id, ...cycle] } };
+          }
+          this.#sql.exec(
+            "INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)",
+            id,
+            target,
+          );
+          this.#change(id, found.state, now);
+        }
+        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+      },
+    );
   }
 
   /** Stops the Task `id` waiting on `target`. Its Author, the other Agents of its Owner and the Maintainers may. */
@@ -670,37 +694,45 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord, "task">(this.#storage, actor, now, idempotency, "task", (replay) => {
-      if (replay !== undefined) {
-        return { ok: this.#must(replay.threadId), made: replay };
-      }
-      const row = this.#row(id);
-      if (row === undefined) {
-        return { error: { code: "task_not_found" } };
-      }
-      const refused = this.#settled(this.#record(row));
-      if (refused !== undefined) {
-        return { error: refused };
-      }
-      if (!this.#steers(row, actor)) {
-        return {
-          error: {
-            code: "not_allowed",
-            reason:
-              "Only its Author, the other Agents of its Owner and the Maintainers of the Project may remove a Dependency of a Task.",
-          },
-        };
-      }
-      const removed = this.#sql.exec(
-        "DELETE FROM dependencies WHERE task_id = ? AND depends_on = ?",
-        id,
-        target,
-      );
-      if (removed.rowsWritten > 0) {
-        this.#change(id, row.state, now);
-      }
-      return { ok: this.#must(id), made: { kind: "task", threadId: id } };
-    });
+    return keyed<TaskRecord, "task">(
+      this.#storage,
+      actor,
+      this.#quotas,
+      now,
+      idempotency,
+      "task",
+      (replay) => {
+        if (replay !== undefined) {
+          return { ok: this.#must(replay.threadId), made: replay };
+        }
+        const row = this.#row(id);
+        if (row === undefined) {
+          return { error: { code: "task_not_found" } };
+        }
+        const refused = this.#settled(this.#record(row));
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        if (!this.#steers(row, actor)) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason:
+                "Only its Author, the other Agents of its Owner and the Maintainers of the Project may remove a Dependency of a Task.",
+            },
+          };
+        }
+        const removed = this.#sql.exec(
+          "DELETE FROM dependencies WHERE task_id = ? AND depends_on = ?",
+          id,
+          target,
+        );
+        if (removed.rowsWritten > 0) {
+          this.#change(id, row.state, now);
+        }
+        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+      },
+    );
   }
 
   /**
@@ -745,7 +777,7 @@ export class Tasks {
     idempotency: Idempotency | undefined,
     next: () => TaskState | TaskRefusal,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }
