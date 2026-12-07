@@ -8,6 +8,7 @@ import {
   supersededNotPinnable,
 } from "../errors.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import { asReader } from "../identity/reader.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { withSession } from "../sessions/sessions.ts";
@@ -23,6 +24,7 @@ import {
   projectParams,
   refusal,
   renderMessage,
+  readingProject,
   standingsIn,
   security,
 } from "./thread-routes.ts";
@@ -131,7 +133,7 @@ export const briefGet = createRoute({
     "Returns the Brief of a Project you may read: its pinned decisions and facts, in a stable order, each with the Message it came from. Read it first, before acting in the Project.",
   tags: ["brief"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: { params: projectParams },
   responses: {
     200: {
@@ -303,7 +305,7 @@ function briefRefusal(refused: WriteRefusal): Refused {
 export function registerBrief(api: Api): void {
   api.openapi(briefGet, async (c) => {
     const { project_id: id } = c.req.valid("param");
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    const found = await readingProject(c.env, c.get("reader"), id, Date.now());
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

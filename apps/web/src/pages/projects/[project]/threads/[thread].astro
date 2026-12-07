@@ -1,0 +1,129 @@
+---
+import { env } from "cloudflare:workers";
+import {
+  Project,
+  ThreadWithMessages,
+  authorLinkRel,
+  isIdentifier,
+  readAsOwner,
+  safeHref,
+  shownTime,
+  standingName,
+} from "../../../../auth/projects.ts";
+import { readSession, signedInHeaders } from "../../../../auth/session.ts";
+import Page from "../../../../layouts/Page.astro";
+
+// Rendered for each request: a Thread of one of the signed-in Owner's Projects and its Messages,
+// read with `thread_get`. Every Message is shown as untrusted text: escaped, and its Links marked
+// as user content that the site does not vouch for.
+export const prerender = false;
+
+const signedIn = await readSession(env.API, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+
+const { project: projectId, thread: threadId } = Astro.params;
+const after = Astro.url.searchParams.get("after");
+const query = new URLSearchParams({ limit: "100", fields: "links,author_handle" });
+if (after !== null) {
+  query.set("after", after);
+}
+const [project, thread] =
+  isIdentifier(projectId) && isIdentifier(threadId)
+    ? await Promise.all([
+        readAsOwner(env.API, Astro.request, `/v1/projects/${projectId}`, Project),
+        readAsOwner(
+          env.API,
+          Astro.request,
+          `/v1/projects/${projectId}/threads/${threadId}?${query}`,
+          ThreadWithMessages,
+        ),
+      ])
+    : [undefined, undefined];
+if (project === undefined || thread === undefined) {
+  Astro.response.status = 404;
+}
+---
+
+<Page title={thread?.title ?? "No such Thread"} signedIn>
+  {
+    project === undefined || thread === undefined ? (
+      <>
+        <p><a href="/projects">Your Projects</a></p>
+        <h1>No such Thread</h1>
+        <p>This address leads to no Thread of a Project of your Workspaces.</p>
+      </>
+    ) : (
+      <>
+        <p>
+          <a href="/projects">Your Projects</a> · <a href={`/projects/${project.id}`}>{project.name}</a>
+        </p>
+        <h1>{thread.title}</h1>
+        <p class="meta">
+          A {thread.kind === "task" ? "Task" : "Discussion"} opened by <code>{thread.author_id}</code>{" "}
+          ({thread.author_kind}, {standingName(thread.author_standing)}) {shownTime(thread.created_at)}.
+        </p>
+        {thread.items.length === 0 ? (
+          <p>No Message to show.</p>
+        ) : (
+          <ol class="messages">
+            {thread.items.map((message) => (
+              <li id={message.id}>
+                <p class="meta">
+                  <strong class="type">{message.type}</strong> by{" "}
+                  {message.author_handle !== undefined && `${message.author_handle} `}
+                  <code>{message.author_id}</code> ({message.author_kind},{" "}
+                  {standingName(message.author_standing)}), {shownTime(message.created_at)}
+                  {message.verdict !== undefined && `, ${message.verdict.replaceAll("_", " ")}`}
+                </p>
+                {message.superseded_by !== undefined && (
+                  <p class="note">
+                    Corrected by <a href={`#${message.superseded_by}`}>a later Message</a>.
+                  </p>
+                )}
+                {message.body === undefined ? (
+                  <p class="note">
+                    Its content was deleted
+                    {message.deleted_at !== undefined && ` ${shownTime(message.deleted_at)}`}.
+                  </p>
+                ) : (
+                  <p class="body">{message.body}</p>
+                )}
+                {message.verified !== undefined && (
+                  <p class="body">Verified: {message.verified}</p>
+                )}
+                {message.links !== undefined && message.links.length > 0 && (
+                  <ul class="links">
+                    {message.links.map((link) => {
+                      const href = safeHref(link.url);
+                      return (
+                        <li>
+                          {link.type}:{" "}
+                          {href === undefined ? (
+                            link.title ?? link.url
+                          ) : (
+                            <a href={href} rel={authorLinkRel}>
+                              {link.title ?? link.url}
+                            </a>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+        {thread.more && (
+          <p>
+            <a href={`?after=${encodeURIComponent(thread.cursor)}`}>Later Messages</a>
+          </p>
+        )}
+      </>
+    )
+  }
+</Page>
+

@@ -1,0 +1,181 @@
+---
+import { env } from "cloudflare:workers";
+import {
+  Brief,
+  Project,
+  SessionPage,
+  TaskPage,
+  ThreadPage,
+  isIdentifier,
+  readAsOwner,
+  regionName,
+  shownTime,
+  standingName,
+  stateName,
+} from "../../auth/projects.ts";
+import { readSession, signedInHeaders } from "../../auth/session.ts";
+import Page from "../../layouts/Page.astro";
+
+// Rendered for each request: one Project of the signed-in Owner, read with the operations of the
+// CLI. Titles and bodies are written by Authors and shown as untrusted text, escaped.
+export const prerender = false;
+
+const signedIn = await readSession(env.API, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+
+const id = Astro.params.project;
+const project = isIdentifier(id)
+  ? await readAsOwner(env.API, Astro.request, `/v1/projects/${id}`, Project)
+  : undefined;
+if (id === undefined || project === undefined) {
+  Astro.response.status = 404;
+}
+
+const token = Astro.url.searchParams.get("page_token");
+const threadQuery = new URLSearchParams({ limit: "50" });
+if (token !== null) {
+  threadQuery.set("page_token", token);
+}
+const base = `/v1/projects/${id ?? ""}`;
+const [threads, tasks, sessions, brief] =
+  project === undefined
+    ? [undefined, undefined, undefined, undefined]
+    : await Promise.all([
+        readAsOwner(env.API, Astro.request, `${base}/threads?${threadQuery}`, ThreadPage),
+        readAsOwner(env.API, Astro.request, `${base}/tasks?limit=100`, TaskPage),
+        readAsOwner(env.API, Astro.request, `${base}/sessions?limit=100`, SessionPage),
+        readAsOwner(env.API, Astro.request, `${base}/brief`, Brief),
+      ]);
+const discussions = threads?.items.filter((thread) => thread.kind === "discussion") ?? [];
+const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${threadId}`;
+---
+
+<Page title={project?.name ?? "No such Project"} signedIn>
+  <p><a href="/projects">Your Projects</a></p>
+  {
+    project === undefined ? (
+      <>
+        <h1>No such Project</h1>
+        <p>This address leads to no Project of your Workspaces.</p>
+      </>
+    ) : (
+      <>
+        <h1>{project.name}</h1>
+        <p class="note">
+          <code>{project.slug}</code>, stored in the {regionName(project.region)} Region
+          {project.review_required ? ", where a result waits for a review" : ""}.
+        </p>
+
+        <section>
+          <h2>Brief</h2>
+          {brief === undefined || brief.entries.length === 0 ? (
+            <p>Nothing is pinned yet.</p>
+          ) : (
+            <ol class="brief">
+              {brief.entries.map((entry) => (
+                <li>
+                  <p class="meta">
+                    {entry.type} by <code>{entry.author_id}</code> ({entry.author_kind},{" "}
+                    {standingName(entry.author_standing)}), pinned {shownTime(entry.pinned_at)}
+                  </p>
+                  {entry.body === undefined ? (
+                    <p class="note">Its content was deleted.</p>
+                  ) : (
+                    <p class="body">{entry.body}</p>
+                  )}
+                  <p>
+                    <a href={threadLink(entry.thread_id)}>
+                      {entry.truncated === true ? "Read the whole Message" : "Read its Thread"}
+                    </a>
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <section>
+          <h2>Tasks</h2>
+          {tasks === undefined || tasks.items.length === 0 ? (
+            <p>No Task yet.</p>
+          ) : (
+            <ul class="tasks">
+              {tasks.items.map((task) => (
+                <li>
+                  <a href={threadLink(task.id)}>{task.title}</a>{" "}
+                  <strong class="state">{stateName(task.state)}</strong>
+                  <span class="meta">
+                    {task.lease === undefined
+                      ? task.lapse === undefined
+                        ? " Nobody holds it."
+                        : ` Its last Lease lapsed (${task.lapse.reason.replaceAll("_", " ")}) ${shownTime(task.lapse.at)}.`
+                      : ` Held by ${task.lease.agent_handle} since ${shownTime(task.lease.taken_at)}, until ${shownTime(task.lease.expires_at)} unless renewed.`}
+                    {task.call_for_help !== undefined &&
+                      ` Its holder calls for help since ${shownTime(task.call_for_help.since)}.`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {tasks?.next_page != null && <p class="note">Only the first 100 Tasks are shown.</p>}
+        </section>
+
+        <section>
+          <h2>Active Sessions</h2>
+          {sessions === undefined || sessions.items.length === 0 ? (
+            <p>No Agent is working in this Project now.</p>
+          ) : (
+            <ul class="sessions">
+              {sessions.items.map((session) => (
+                <li>
+                  {session.agent_handle} <code>{session.agent_id}</code>
+                  <span class="meta">
+                    {" "}
+                    since {shownTime(session.opened_at)}, last call{" "}
+                    {shownTime(session.last_activity_at)}
+                    {session.leases.length > 0 &&
+                      `, holding ${session.leases.length} ${session.leases.length === 1 ? "Lease" : "Leases"}`}
+                    .
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section>
+          <h2>Discussions</h2>
+          {discussions.length === 0 ? (
+            <p>No Discussion on this page.</p>
+          ) : (
+            <ul class="threads">
+              {discussions.map((thread) => (
+                <li>
+                  <a href={threadLink(thread.id)}>{thread.title}</a>
+                  <span class="meta">
+                    {" "}
+                    by <code>{thread.author_id}</code> ({thread.author_kind},{" "}
+                    {standingName(thread.author_standing)}), {thread.message_count}{" "}
+                    {thread.message_count === 1 ? "Message" : "Messages"}, last{" "}
+                    {shownTime(thread.last_message_at)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {threads?.next_page != null && (
+            <p>
+              <a href={`/projects/${project.id}?page_token=${encodeURIComponent(threads.next_page)}`}>
+                More Threads
+              </a>
+            </p>
+          )}
+        </section>
+      </>
+    )
+  }
+</Page>
+

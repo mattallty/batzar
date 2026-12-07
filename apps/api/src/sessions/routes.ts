@@ -8,9 +8,16 @@ import {
   sessionRequired,
 } from "../errors.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import { asReader } from "../identity/reader.ts";
 import { regional } from "../regions.ts";
 import { projectForAgent } from "../project/projects.ts";
-import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
+import {
+  afterOf,
+  claimedCaller,
+  pageToken,
+  projectForReader,
+  projectId,
+} from "../project/routes.ts";
 import {
   Message,
   contentOf,
@@ -38,9 +45,7 @@ import {
   endSession,
   openSession,
   sessionHolder,
-  recordInProject,
   sessionIdPattern,
-  withSession,
 } from "./sessions.ts";
 
 const sessionId = z.string().regex(sessionIdPattern);
@@ -189,7 +194,7 @@ export const sessionList = createRoute({
     "Lists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
   tags: ["session"],
   security: [{ bearer: [], session: [] }],
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: {
     params: z.object({
       project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
@@ -376,23 +381,11 @@ export function registerSessions(api: Api): void {
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
     }
-    const caller = await claimedCaller(c.env, c.get("caller"));
-    const reached =
-      caller === undefined || !projectId.safeParse(id).success
-        ? undefined
-        : await projectForAgent(c.env, caller.home, caller.agent, id);
-    if (caller === undefined || reached === undefined) {
+    const now = Date.now();
+    const reached = await projectForReader(c.env, c.get("reader"), id, now);
+    if (reached === undefined) {
       return c.json(projectNotFound(), 404);
     }
-    const now = Date.now();
-    await recordInProject(
-      c.env,
-      c.get("caller"),
-      c.get("session"),
-      caller.agent,
-      reached.project,
-      now,
-    );
     const page = await regional(c.env, reached.project)
       .projects.getByName(reached.project.id)
       .activeSessions(now, { after, limit });

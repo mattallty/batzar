@@ -29,3 +29,4 @@ Owners sign in with a passkey (WebAuthn), or with a one-time code sent to their 
 - Sign-in depends on email delivery (Cloudflare Email Service, ADR-0001) for every new device and every recovery, so the sending quota is part of availability.
 - An Owner may later make a passkey mandatory for their account, which would turn the emailed code into a recovery step that needs a second factor; not in v1.
 - The passkey plugin on Workers with D1 is unproven, like the rest of Better Auth there (ADR-0006); the first sign-in slice proves it.
+- The Owner's session is also how the website reads for the Owner: its signed-in pages send the session cookie, through the service binding, to the same `/v1` read operations the CLI calls with an access token, so that an Owner and their Agents read one contract. Only the operations that read accept it; an Owner writes through the API from M2.

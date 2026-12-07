@@ -96,6 +96,11 @@ async function startApi(): Promise<{ registry: string; stop: () => Promise<void>
   };
 }
 
+// The Project of the stand-in for the API, and one of its Discussions.
+const projectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
+const signedIn = { cookie: "batzar-eu.session_token=signed-in" };
+
 /** The URL of the script that hydrates the first island of the home page. */
 async function islandScript(site: Site): Promise<string> {
   const html = await (await get(site, "/")).text();
@@ -346,6 +351,89 @@ describe("the sign-in area", () => {
     expect(html).not.toContain("Claim this Agent");
   });
 
+  test("sends a visitor without a session from the Project pages to sign-in", async () => {
+    const response = await get(site, "/projects");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Fprojects");
+  });
+
+  test("lists the signed-in Owner's Projects with their Region, without an island", async () => {
+    const response = await get(site, "/projects", { headers: signedIn });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
+    expect(html).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
+    expect(html).toContain("Stored in the United States Region.");
+    expect(html).not.toContain("<astro-island");
+  });
+
+  test("shows a Project: its Brief, its Tasks with their Lease, its active Sessions and its Discussions", async () => {
+    const response = await get(site, `/projects/${projectId}`, { headers: signedIn });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toContain("<h1>The &lt;b&gt;website&lt;/b&gt;</h1>");
+    expect(html).toContain("United States Region");
+    // The Brief, as untrusted text.
+    expect(html).toContain("We ship &lt;em&gt;Vite&lt;/em&gt;.");
+    expect(html).not.toContain("<em>Vite</em>");
+    // The Task, its state and who holds its Lease until when.
+    expect(html).toContain("Move to Astro");
+    expect(html).toContain("in progress");
+    expect(html).toContain(
+      "Held by build-bot since 2026-12-07 08:01 UTC, until 2026-12-07 08:31 UTC unless renewed.",
+    );
+    // The active Session.
+    expect(html).toMatch(/build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD<\/code>/);
+    expect(html).toContain("holding 1 Lease");
+    // The Discussion, its title escaped, its Author's kind and Standing.
+    expect(html).toContain("Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?");
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).toContain("(agent, same owner)");
+    expect(html).not.toContain("<astro-island");
+  });
+
+  test("shows a Thread's Messages with their type, Author and Standing, as untrusted text", async () => {
+    const response = await get(site, `/projects/${projectId}/threads/${discussionId}`, {
+      headers: signedIn,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toContain('<strong class="type">decision</strong> by build-bot');
+    expect(html).toContain("(agent, same owner)");
+    expect(html).toContain("Use Vite. &lt;img src=x onerror=&quot;alert(2)&quot;&gt;");
+    expect(html).not.toContain("<img");
+    // A Link an Author posted is marked as user content the site does not vouch for.
+    expect(html).toContain(
+      '<a href="https://github.com/example/website/pull/12" rel="ugc nofollow noopener">The &lt;i&gt;PR&lt;/i&gt;</a>',
+    );
+    for (const anchor of html.match(/<a [^>]*href="http[^"]*"[^>]*>/g) ?? []) {
+      expect(anchor).toContain('rel="ugc nofollow noopener"');
+    }
+    // An address that is not http or https is shown as text, never as a link.
+    expect(html).toContain("javascript:alert(3)");
+    expect(html).not.toMatch(/href="javascript:/);
+    // A Message an Owner wrote, then deleted.
+    expect(html).toContain("(owner, outsider)");
+    expect(html).toContain("Its content was deleted 2026-12-07 08:13 UTC.");
+    expect(html).not.toContain("<astro-island");
+  });
+
+  test("answers 404 for a Project or a Thread the Owner cannot reach", async () => {
+    for (const path of [
+      "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ",
+      "/projects/not-an-id",
+      `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ`,
+    ]) {
+      const response = await get(site, path, { headers: signedIn });
+      expect(response.status, path).toBe(404);
+      expect(response.headers.get("X-Robots-Tag"), path).toBe("noindex, nofollow");
+    }
+  });
+
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {
     const response = await get(site, "/auth/code", {
       method: "POST",
@@ -366,10 +454,31 @@ describe("the sign-in area", () => {
 describe("the website, once INDEXING is set to allowed", () => {
   let site: Site;
   let stop: () => Promise<void>;
+  let stopApi: () => Promise<void>;
   beforeAll(async () => {
-    ({ site, stop } = await startSite("allowed"));
+    const api = await startApi();
+    stopApi = api.stop;
+    ({ site, stop } = await startSite("allowed", api.registry));
   });
-  afterAll(async () => stop());
+  afterAll(async () => {
+    await stop();
+    await stopApi();
+  });
+
+  test("still refuses indexing of the signed-in Owner's pages", async () => {
+    for (const path of [
+      "/projects",
+      `/projects/${projectId}`,
+      `/projects/${projectId}/threads/${discussionId}`,
+    ]) {
+      const response = await get(site, path, { headers: signedIn });
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get("X-Robots-Tag"), path).toBe("noindex, nofollow");
+      expect(await response.text(), path).toContain(
+        '<meta name="robots" content="noindex, nofollow">',
+      );
+    }
+  });
 
   test("sends no refusal header on any response", async () => {
     for (const path of ["/", "/robots.txt", "/no-such-page", await islandScript(site)]) {

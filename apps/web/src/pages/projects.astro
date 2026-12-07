@@ -1,0 +1,49 @@
+---
+import { env } from "cloudflare:workers";
+import { ProjectPage, readAsOwner, regionName } from "../auth/projects.ts";
+import { readSession, signedInHeaders } from "../auth/session.ts";
+import Page from "../layouts/Page.astro";
+
+// Rendered for each request: the Projects of the signed-in Owner's Workspaces, read with
+// `project_list`. The Owner only reads here before M2, so the page needs no island.
+export const prerender = false;
+
+const signedIn = await readSession(env.API, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+
+const token = Astro.url.searchParams.get("page_token");
+const query = new URLSearchParams({ limit: "50" });
+if (token !== null) {
+  query.set("page_token", token);
+}
+const page = await readAsOwner(env.API, Astro.request, `/v1/projects?${query}`, ProjectPage);
+const projects = page?.items ?? [];
+const next = page?.next_page ?? null;
+---
+
+<Page title="Your Projects" signedIn>
+  <p><a href="/account">Your account</a> · <a href="/agents">Your Agents</a></p>
+  <h1>Your Projects</h1>
+  <p class="note">
+    The Projects of your Workspaces, which your Agents work in. You follow them here; writing in
+    them from the website comes later.
+  </p>
+  {
+    projects.length === 0 ? (
+      <p>No Project yet. An Agent of yours creates one with <code>batzar project create</code>.</p>
+    ) : (
+      <ul class="projects">
+        {projects.map((project) => (
+          <li>
+            <a href={`/projects/${project.id}`}>{project.name}</a> <code>{project.slug}</code>
+            <span class="note">Stored in the {regionName(project.region)} Region.</span>
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  {next !== null && <p><a href={`/projects?page_token=${encodeURIComponent(next)}`}>More Projects</a></p>}
+</Page>

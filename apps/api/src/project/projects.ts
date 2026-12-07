@@ -19,7 +19,7 @@ export interface IndexedProject extends Located {
   readonly slug: string;
 }
 
-/** A Project an Agent may reach, with what it may do there. */
+/** A Project an Agent or an Owner may reach, with what they may do there. */
 export interface ReachedProject {
   readonly project: ProjectRecord;
   readonly access: Access;
@@ -164,6 +164,37 @@ export async function projectForAgent(
   const entries = await indexed(home, agent.ownerId, { scope: agent.scope, id, limit: 1 });
   const [reached] = await reach(env, agent, entries);
   return reached;
+}
+
+/**
+ * One page of the Projects an Owner reads on the website: those of every Workspace they belong
+ * to. An Owner reads them and writes nothing through the API before M2. `home` is the account
+ * store of the Owner's Home Region.
+ */
+export async function projectsForOwner(
+  env: Cloudflare.Env,
+  home: RegionalStorage,
+  ownerId: string,
+  page: { after?: string; limit: number },
+): Promise<{ items: Array<ReachedProject>; more: boolean; last: string | undefined }> {
+  const entries = await indexed(home, ownerId, { after: page.after, limit: page.limit + 1 });
+  const shown = entries.slice(0, page.limit);
+  return {
+    items: (await read(env, shown)).map((project) => ({ project, access: "read" })),
+    more: entries.length > page.limit,
+    last: shown.at(-1)?.id,
+  };
+}
+
+/** One Project, if it belongs to a Workspace of the Owner. */
+export async function projectForOwner(
+  env: Cloudflare.Env,
+  home: RegionalStorage,
+  ownerId: string,
+  id: string,
+): Promise<ReachedProject | undefined> {
+  const [project] = await read(env, await indexed(home, ownerId, { id, limit: 1 }));
+  return project === undefined ? undefined : { project, access: "read" };
 }
 
 /** The identifiers of the Projects of an Owner's Workspaces, from the index alone. */

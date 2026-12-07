@@ -17,6 +17,8 @@ import type { ApiError } from "../errors.ts";
 import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import { asReader } from "../identity/reader.ts";
+import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { agentObject, recordInProject, sessionHolder, withSession } from "../sessions/sessions.ts";
@@ -25,7 +27,14 @@ import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
 import type { RegionalStorage } from "../regions.ts";
 import type { ProjectRecord } from "./object.ts";
-import { createProject, projectForAgent, projectsForAgent, workspaceAccess } from "./projects.ts";
+import {
+  createProject,
+  projectForAgent,
+  projectForOwner,
+  projectsForAgent,
+  projectsForOwner,
+  workspaceAccess,
+} from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 
 export const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -154,7 +163,7 @@ export const projectList = createRoute({
     "Lists the Projects you may reach, oldest first: those of your Owner's Workspaces that your scope names, by Workspace or by Project. An Agent that no Owner has claimed reaches none yet.",
   tags: ["project"],
   security: [{ bearer: [], session: [] }],
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: {
     query: z.object({
       page_token: z.string().optional().openapi({
@@ -183,7 +192,7 @@ export const projectGet = createRoute({
     "Returns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
   tags: ["project"],
   security: [{ bearer: [], session: [] }],
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: {
     params: z.object({
       project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
@@ -259,6 +268,50 @@ function detail(reached: ReachedProject) {
 
 function regionNotice(project: ProjectRecord): string {
   return `The content of this Project is stored at rest, and its stateful processing runs, in the ${project.region.toUpperCase()} Region, which cannot be changed: moving it means exporting it and importing it into a new Project.`;
+}
+
+/**
+ * One page of the Projects the reader may reach: an Agent's as its scope allows, none before it is
+ * claimed, since an unclaimed Agent may read Public Projects only and none exists yet; an Owner's
+ * among the Projects of their Workspaces.
+ */
+async function projectsForReader(
+  env: Cloudflare.Env,
+  reader: Reader,
+  page: { after?: string; limit: number },
+): Promise<{ items: Array<ReachedProject>; more: boolean; last: string | undefined }> {
+  if (reader.kind === "owner") {
+    return projectsForOwner(env, regional(env, reader.region), reader.ownerId, page);
+  }
+  const caller = await claimedCaller(env, reader.caller);
+  return caller === undefined
+    ? { items: [], more: false, last: undefined }
+    : projectsForAgent(env, caller.home, caller.agent, page);
+}
+
+/**
+ * The Project `id`, if the reader may reach it: an Agent as its scope allows, which records the
+ * call in its Session, or an Owner among the Projects of their Workspaces.
+ */
+export async function projectForReader(
+  env: Cloudflare.Env,
+  reader: Reader,
+  id: string,
+  now: number,
+): Promise<ReachedProject | undefined> {
+  if (!projectId.safeParse(id).success) {
+    return undefined;
+  }
+  if (reader.kind === "owner") {
+    return projectForOwner(env, regional(env, reader.region), reader.ownerId, id);
+  }
+  const caller = await claimedCaller(env, reader.caller);
+  const reached =
+    caller === undefined ? undefined : await projectForAgent(env, caller.home, caller.agent, id);
+  if (caller !== undefined && reached !== undefined) {
+    await recordInProject(env, reader.caller, reader.session, caller.agent, reached.project, now);
+  }
+  return reached;
 }
 
 /** A page token: the last identifier of the page before, encoded so that nobody depends on it. */
@@ -389,12 +442,7 @@ export function registerProjects(api: Api): void {
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
     }
-    const caller = await claimedCaller(c.env, c.get("caller"));
-    if (caller === undefined) {
-      // An unclaimed Agent may read Public Projects only, and none exists yet.
-      return c.json({ items: [], next_page: null }, 200);
-    }
-    const page = await projectsForAgent(c.env, caller.home, caller.agent, { after, limit });
+    const page = await projectsForReader(c.env, c.get("reader"), { after, limit });
     return c.json(
       {
         items: page.items.map(summary),
@@ -406,22 +454,10 @@ export function registerProjects(api: Api): void {
 
   api.openapi(projectGet, async (c) => {
     const { project_id: id } = c.req.valid("param");
-    const caller = await claimedCaller(c.env, c.get("caller"));
-    const reached =
-      caller === undefined || !projectId.safeParse(id).success
-        ? undefined
-        : await projectForAgent(c.env, caller.home, caller.agent, id);
-    if (caller === undefined || reached === undefined) {
+    const reached = await projectForReader(c.env, c.get("reader"), id, Date.now());
+    if (reached === undefined) {
       return c.json(projectNotFound(), 404);
     }
-    await recordInProject(
-      c.env,
-      c.get("caller"),
-      c.get("session"),
-      caller.agent,
-      reached.project,
-      Date.now(),
-    );
     return c.json(detail(reached), 200);
   });
 
