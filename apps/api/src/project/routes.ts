@@ -5,6 +5,8 @@ import {
   errorResponses,
   idempotencyKeyInProgress,
   idempotencyKeyReused,
+  quotaExceeded,
+  retryAfterSeconds,
   insufficientScope,
   invalidPageToken,
   maintainersOnly,
@@ -36,7 +38,6 @@ import {
   workspaceAccess,
 } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
-import { quotaRefusal } from "./thread-routes.ts";
 
 export const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
 
@@ -494,12 +495,14 @@ export function registerProjects(api: Api): void {
       switch (refused.code) {
         case "not_allowed":
           return c.json(maintainersOnly(refused.reason), 403);
-        case "quota_exceeded": {
-          const quota = quotaRefusal(refused, now);
-          return c.json(quota.error, 429, quota.headers);
-        }
-        default:
+        case "quota_exceeded":
+          return c.json(quotaExceeded(refused.scope, refused.limit, refused.retryAt), 429, {
+            "retry-after": retryAfterSeconds(refused.retryAt, now),
+          });
+        case "idempotency_key_reused":
           return c.json(idempotencyKeyReused(), 422);
+        default:
+          throw new Error(`Changing the settings cannot be refused with ${refused.code}.`);
       }
     }
     return c.json(detail({ project: updated.ok, access: reached.access }), 200);

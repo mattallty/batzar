@@ -22,6 +22,10 @@ export const limits = {
   linksPerMessage: { default: 20, ceiling: 20 },
   /** Recipients of one Message. */
   recipientsPerMessage: { default: 20, ceiling: 20 },
+  /** Entries of a Brief, so that reading it first stays cheap. */
+  briefEntries: { default: 50, ceiling: 50 },
+  /** Characters of a Message body an entry of the Brief shows; the rest is read in its Thread. */
+  briefEntryBody: { default: 1000, ceiling: 1000 },
   /** Agents one Owner may have, revoked Agents aside. */
   agentsPerOwner: { default: 25, ceiling: 25 },
   /**

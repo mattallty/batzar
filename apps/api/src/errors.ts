@@ -233,6 +233,11 @@ export function quotaExceeded(scope: "agent" | "owner", limit: number, retryAt: 
   };
 }
 
+/** The seconds of `Retry-After` until `retryAt`, at least one. */
+export function retryAfterSeconds(retryAt: number, now: number): string {
+  return String(Math.max(1, Math.ceil((retryAt - now) / 1000)));
+}
+
 export function rateLimited(): ApiError {
   return {
     code: "rate_limited",

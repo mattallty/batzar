@@ -27,6 +27,7 @@ import {
   readingProject,
   standingsIn,
   security,
+  writerOf,
 } from "./thread-routes.ts";
 import type { Refused } from "./thread-routes.ts";
 import type { WriteRefusal } from "./threads.ts";
@@ -332,7 +333,7 @@ export function registerBrief(api: Api): void {
     ]);
     const written = await found.object.pinToBrief(
       { entryId: newId("brf", now), messageId: body.message_id },
-      { id: found.agent.id, ownerId: found.agent.ownerId },
+      writerOf(found.agent),
       now,
       idempotency,
     );
@@ -363,7 +364,7 @@ export function registerBrief(api: Api): void {
     const written = await found.object.replaceBriefEntry(
       entry,
       { entryId: newId("brf", now), messageId: body.message_id },
-      { id: found.agent.id, ownerId: found.agent.ownerId },
+      writerOf(found.agent),
       now,
       idempotency,
     );
@@ -391,7 +392,7 @@ export function registerBrief(api: Api): void {
     ]);
     const written = await found.object.unpinFromBrief(
       entry,
-      { id: found.agent.id, ownerId: found.agent.ownerId },
+      writerOf(found.agent),
       now,
       idempotency,
     );

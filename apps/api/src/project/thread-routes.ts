@@ -13,6 +13,7 @@ import {
   taskNotInReview,
   idempotencyKeyReused,
   quotaExceeded,
+  retryAfterSeconds,
   leaseHeld,
   leaseNotHeld,
   messageTypeReserved,
@@ -55,8 +56,8 @@ import { linkTypes, messageTypes, verdicts } from "./threads.ts";
 import type {
   MessageContent,
   MessageRecord,
-  QuotaExceeded,
   ThreadRecord,
+  Writer,
   WriteRefusal,
 } from "./threads.ts";
 
@@ -580,16 +581,6 @@ export interface Refused {
   readonly headers?: Record<string, string>;
 }
 
-/** A write over quota: 429, with the seconds until one more write fits in `Retry-After`. */
-export function quotaRefusal(refused: QuotaExceeded, now: number): Refused {
-  const seconds = Math.max(1, Math.ceil((refused.retryAt - now) / 1000));
-  return {
-    error: quotaExceeded(refused.scope, refused.limit, refused.retryAt),
-    status: 429,
-    headers: { "retry-after": String(seconds) },
-  };
-}
-
 /** What a write was refused for, as the API answers it. */
 export function refusal(refused: WriteRefusal): Refused {
   switch (refused.code) {
@@ -608,7 +599,11 @@ export function refusal(refused: WriteRefusal): Refused {
     case "idempotency_key_reused":
       return { error: idempotencyKeyReused(), status: 422 };
     case "quota_exceeded":
-      return quotaRefusal(refused, Date.now());
+      return {
+        error: quotaExceeded(refused.scope, refused.limit, refused.retryAt),
+        status: 429,
+        headers: { "retry-after": retryAfterSeconds(refused.retryAt, Date.now()) },
+      };
     case "task_not_found":
       return { error: taskNotFound(), status: 404 };
     case "session_ended":
@@ -766,6 +761,11 @@ export function contentOf(body: {
     to: [...new Set(body.to)],
     ackRequired: body.ack_required,
   };
+}
+
+/** The calling Agent as the Writer of a write, whose quotas it counts against. */
+export function writerOf(agent: Agent): Writer {
+  return { id: agent.id, ownerId: agent.ownerId };
 }
 
 /** The Author of a write: the calling Agent, from its Session. */

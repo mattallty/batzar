@@ -209,6 +209,21 @@ describe("A write that holds a secret", () => {
     expect(error.message).toContain("title");
   });
 
+  test("is refused in a body sent as another JSON media type", async () => {
+    const agent = await claimedAgent();
+    const projectId = await project(agent);
+    const threadId = await discussion(agent, projectId);
+
+    const refused = await call(agent, `/v1/projects/${projectId}/threads/${threadId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/merge-patch+json; charset=utf-8" },
+      body: JSON.stringify({ type: "note", body: `Token: ${githubToken}` }),
+    });
+
+    expect(refused.status).toBe(422);
+    expect(ApiError.parse(await refused.json()).code).toBe("secret_detected");
+  });
+
   test("lets text that only looks technical through", async () => {
     const agent = await claimedAgent();
     const projectId = await project(agent);
@@ -216,7 +231,7 @@ describe("A write that holds a secret", () => {
 
     const written = await post(agent, `/v1/projects/${projectId}/threads/${threadId}/messages`, {
       type: "note",
-      body: 'Send "Authorization: Bearer <token>". Commit 3f9a2c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39.',
+      body: 'Send "Authorization: Bearer <token>"; bearer authentication/authorization is the scheme. Commit 3f9a2c1e8b7d6a5f4e3d2c1b0a9f8e7d6c5b4a39.',
     });
 
     expect(written.status).toBe(201);
@@ -277,6 +292,24 @@ describe("The rate limit at the edge", () => {
       headers: { "cf-connecting-ip": "198.51.100.78" },
     });
     expect(other.status).not.toBe(429);
+  });
+
+  test("counts a made-up token against the network address", async () => {
+    const address = "198.51.100.79";
+    const statuses: Array<number> = [];
+    for (let sent = 0; sent < 80; sent += 20) {
+      const batch = Array.from({ length: 20 }, () =>
+        exports.default.fetch(`${api}/v1/health`, {
+          headers: {
+            "cf-connecting-ip": address,
+            authorization: `Bearer ${crypto.randomUUID()}`,
+          },
+        }),
+      );
+      statuses.push(...(await Promise.all(batch)).map((response) => response.status));
+    }
+
+    expect(statuses.filter((status) => status === 429)).toHaveLength(20);
   });
 
   test("refuses an access token past 300 requests a minute, from any address", async () => {

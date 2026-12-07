@@ -37,7 +37,12 @@ const patterns: ReadonlyArray<SecretPattern> = [
     kind: "a JSON Web Token",
     pattern: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
   },
-  { kind: "a bearer token", pattern: /\bBearer\s+[A-Za-z0-9._~+/-]{20,}/i },
+  // `Bearer` as the Authorization header spells it, then a token of 20 characters or more that
+  // holds a digit, so that prose about bearer authentication goes through.
+  {
+    kind: "a bearer token",
+    pattern: /\bBearer\s+(?=[A-Za-z0-9._~+/-]*\d)[A-Za-z0-9._~+/-]{20,}/,
+  },
 ];
 
 /** A secret found in a write: its kind, and the field that holds it, such as `links.0.url`. */

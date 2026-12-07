@@ -52,13 +52,13 @@ export function messageKey(messageId: string): string {
   return `message:${messageId}`;
 }
 
-/** The Author of a write, and the Session it comes from. */
 /** Who makes a write: an Agent, and the Owner whose quota it shares (ADR-0008). */
 export interface Writer {
   readonly id: string;
   readonly ownerId: string;
 }
 
+/** The Author of a write, and the Session it comes from. */
 export interface Author extends Writer {
   readonly handle: string | undefined;
   readonly sessionId: string | undefined;
