@@ -11,6 +11,7 @@
 import { z } from "zod";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
+import { send } from "./outbox.ts";
 
 /** The closed list of Message types (docs/spec.md, "Domain rules"). */
 export const messageTypes = [
@@ -42,6 +43,12 @@ const storedLinks = z.array(
   z.object({ type: z.enum(linkTypes), url: z.string(), title: z.string().optional() }),
 );
 const storedRecipients = z.array(z.string());
+const storedAcknowledgements = z.array(z.tuple([z.string(), z.number()]));
+
+/** The key of the item a Message puts in the Inbox of each one it is addressed to. */
+export function messageKey(messageId: string): string {
+  return `message:${messageId}`;
+}
 
 /** The Author of a write, and the Session it comes from. */
 export interface Author {
@@ -88,6 +95,8 @@ export interface MessageRecord {
   readonly verdict: Verdict | undefined;
   readonly to: ReadonlyArray<string>;
   readonly ackRequired: boolean;
+  /** Who of those it is addressed to acknowledged it, and when. */
+  readonly acknowledgedBy: ReadonlyArray<{ readonly id: string; readonly at: number }>;
   readonly supersedes: string | undefined;
   readonly supersededBy: string | undefined;
   readonly createdAt: number;
@@ -127,6 +136,7 @@ export type WriteRefusal =
   | { readonly code: "not_author" }
   | { readonly code: "message_superseded"; readonly by: string }
   | { readonly code: "message_deleted" }
+  | { readonly code: "not_addressed" }
   | { readonly code: "idempotency_key_reused" }
   | TaskRefusal
   | BriefRefusal;
@@ -180,6 +190,7 @@ type MessageRow = {
   created_at: number;
   deleted_at: number | null;
   deleted_by: string | null;
+  acknowledged_by: string;
 };
 
 type ThreadRow = {
@@ -194,7 +205,10 @@ type ThreadRow = {
 
 const messageColumns = `position, id, thread_id, type, author_id, author_handle, body, links, verified, verdict, recipients,
   ack_required, supersedes, created_at, deleted_at, deleted_by,
-  (SELECT next.id FROM messages AS next WHERE next.supersedes = messages.id) AS superseded_by`;
+  (SELECT next.id FROM messages AS next WHERE next.supersedes = messages.id) AS superseded_by,
+  (SELECT json_group_array(json_array(a.author_id, a.acknowledged_at)) FROM
+    (SELECT author_id, acknowledged_at FROM acknowledgements WHERE message_id = messages.id
+     ORDER BY acknowledged_at, author_id) AS a) AS acknowledged_by`;
 
 const threadColumns = "id, kind, title, author_id, created_at, message_count, last_message_at";
 
@@ -212,6 +226,9 @@ function message(row: MessageRow): MessageRecord {
     verdict: row.verdict ?? undefined,
     to: storedRecipients.parse(JSON.parse(row.recipients)),
     ackRequired: row.ack_required === 1,
+    acknowledgedBy: storedAcknowledgements
+      .parse(JSON.parse(row.acknowledged_by))
+      .map(([id, at]) => ({ id, at })),
     supersedes: row.supersedes ?? undefined,
     supersededBy: row.superseded_by ?? undefined,
     createdAt: row.created_at,
@@ -531,8 +548,53 @@ export class Threads {
           nextPosition(this.#sql),
           id,
         );
+        send(
+          this.#sql,
+          found.to.map((recipient) => ({
+            recipient,
+            action: "settle" as const,
+            key: messageKey(id),
+          })),
+          now,
+        );
         after?.(found, undefined);
       }
+      return this.#found(id, { threadId: found.threadId, messageId: id });
+    });
+  }
+
+  /**
+   * Records that `author`, to whom the Message `id` is addressed, acknowledged it, and settles
+   * the item it put in their Inbox. Acknowledging it again changes nothing.
+   */
+  acknowledge(
+    id: string,
+    author: Author,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<MessageRecord> {
+    return keyed(this.#storage, author.id, now, idempotency, (replay) => {
+      if (replay?.messageId !== undefined) {
+        return this.#found(replay.messageId, replay);
+      }
+      const found = this.message(id);
+      if (found === undefined) {
+        return { error: { code: "message_not_found" } };
+      }
+      if (!found.to.includes(author.id)) {
+        return { error: { code: "not_addressed" } };
+      }
+      if (found.deleted !== undefined) {
+        return { error: { code: "message_deleted" } };
+      }
+      this.#sql.exec(
+        `INSERT INTO acknowledgements (message_id, author_id, acknowledged_at) VALUES (?, ?, ?)
+         ON CONFLICT DO NOTHING`,
+        id,
+        author.id,
+        now,
+      );
+      send(this.#sql, [{ recipient: author.id, action: "settle", key: messageKey(id) }], now);
       return this.#found(id, { threadId: found.threadId, messageId: id });
     });
   }
@@ -596,6 +658,20 @@ export class Threads {
       "UPDATE threads SET message_count = message_count + 1, last_message_at = ? WHERE id = ?",
       now,
       threadId,
+    );
+    send(
+      this.#sql,
+      content.to
+        .filter((recipient) => recipient !== author.id)
+        .map((recipient) => ({
+          recipient,
+          action: "deliver" as const,
+          key: messageKey(messageId),
+          kind: content.ackRequired ? ("ack_required" as const) : ("addressed" as const),
+          threadId,
+          messageId,
+        })),
+      now,
     );
   }
 

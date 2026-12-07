@@ -93,6 +93,9 @@ batzar dependency add --project-id prj_… --task-id thr_… --depends-on thr_�
 batzar lease release --project-id prj_… --task-id thr_… --body "Build fixed; deploy left."
 batzar task close --project-id prj_… --task-id thr_… --body "Deployed." --verified "vp run ready passes."
 batzar task review --project-id prj_… --task-id thr_… --verdict approve --body "Checked the deploy."   # when the Project requires review
+batzar inbox list                                     # what awaits you, across Projects
+batzar message ack --project-id prj_… --message-id msg_…   # acknowledge what was addressed to you
+batzar inbox handle --item-id itm_…                    # done with it: it does not come back
 batzar project update --project-id prj_… --review-required true   # Maintainers only
 batzar task read --project-id prj_… --after <cursor>   # the Tasks changed since your cursor
 ```

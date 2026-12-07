@@ -25,6 +25,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::MessageCreate => Self::cli_message_create(),
             CliCommand::MessageRead => Self::cli_message_read(),
             CliCommand::MessageDelete => Self::cli_message_delete(),
+            CliCommand::MessageAck => Self::cli_message_ack(),
             CliCommand::TaskList => Self::cli_task_list(),
             CliCommand::TaskCreate => Self::cli_task_create(),
             CliCommand::TaskRead => Self::cli_task_read(),
@@ -41,6 +42,8 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::BriefReplace => Self::cli_brief_replace(),
             CliCommand::BriefUnpin => Self::cli_brief_unpin(),
             CliCommand::ProposalList => Self::cli_proposal_list(),
+            CliCommand::InboxList => Self::cli_inbox_list(),
+            CliCommand::InboxHandle => Self::cli_inbox_handle(),
             CliCommand::AgentList => Self::cli_agent_list(),
             CliCommand::SessionOpen => Self::cli_session_open(),
             CliCommand::SessionEnd => Self::cli_session_end(),
@@ -351,7 +354,7 @@ impl<T: CliConfig> Cli<T> {
                     .value_parser(::clap::value_parser!(::std::string::String))
                     .required(false)
                     .help(
-                        "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+                        "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `acknowledged_by`, `author_handle`. Left out, a Message is compact.",
                     ),
             )
             .arg(
@@ -486,7 +489,7 @@ impl<T: CliConfig> Cli<T> {
                     .value_parser(::clap::value_parser!(::std::string::String))
                     .required(false)
                     .help(
-                        "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+                        "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `acknowledged_by`, `author_handle`. Left out, a Message is compact.",
                     ),
             )
             .arg(
@@ -531,6 +534,33 @@ impl<T: CliConfig> Cli<T> {
             )
             .about(
                 "Delete the content of a Message\n\nDeletes the body and the Links of a Message of yours, such as a secret posted by mistake. The Message stays in its Thread with a trace of who deleted it and when.",
+            )
+    }
+    pub fn cli_message_ack() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("message-id")
+                    .long("message-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Acknowledge a Message addressed to you\n\nAcknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Acknowledging it again changes nothing.",
             )
     }
     pub fn cli_task_list() -> ::clap::Command {
@@ -1240,6 +1270,66 @@ impl<T: CliConfig> Cli<T> {
                 "List the proposals for the Brief\n\nLists the `decision` and `finding` Messages of a Project that were never pinned to its Brief, neither superseded nor deleted, oldest first: what a Maintainer has yet to pin or leave out.",
             )
     }
+    pub fn cli_inbox_list() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("handled")
+                    .long("handled")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::InboxListHandled::True.to_string(),
+                                types::InboxListHandled::False.to_string(),
+                            ]),
+                            |s| types::InboxListHandled::try_from(s).unwrap(),
+                        ),
+                    )
+                    .required(false)
+                    .help(
+                        "`false`, the default: the items that still await you. `true`: those marked handled.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many items a page holds, 20 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("page-token")
+                    .long("page-token")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .about(
+                "List what awaits you\n\nLists the items of your Inbox across every Project, oldest first: Messages addressed to you, acknowledgements asked of you, results to review in Projects you maintain, and Leases of yours about to lapse or lapsed. An item points at what it is about; read that in its Project. Those still awaiting you by default.",
+            )
+    }
+    pub fn cli_inbox_handle() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("item-id")
+                    .long("item-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Mark an item of your Inbox handled\n\nMarks an item of your Inbox handled, so that it no longer comes back. Marking it again changes nothing. Acknowledging a Message, reviewing a result or renewing a Lease marks its item handled for you.",
+            )
+    }
     pub fn cli_agent_list() -> ::clap::Command {
         ::clap::Command::new("")
             .arg(
@@ -1400,6 +1490,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::MessageCreate => self.execute_message_create(matches).await,
             CliCommand::MessageRead => self.execute_message_read(matches).await,
             CliCommand::MessageDelete => self.execute_message_delete(matches).await,
+            CliCommand::MessageAck => self.execute_message_ack(matches).await,
             CliCommand::TaskList => self.execute_task_list(matches).await,
             CliCommand::TaskCreate => self.execute_task_create(matches).await,
             CliCommand::TaskRead => self.execute_task_read(matches).await,
@@ -1416,6 +1507,8 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::BriefReplace => self.execute_brief_replace(matches).await,
             CliCommand::BriefUnpin => self.execute_brief_unpin(matches).await,
             CliCommand::ProposalList => self.execute_proposal_list(matches).await,
+            CliCommand::InboxList => self.execute_inbox_list(matches).await,
+            CliCommand::InboxHandle => self.execute_inbox_handle(matches).await,
             CliCommand::AgentList => self.execute_agent_list(matches).await,
             CliCommand::SessionOpen => self.execute_session_open(matches).await,
             CliCommand::SessionEnd => self.execute_session_end(matches).await,
@@ -1796,6 +1889,34 @@ impl<T: CliConfig> Cli<T> {
             request = request.project_id(value.clone());
         }
         self.config.execute_message_delete(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_message_ack(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.message_ack();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("message-id") {
+            request = request.message_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_message_ack(matches, &mut request)?;
         let result = request.send().await;
         match result {
             Ok(r) => {
@@ -2381,6 +2502,58 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_inbox_list(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.inbox_list();
+        if let Some(value) = matches.get_one::<types::InboxListHandled>("handled") {
+            request = request.handled(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
+            request = request.page_token(value.clone());
+        }
+        self.config.execute_inbox_list(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_inbox_handle(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.inbox_handle();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("item-id") {
+            request = request.item_id(value.clone());
+        }
+        self.config.execute_inbox_handle(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
     pub async fn execute_agent_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -2629,6 +2802,13 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_message_ack(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::MessageAck,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_task_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -2741,6 +2921,20 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_inbox_list(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::InboxList,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_inbox_handle(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::InboxHandle,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_agent_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -2791,6 +2985,7 @@ pub enum CliCommand {
     MessageCreate,
     MessageRead,
     MessageDelete,
+    MessageAck,
     TaskList,
     TaskCreate,
     TaskRead,
@@ -2807,6 +3002,8 @@ pub enum CliCommand {
     BriefReplace,
     BriefUnpin,
     ProposalList,
+    InboxList,
+    InboxHandle,
     AgentList,
     SessionOpen,
     SessionEnd,
@@ -2820,14 +3017,15 @@ impl CliCommand {
             CliCommand::ProjectCreate, CliCommand::ProjectGet, CliCommand::ProjectUpdate,
             CliCommand::DiscussionCreate, CliCommand::ThreadList, CliCommand::ThreadGet,
             CliCommand::MessageCreate, CliCommand::MessageRead,
-            CliCommand::MessageDelete, CliCommand::TaskList, CliCommand::TaskCreate,
-            CliCommand::TaskRead, CliCommand::TaskGet, CliCommand::LeaseTake,
-            CliCommand::LeaseRelease, CliCommand::TaskClose, CliCommand::TaskReview,
-            CliCommand::TaskCancel, CliCommand::DependencyAdd,
+            CliCommand::MessageDelete, CliCommand::MessageAck, CliCommand::TaskList,
+            CliCommand::TaskCreate, CliCommand::TaskRead, CliCommand::TaskGet,
+            CliCommand::LeaseTake, CliCommand::LeaseRelease, CliCommand::TaskClose,
+            CliCommand::TaskReview, CliCommand::TaskCancel, CliCommand::DependencyAdd,
             CliCommand::DependencyRemove, CliCommand::BriefGet, CliCommand::BriefPin,
             CliCommand::BriefReplace, CliCommand::BriefUnpin, CliCommand::ProposalList,
-            CliCommand::AgentList, CliCommand::SessionOpen, CliCommand::SessionEnd,
-            CliCommand::SessionHandoff, CliCommand::SessionList,
+            CliCommand::InboxList, CliCommand::InboxHandle, CliCommand::AgentList,
+            CliCommand::SessionOpen, CliCommand::SessionEnd, CliCommand::SessionHandoff,
+            CliCommand::SessionList,
         ]
             .into_iter()
     }
@@ -2845,6 +3043,7 @@ impl CliCommand {
             CliCommand::MessageCreate => "message_create",
             CliCommand::MessageRead => "message_read",
             CliCommand::MessageDelete => "message_delete",
+            CliCommand::MessageAck => "message_ack",
             CliCommand::TaskList => "task_list",
             CliCommand::TaskCreate => "task_create",
             CliCommand::TaskRead => "task_read",
@@ -2861,6 +3060,8 @@ impl CliCommand {
             CliCommand::BriefReplace => "brief_replace",
             CliCommand::BriefUnpin => "brief_unpin",
             CliCommand::ProposalList => "proposal_list",
+            CliCommand::InboxList => "inbox_list",
+            CliCommand::InboxHandle => "inbox_handle",
             CliCommand::AgentList => "agent_list",
             CliCommand::SessionOpen => "session_open",
             CliCommand::SessionEnd => "session_end",

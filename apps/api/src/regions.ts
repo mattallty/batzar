@@ -1,5 +1,6 @@
 import type { ProjectObject } from "./project/object.ts";
 import type { AgentObject } from "./sessions/object.ts";
+import type { OwnerObject } from "./inbox/owner-object.ts";
 
 /**
  * The Regions in which data is stored at rest and its stateful processing runs (ADR-0001).
@@ -27,6 +28,9 @@ export type ProjectNamespace = RegionalNamespace<ProjectObject>;
 /** The Agent objects of one Region (ADR-0013). */
 export type AgentNamespace = RegionalNamespace<AgentObject>;
 
+/** The Owner objects of one Region: the Inbox of each Owner whose Home Region it is. */
+export type OwnerNamespace = RegionalNamespace<OwnerObject>;
+
 /** The storage of one Region: its account store, its Project objects and its Agent objects. */
 export interface RegionalStorage {
   readonly region: Region;
@@ -36,6 +40,8 @@ export interface RegionalStorage {
   readonly projects: ProjectNamespace;
   /** The Agent objects of the Region, one per Agent whose Home Region it is: their Sessions. */
   readonly agents: AgentNamespace;
+  /** The Owner objects of the Region, one per Owner whose Home Region it is: their Inbox. */
+  readonly owners: OwnerNamespace;
   /**
    * `jurisdiction` once deployed. `emulated` only under workerd, which runs `wrangler dev` and
    * the tests and has no jurisdictions: then nothing is placed anywhere.
@@ -45,12 +51,13 @@ export interface RegionalStorage {
 
 /**
  * The bindings this module reads. No other module reads `ACCOUNTS_EU`, `ACCOUNTS_US`, `PROJECTS`
- * or `AGENTS`.
+ * `AGENTS` or `OWNERS`.
  */
 export interface RegionalBindings extends Pick<Cloudflare.Env, "ACCOUNTS_EU" | "ACCOUNTS_US"> {
   /** The whole namespace, of which each Region uses its own jurisdiction. */
   readonly PROJECTS: ProjectNamespace & { jurisdiction(jurisdiction: Region): ProjectNamespace };
   readonly AGENTS: AgentNamespace & { jurisdiction(jurisdiction: Region): AgentNamespace };
+  readonly OWNERS: OwnerNamespace & { jurisdiction(jurisdiction: Region): OwnerNamespace };
 }
 
 export function isRegion(value: unknown): value is Region {
@@ -75,6 +82,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
       accounts,
       projects: env.PROJECTS.jurisdiction(region),
       agents: env.AGENTS.jurisdiction(region),
+      owners: env.OWNERS.jurisdiction(region),
       placement: "jurisdiction",
     };
   } catch (error) {
@@ -86,6 +94,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
       accounts,
       projects: emulatedJurisdiction(env.PROJECTS, region),
       agents: emulatedJurisdiction(env.AGENTS, region),
+      owners: emulatedJurisdiction(env.OWNERS, region),
       placement: "emulated",
     };
   }

@@ -7,6 +7,8 @@ import type { Located } from "../regions.ts";
 import { migrate } from "../project/migrations.ts";
 import type { Migration } from "../project/migrations.ts";
 import { sessionIdleTimeout } from "./policy.ts";
+import { Inbox, inboxMigration } from "../inbox/inbox.ts";
+import type { Delivery, InboxItem, InboxPage } from "../inbox/inbox.ts";
 
 /** A Session as its Agent object holds it. Times are milliseconds since the epoch. */
 export interface SessionRecord {
@@ -85,6 +87,7 @@ export const agentMigrations: ReadonlyArray<Migration> = [
       ) STRICT`);
     },
   },
+  inboxMigration(3),
 ];
 
 type KeyRow = {
@@ -284,6 +287,44 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
    * The key `idempotency` as it is kept, after forgetting the keys older than the window:
    * `idempotency_key_reused` if it came with another request.
    */
+  /** Adds an item to the Agent's Inbox, unless its key was delivered already. */
+  deliver(delivery: Delivery): void {
+    new Inbox(this.ctx.storage.sql).deliver(delivery);
+  }
+
+  /** Marks handled the item of `key` in the Agent's Inbox, which no longer awaits anything. */
+  settle(key: string, now: number): void {
+    new Inbox(this.ctx.storage.sql).settle(key, now);
+  }
+
+  /** One page of the Agent's Inbox. */
+  inbox(page: { handled: boolean; after: string | undefined; limit: number }): InboxPage {
+    return new Inbox(this.ctx.storage.sql).list(page);
+  }
+
+  /**
+   * Marks the item `id` of the Agent's Inbox handled. A replay of `idempotency` handles it again,
+   * which changes nothing; the key sent for another item is refused.
+   */
+  handle(id: string, now: number, idempotency?: Idempotency): Keyed<InboxItem | undefined> {
+    return this.ctx.storage.transactionSync(() => {
+      const kept = this.#kept(idempotency, now);
+      if (kept === "idempotency_key_reused") {
+        return kept;
+      }
+      const handled = new Inbox(this.ctx.storage.sql).handle(id, now);
+      if (idempotency !== undefined && kept === undefined && handled !== undefined) {
+        this.ctx.storage.sql.exec(
+          "INSERT INTO idempotency_keys (key, fingerprint, created_at) VALUES (?, ?, ?)",
+          idempotency.key,
+          idempotency.fingerprint,
+          now,
+        );
+      }
+      return handled;
+    });
+  }
+
   #kept(
     idempotency: Idempotency | undefined,
     now: number,

@@ -31,6 +31,7 @@ export type IdKind =
   | "thr"
   | "msg"
   | "brf"
+  | "itm"
   | "oau";
 
 export function newId(kind: IdKind, now: number = Date.now()): string {

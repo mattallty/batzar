@@ -52,6 +52,7 @@ function deployedBindings() {
     ACCOUNTS_US: env.ACCOUNTS_US,
     PROJECTS: deployedNamespace(env.PROJECTS),
     AGENTS: deployedNamespace(env.AGENTS),
+    OWNERS: deployedNamespace(env.OWNERS),
   } satisfies RegionalBindings;
 }
 
@@ -172,7 +173,7 @@ describe("the regional bindings", () => {
   test("are read by src/regions.ts only", () => {
     const readers = Object.entries(sources)
       .filter(([, source]) =>
-        /\b(ACCOUNTS_EU|ACCOUNTS_US|PROJECTS)\b|\.jurisdiction\(/.test(source),
+        /\b(ACCOUNTS_EU|ACCOUNTS_US|PROJECTS|AGENTS|OWNERS)\b|\.jurisdiction\(/.test(source),
       )
       .map(([path]) => path);
 

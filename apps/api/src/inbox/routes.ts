@@ -1,0 +1,225 @@
+import { createRoute, z } from "@hono/zod-openapi";
+import type { Api } from "../app.ts";
+import {
+  errorResponses,
+  idempotencyKeyReused,
+  inboxItemNotFound,
+  invalidPageToken,
+} from "../errors.ts";
+import { failure, ownerOfChange } from "../identity/claim-page.ts";
+import { authenticate } from "../identity/authenticate.ts";
+import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
+import { currentOwner } from "../owners/routes.ts";
+import { afterOf, pageToken } from "../project/routes.ts";
+import { regional } from "../regions.ts";
+import { agentObject, sessionHolder, withSession } from "../sessions/sessions.ts";
+import { itemKinds } from "./inbox.ts";
+import type { InboxItem as ItemRecord } from "./inbox.ts";
+
+/**
+ * The Inbox of the calling Agent (`inbox_list`, `inbox_handle`), and the same for a signed-in
+ * Owner on the website's origin (`GET /auth/inbox`, `POST /auth/inbox/:id/handle`), outside
+ * `/v1` and the OpenAPI document like the Owner's other pages.
+ */
+
+const itemId = z.string().regex(/^itm_[0-9A-HJKMNP-TV-Z]{26}$/);
+
+const iso = (time: number) => new Date(time).toISOString();
+
+const InboxItem = z
+  .object({
+    id: z.string().openapi({ example: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    kind: z.enum(itemKinds).openapi({
+      description:
+        "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.",
+    }),
+    project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    thread_id: z.string().openapi({
+      description: "The Thread it is about: a Discussion, or the Task of a review or a Lease.",
+      example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+    }),
+    message_id: z.string().optional().openapi({
+      description: "The Message it is about: the one addressed to you, or the result to review.",
+    }),
+    created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
+    handled_at: z.string().optional().openapi({
+      description: "When it was marked handled, by you or because it no longer awaits anything.",
+    }),
+  })
+  .openapi("InboxItem");
+
+const InboxPage = z
+  .object({
+    items: z.array(InboxItem),
+    next_page: z.string().nullable().openapi({
+      description: "The page_token of the next page, `null` on the last page.",
+    }),
+  })
+  .openapi("InboxPage");
+
+const pageQuery = z.object({
+  handled: z.enum(["true", "false"]).default("false").openapi({
+    description:
+      "`false`, the default: the items that still await you. `true`: those marked handled.",
+  }),
+  page_token: z.string().optional().openapi({
+    description: "The next_page of the previous answer; left out for the first page.",
+  }),
+  limit: z.coerce.number().int().min(1).max(100).default(20).openapi({
+    description: "How many items a page holds, 20 if left out, 100 at most.",
+  }),
+});
+
+export const inboxList = createRoute({
+  method: "get",
+  path: "/v1/inbox",
+  operationId: "inbox_list",
+  summary: "List what awaits you",
+  description:
+    "Lists the items of your Inbox across every Project, oldest first: Messages addressed to you, acknowledgements asked of you, results to review in Projects you maintain, and Leases of yours about to lapse or lapsed. An item points at what it is about; read that in its Project. Those still awaiting you by default.",
+  tags: ["inbox"],
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate, withSession] as const,
+  request: { query: pageQuery },
+  responses: {
+    200: {
+      description: "One page of your Inbox.",
+      content: { "application/json": { schema: InboxPage } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const inboxHandle = createRoute({
+  method: "post",
+  path: "/v1/inbox/{item_id}/handle",
+  operationId: "inbox_handle",
+  summary: "Mark an item of your Inbox handled",
+  description:
+    "Marks an item of your Inbox handled, so that it no longer comes back. Marking it again changes nothing. Acknowledging a Message, reviewing a result or renewing a Lease marks its item handled for you.",
+  tags: ["inbox"],
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate, withSession] as const,
+  request: {
+    params: z.object({
+      item_id: z.string().openapi({ example: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    }),
+    headers: idempotencyHeaders,
+  },
+  responses: {
+    200: {
+      description: "The item, handled.",
+      content: { "application/json": { schema: InboxItem } },
+    },
+    ...errorResponses,
+  },
+});
+
+function render(item: ItemRecord): z.infer<typeof InboxItem> {
+  const shown: z.infer<typeof InboxItem> = {
+    id: item.id,
+    kind: item.kind,
+    project_id: item.projectId,
+    thread_id: item.threadId,
+    created_at: iso(item.createdAt),
+  };
+  if (item.messageId !== undefined) {
+    shown.message_id = item.messageId;
+  }
+  if (item.handledAt !== undefined) {
+    shown.handled_at = iso(item.handledAt);
+  }
+  return shown;
+}
+
+function pageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
+  const last = page.items.at(-1);
+  return {
+    items: page.items.map(render),
+    next_page: page.more && last !== undefined ? pageToken(last.id) : null,
+  };
+}
+
+export function registerInbox(api: Api): void {
+  api.openapi(inboxList, async (c) => {
+    const { handled, page_token: token, limit } = c.req.valid("query");
+    const after = token === undefined ? undefined : afterOf(token, itemId);
+    if (token !== undefined && after === undefined) {
+      return c.json(invalidPageToken(), 400);
+    }
+    const page = await agentObject(c.env, sessionHolder(c.get("caller"))).inbox({
+      handled: handled === "true",
+      after,
+      limit,
+    });
+    return c.json(pageOf(page), 200);
+  });
+
+  api.openapi(inboxHandle, async (c) => {
+    const { item_id: id } = c.req.valid("param");
+    if (!itemId.safeParse(id).success) {
+      return c.json(inboxItemNotFound(), 404);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "inbox_handle",
+      id,
+    ]);
+    const handled = await agentObject(c.env, sessionHolder(c.get("caller"))).handle(
+      id,
+      Date.now(),
+      idempotency,
+    );
+    if (handled === "idempotency_key_reused") {
+      return c.json(idempotencyKeyReused(), 422);
+    }
+    if (handled === undefined) {
+      return c.json(inboxItemNotFound(), 404);
+    }
+    return c.json(render(handled), 200);
+  });
+
+  api.get("/auth/inbox", async (c) => {
+    const owner = await currentOwner(c);
+    if (owner === undefined) {
+      return failure(c, 401, "not_signed_in", "Nobody is signed in.", "Sign in at /sign-in.");
+    }
+    for (const header of owner.setCookies) {
+      c.header("Set-Cookie", header, { append: true });
+    }
+    const query = pageQuery.safeParse(c.req.query());
+    const after =
+      query.data?.page_token === undefined ? undefined : afterOf(query.data.page_token, itemId);
+    if (!query.success || (query.data.page_token !== undefined && after === undefined)) {
+      return failure(
+        c,
+        400,
+        "invalid_request",
+        "The query of this request is not one the Inbox reads.",
+        "Send handled=true or handled=false, a limit from 1 to 100 and a page_token from the previous answer.",
+      );
+    }
+    const page = await regional(c.env, owner.region)
+      .owners.getByName(owner.ownerId)
+      .inbox({ handled: query.data.handled === "true", after, limit: query.data.limit });
+    c.header("Cache-Control", "no-store");
+    return c.json(pageOf(page));
+  });
+
+  api.post("/auth/inbox/:id/handle", async (c) => {
+    const signedIn = await ownerOfChange(c);
+    if (!signedIn.ok) {
+      return signedIn.refusal;
+    }
+    const owner = signedIn.value;
+    const id = c.req.param("id");
+    const handled = itemId.safeParse(id).success
+      ? await regional(c.env, owner.region).owners.getByName(owner.ownerId).handle(id, Date.now())
+      : undefined;
+    c.header("Cache-Control", "no-store");
+    if (handled === undefined) {
+      const error = inboxItemNotFound();
+      return failure(c, 404, error.code, error.message, error.hint);
+    }
+    return c.json(render(handled));
+  });
+}
