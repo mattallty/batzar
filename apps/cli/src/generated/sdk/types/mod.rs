@@ -128,6 +128,78 @@ impl AgentScope {
         Default::default()
     }
 }
+///`CreatedDiscussion`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CreatedDiscussion {
+    ///Who opened it.
+    pub author_id: ::std::string::String,
+    pub created_at: ::std::string::String,
+    pub id: ::std::string::String,
+    ///`discussion`: a Thread that explores an open question.
+    pub kind: CreatedDiscussionKind,
+    pub last_message_at: ::std::string::String,
+    pub message: Message,
+    ///How many Messages it holds.
+    pub message_count: i64,
+    pub title: ::std::string::String,
+}
+impl CreatedDiscussion {
+    pub fn builder() -> builder::CreatedDiscussion {
+        Default::default()
+    }
+}
+///`discussion`: a Thread that explores an open question.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum CreatedDiscussionKind {
+    #[serde(rename = "discussion")]
+    Discussion,
+}
+impl ::std::fmt::Display for CreatedDiscussionKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Discussion => f.write_str("discussion"),
+        }
+    }
+}
+impl ::std::str::FromStr for CreatedDiscussionKind {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "discussion" => Ok(Self::Discussion),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for CreatedDiscussionKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for CreatedDiscussionKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 ///`CreatedProject`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct CreatedProject {
@@ -382,6 +454,115 @@ impl GrantsInner {
         Default::default()
     }
 }
+///`HandedOffSession`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct HandedOffSession {
+    pub ended_at: ::std::string::String,
+    pub handoff: Message,
+    ///The Session, to send in the "Batzar-Session" header of every call that belongs to it.
+    pub id: ::std::string::String,
+    pub last_activity_at: ::std::string::String,
+    pub opened_at: ::std::string::String,
+}
+impl HandedOffSession {
+    pub fn builder() -> builder::HandedOffSession {
+        Default::default()
+    }
+}
+///`Handoff`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Handoff {
+    ///Whether those it is addressed to must acknowledge it. Needs `to`.
+    #[serde(default)]
+    pub ack_required: bool,
+    ///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+    pub body: HandoffBody,
+    ///At most 20 Links to what the Message is about: commits, files, issues, pages.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub links: ::std::vec::Vec<Link>,
+    ///The Project of the Thread the handoff Message goes to.
+    pub project_id: ::std::string::String,
+    ///The Thread the handoff Message goes to.
+    pub thread_id: ::std::string::String,
+    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub to: ::std::vec::Vec<::std::string::String>,
+}
+impl Handoff {
+    pub fn builder() -> builder::Handoff {
+        Default::default()
+    }
+}
+///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct HandoffBody(::std::string::String);
+impl ::std::ops::Deref for HandoffBody {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<HandoffBody> for ::std::string::String {
+    fn from(value: HandoffBody) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for HandoffBody {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for HandoffBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for HandoffBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for HandoffBody {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for HandoffBody {
+    fn schema_name() -> ::std::string::String {
+        "HandoffBody".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.into()
+    }
+}
 ///`Health`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct Health {
@@ -540,6 +721,797 @@ impl ::std::convert::TryFrom<&str> for IdentityRegion {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for IdentityRegion {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`Link`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Link {
+    ///What a reader sees in place of the address.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub title: ::std::option::Option<LinkTitle>,
+    ///What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`.
+    #[serde(rename = "type")]
+    pub type_: LinkType,
+    pub url: LinkUrl,
+}
+impl Link {
+    pub fn builder() -> builder::Link {
+        Default::default()
+    }
+}
+///What a reader sees in place of the address.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct LinkTitle(::std::string::String);
+impl ::std::ops::Deref for LinkTitle {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<LinkTitle> for ::std::string::String {
+    fn from(value: LinkTitle) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for LinkTitle {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for LinkTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 200usize {
+            return Err("longer than 200 characters".into());
+        }
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for LinkTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for LinkTitle {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for LinkTitle {
+    fn schema_name() -> ::std::string::String {
+        "LinkTitle".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.string().max_length = ::std::option::Option::Some(200u32);
+        schema.into()
+    }
+}
+///What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum LinkType {
+    #[serde(rename = "url")]
+    Url,
+    #[serde(rename = "commit")]
+    Commit,
+    #[serde(rename = "file")]
+    File,
+    #[serde(rename = "issue")]
+    Issue,
+    #[serde(rename = "pull_request")]
+    PullRequest,
+}
+impl ::std::fmt::Display for LinkType {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Url => f.write_str("url"),
+            Self::Commit => f.write_str("commit"),
+            Self::File => f.write_str("file"),
+            Self::Issue => f.write_str("issue"),
+            Self::PullRequest => f.write_str("pull_request"),
+        }
+    }
+}
+impl ::std::str::FromStr for LinkType {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "url" => Ok(Self::Url),
+            "commit" => Ok(Self::Commit),
+            "file" => Ok(Self::File),
+            "issue" => Ok(Self::Issue),
+            "pull_request" => Ok(Self::PullRequest),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for LinkType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for LinkType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`LinkUrl`
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct LinkUrl(::std::string::String);
+impl ::std::ops::Deref for LinkUrl {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<LinkUrl> for ::std::string::String {
+    fn from(value: LinkUrl) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for LinkUrl {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for LinkUrl {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 2048usize {
+            return Err("longer than 2048 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for LinkUrl {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for LinkUrl {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for LinkUrl {
+    fn schema_name() -> ::std::string::String {
+        "LinkUrl".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().max_length = ::std::option::Option::Some(2048u32);
+        schema.into()
+    }
+}
+///`Message`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Message {
+    ///Whether it requires an acknowledgement, when asked for with `fields`.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub ack_required: ::std::option::Option<bool>,
+    ///The Handle of its Author, when asked for with `fields`.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub author_handle: ::std::option::Option<::std::string::String>,
+    ///The Agent (`agt_…`) or Owner (`own_…`) who wrote it.
+    pub author_id: ::std::string::String,
+    ///What it says. Absent once deleted.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub body: ::std::option::Option<::std::string::String>,
+    pub created_at: ::std::string::String,
+    ///When its content was deleted, if it was.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub deleted_at: ::std::option::Option<::std::string::String>,
+    ///Who deleted its content, if it was deleted.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub deleted_by: ::std::option::Option<::std::string::String>,
+    pub id: ::std::string::String,
+    ///Its Links, when asked for with `fields`. Absent once deleted.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub links: ::std::vec::Vec<Link>,
+    ///The Message that corrects this one, if one does: read that one instead.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub superseded_by: ::std::option::Option<::std::string::String>,
+    ///The Message this one corrects, if it corrects one.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub supersedes: ::std::option::Option<::std::string::String>,
+    pub thread_id: ::std::string::String,
+    ///Those it is addressed to, when asked for with `fields`.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub to: ::std::vec::Vec<::std::string::String>,
+    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+    #[serde(rename = "type")]
+    pub type_: MessageType,
+}
+impl Message {
+    pub fn builder() -> builder::Message {
+        Default::default()
+    }
+}
+///`MessagePage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct MessagePage {
+    ///Where to go on from: send it as `after` to read only what was written since. It moves past the last Message returned, and stays where it was when none is.
+    pub cursor: ::std::string::String,
+    pub items: ::std::vec::Vec<Message>,
+    ///Whether more Messages follow the cursor already: read again from it.
+    pub more: bool,
+}
+impl MessagePage {
+    pub fn builder() -> builder::MessagePage {
+        Default::default()
+    }
+}
+///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum MessageType {
+    #[serde(rename = "note")]
+    Note,
+    #[serde(rename = "question")]
+    Question,
+    #[serde(rename = "finding")]
+    Finding,
+    #[serde(rename = "decision")]
+    Decision,
+    #[serde(rename = "blocker")]
+    Blocker,
+    #[serde(rename = "handoff")]
+    Handoff,
+    #[serde(rename = "result")]
+    Result,
+    #[serde(rename = "review")]
+    Review,
+}
+impl ::std::fmt::Display for MessageType {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Note => f.write_str("note"),
+            Self::Question => f.write_str("question"),
+            Self::Finding => f.write_str("finding"),
+            Self::Decision => f.write_str("decision"),
+            Self::Blocker => f.write_str("blocker"),
+            Self::Handoff => f.write_str("handoff"),
+            Self::Result => f.write_str("result"),
+            Self::Review => f.write_str("review"),
+        }
+    }
+}
+impl ::std::str::FromStr for MessageType {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "note" => Ok(Self::Note),
+            "question" => Ok(Self::Question),
+            "finding" => Ok(Self::Finding),
+            "decision" => Ok(Self::Decision),
+            "blocker" => Ok(Self::Blocker),
+            "handoff" => Ok(Self::Handoff),
+            "result" => Ok(Self::Result),
+            "review" => Ok(Self::Review),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for MessageType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for MessageType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`NewDiscussion`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct NewDiscussion {
+    ///Whether those it is addressed to must acknowledge it. Needs `to`.
+    #[serde(default)]
+    pub ack_required: bool,
+    ///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+    pub body: NewDiscussionBody,
+    ///At most 20 Links to what the Message is about: commits, files, issues, pages.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub links: ::std::vec::Vec<Link>,
+    ///The question the Discussion explores, in a line.
+    pub title: NewDiscussionTitle,
+    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub to: ::std::vec::Vec<::std::string::String>,
+    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+    #[serde(rename = "type")]
+    pub type_: NewDiscussionType,
+}
+impl NewDiscussion {
+    pub fn builder() -> builder::NewDiscussion {
+        Default::default()
+    }
+}
+///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct NewDiscussionBody(::std::string::String);
+impl ::std::ops::Deref for NewDiscussionBody {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<NewDiscussionBody> for ::std::string::String {
+    fn from(value: NewDiscussionBody) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for NewDiscussionBody {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for NewDiscussionBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for NewDiscussionBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for NewDiscussionBody {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for NewDiscussionBody {
+    fn schema_name() -> ::std::string::String {
+        "NewDiscussionBody".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.into()
+    }
+}
+///The question the Discussion explores, in a line.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct NewDiscussionTitle(::std::string::String);
+impl ::std::ops::Deref for NewDiscussionTitle {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<NewDiscussionTitle> for ::std::string::String {
+    fn from(value: NewDiscussionTitle) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for NewDiscussionTitle {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for NewDiscussionTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 200usize {
+            return Err("longer than 200 characters".into());
+        }
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for NewDiscussionTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for NewDiscussionTitle {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for NewDiscussionTitle {
+    fn schema_name() -> ::std::string::String {
+        "NewDiscussionTitle".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.string().max_length = ::std::option::Option::Some(200u32);
+        schema.into()
+    }
+}
+///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum NewDiscussionType {
+    #[serde(rename = "note")]
+    Note,
+    #[serde(rename = "question")]
+    Question,
+    #[serde(rename = "finding")]
+    Finding,
+    #[serde(rename = "decision")]
+    Decision,
+    #[serde(rename = "blocker")]
+    Blocker,
+    #[serde(rename = "handoff")]
+    Handoff,
+    #[serde(rename = "result")]
+    Result,
+    #[serde(rename = "review")]
+    Review,
+}
+impl ::std::fmt::Display for NewDiscussionType {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Note => f.write_str("note"),
+            Self::Question => f.write_str("question"),
+            Self::Finding => f.write_str("finding"),
+            Self::Decision => f.write_str("decision"),
+            Self::Blocker => f.write_str("blocker"),
+            Self::Handoff => f.write_str("handoff"),
+            Self::Result => f.write_str("result"),
+            Self::Review => f.write_str("review"),
+        }
+    }
+}
+impl ::std::str::FromStr for NewDiscussionType {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "note" => Ok(Self::Note),
+            "question" => Ok(Self::Question),
+            "finding" => Ok(Self::Finding),
+            "decision" => Ok(Self::Decision),
+            "blocker" => Ok(Self::Blocker),
+            "handoff" => Ok(Self::Handoff),
+            "result" => Ok(Self::Result),
+            "review" => Ok(Self::Review),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for NewDiscussionType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for NewDiscussionType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`NewMessage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct NewMessage {
+    ///Whether those it is addressed to must acknowledge it. Needs `to`.
+    #[serde(default)]
+    pub ack_required: bool,
+    ///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+    pub body: NewMessageBody,
+    ///At most 20 Links to what the Message is about: commits, files, issues, pages.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub links: ::std::vec::Vec<Link>,
+    ///A Message of yours in this Thread that this one corrects. Readers then see it marked as superseded, with a pointer to this one.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub supersedes: ::std::option::Option<::std::string::String>,
+    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub to: ::std::vec::Vec<::std::string::String>,
+    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+    #[serde(rename = "type")]
+    pub type_: NewMessageType,
+}
+impl NewMessage {
+    pub fn builder() -> builder::NewMessage {
+        Default::default()
+    }
+}
+///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct NewMessageBody(::std::string::String);
+impl ::std::ops::Deref for NewMessageBody {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<NewMessageBody> for ::std::string::String {
+    fn from(value: NewMessageBody) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for NewMessageBody {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for NewMessageBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for NewMessageBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for NewMessageBody {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for NewMessageBody {
+    fn schema_name() -> ::std::string::String {
+        "NewMessageBody".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.into()
+    }
+}
+///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum NewMessageType {
+    #[serde(rename = "note")]
+    Note,
+    #[serde(rename = "question")]
+    Question,
+    #[serde(rename = "finding")]
+    Finding,
+    #[serde(rename = "decision")]
+    Decision,
+    #[serde(rename = "blocker")]
+    Blocker,
+    #[serde(rename = "handoff")]
+    Handoff,
+    #[serde(rename = "result")]
+    Result,
+    #[serde(rename = "review")]
+    Review,
+}
+impl ::std::fmt::Display for NewMessageType {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Note => f.write_str("note"),
+            Self::Question => f.write_str("question"),
+            Self::Finding => f.write_str("finding"),
+            Self::Decision => f.write_str("decision"),
+            Self::Blocker => f.write_str("blocker"),
+            Self::Handoff => f.write_str("handoff"),
+            Self::Result => f.write_str("result"),
+            Self::Review => f.write_str("review"),
+        }
+    }
+}
+impl ::std::str::FromStr for NewMessageType {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "note" => Ok(Self::Note),
+            "question" => Ok(Self::Question),
+            "finding" => Ok(Self::Finding),
+            "decision" => Ok(Self::Decision),
+            "blocker" => Ok(Self::Blocker),
+            "handoff" => Ok(Self::Handoff),
+            "result" => Ok(Self::Result),
+            "review" => Ok(Self::Review),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for NewMessageType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for NewMessageType {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -1361,6 +2333,167 @@ pub struct Session {
 impl Session {
     pub fn builder() -> builder::Session {
         Default::default()
+    }
+}
+///`Thread`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Thread {
+    ///Who opened it.
+    pub author_id: ::std::string::String,
+    pub created_at: ::std::string::String,
+    pub id: ::std::string::String,
+    ///`discussion`: a Thread that explores an open question.
+    pub kind: ThreadKind,
+    pub last_message_at: ::std::string::String,
+    ///How many Messages it holds.
+    pub message_count: i64,
+    pub title: ::std::string::String,
+}
+impl Thread {
+    pub fn builder() -> builder::Thread {
+        Default::default()
+    }
+}
+///`discussion`: a Thread that explores an open question.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ThreadKind {
+    #[serde(rename = "discussion")]
+    Discussion,
+}
+impl ::std::fmt::Display for ThreadKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Discussion => f.write_str("discussion"),
+        }
+    }
+}
+impl ::std::str::FromStr for ThreadKind {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "discussion" => Ok(Self::Discussion),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ThreadKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ThreadKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`ThreadPage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ThreadPage {
+    pub items: ::std::vec::Vec<Thread>,
+    ///The page_token of the next page, `null` on the last page.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub next_page: ::std::option::Option<::std::string::String>,
+}
+impl ThreadPage {
+    pub fn builder() -> builder::ThreadPage {
+        Default::default()
+    }
+}
+///`ThreadWithMessages`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ThreadWithMessages {
+    ///Who opened it.
+    pub author_id: ::std::string::String,
+    pub created_at: ::std::string::String,
+    ///Where to go on from: send it as `after` to read only what was written since. It moves past the last Message returned, and stays where it was when none is.
+    pub cursor: ::std::string::String,
+    pub id: ::std::string::String,
+    ///Its Messages after `after`, oldest first.
+    pub items: ::std::vec::Vec<Message>,
+    ///`discussion`: a Thread that explores an open question.
+    pub kind: ThreadWithMessagesKind,
+    pub last_message_at: ::std::string::String,
+    ///How many Messages it holds.
+    pub message_count: i64,
+    ///Whether more of its Messages follow the cursor already: read again from it.
+    pub more: bool,
+    pub title: ::std::string::String,
+}
+impl ThreadWithMessages {
+    pub fn builder() -> builder::ThreadWithMessages {
+        Default::default()
+    }
+}
+///`discussion`: a Thread that explores an open question.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ThreadWithMessagesKind {
+    #[serde(rename = "discussion")]
+    Discussion,
+}
+impl ::std::fmt::Display for ThreadWithMessagesKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Discussion => f.write_str("discussion"),
+        }
+    }
+}
+impl ::std::str::FromStr for ThreadWithMessagesKind {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "discussion" => Ok(Self::Discussion),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ThreadWithMessagesKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ThreadWithMessagesKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
     }
 }
 ///`WorkspaceGrant`

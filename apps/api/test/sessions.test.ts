@@ -242,6 +242,103 @@ describe("a Session", () => {
   );
 });
 
+async function discussionIn(agent: ClaimedAgent, session: string, project: string) {
+  const response = await call(agent.accessToken, session, `/v1/projects/${project}/discussions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ title: "Release", type: "note", body: "Where we are." }),
+  });
+  expect(response.status).toBe(201);
+  return z.object({ id: z.string() }).parse(await response.json()).id;
+}
+
+function handOff(token: string, session: string, body: unknown): Promise<Response> {
+  return call(token, session, "/v1/sessions/current/handoff", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("a handoff", () => {
+  test("writes a handoff Message in a Thread, then ends the Session", async () => {
+    const agent = await claimedAgent();
+    const session = await open(agent.accessToken);
+    const project = await createProject(agent, session.id);
+    const thread = await discussionIn(agent, session.id, project);
+
+    const response = await handOff(agent.accessToken, session.id, {
+      project_id: project,
+      thread_id: thread,
+      body: "Built the changelog; the release PR is next.",
+      links: [{ type: "pull_request", url: "https://github.com/example/site/pull/7" }],
+    });
+
+    expect(response.status).toBe(200);
+    const ended = z
+      .object({
+        id: z.string(),
+        ended_at: z.iso.datetime(),
+        handoff: z.object({ id: z.string(), type: z.literal("handoff"), thread_id: z.string() }),
+      })
+      .parse(await response.json());
+    expect(ended).toMatchObject({ id: session.id, handoff: { thread_id: thread } });
+    expect((await whoami(agent.accessToken, session.id)).status).toBe(410);
+    const next = await open(agent.accessToken);
+    const read = await call(
+      agent.accessToken,
+      next.id,
+      `/v1/projects/${project}/threads/${thread}?fields=links`,
+    );
+    expect(await read.json()).toMatchObject({
+      items: [
+        { type: "note" },
+        {
+          id: ended.handoff.id,
+          type: "handoff",
+          links: [{ type: "pull_request", url: "https://github.com/example/site/pull/7" }],
+        },
+      ],
+    });
+    expect((await activeSessions(agent, next.id, project)).items.map(({ id }) => id)).toEqual([
+      next.id,
+    ]);
+  });
+
+  test("that cannot be written leaves the Session open", async () => {
+    const agent = await claimedAgent();
+    const session = await open(agent.accessToken);
+    const project = await createProject(agent, session.id);
+
+    const response = await handOff(agent.accessToken, session.id, {
+      project_id: project,
+      thread_id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      body: "Nowhere to go.",
+    });
+
+    expect(response.status).toBe(404);
+    expect(await apiError(response)).toBe("thread_not_found");
+    expect((await whoami(agent.accessToken, session.id)).status).toBe(200);
+  });
+
+  test("is refused once the Session ended", async () => {
+    const agent = await claimedAgent();
+    const session = await open(agent.accessToken);
+    const project = await createProject(agent, session.id);
+    const thread = await discussionIn(agent, session.id, project);
+    expect((await end(agent.accessToken, session.id)).status).toBe(200);
+
+    const response = await handOff(agent.accessToken, session.id, {
+      project_id: project,
+      thread_id: thread,
+      body: "Too late.",
+    });
+
+    expect(response.status).toBe(410);
+    expect(await apiError(response)).toBe("session_ended");
+  });
+});
+
 describe("the active Sessions of a Project", () => {
   test("show each Session that acted in it: its Agent, its start and its latest call there", async () => {
     const owner = await claimedAgent();

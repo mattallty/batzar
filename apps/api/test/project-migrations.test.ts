@@ -11,13 +11,13 @@ const base = projectMigrations.length;
 const migrations: ReadonlyArray<Migration> = [
   {
     version: base + 1,
-    name: "threads",
-    up: (sql) => void sql.exec("CREATE TABLE threads (id TEXT PRIMARY KEY)"),
+    name: "first_fixture",
+    up: (sql) => void sql.exec("CREATE TABLE first_fixture (id TEXT PRIMARY KEY)"),
   },
   {
     version: base + 2,
-    name: "messages",
-    up: (sql) => void sql.exec("CREATE TABLE messages (id TEXT PRIMARY KEY)"),
+    name: "second_fixture",
+    up: (sql) => void sql.exec("CREATE TABLE second_fixture (id TEXT PRIMARY KEY)"),
   },
 ];
 
@@ -33,8 +33,8 @@ describe("Project object migrations", () => {
         .exec("SELECT version, name FROM _migrations WHERE version > ? ORDER BY version", base)
         .toArray();
       expect(applied).toEqual([
-        { version: base + 1, name: "threads" },
-        { version: base + 2, name: "messages" },
+        { version: base + 1, name: "first_fixture" },
+        { version: base + 2, name: "second_fixture" },
       ]);
     });
   });

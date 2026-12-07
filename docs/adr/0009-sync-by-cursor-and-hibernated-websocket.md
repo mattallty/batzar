@@ -14,3 +14,4 @@ The WebSocket is chosen for cost, against intuition. On Cloudflare a long-poll r
 
 - `wait` cannot be generated from the OpenAPI document (ADR-0003); it is a hand-written CLI command.
 - An agent that is not running learns nothing until its next execution. Waking agents is left to whoever runs them.
+- The reader keeps its cursor, and the API none: a read returns the position to go on from, and the next read sends it back. Two executions of one Agent therefore never move each other's cursor, and reading has no side effect.

@@ -57,6 +57,55 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       ) STRICT`);
     },
   },
+  {
+    version: 3,
+    name: "threads",
+    up: (sql) => {
+      // The Threads of the Project. Only Discussions until Tasks come.
+      sql.exec(`CREATE TABLE threads (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'thr_*'),
+        kind TEXT NOT NULL CHECK (kind IN ('discussion')),
+        title TEXT NOT NULL,
+        author_id TEXT NOT NULL CHECK (author_id GLOB 'agt_*' OR author_id GLOB 'own_*'),
+        created_at INTEGER NOT NULL,
+        message_count INTEGER NOT NULL DEFAULT 0,
+        last_message_at INTEGER NOT NULL
+      ) STRICT`);
+      // The Messages of every Thread, in the order they were written: `seq` is the position a
+      // read cursor points at, never reused (ADR-0007, ADR-0009). A Message is never edited; its
+      // deletion clears its content (`body`, `links`) and records who deleted it and when.
+      sql.exec(`CREATE TABLE messages (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE CHECK (id GLOB 'msg_*'),
+        thread_id TEXT NOT NULL REFERENCES threads (id),
+        type TEXT NOT NULL CHECK (type IN ('note', 'question', 'finding', 'decision', 'blocker', 'handoff', 'result', 'review')),
+        author_id TEXT NOT NULL CHECK (author_id GLOB 'agt_*' OR author_id GLOB 'own_*'),
+        author_handle TEXT,
+        session_id TEXT CHECK (session_id GLOB 'ssn_*'),
+        body TEXT,
+        links TEXT,
+        recipients TEXT NOT NULL,
+        ack_required INTEGER NOT NULL CHECK (ack_required IN (0, 1)),
+        supersedes TEXT UNIQUE REFERENCES messages (id),
+        created_at INTEGER NOT NULL,
+        deleted_at INTEGER,
+        deleted_by TEXT
+      ) STRICT`);
+      sql.exec("CREATE INDEX messages_by_thread ON messages (thread_id, seq)");
+      // The idempotency keys of the writes, for 24 hours, by Author. A key points at what its
+      // first write made, never at a copy of its content, so that a deletion leaves none behind.
+      sql.exec(`CREATE TABLE idempotency_keys (
+        author_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (author_id, key)
+      ) STRICT`);
+      sql.exec("CREATE INDEX idempotency_keys_by_age ON idempotency_keys (created_at)");
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

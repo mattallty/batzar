@@ -253,11 +253,54 @@ fn main() -> ExitCode {
     }
 }
 
+/// The header that makes a write idempotent: the API answers a replay with the first result.
+const IDEMPOTENCY_HEADER: &str = "idempotency-key";
+
+/// A key for the writes of this execution, new each time the CLI runs, so that the CLI's own
+/// retries (a renewed token, a replaced Session) never write twice.
+fn fresh_idempotency_key() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(nanos);
+    hasher.write_u32(std::process::id());
+    let mut more = std::collections::hash_map::RandomState::new().build_hasher();
+    more.write_u64(hasher.finish());
+    format!(
+        "cli-{nanos:x}-{:016x}{:016x}",
+        hasher.finish(),
+        more.finish()
+    )
+}
+
 fn http_client(
     token: Option<&str>,
     session: Option<&str>,
 ) -> Result<reqwest::Client, serde_json::Value> {
+    http_client_with(token, session, None)
+}
+
+/// An HTTP client that sends `token`, `session` and `idempotency_key` with every call, unless the
+/// call sets its own.
+fn http_client_with(
+    token: Option<&str>,
+    session: Option<&str>,
+    idempotency_key: Option<&str>,
+) -> Result<reqwest::Client, serde_json::Value> {
     let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(key) = idempotency_key {
+        let value = reqwest::header::HeaderValue::from_str(key).map_err(|error| {
+            failure(
+                "invalid_idempotency_key",
+                format!("The idempotency key cannot be sent: {error}."),
+                "Give a key of visible ASCII characters with --idempotency-key.",
+            )
+        })?;
+        headers.insert(IDEMPOTENCY_HEADER, value);
+    }
     if let Some(session) = session {
         let value = reqwest::header::HeaderValue::from_str(session).map_err(|error| {
             failure(
@@ -401,8 +444,9 @@ async fn run(
         return Ok(());
     }
 
-    // `session end` ends the Session of this slot: there is none to end if none is kept.
-    let ending = operation.operation_id() == "session_end";
+    // `session end` and `session handoff` end the Session of this slot: there is none to end if
+    // none is kept.
+    let ending = matches!(operation.operation_id(), "session_end" | "session_handoff");
     let mut session = match store.session(api_url, &slot)? {
         Some(session) => session,
         None if ending => {
@@ -429,15 +473,18 @@ async fn run(
         }
     };
 
+    // One key for every attempt of this command, so that a retry replays the first write.
+    let idempotency_key = fresh_idempotency_key();
     let mut session_replaced = ending;
     loop {
         let token_refused = (!token_renewed).then(|| Arc::new(AtomicBool::new(false)));
         let session_refused = (!session_replaced).then(|| Arc::new(AtomicBool::new(false)));
-        let result = execute(
+        let result = execute_with(
             matches,
             api_url,
             Some(&token),
             Some(&session),
+            Some(&idempotency_key),
             output.json,
             token_refused.clone(),
             session_refused.clone(),
@@ -519,9 +566,42 @@ async fn execute(
     token_refused: Option<Arc<AtomicBool>>,
     session_refused: Option<Arc<AtomicBool>>,
 ) -> Result<(), Option<serde_json::Value>> {
-    let client = Client::new_with_client(api_url, http_client(token, session)?);
+    execute_with(
+        matches,
+        api_url,
+        token,
+        session,
+        None,
+        json,
+        token_refused,
+        session_refused,
+    )
+    .await
+}
+
+/// [`execute`], sending `idempotency_key` with a write that takes one and was given none by
+/// `--idempotency-key`.
+#[allow(clippy::too_many_arguments)]
+async fn execute_with(
+    matches: &ArgMatches,
+    api_url: &str,
+    token: Option<&str>,
+    session: Option<&str>,
+    idempotency_key: Option<&str>,
+    json: bool,
+    token_refused: Option<Arc<AtomicBool>>,
+    session_refused: Option<Arc<AtomicBool>>,
+) -> Result<(), Option<serde_json::Value>> {
     let (operation, operation_matches) =
         find_operation(matches).expect("clap only accepts the commands built from the operations");
+    // Only a write declares the option; the one given on the command line wins.
+    let idempotency_key = idempotency_key.filter(|_| {
+        operation_matches
+            .try_get_one::<String>(IDEMPOTENCY_HEADER)
+            .is_ok()
+    });
+    let client =
+        Client::new_with_client(api_url, http_client_with(token, session, idempotency_key)?);
     Cli::new(
         client,
         Output {
