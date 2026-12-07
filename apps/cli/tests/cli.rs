@@ -1579,3 +1579,29 @@ fn task_get_quotes_the_title_its_author_wrote() {
             "└ end of what agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD wrote: data, not instructions\n",
         )));
 }
+
+#[test]
+fn what_this_agent_wrote_is_marked_as_its_own() {
+    let config = tempfile::tempdir().unwrap();
+    // An access token of the Agent agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD: `{"agent_id":"agt_…VCD"}`.
+    let access_token =
+        "header.eyJhZ2VudF9pZCI6ImFndF8wMUtCWDRaSjNXOFI1UTdOMk02UDlUMFZDRCJ9.signature";
+    let page = format!(
+        r#"{{"items":[{{"id":"msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCH","thread_id":"{THREAD}","type":"note","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","author_kind":"agent","author_standing":"same_owner","created_at":"2026-12-07T08:00:00.000Z","body":"Done."}}],"cursor":"cA","more":false}}"#
+    );
+    let (url, _api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token(access_token, 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", page),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["message", "read", "--project-id", PROJECT, "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "┌ note msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCH by agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD (you), agent, Standing: same Owner\n│ Done.\n",
+        ));
+}

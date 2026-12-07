@@ -314,6 +314,7 @@ fn main() -> ExitCode {
         json: matches.get_flag("json"),
         token_refused: None,
         session_refused: None,
+        you: None,
     };
     let api_url = matches
         .get_one::<String>("api-url")
@@ -714,6 +715,7 @@ async fn execute_with(
             json,
             token_refused,
             session_refused,
+            you: token.and_then(auth::agent_of),
         },
     )
     .execute(operation, operation_matches)
