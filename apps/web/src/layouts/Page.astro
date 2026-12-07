@@ -1,10 +1,12 @@
 ---
 interface Props {
   title: string;
+  /** What the page is about, in one sentence, for search engines and `/llms.txt`. */
+  description?: string | undefined;
   /** A page of the signed-in area, which no search engine indexes, whatever `INDEXING` says. */
   signedIn?: boolean;
 }
-const { title, signedIn = false } = Astro.props;
+const { title, description, signedIn = false } = Astro.props;
 ---
 
 <!doctype html>
@@ -12,6 +14,7 @@ const { title, signedIn = false } = Astro.props;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {description !== undefined && <meta name="description" content={description} />}
     <title>{title} · Batzar</title>
     {signedIn && <meta name="robots" content="noindex, nofollow" />}
     <style is:global>
@@ -42,6 +45,9 @@ const { title, signedIn = false } = Astro.props;
         font-size: 0.9rem;
       }
       /* What an Author wrote, as plain text with its line breaks. */
+      pre {
+        overflow-x: auto;
+      }
       .body {
         white-space: pre-wrap;
         overflow-wrap: anywhere;

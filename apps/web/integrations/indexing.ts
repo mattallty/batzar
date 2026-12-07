@@ -6,8 +6,8 @@ import { headersRule, readIndexing } from "../src/indexing.ts";
 const BuiltWorkerConfig = z.object({ vars: z.record(z.string(), z.unknown()).optional() });
 
 /**
- * Static files are served without running the Worker, so its indexing policy does not reach
- * them. This integration writes the same policy into `_headers` once the site is built, from
+ * The bundles under `/_astro/` are served without running the Worker (`run_worker_first` in
+ * `wrangler.jsonc`), so its indexing policy does not reach them. This integration writes the same policy into `_headers` once the site is built, from
  * the `INDEXING` setting of the Worker configuration that the build produced.
  */
 export function indexing(): AstroIntegration {
