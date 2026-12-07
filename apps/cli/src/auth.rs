@@ -530,6 +530,14 @@ fn base64url_decode(text: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// Whether the kept registration was made on behalf of the Owner and waits for its Claim: it
+/// has no identity assertion yet, and the API emails its claim codes to the Owner.
+pub fn awaits_owner(store: &Store, api: &str) -> Result<bool, Value> {
+    Ok(store
+        .get(api)?
+        .is_some_and(|credentials| credentials.identity_assertion.is_empty()))
+}
+
 /// The credentials of this API, with the claim token they keep until the Claim.
 fn claimable(store: &Store, api: &str) -> Result<(Credentials, String), Value> {
     let credentials = store.get(api)?.ok_or_else(|| {

@@ -56,7 +56,8 @@ fn auth_command() -> Command {
                      service_auth): the API emails that address a link and a code, and only the \
                      Owner signed in with it, or who signs up with it, may claim this Agent. The \
                      command then waits for the Claim, as `batzar auth claim` does; this Agent has \
-                     no identity until then. Ask your human before you give their address.",
+                     no identity until then. The link and the code go by email only: the command \
+                     never shows them. Ask your human before you give their address.",
                 )
                 .arg(
                     Arg::new("region")
@@ -68,7 +69,7 @@ fn auth_command() -> Command {
                     Arg::new("owner-email")
                         .long("owner-email")
                         .value_name("ADDRESS")
-                        .help("Register on behalf of the Owner with this email address, who receives the link and the code, then wait for the Claim"),
+                        .help("Register on behalf of the Owner with this email address, who receives the link and the code by email, then wait for the Claim"),
                 ),
         )
         .subcommand(
@@ -129,23 +130,32 @@ fn claim_instructions(started: &serde_json::Value, json: bool) -> String {
     )
 }
 
-/// What the Agent tells its human after registering on their behalf, on standard error.
-fn on_behalf_instructions(started: &serde_json::Value, email: &str, json: bool) -> String {
+/// What the Agent is told after its Owner was emailed a claim link and code, on standard error.
+/// Neither the link nor the code is shown: the email is their only channel, so that no live code
+/// ends up in an Agent's transcript or logs (`email` is `None` when the CLI does not know the
+/// address, for a new code of a registration made earlier). Never the claim token either.
+fn on_behalf_instructions(
+    started: &serde_json::Value,
+    ceremony: &serde_json::Value,
+    email: Option<&str>,
+    json: bool,
+) -> String {
+    let expires_in = ceremony["expires_in"].as_u64().unwrap_or(600);
     if json {
-        // The ceremony only: the claim token is a secret, kept in the credentials, never shown.
-        return serde_json::json!({
+        let mut shown = serde_json::json!({
             "registration_id": started["registration_id"],
-            "owner_email": email,
-            "claim": started["claim"],
-        })
-        .to_string();
+            "emailed": true,
+            "expires_in": expires_in,
+        });
+        if let Some(email) = email {
+            shown["owner_email"] = serde_json::json!(email);
+        }
+        return shown.to_string();
     }
-    let ceremony = &started["claim"];
-    let minutes = ceremony["expires_in"].as_u64().unwrap_or(600).div_ceil(60);
+    let minutes = expires_in.div_ceil(60);
+    let to = email.map_or_else(|| "your Owner's address".to_string(), str::to_string);
     format!(
-        "An email went to {email} with a link and a code to claim this Agent. Only the Owner signed in with that address, or who signs up with it, may claim it. The code is valid {minutes} minutes; for a new one, run `batzar auth claim`.\n\nThe link and the code, should your Owner prefer them from you:\n\n    {}\n    {}",
-        ceremony["verification_uri"].as_str().unwrap_or_default(),
-        ceremony["user_code"].as_str().unwrap_or_default(),
+        "An email went to {to} with a link and a code to claim this Agent. Only the Owner signed in with that address, or who signs up with it, may claim it. The code is valid {minutes} minutes; for a new email, run `batzar auth claim`."
     )
 }
 
@@ -390,7 +400,15 @@ async fn run(
                         auth::register_on_behalf(&store, &http, api_url, email, region).await?;
                     // A new registration: the Sessions kept for the old identity are over.
                     store.forget_sessions(api_url)?;
-                    eprintln!("{}", on_behalf_instructions(&started, email, output.json));
+                    eprintln!(
+                        "{}",
+                        on_behalf_instructions(
+                            &started,
+                            &started["claim"],
+                            Some(email),
+                            output.json
+                        )
+                    );
                     if !output.json {
                         eprintln!("Waiting for the Claim…");
                     }
@@ -410,12 +428,27 @@ async fn run(
                 let (interval, patience) = if claim_matches.get_flag("resume") {
                     (DEFAULT_CLAIM_INTERVAL, CLAIM_PATIENCE)
                 } else {
+                    // A registration made on behalf of the Owner: the API emails the new code.
+                    let emailed = auth::awaits_owner(&store, api_url)?;
                     let started = auth::start_claim(&store, &http, api_url).await?;
-                    if claim_matches.get_flag("no-wait") {
+                    let ceremony = &started["claim_attempt"];
+                    if emailed {
+                        let told = on_behalf_instructions(&started, ceremony, None, output.json);
+                        if claim_matches.get_flag("no-wait") {
+                            if output.json {
+                                println!("{told}");
+                            } else {
+                                eprintln!("{told}");
+                            }
+                            return Ok(());
+                        }
+                        eprintln!("{told}");
+                    } else if claim_matches.get_flag("no-wait") {
                         output.print(&started);
                         return Ok(());
+                    } else {
+                        eprintln!("{}", claim_instructions(&started, output.json));
                     }
-                    eprintln!("{}", claim_instructions(&started, output.json));
                     if !output.json {
                         eprintln!("Waiting for the Claim…");
                     }

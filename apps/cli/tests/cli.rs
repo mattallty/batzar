@@ -816,9 +816,9 @@ fn auth_register_owner_email_registers_on_behalf_and_waits_for_the_claim() {
         .stderr(predicate::str::contains(
             "An email went to ada@example.com with a link and a code",
         ))
-        .stderr(predicate::str::contains(
-            "https://batzar.test/claim?attempt=clk_mailed",
-        ))
+        // The email is the only channel of the link and the code: no live code in the logs.
+        .stderr(predicate::str::contains("clk_mailed").not())
+        .stderr(predicate::str::contains("654321").not())
         .stderr(predicate::str::contains("Waiting for the Claim"))
         .stdout(predicate::str::contains("claimed: true\n"))
         .stdout(predicate::str::contains("owner_name: Ada\n"));
@@ -848,7 +848,7 @@ fn auth_register_owner_email_registers_on_behalf_and_waits_for_the_claim() {
 }
 
 #[test]
-fn auth_register_owner_email_with_json_never_shows_the_claim_token() {
+fn auth_register_owner_email_with_json_never_shows_the_claim_token_nor_the_code() {
     let config = tempfile::tempdir().unwrap();
     let (url, _api) = api_serving(vec![
         ("200 OK", REGISTERED_ON_BEHALF.to_string()),
@@ -870,8 +870,49 @@ fn auth_register_owner_email_with_json_never_shows_the_claim_token() {
     let stderr = String::from_utf8_lossy(&assert.get_output().stderr).to_string();
     let stdout = String::from_utf8_lossy(&assert.get_output().stdout).to_string();
     let shown: serde_json::Value = serde_json::from_str(stderr.lines().next().unwrap()).unwrap();
-    assert_eq!(shown["claim"]["user_code"], "654321");
-    assert!(!stderr.contains("clm_secret") && !stdout.contains("clm_secret"));
+    assert_eq!(shown["owner_email"], "ada@example.com");
+    assert_eq!(shown["emailed"], true);
+    for secret in ["clm_secret", "654321", "clk_mailed"] {
+        assert!(!stderr.contains(secret) && !stdout.contains(secret));
+    }
+}
+
+#[test]
+fn a_new_code_for_a_registration_on_behalf_goes_by_email_only() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED_ON_BEHALF.to_string()),
+        (
+            "400 Bad Request",
+            r#"{"error":"expired_token","error_description":"The claim ceremony's code expired."}"#
+                .to_string(),
+        ),
+        ("200 OK", CLAIM_STARTED.to_string()),
+    ]);
+    batzar_with_config(config.path())
+        .args([
+            "auth",
+            "register",
+            "--owner-email",
+            "ada@example.com",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .code(1);
+    batzar_with_config(config.path())
+        .args(["auth", "claim", "--no-wait", "--api-url", &url])
+        .assert()
+        .success()
+        .stderr(predicate::str::contains(
+            "An email went to your Owner's address",
+        ))
+        .stderr(predicate::str::contains("123456").not())
+        .stderr(predicate::str::contains("123 456").not())
+        .stderr(predicate::str::contains("clk_link").not())
+        .stdout(predicate::str::contains("123456").not());
+    let requests = api.join().unwrap();
+    assert_eq!(requests[2].line, "POST /agent/identity/claim HTTP/1.1");
 }
 
 #[test]
