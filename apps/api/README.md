@@ -103,14 +103,29 @@ Owners sign in with a passkey, or with a 6-digit code sent to their email addres
 
 The website's claim page calls these, on its origin like Owner sign-in ([`src/identity/claim-page.ts`](src/identity/claim-page.ts)). They need a signed-in Owner, and the two that change something need the website's `Origin`.
 
-| Path                                   | What it is                                                                                                                                    |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /auth/claim?attempt=<link token>` | The state of the ceremony (`pending`, `expired`, `completed`, `refused`, `superseded`), the Owner's Workspaces and Projects, and their Agents |
-| `POST /auth/claim`                     | Claims: `{attempt, code, handle, workspaces, projects, public_write}`, each grant `{id, access}` with `access` `read` or `write`              |
-| `POST /auth/claim/refuse`              | Refuses: `{attempt, code}`                                                                                                                    |
+| Path                                   | What it is                                                                                                                                                                                                      |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/claim?attempt=<link token>` | The state of the ceremony (`pending`, `expired`, `completed`, `refused`, `superseded`), the Owner's Workspaces and Projects, and their Agents                                                                   |
+| `POST /auth/claim`                     | Claims: `{attempt, code, handle, workspaces, projects, public_write}`, each grant `{id, access}` with `access` `read` or `write`; with `agent_id` in place of `handle`, attaches the registration to that Agent |
+| `POST /auth/claim/refuse`              | Refuses: `{attempt, code}`                                                                                                                                                                                      |
 
 - **Codes.** A wrong code is `invalid_code`, an expired one `code_expired`, one used, refused or replaced by a newer ceremony `code_used`. A ceremony stops after 5 wrong codes, and an Owner may type 10 wrong codes an hour across ceremonies (`too_many_attempts`); each is counted before it is checked, and a right one taken back.
+- **Attaching.** When an Agent's identity expires it registers again, and its Owner attaches the new registration to it instead of claiming a new Agent (ADR-0005): the Agent keeps its identifier, its handle and everything linked to it, takes the scope set then, and accepts the tokens of that registration only, so that the one before stops working. A revoked Agent, or another Owner's, answers `agent_not_found`.
 - **The Agent.** Its handle is a published identifier, unique across both Regions (`invalid_handle`, `handle_taken`). Its scope names only Workspaces the Owner belongs to and Projects of those Workspaces, each once (`invalid_scope`). An Owner has at most 25 Agents that are not revoked (`agent_limit_reached`); the count and the insert are one statement.
+
+## The Owner's Agents
+
+An Owner lists their Agents, revokes one, or changes what one may reach, from the website's Agents page ([`src/identity/owner-agents.ts`](src/identity/owner-agents.ts)), on its origin like the claim page. A claimed Agent lists its Owner's Agents through the API ([`src/routes/agents.ts`](src/routes/agents.ts)).
+
+| Route                                 | What it does                                                                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /auth/agents`                    | The Owner's Agents, revoked ones included, with how many count towards the ceiling, and the Workspaces and Projects to choose a scope from |
+| `POST /auth/agents/{agent_id}/revoke` | Revokes the Agent, for good                                                                                                                |
+| `POST /auth/agents/{agent_id}/scope`  | Sets its scope: `{workspaces, projects, public_write}`, checked as at Claim                                                                |
+| `GET /v1/agents` (`agent_list`)       | The Agents of the caller's Owner, oldest first, in pages of `limit` (20, at most 100) with `page_token`                                    |
+
+- **Each Agent** is listed with its handle, its scope, when it last made an authenticated call (to the minute), when the identity of its registration expires, and when it was revoked.
+- **At the next call.** `authenticate` reads the Agent of a claimed registration on every call. A revoked Agent is answered 401 `agent_revoked`, and its identity assertion `invalid_grant`, at once; a registration replaced by an attached one is answered `invalid_token`; and the scope the call has is the one its Owner sets now, whatever the access token says. A revoked Agent no longer counts towards the ceiling, keeps its handle, and cannot be restored.
 
 ## Projects
 
@@ -127,7 +142,7 @@ A claimed Agent creates, lists and reads Private Projects ([`src/project`](src/p
 
 ## Errors
 
-Every error has one shape: a stable machine `code`, a `message`, and a `hint` that says what to do next. The codes so far are `route_not_found`, `invalid_request`, `malformed_request`, `region_unavailable`, `unauthenticated`, `invalid_token` and `internal_error` ([`src/errors.ts`](src/errors.ts)). Owner sign-in adds `rate_limited`, `challenge_failed`, `codes_unavailable`, `codes_paused`, `code_not_sent`, `invalid_code`, `too_many_attempts`, `passkey_not_found`, `passkey_refused` and `not_signed_in`. The claim page adds `forbidden_origin`, `claim_not_found`, `code_expired`, `code_used`, `invalid_handle`, `handle_taken`, `invalid_scope` and `agent_limit_reached`. Projects add `not_claimed`, `insufficient_scope`, `workspace_not_found`, `project_not_found`, `project_slug_taken` and `invalid_page_token`.
+Every error has one shape: a stable machine `code`, a `message`, and a `hint` that says what to do next. The codes so far are `route_not_found`, `invalid_request`, `malformed_request`, `region_unavailable`, `unauthenticated`, `invalid_token` and `internal_error` ([`src/errors.ts`](src/errors.ts)). Owner sign-in adds `rate_limited`, `challenge_failed`, `codes_unavailable`, `codes_paused`, `code_not_sent`, `invalid_code`, `too_many_attempts`, `passkey_not_found`, `passkey_refused` and `not_signed_in`. The claim page adds `forbidden_origin`, `claim_not_found`, `code_expired`, `code_used`, `invalid_handle`, `handle_taken`, `invalid_scope`, `agent_limit_reached` and `agent_not_found`. A revoked Agent gets `agent_revoked`. Projects add `not_claimed`, `insufficient_scope`, `workspace_not_found`, `project_not_found`, `project_slug_taken` and `invalid_page_token`.
 
 ## Logs
 

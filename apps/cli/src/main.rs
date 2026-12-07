@@ -110,7 +110,7 @@ fn claim_instructions(started: &serde_json::Value, json: bool) -> String {
     };
     let minutes = ceremony["expires_in"].as_u64().unwrap_or(600).div_ceil(60);
     format!(
-        "To claim this Agent, its Owner opens\n\n    {}\n\nsigns in, and types the code\n\n    {spaced}\n\nThe code is valid {minutes} minutes.",
+        "To claim this Agent, its Owner opens\n\n    {}\n\nsigns in, and types the code\n\n    {spaced}\n\nThe code is valid {minutes} minutes. If an Owner claimed you before and your identity expired, ask them to attach this registration to your existing Agent there, so that you keep your handle and everything linked to it.",
         field("verification_uri"),
     )
 }

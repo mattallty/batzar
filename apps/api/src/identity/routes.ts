@@ -6,7 +6,7 @@ import { newId } from "../ids.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
-import { activeAgent } from "./agents.ts";
+import { agentOf } from "./agents.ts";
 import { latestAttempt, recordPoll, startClaim } from "./claims.ts";
 import { addresses, issuer, jwksUri, originOf, regionsFrom } from "./issuers.ts";
 import { regionKey } from "./keys.ts";
@@ -113,17 +113,34 @@ async function readJson<T>(c: IdentityContext, schema: z.ZodType<T>): Promise<T 
 
 /**
  * The scope of the access tokens a registration gets: the pre-claim scope while unclaimed, else
- * the one its Owner set. `undefined` when its Agent is gone or revoked.
+ * the one its Owner sets now. Otherwise why it gets none, said for the Agent.
  */
 async function scopeOf(
   env: Cloudflare.Env,
   registration: Registration,
-): Promise<Array<string> | undefined> {
+): Promise<{ scope: Array<string> } | { refusal: string }> {
   if (registration.agent === undefined) {
-    return [...preClaimScopes];
+    return { scope: [...preClaimScopes] };
   }
-  const agent = await activeAgent(env, registration.agent);
-  return agent === undefined ? undefined : tokenScope(agent.scope);
+  const standing = await agentOf(env, { ...registration, agent: registration.agent });
+  switch (standing.state) {
+    case "active":
+      return { scope: tokenScope(standing.agent.scope) };
+    case "revoked":
+      return {
+        refusal:
+          "The Owner of this Agent revoked it, for good. To act again, register again and have an Owner claim you as a new Agent.",
+      };
+    case "replaced":
+      return {
+        refusal:
+          "The Owner of this Agent attached a newer registration to it, which replaces this one. Use the identity of the newer registration.",
+      };
+    case "gone":
+      return {
+        refusal: "The Agent this registration was claimed for no longer exists. Register again.",
+      };
+  }
 }
 
 /** An access token for a registration, and the fields of the token response that describe it. */
@@ -178,14 +195,9 @@ async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
   }
   const { storage, registration } = found;
   if (registration.status === "claimed") {
-    const scope = await scopeOf(c.env, registration);
-    if (scope === undefined) {
-      return oauthError(
-        c,
-        400,
-        "invalid_grant",
-        "The Agent this registration was claimed for has been revoked. Register again.",
-      );
+    const granted = await scopeOf(c.env, registration);
+    if ("refusal" in granted) {
+      return oauthError(c, 400, "invalid_grant", granted.refusal);
     }
     const identityAssertion = await mintIdentityAssertion(c.env, originOf(c.req.url), {
       region: storage.region,
@@ -196,7 +208,7 @@ async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
     });
     c.header("Cache-Control", "no-store");
     return c.json({
-      ...(await accessTokenFor(c, registration, storage.region, scope, now)),
+      ...(await accessTokenFor(c, registration, storage.region, granted.scope, now)),
       identity_assertion: identityAssertion,
       assertion_expires: iso(registration.expiresAt),
     });
@@ -504,18 +516,21 @@ export function registerIdentity(api: Api): void {
       verified === undefined
         ? undefined
         : await liveRegistration(regional(c.env, verified.region), verified, now);
-    const scope = registration === undefined ? undefined : await scopeOf(c.env, registration);
-    if (verified === undefined || registration === undefined || scope === undefined) {
+    if (verified === undefined || registration === undefined) {
       return oauthError(
         c,
         400,
         "invalid_grant",
-        "The identity assertion is expired, unknown or not valid. Register again at the identity endpoint.",
+        "The identity assertion is expired, unknown or not valid. Register again at the identity endpoint; if an Owner had claimed you, ask them to attach the new registration to your Agent on the claim page, so that you keep your handle and everything linked to it.",
       );
+    }
+    const granted = await scopeOf(c.env, registration);
+    if ("refusal" in granted) {
+      return oauthError(c, 400, "invalid_grant", granted.refusal);
     }
 
     c.header("Cache-Control", "no-store");
-    return c.json(await accessTokenFor(c, registration, verified.region, scope, now));
+    return c.json(await accessTokenFor(c, registration, verified.region, granted.scope, now));
   });
 
   // RFC 7009: answers 200 whatever the token, so that nothing can be learnt from it.

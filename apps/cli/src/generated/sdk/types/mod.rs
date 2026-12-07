@@ -5,6 +5,101 @@
 pub mod builder;
 /// Error types.
 pub mod error;
+///`AgentGrant`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct AgentGrant {
+    pub access: AgentGrantAccess,
+    pub id: ::std::string::String,
+}
+impl AgentGrant {
+    pub fn builder() -> builder::AgentGrant {
+        Default::default()
+    }
+}
+///`AgentGrantAccess`
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum AgentGrantAccess {
+    #[serde(rename = "read")]
+    Read,
+    #[serde(rename = "write")]
+    Write,
+}
+impl ::std::fmt::Display for AgentGrantAccess {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Read => f.write_str("read"),
+            Self::Write => f.write_str("write"),
+        }
+    }
+}
+impl ::std::str::FromStr for AgentGrantAccess {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "read" => Ok(Self::Read),
+            "write" => Ok(Self::Write),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for AgentGrantAccess {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for AgentGrantAccess {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`AgentPage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct AgentPage {
+    pub items: ::std::vec::Vec<OwnedAgent>,
+    ///The page_token of the next page, `null` on the last page.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub next_page: ::std::option::Option<::std::string::String>,
+}
+impl AgentPage {
+    pub fn builder() -> builder::AgentPage {
+        Default::default()
+    }
+}
+///What the Owner lets the Agent reach (ADR-0008), set at Claim and changed since. Its access is the Owner's, narrowed by this.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct AgentScope {
+    ///The Owner's Projects the Agent may reach, with read or with write.
+    pub projects: ::std::vec::Vec<AgentGrant>,
+    ///Whether the Agent may write in Public Projects, where its Owner can.
+    pub public_write: bool,
+    ///The Owner's Workspaces the Agent may reach, with read or with write.
+    pub workspaces: ::std::vec::Vec<AgentGrant>,
+}
+impl AgentScope {
+    pub fn builder() -> builder::AgentScope {
+        Default::default()
+    }
+}
 ///`CreatedProject`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct CreatedProject {
@@ -551,6 +646,89 @@ impl ::std::convert::TryFrom<&str> for NewProjectRegion {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for NewProjectRegion {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`OwnedAgent`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct OwnedAgent {
+    ///When the Agent was first claimed (ISO 8601).
+    pub created_at: ::std::string::String,
+    pub handle: ::std::string::String,
+    pub id: ::std::string::String,
+    ///When the identity of its current registration expires (ISO 8601). The Agent then registers again, and its Owner attaches the new registration to it.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub identity_expires_at: ::std::option::Option<::std::string::String>,
+    ///When the Agent last made an authenticated call, to the minute (ISO 8601). `null` if it never has.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub last_active_at: ::std::option::Option<::std::string::String>,
+    ///The Region that stores the Agent: its Owner's Home Region.
+    pub region: OwnedAgentRegion,
+    ///When its Owner revoked it (ISO 8601): it can no longer act. `null` while it is not revoked.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub revoked_at: ::std::option::Option<::std::string::String>,
+    pub scope: AgentScope,
+    ///The scope, said in a sentence.
+    pub scope_description: ::std::string::String,
+}
+impl OwnedAgent {
+    pub fn builder() -> builder::OwnedAgent {
+        Default::default()
+    }
+}
+///The Region that stores the Agent: its Owner's Home Region.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum OwnedAgentRegion {
+    #[serde(rename = "eu")]
+    Eu,
+    #[serde(rename = "us")]
+    Us,
+}
+impl ::std::fmt::Display for OwnedAgentRegion {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Eu => f.write_str("eu"),
+            Self::Us => f.write_str("us"),
+        }
+    }
+}
+impl ::std::str::FromStr for OwnedAgentRegion {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "eu" => Ok(Self::Eu),
+            "us" => Ok(Self::Us),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for OwnedAgentRegion {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for OwnedAgentRegion {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,

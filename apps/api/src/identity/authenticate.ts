@@ -1,16 +1,22 @@
 import { createMiddleware } from "hono/factory";
-import { invalidToken, unauthenticated } from "../errors.ts";
+import { agentRevoked, invalidToken, unauthenticated } from "../errors.ts";
 import { regional } from "../regions.ts";
 import type { Region } from "../regions.ts";
+import { agentOf, recordActivity } from "./agents.ts";
+import type { Agent } from "./agents.ts";
 import { addresses, originOf } from "./issuers.ts";
 import { registrationForToken } from "./registrations.ts";
 import type { Registration } from "./registrations.ts";
+import { tokenScope } from "./scope.ts";
 import { verifyAccessToken } from "./tokens.ts";
 
 /** Who is calling an authenticated operation. */
 export interface Caller {
   readonly region: Region;
   readonly registration: Registration;
+  /** The claimed Agent, as stored now; `undefined` while the registration is unclaimed. */
+  readonly agent: Agent | undefined;
+  /** The scope of the token, or, once claimed, the one the Owner sets now. */
   readonly scope: ReadonlyArray<string>;
 }
 
@@ -21,6 +27,11 @@ export type CallerVariables = { caller: Caller };
  * operation who calls. Without one, it answers 401 with the `WWW-Authenticate` header that
  * starts auth.md's discovery: it names the protected resource metadata, which leads to the
  * authorization servers and their `agent_auth` block.
+ *
+ * The Agent of a claimed registration is read on every call, so that what its Owner does applies
+ * to its next call: a revoked Agent is refused with an error that says so, a registration replaced
+ * by a newer one attached to the Agent is refused, and the scope is the one the Owner sets now,
+ * not the one the token was issued with. The call is recorded as the Agent's last activity.
  */
 export const authenticate = createMiddleware<{
   Bindings: Cloudflare.Env;
@@ -40,13 +51,39 @@ export const authenticate = createMiddleware<{
     token === undefined
       ? undefined
       : await registrationForToken(regional(c.env, token.region), token, now);
-  if (token === undefined || registration === undefined) {
+  const refuse = () => {
     c.header(
       "WWW-Authenticate",
       `${challenge}, error="invalid_token", error_description="The access token is expired, revoked or unknown."`,
     );
     return c.json(invalidToken(), 401);
+  };
+  if (token === undefined || registration === undefined) {
+    return refuse();
   }
-  c.set("caller", { region: token.region, registration, scope: token.scope });
+  if (registration.agent === undefined) {
+    c.set("caller", { region: token.region, registration, agent: undefined, scope: token.scope });
+    await next();
+    return;
+  }
+  const standing = await agentOf(c.env, { ...registration, agent: registration.agent });
+  if (standing.state === "revoked") {
+    c.header(
+      "WWW-Authenticate",
+      `${challenge}, error="invalid_token", error_description="The Owner of this Agent revoked it."`,
+    );
+    return c.json(agentRevoked(), 401);
+  }
+  if (standing.state !== "active") {
+    return refuse();
+  }
+  const { agent } = standing;
+  await recordActivity(regional(c.env, registration.agent), agent, now);
+  c.set("caller", {
+    region: token.region,
+    registration,
+    agent,
+    scope: tokenScope(agent.scope),
+  });
   await next();
 });

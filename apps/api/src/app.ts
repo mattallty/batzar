@@ -5,9 +5,11 @@ import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
 import { registerClaimPage } from "./identity/claim-page.ts";
+import { registerOwnerAgents } from "./identity/owner-agents.ts";
 import { registerIdentity } from "./identity/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
 import { registerProjects } from "./project/routes.ts";
+import { registerAgents } from "./routes/agents.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerWhoami } from "./routes/whoami.ts";
 
@@ -62,9 +64,11 @@ export function createApi(): Api {
   registerHealth(api);
   registerWhoami(api);
   registerProjects(api);
+  registerAgents(api);
   registerIdentity(api);
   registerOwners(api);
   registerClaimPage(api);
+  registerOwnerAgents(api);
 
   return api;
 }

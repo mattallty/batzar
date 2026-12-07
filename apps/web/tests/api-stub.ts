@@ -1,6 +1,6 @@
 // A stand-in for the API Worker, which the website reaches through its `API` service binding.
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`,
-// two claim ceremonies, `clk_pending` and `clk_completed`, and echoes every other request so
+// two claim ceremonies, `clk_pending` and `clk_completed`, two Agents, and echoes every other request so
 // that tests see what the website forwarded.
 
 const session = {
@@ -24,9 +24,52 @@ function claimPage(state: string) {
     claim: { state, expires_at: "2026-12-06T20:10:00.000Z" },
     workspaces: [{ id: "ws_stub", slug: "w-abcd2345", name: "Ada's Workspace" }],
     projects: [],
-    agents: { count: 3, limit: 25 },
+    agents: {
+      count: 3,
+      limit: 25,
+      items: [
+        {
+          id: "agt_stub",
+          handle: "build-bot",
+          scope: {
+            workspaces: [{ id: "ws_stub", access: "read" }],
+            projects: [],
+            public_write: false,
+          },
+        },
+      ],
+    },
   };
 }
+
+const agentsPage = {
+  agents: [
+    {
+      id: "agt_stub",
+      handle: "build-bot",
+      scope: { workspaces: [{ id: "ws_stub", access: "read" }], projects: [], public_write: false },
+      scope_description: "It may read 1 Workspace of its Owner, as its Owner can.",
+      created_at: "2026-12-01T09:00:00.000Z",
+      last_active_at: "2026-12-06T18:30:00.000Z",
+      identity_expires_at: "2027-12-01T09:00:00.000Z",
+      revoked_at: null,
+    },
+    {
+      id: "agt_gone",
+      handle: "old-bot",
+      scope: { workspaces: [], projects: [], public_write: false },
+      scope_description: "It may reach none of its Owner's Workspaces or Projects.",
+      created_at: "2026-11-01T09:00:00.000Z",
+      last_active_at: null,
+      identity_expires_at: "2027-11-01T09:00:00.000Z",
+      revoked_at: "2026-12-02T10:00:00.000Z",
+    },
+  ],
+  count: 1,
+  limit: 25,
+  workspaces: [{ id: "ws_stub", slug: "w-abcd2345", name: "Ada's Workspace" }],
+  projects: [],
+};
 
 export default {
   async fetch(request: Request): Promise<Response> {
@@ -51,6 +94,11 @@ export default {
       return attempt === "clk_pending" || attempt === "clk_completed"
         ? Response.json(claimPage(attempt.slice(4)))
         : Response.json({ code: "claim_not_found" }, { status: 404 });
+    }
+    if (url.pathname === "/auth/agents" && request.method === "GET") {
+      return cookie.includes("batzar-eu.session_token=signed-in")
+        ? Response.json(agentsPage)
+        : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     return Response.json({
       method: request.method,

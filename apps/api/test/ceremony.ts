@@ -179,7 +179,11 @@ export const ClaimPage = z.object({
   claim: z.object({ state: z.string(), expires_at: z.iso.datetime() }),
   workspaces: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string() })),
   projects: z.array(z.unknown()),
-  agents: z.object({ count: z.number(), limit: z.number() }),
+  agents: z.object({
+    count: z.number(),
+    limit: z.number(),
+    items: z.array(z.object({ id: z.string(), handle: z.string(), scope: z.unknown() })),
+  }),
 });
 
 export async function claimPage(cookie: string, attempt: string) {
@@ -248,6 +252,7 @@ export interface SignedIn {
 /** A claimed Agent, ready to call the API. */
 export interface ClaimedAgent {
   accessToken: string;
+  identityAssertion: string;
   agentId: string;
   owner: SignedIn;
   /** The Owner's personal Workspace. */
@@ -289,8 +294,10 @@ export async function claimedAgent(
   await waitInterval(region, started.claim_attempt_id);
   const answer = await poll(registered.claim_token);
   expect(answer.status).toBe(200);
+  const claimed = Claimed.parse(await answer.json());
   return {
-    accessToken: Claimed.parse(await answer.json()).access_token,
+    accessToken: claimed.access_token,
+    identityAssertion: claimed.identity_assertion,
     agentId,
     owner,
     workspace,

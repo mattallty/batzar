@@ -53,7 +53,7 @@ describe("the claim ceremony", () => {
     const { cookie, ownerId } = await signUp("us");
     const page = await claimPage(cookie, started.attempt);
     expect(page.claim.state).toBe("pending");
-    expect(page.agents).toEqual({ count: 0, limit: 25 });
+    expect(page.agents).toEqual({ count: 0, limit: 25, items: [] });
     expect(page.projects).toEqual([]);
     const [workspace] = page.workspaces;
     if (workspace === undefined) {
@@ -367,7 +367,10 @@ describe("the claim page", () => {
       ),
     );
     const started = await startClaim((await register("eu")).claim_token);
-    expect((await claimPage(cookie, started.attempt)).agents).toEqual({ count: 25, limit: 25 });
+    expect((await claimPage(cookie, started.attempt)).agents).toMatchObject({
+      count: 25,
+      limit: 25,
+    });
     const refused = await complete(cookie, {
       attempt: started.attempt,
       code: started.claim_attempt.user_code,

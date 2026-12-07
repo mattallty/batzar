@@ -480,13 +480,74 @@ fn an_identity_the_api_refuses_is_forgotten_with_a_note() {
         .assert()
         .code(1)
         .stderr(predicate::str::contains(
-            "note: the identity of registration reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA has expired",
+            "note: the API no longer accepts the identity of registration reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA, which has expired",
+        ))
+        .stderr(predicate::str::contains("The identity assertion is expired."))
+        // It says to register again, and to have the Owner attach the new registration.
+        .stderr(predicate::str::contains(
+            "hint: Run `batzar auth register`, then `batzar auth claim`, and ask your Owner to attach the new registration to your existing Agent",
         ))
         .stderr(predicate::str::contains("error [unauthenticated]"));
 
     let requests = api.join().unwrap();
     assert_eq!(requests[3].authorization, None);
     assert!(kept(config.path(), &url).is_null());
+}
+
+#[test]
+fn a_revoked_agent_is_told_so_and_its_command_is_not_retried() {
+    let config = tempfile::tempdir().unwrap();
+    let revoked = r#"{"code":"agent_revoked","message":"Your Owner revoked this Agent.","hint":"Ask your Owner why."}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("401 Unauthorized", revoked.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::starts_with(
+            "error [agent_revoked]: Your Owner revoked this Agent.\nhint: Ask your Owner why.",
+        ));
+
+    // The stand-in served its three answers: no renewal was tried.
+    assert_eq!(api.join().unwrap().len(), 3);
+}
+
+#[test]
+fn agent_list_sends_the_page_token_and_prints_each_agent() {
+    let config = tempfile::tempdir().unwrap();
+    let page = r#"{"items":[{"id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","region":"us","scope":{"workspaces":[],"projects":[],"public_write":false},"scope_description":"It may reach none of its Owner's Workspaces or Projects.","created_at":"2026-12-06T20:05:00.000Z","last_active_at":null,"identity_expires_at":"2027-12-06T20:05:00.000Z","revoked_at":null}],"next_page":null}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("200 OK", page.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args([
+            "agent",
+            "list",
+            "--page-token",
+            "YWd0XzAx",
+            "--limit",
+            "5",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("build-bot"));
+
+    let requests = api.join().unwrap();
+    let line = &requests[2].line;
+    assert!(line.starts_with("GET /v1/agents?"), "{line}");
+    assert!(line.contains("page_token=YWd0XzAx"), "{line}");
+    assert!(line.contains("limit=5"), "{line}");
 }
 
 #[test]

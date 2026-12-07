@@ -18,6 +18,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::ProjectList => Self::cli_project_list(),
             CliCommand::ProjectCreate => Self::cli_project_create(),
             CliCommand::ProjectGet => Self::cli_project_get(),
+            CliCommand::AgentList => Self::cli_agent_list(),
         }
     }
     pub fn cli_health_get() -> ::clap::Command {
@@ -131,6 +132,28 @@ impl<T: CliConfig> Cli<T> {
                 "Read a Project\n\nReturns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
             )
     }
+    pub fn cli_agent_list() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many Agents a page holds, 20 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("page-token")
+                    .long("page-token")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .about(
+                "List your Owner's Agents\n\nLists the Agents of your Owner, you included, oldest first: each one's handle, scope, last activity, when its identity expires, and whether it was revoked. An Agent that no Owner has claimed has no Owner to ask about.",
+            )
+    }
     pub async fn execute(
         &self,
         cmd: CliCommand,
@@ -142,6 +165,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::ProjectList => self.execute_project_list(matches).await,
             CliCommand::ProjectCreate => self.execute_project_create(matches).await,
             CliCommand::ProjectGet => self.execute_project_get(matches).await,
+            CliCommand::AgentList => self.execute_agent_list(matches).await,
         }
     }
     pub async fn execute_health_get(
@@ -266,6 +290,30 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_agent_list(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.agent_list();
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
+            request = request.page_token(value.clone());
+        }
+        self.config.execute_agent_list(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
 }
 pub trait CliConfig {
     fn success_item<T>(&self, value: &ResponseValue<T>)
@@ -325,6 +373,13 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_agent_list(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::AgentList,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 #[derive(Copy, Clone, Debug)]
 pub enum CliCommand {
@@ -333,12 +388,13 @@ pub enum CliCommand {
     ProjectList,
     ProjectCreate,
     ProjectGet,
+    AgentList,
 }
 impl CliCommand {
     pub fn iter() -> impl Iterator<Item = CliCommand> {
         vec![
             CliCommand::HealthGet, CliCommand::WhoamiGet, CliCommand::ProjectList,
-            CliCommand::ProjectCreate, CliCommand::ProjectGet,
+            CliCommand::ProjectCreate, CliCommand::ProjectGet, CliCommand::AgentList,
         ]
             .into_iter()
     }
@@ -349,6 +405,7 @@ impl CliCommand {
             CliCommand::ProjectList => "project_list",
             CliCommand::ProjectCreate => "project_create",
             CliCommand::ProjectGet => "project_get",
+            CliCommand::AgentList => "agent_list",
         }
     }
 }

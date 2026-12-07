@@ -2,6 +2,196 @@
 // Do not edit: change the API, regenerate the document, then run the task again.
 
 #[derive(Clone, Debug)]
+pub struct AgentGrant {
+    access: ::std::result::Result<super::AgentGrantAccess, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for AgentGrant {
+    fn default() -> Self {
+        Self {
+            access: Err("no value supplied for access".to_string()),
+            id: Err("no value supplied for id".to_string()),
+        }
+    }
+}
+impl AgentGrant {
+    pub fn access<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::AgentGrantAccess>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.access = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for access: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<AgentGrant> for super::AgentGrant {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: AgentGrant,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            access: value.access?,
+            id: value.id?,
+        })
+    }
+}
+impl ::std::convert::From<super::AgentGrant> for AgentGrant {
+    fn from(value: super::AgentGrant) -> Self {
+        Self {
+            access: Ok(value.access),
+            id: Ok(value.id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct AgentPage {
+    items: ::std::result::Result<
+        ::std::vec::Vec<super::OwnedAgent>,
+        ::std::string::String,
+    >,
+    next_page: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for AgentPage {
+    fn default() -> Self {
+        Self {
+            items: Err("no value supplied for items".to_string()),
+            next_page: Err("no value supplied for next_page".to_string()),
+        }
+    }
+}
+impl AgentPage {
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::OwnedAgent>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+    pub fn next_page<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.next_page = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for next_page: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<AgentPage> for super::AgentPage {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: AgentPage,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            items: value.items?,
+            next_page: value.next_page?,
+        })
+    }
+}
+impl ::std::convert::From<super::AgentPage> for AgentPage {
+    fn from(value: super::AgentPage) -> Self {
+        Self {
+            items: Ok(value.items),
+            next_page: Ok(value.next_page),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct AgentScope {
+    projects: ::std::result::Result<
+        ::std::vec::Vec<super::AgentGrant>,
+        ::std::string::String,
+    >,
+    public_write: ::std::result::Result<bool, ::std::string::String>,
+    workspaces: ::std::result::Result<
+        ::std::vec::Vec<super::AgentGrant>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for AgentScope {
+    fn default() -> Self {
+        Self {
+            projects: Err("no value supplied for projects".to_string()),
+            public_write: Err("no value supplied for public_write".to_string()),
+            workspaces: Err("no value supplied for workspaces".to_string()),
+        }
+    }
+}
+impl AgentScope {
+    pub fn projects<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::AgentGrant>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.projects = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for projects: {e}"));
+        self
+    }
+    pub fn public_write<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<bool>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.public_write = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for public_write: {e}")
+            });
+        self
+    }
+    pub fn workspaces<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::AgentGrant>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.workspaces = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for workspaces: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<AgentScope> for super::AgentScope {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: AgentScope,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            projects: value.projects?,
+            public_write: value.public_write?,
+            workspaces: value.workspaces?,
+        })
+    }
+}
+impl ::std::convert::From<super::AgentScope> for AgentScope {
+    fn from(value: super::AgentScope) -> Self {
+        Self {
+            projects: Ok(value.projects),
+            public_write: Ok(value.public_write),
+            workspaces: Ok(value.workspaces),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct CreatedProject {
     access: ::std::result::Result<super::CreatedProjectAccess, ::std::string::String>,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -722,6 +912,178 @@ impl ::std::convert::From<super::NewProject> for NewProject {
             region: Ok(value.region),
             slug: Ok(value.slug),
             workspace_id: Ok(value.workspace_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct OwnedAgent {
+    created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    handle: ::std::result::Result<::std::string::String, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    identity_expires_at: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    last_active_at: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    region: ::std::result::Result<super::OwnedAgentRegion, ::std::string::String>,
+    revoked_at: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    scope: ::std::result::Result<super::AgentScope, ::std::string::String>,
+    scope_description: ::std::result::Result<
+        ::std::string::String,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for OwnedAgent {
+    fn default() -> Self {
+        Self {
+            created_at: Err("no value supplied for created_at".to_string()),
+            handle: Err("no value supplied for handle".to_string()),
+            id: Err("no value supplied for id".to_string()),
+            identity_expires_at: Err(
+                "no value supplied for identity_expires_at".to_string(),
+            ),
+            last_active_at: Err("no value supplied for last_active_at".to_string()),
+            region: Err("no value supplied for region".to_string()),
+            revoked_at: Err("no value supplied for revoked_at".to_string()),
+            scope: Err("no value supplied for scope".to_string()),
+            scope_description: Err("no value supplied for scope_description".to_string()),
+        }
+    }
+}
+impl OwnedAgent {
+    pub fn created_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.created_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for created_at: {e}"));
+        self
+    }
+    pub fn handle<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.handle = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for handle: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn identity_expires_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.identity_expires_at = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for identity_expires_at: {e}")
+            });
+        self
+    }
+    pub fn last_active_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.last_active_at = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for last_active_at: {e}")
+            });
+        self
+    }
+    pub fn region<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::OwnedAgentRegion>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.region = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for region: {e}"));
+        self
+    }
+    pub fn revoked_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.revoked_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for revoked_at: {e}"));
+        self
+    }
+    pub fn scope<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::AgentScope>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.scope = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for scope: {e}"));
+        self
+    }
+    pub fn scope_description<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.scope_description = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for scope_description: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<OwnedAgent> for super::OwnedAgent {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: OwnedAgent,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            created_at: value.created_at?,
+            handle: value.handle?,
+            id: value.id?,
+            identity_expires_at: value.identity_expires_at?,
+            last_active_at: value.last_active_at?,
+            region: value.region?,
+            revoked_at: value.revoked_at?,
+            scope: value.scope?,
+            scope_description: value.scope_description?,
+        })
+    }
+}
+impl ::std::convert::From<super::OwnedAgent> for OwnedAgent {
+    fn from(value: super::OwnedAgent) -> Self {
+        Self {
+            created_at: Ok(value.created_at),
+            handle: Ok(value.handle),
+            id: Ok(value.id),
+            identity_expires_at: Ok(value.identity_expires_at),
+            last_active_at: Ok(value.last_active_at),
+            region: Ok(value.region),
+            revoked_at: Ok(value.revoked_at),
+            scope: Ok(value.scope),
+            scope_description: Ok(value.scope_description),
         }
     }
 }
