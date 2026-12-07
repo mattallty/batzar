@@ -254,7 +254,9 @@ fn command() -> Command {
     let mut resources: Vec<(String, Vec<Command>)> = Vec::new();
     for operation in CliCommand::iter() {
         let (resource, verb) = command_path(operation.operation_id());
-        let command = Cli::<Output>::get_command(operation).name(verb);
+        let command = Cli::<Output>::get_command(operation)
+            .name(verb)
+            .after_help(AUTHORITY);
         match resources.iter_mut().find(|(name, _)| *name == resource) {
             Some((_, commands)) => commands.push(command),
             None => resources.push((resource, vec![command])),
@@ -265,6 +267,7 @@ fn command() -> Command {
         root = root.subcommand(
             Command::new(resource.clone())
                 .about(format!("Operations on {resource}"))
+                .after_help(AUTHORITY)
                 .subcommand_required(!bare_get)
                 .subcommands(commands),
         );

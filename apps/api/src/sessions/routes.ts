@@ -20,7 +20,7 @@ import {
   recipientsNeeded,
   refusal,
   renderMessage,
-  standingsIn,
+  renderWritten,
   threadId,
   authorOf,
 } from "../project/thread-routes.ts";
@@ -363,7 +363,7 @@ export function registerSessions(api: Api): void {
     return c.json(
       {
         ...endedAt(ended),
-        handoff: renderMessage(written.ok, await standingsIn(found, [written.ok])),
+        handoff: await renderWritten(found, written.ok),
       },
       200,
     );

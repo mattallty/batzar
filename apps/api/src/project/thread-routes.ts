@@ -638,6 +638,14 @@ export async function inProject(
   };
 }
 
+/** A Message a call in a Project wrote or changed, as its caller sees it. */
+export async function renderWritten(
+  found: InProject,
+  record: MessageRecord,
+): Promise<z.infer<typeof Message>> {
+  return renderMessage(record, await standingsIn(found, [record]));
+}
+
 /** What the Authors of `records` are to the caller of a call in a Project (ADR-0008). */
 export function standingsIn(
   found: InProject,
@@ -707,7 +715,7 @@ export function registerThreads(api: Api): void {
     return c.json(
       {
         ...renderThread(written.ok.thread),
-        message: renderMessage(written.ok.message, await standingsIn(found, [written.ok.message])),
+        message: await renderWritten(found, written.ok.message),
       },
       201,
     );
@@ -798,7 +806,7 @@ export function registerThreads(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderMessage(written.ok, await standingsIn(found, [written.ok])), 201);
+    return c.json(await renderWritten(found, written.ok), 201);
   });
 
   api.openapi(messageRead, async (c) => {
@@ -850,6 +858,6 @@ export function registerThreads(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    return c.json(renderMessage(written.ok, await standingsIn(found, [written.ok])), 200);
+    return c.json(await renderWritten(found, written.ok), 200);
   });
 }

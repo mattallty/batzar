@@ -246,14 +246,15 @@ function renderEntry(record: BriefEntryRecord, standings: Standings): z.infer<ty
   if (type === undefined) {
     throw new Error(`The Brief entry ${record.id} holds a ${message.type} Message.`);
   }
+  const author = standings(message.authorId);
   const shown: z.infer<typeof BriefEntry> = {
     id: record.id,
     message_id: message.id,
     thread_id: message.threadId,
     type,
     author_id: message.authorId,
-    author_kind: standings(message.authorId).kind,
-    author_standing: standings(message.authorId).standing,
+    author_kind: author.kind,
+    author_standing: author.standing,
     pinned_by: record.pinnedBy,
     pinned_at: iso(record.pinnedAt),
   };

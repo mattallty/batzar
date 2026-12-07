@@ -24,8 +24,7 @@ import {
   projectParams,
   recipientsNeeded,
   refusal,
-  renderMessage,
-  standingsIn,
+  renderWritten,
   security,
   threadId,
 } from "./thread-routes.ts";
@@ -570,7 +569,7 @@ export function registerTasks(api: Api): void {
     return c.json(
       {
         ...renderTask(written.ok.task),
-        message: renderMessage(written.ok.message, await standingsIn(found, [written.ok.message])),
+        message: await renderWritten(found, written.ok.message),
       },
       201,
     );
@@ -698,7 +697,7 @@ export function registerTasks(api: Api): void {
     return c.json(
       {
         ...renderTask(written.ok.task),
-        message: renderMessage(written.ok.message, await standingsIn(found, [written.ok.message])),
+        message: await renderWritten(found, written.ok.message),
       },
       200,
     );
@@ -736,7 +735,7 @@ export function registerTasks(api: Api): void {
     return c.json(
       {
         ...renderTask(written.ok.task),
-        message: renderMessage(written.ok.message, await standingsIn(found, [written.ok.message])),
+        message: await renderWritten(found, written.ok.message),
       },
       200,
     );
@@ -777,7 +776,7 @@ export function registerTasks(api: Api): void {
     return c.json(
       {
         ...renderTask(written.ok.task),
-        message: renderMessage(written.ok.message, await standingsIn(found, [written.ok.message])),
+        message: await renderWritten(found, written.ok.message),
       },
       200,
     );
@@ -824,7 +823,7 @@ export function registerTasks(api: Api): void {
     return c.json(
       {
         ...renderTask(written.ok.task),
-        message: renderMessage(written.ok.message, await standingsIn(found, [written.ok.message])),
+        message: await renderWritten(found, written.ok.message),
       },
       200,
     );
