@@ -3,6 +3,7 @@ import type { Api } from "../app.ts";
 import { errorResponses, invalidCursor, invalidPageToken, taskNotFound } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import { asReader } from "../identity/reader.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import type { SessionRecord } from "../sessions/object.ts";
@@ -28,6 +29,7 @@ import {
   recipientsNeeded,
   refusal,
   renderMessage,
+  readingProject,
   standingsIn,
   security,
   threadId,
@@ -254,7 +256,7 @@ export const taskList = createRoute({
     "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.",
   tags: ["task"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: {
     params: projectParams,
     query: z.object({
@@ -320,7 +322,7 @@ export const taskGet = createRoute({
     'Returns a Task: its state, its Dependencies, its Lease and any call for help. Read its Messages with "thread_get".',
   tags: ["task"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: { params: taskParams },
   responses: {
     200: { description: "The Task.", content: { "application/json": { schema: Task } } },
@@ -606,7 +608,7 @@ export function registerTasks(api: Api): void {
       return c.json(invalidPageToken(), 400);
     }
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", now);
+    const found = await readingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -644,7 +646,7 @@ export function registerTasks(api: Api): void {
   api.openapi(taskGet, async (c) => {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", now);
+    const found = await readingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

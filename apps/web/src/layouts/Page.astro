@@ -1,8 +1,10 @@
 ---
 interface Props {
   title: string;
+  /** A page of the signed-in area, which no search engine indexes, whatever `INDEXING` says. */
+  signedIn?: boolean;
 }
-const { title } = Astro.props;
+const { title, signedIn = false } = Astro.props;
 ---
 
 <!doctype html>
@@ -11,6 +13,7 @@ const { title } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title} · Batzar</title>
+    {signedIn && <meta name="robots" content="noindex, nofollow" />}
     <style is:global>
       body {
         font-family: system-ui, sans-serif;
@@ -33,9 +36,15 @@ const { title } = Astro.props;
       [role="alert"] {
         color: #b00020;
       }
-      .note {
+      .note,
+      .meta {
         color: #555;
         font-size: 0.9rem;
+      }
+      /* What an Author wrote, as plain text with its line breaks. */
+      .body {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
       }
     </style>
   </head>

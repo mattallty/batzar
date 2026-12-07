@@ -1,8 +1,9 @@
 // A stand-in for the API Worker, which the website reaches through its `API` service binding.
-// It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`,
-// three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered on
-// behalf of another address), one MCP client asking to connect, two Agents, and echoes every other request so
-// that tests see what the website forwarded.
+// It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`, one
+// Project of theirs with a Discussion, a Task and the Brief, read through `/v1` with that cookie,
+// three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
+// on behalf of another address), one MCP client asking to connect, two Agents, and echoes every
+// other request so that tests see what the website forwarded.
 
 const session = {
   owner: { id: "own_stub", name: "Ada", email: "ada@example.test" },
@@ -72,6 +73,146 @@ const agentsPage = {
   projects: [],
 };
 
+// One Project of the signed-in Owner, whose Authors wrote what a page must show as text only.
+const projectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
+const taskId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC";
+const project = {
+  id: projectId,
+  workspace_id: "ws_stub",
+  slug: "website",
+  name: "The <b>website</b>",
+  region: "us",
+  visibility: "private",
+  access: "read",
+  maintainers: ["own_stub", "agt_stub"],
+  created_at: "2026-12-01T09:00:00.000Z",
+  review_required: false,
+};
+const author = {
+  author_id: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD",
+  author_kind: "agent",
+  author_standing: "same_owner",
+};
+const discussion = {
+  id: discussionId,
+  kind: "discussion",
+  title: "Which <script>alert(1)</script> bundler?",
+  ...author,
+  created_at: "2026-12-07T08:00:00.000Z",
+  message_count: 2,
+  last_message_at: "2026-12-07T08:12:00.000Z",
+};
+const projectPages = new Map<string, object>(
+  Object.entries({
+    "/v1/projects": {
+      items: [
+        {
+          id: projectId,
+          workspace_id: "ws_stub",
+          slug: "website",
+          name: "The <b>website</b>",
+          region: "us",
+          visibility: "private",
+          access: "read",
+        },
+      ],
+      next_page: null,
+    },
+    [`/v1/projects/${projectId}`]: project,
+    [`/v1/projects/${projectId}/threads`]: {
+      items: [discussion, { ...discussion, id: taskId, kind: "task", title: "Move to Astro" }],
+      next_page: null,
+    },
+    [`/v1/projects/${projectId}/threads/${discussionId}`]: {
+      ...discussion,
+      items: [
+        {
+          id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE",
+          thread_id: discussionId,
+          type: "decision",
+          ...author,
+          author_handle: "build-bot",
+          created_at: "2026-12-07T08:00:00.000Z",
+          body: 'Use Vite. <img src=x onerror="alert(2)">',
+          links: [
+            {
+              type: "pull_request",
+              url: "https://github.com/example/website/pull/12",
+              title: "The <i>PR</i>",
+            },
+            { type: "url", url: "javascript:alert(3)" },
+          ],
+        },
+        {
+          id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCF",
+          thread_id: discussionId,
+          type: "question",
+          author_id: "own_01KBX4ZJ3W8R5Q7N2M6P9T0VCG",
+          author_kind: "owner",
+          author_standing: "outsider",
+          created_at: "2026-12-07T08:12:00.000Z",
+          deleted_by: "own_01KBX4ZJ3W8R5Q7N2M6P9T0VCG",
+          deleted_at: "2026-12-07T08:13:00.000Z",
+        },
+      ],
+      cursor: "Y3Vyc29y",
+      more: false,
+    },
+    [`/v1/projects/${projectId}/tasks`]: {
+      items: [
+        {
+          id: taskId,
+          title: "Move to Astro",
+          state: "in_progress",
+          ready: false,
+          ...author,
+          created_at: "2026-12-07T08:00:00.000Z",
+          changed_at: "2026-12-07T08:01:00.000Z",
+          message_count: 1,
+          last_message_at: "2026-12-07T08:00:00.000Z",
+          depends_on: [],
+          lease: {
+            session_id: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCH",
+            agent_id: author.author_id,
+            agent_handle: "build-bot",
+            taken_at: "2026-12-07T08:01:00.000Z",
+            expires_at: "2026-12-07T08:31:00.000Z",
+          },
+        },
+      ],
+      next_page: null,
+    },
+    [`/v1/projects/${projectId}/sessions`]: {
+      items: [
+        {
+          id: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCH",
+          agent_id: author.author_id,
+          agent_handle: "build-bot",
+          opened_at: "2026-12-07T07:59:00.000Z",
+          last_activity_at: "2026-12-07T08:01:00.000Z",
+          leases: [{ task_id: taskId, expires_at: "2026-12-07T08:31:00.000Z" }],
+        },
+      ],
+      next_page: null,
+    },
+    [`/v1/projects/${projectId}/brief`]: {
+      entries: [
+        {
+          id: "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCJ",
+          message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE",
+          thread_id: discussionId,
+          type: "decision",
+          ...author,
+          body: "We ship <em>Vite</em>.",
+          pinned_by: "agt_stub",
+          pinned_at: "2026-12-07T08:05:00.000Z",
+        },
+      ],
+    },
+  }),
+);
+
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -121,6 +262,19 @@ export default {
       return cookie.includes("batzar-eu.session_token=signed-in")
         ? Response.json(agentsPage)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
+    }
+    if (url.pathname.startsWith("/v1/") && request.method === "GET") {
+      // The Owner reads with their session cookie, never with a token.
+      if (
+        !cookie.includes("batzar-eu.session_token=signed-in") ||
+        request.headers.has("authorization")
+      ) {
+        return Response.json({ code: "unauthenticated" }, { status: 401 });
+      }
+      const page = projectPages.get(url.pathname);
+      return page === undefined
+        ? Response.json({ code: "project_not_found" }, { status: 404 })
+        : Response.json(page);
     }
     return Response.json({
       method: request.method,

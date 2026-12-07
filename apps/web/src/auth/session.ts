@@ -52,3 +52,15 @@ export async function readSession(
     setCookies: response.headers.getSetCookie(),
   };
 }
+
+/**
+ * Sets the headers of a page of the signed-in area: the cookies that extend the session, no
+ * caching, and a refusal of indexing that holds even once the site opens to search engines.
+ */
+export function signedInHeaders(headers: Headers, setCookies: ReadonlyArray<string>): void {
+  for (const cookie of setCookies) {
+    headers.append("Set-Cookie", cookie);
+  }
+  headers.set("Cache-Control", "no-store");
+  headers.set("X-Robots-Tag", "noindex, nofollow");
+}

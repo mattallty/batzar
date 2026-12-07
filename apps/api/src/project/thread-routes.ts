@@ -41,8 +41,10 @@ import { newId } from "../ids.ts";
 import { regional } from "../regions.ts";
 import type { SessionRecord } from "../sessions/object.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import { asReader } from "../identity/reader.ts";
+import type { Reader } from "../identity/reader.ts";
 import { recordInProject, withSession } from "../sessions/sessions.ts";
-import { projectForAgent } from "./projects.ts";
+import { projectForAgent, projectForOwner } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
 import { AuthorKind, AuthorStanding, standingsFor } from "./standing.ts";
@@ -334,7 +336,7 @@ export const threadList = createRoute({
   description: "Lists the Threads of a Project you may reach, oldest first.",
   tags: ["thread"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: {
     params: projectParams,
     query: z.object({
@@ -364,7 +366,7 @@ export const threadGet = createRoute({
     "Returns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it.",
   tags: ["thread"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: { params: threadParams, query: readQuery },
   responses: {
     200: {
@@ -623,13 +625,17 @@ export function refusal(refused: WriteRefusal): Refused {
   }
 }
 
-/** What a call needs to read or write in a Project. */
-export interface InProject {
-  readonly agent: Agent;
+/** What a call needs to read in a Project. */
+export interface ReadingProject {
   readonly reached: ReachedProject;
   readonly object: ReturnType<typeof projectObject>;
-  /** What Authors are to the caller in the Project (ADR-0008). */
+  /** What Authors are to the reader in the Project (ADR-0008). */
   readonly standings: (authorIds: ReadonlyArray<string>) => Promise<Standings>;
+}
+
+/** What a call of an Agent needs to read or write in a Project. */
+export interface InProject extends ReadingProject {
+  readonly agent: Agent;
 }
 
 function projectObject(env: Cloudflare.Env, reached: ReachedProject) {
@@ -676,6 +682,34 @@ export async function inProject(
   };
 }
 
+/**
+ * The Project `id`, if the reader may read it, and its object; otherwise the error to answer. An
+ * Agent reads as `inProject` lets it; an Owner reads the Projects of the Workspaces they belong to,
+ * and the Authors' Standing is computed towards them.
+ */
+export async function readingProject(
+  env: Cloudflare.Env,
+  reader: Reader,
+  id: string,
+  now: number,
+): Promise<ReadingProject | { error: ApiError; status: 403 | 404 }> {
+  if (reader.kind === "agent") {
+    return inProject(env, reader.caller, reader.session, id, "read", now);
+  }
+  const reached = projectId.safeParse(id).success
+    ? await projectForOwner(env, regional(env, reader.region), reader.ownerId, id)
+    : undefined;
+  if (reached === undefined) {
+    return { error: projectNotFound(), status: 404 };
+  }
+  const self = { id: reader.ownerId, ownerId: reader.ownerId };
+  return {
+    reached,
+    object: projectObject(env, reached),
+    standings: (authorIds) => standingsFor(env, self, reached.project, authorIds),
+  };
+}
+
 /** A Message a call in a Project wrote or changed, as its caller sees it. */
 export async function renderWritten(
   found: InProject,
@@ -686,7 +720,7 @@ export async function renderWritten(
 
 /** What the Authors of `records` are to the caller of a call in a Project (ADR-0008). */
 export function standingsIn(
-  found: InProject,
+  found: ReadingProject,
   records: ReadonlyArray<{ readonly authorId: string }>,
 ): Promise<Standings> {
   return found.standings(records.map((record) => record.authorId));
@@ -762,7 +796,7 @@ export function registerThreads(api: Api): void {
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
     }
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    const found = await readingProject(c.env, c.get("reader"), id, Date.now());
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -785,7 +819,7 @@ export function registerThreads(api: Api): void {
     if (after === undefined) {
       return c.json(invalidCursor(), 400);
     }
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    const found = await readingProject(c.env, c.get("reader"), id, Date.now());
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

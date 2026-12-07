@@ -37,6 +37,9 @@ import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
  */
 type OwnerContext = Context<ApiEnv>;
 
+/** What reading the signed-in Owner needs of a request: its bindings and what the browser sent. */
+type OwnerRequest = Pick<OwnerContext, "env" | "req">;
+
 /** The operations of a Region's instance that the website may call once signed in. */
 const regionalPaths = new Set([
   "get-session",
@@ -61,7 +64,7 @@ function failure(
 
 /** Calls an operation of a Region's instance, as the browser would have. */
 function forward(
-  c: OwnerContext,
+  c: OwnerRequest,
   region: Region,
   path: string,
   init: { method: string; body?: string; cookie?: string | null },
@@ -114,7 +117,7 @@ function cookies(header: string | undefined): Map<string, string> {
 }
 
 /** The name a Region's instance gives one of its cookies, with or without the secure prefix. */
-function cookieName(c: OwnerContext, region: Region, name: string): string {
+function cookieName(c: OwnerRequest, region: Region, name: string): string {
   const secure = new URL(c.env.SITE_ORIGIN).protocol === "https:";
   return `${secure ? "__Secure-" : ""}${cookiePrefix(region)}.${name}`;
 }
@@ -675,7 +678,7 @@ export function registerOwners(api: Api): void {
  * session, or `undefined` when nobody is.
  */
 export async function currentOwner(
-  c: OwnerContext,
+  c: OwnerRequest,
 ): Promise<
   { region: Region; ownerId: string; email: string; setCookies: Array<string> } | undefined
 > {
@@ -706,7 +709,7 @@ const SessionAnswer = z
  * sign-in ends the sessions of the other Regions, so there is one at most, unless a sign-in
  * failed to end them.
  */
-async function signedInOwner(c: OwnerContext, candidates: Array<Region>) {
+async function signedInOwner(c: OwnerRequest, candidates: Array<Region>) {
   let latest:
     | {
         region: Region;
