@@ -285,6 +285,7 @@ describe("Every Thread and Task", () => {
       author_standing: "same_workspace",
     });
     expect((await asSeenBy(sibling)).author_standing).toBe("same_workspace");
+    expect((await asSeenBy(colleague)).author_standing).toBe("same_owner");
 
     const changes = await call(maintainer, `/v1/projects/${project}/task-changes`);
     expect(z.object({ items: z.array(Titled) }).parse(await changes.json()).items).toEqual([

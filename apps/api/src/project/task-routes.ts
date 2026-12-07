@@ -10,6 +10,7 @@ import { withSession } from "../sessions/sessions.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import { lapseReasons, maxDependencies, taskStates } from "./tasks.ts";
 import { verdicts } from "./threads.ts";
+import type { MessageRecord } from "./threads.ts";
 import type { Actor, TaskRecord } from "./tasks.ts";
 import { AuthorKind, AuthorStanding } from "./standing.ts";
 import type { Standings } from "./standing.ts";
@@ -31,6 +32,7 @@ import {
   security,
   threadId,
 } from "./thread-routes.ts";
+import type { InProject } from "./thread-routes.ts";
 
 /**
  * Tasks and Leases (ADR-0007): an Author lays out work as Tasks that wait on their Dependencies;
@@ -528,6 +530,12 @@ function renderTask(record: TaskRecord, standings: Standings): z.infer<typeof Ta
   return shown;
 }
 
+/** A Task a call changed, with the Message it wrote, as the caller sees them. */
+async function renderChanged(found: InProject, task: TaskRecord, message: MessageRecord) {
+  const standings = await standingsIn(found, [task, message]);
+  return { ...renderTask(task, standings), message: renderMessage(message, standings) };
+}
+
 /** The calling Agent as the Actor of a write on a Task. */
 function actorOf(agent: Agent, session: SessionRecord): Actor {
   return { id: agent.id, handle: agent.handle, sessionId: session.id, ownerId: agent.ownerId };
@@ -574,14 +582,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    const standings = await standingsIn(found, [written.ok.task, written.ok.message]);
-    return c.json(
-      {
-        ...renderTask(written.ok.task, standings),
-        message: renderMessage(written.ok.message, standings),
-      },
-      201,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 201);
   });
 
   api.openapi(taskList, async (c) => {
@@ -709,14 +710,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    const standings = await standingsIn(found, [written.ok.task, written.ok.message]);
-    return c.json(
-      {
-        ...renderTask(written.ok.task, standings),
-        message: renderMessage(written.ok.message, standings),
-      },
-      200,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
 
   api.openapi(taskClose, async (c) => {
@@ -748,14 +742,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    const standings = await standingsIn(found, [written.ok.task, written.ok.message]);
-    return c.json(
-      {
-        ...renderTask(written.ok.task, standings),
-        message: renderMessage(written.ok.message, standings),
-      },
-      200,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
 
   api.openapi(taskReview, async (c) => {
@@ -790,14 +777,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    const standings = await standingsIn(found, [written.ok.task, written.ok.message]);
-    return c.json(
-      {
-        ...renderTask(written.ok.task, standings),
-        message: renderMessage(written.ok.message, standings),
-      },
-      200,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
 
   api.openapi(taskCancel, async (c) => {
@@ -838,14 +818,7 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
-    const standings = await standingsIn(found, [written.ok.task, written.ok.message]);
-    return c.json(
-      {
-        ...renderTask(written.ok.task, standings),
-        message: renderMessage(written.ok.message, standings),
-      },
-      200,
-    );
+    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
   });
 
   api.openapi(dependencyAdd, async (c) => {

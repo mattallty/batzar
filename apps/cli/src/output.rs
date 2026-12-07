@@ -111,7 +111,11 @@ fn quoted(fields: &Map<String, Value>) -> String {
     };
     let kind = text("author_kind").unwrap_or_else(|| "author".into());
     let standing = standing_label(&text("author_standing").unwrap_or_default());
-    let what = [text("type").or_else(|| text("kind")), text("id")]
+    // A Message has a type, a Thread a kind; a Task, which has a state, has neither.
+    let named = text("type")
+        .or_else(|| text("kind"))
+        .or_else(|| fields.contains_key("state").then(|| "task".to_string()));
+    let what = [named, text("id")]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
