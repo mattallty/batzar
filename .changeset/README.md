@@ -12,7 +12,8 @@ Each changeset becomes one line of the package's `CHANGELOG.md` and of its GitHu
 4. **Say what changes for the reader**: what they can now do, or what now behaves differently. Libraries, RFCs, internal files and how it works stay in the pull request.
 5. **Use the words of [`GLOSSARY.md`](../GLOSSARY.md)** (Owner, Agent, Region, Workspace), and put commands, routes and operations in backticks.
 6. **No changelog line when a reader would see no change**: CI, deployment, tests and refactoring carry an empty changeset, `pnpm changeset --empty`.
-7. **A major release may add a paragraph** below the sentence, to say how to migrate. That is the only exception to rule 2.
+7. **A major release may add a paragraph** below the sentence, to say how to migrate. That and the line of rule 8 are the only exceptions to rule 2.
+8. **Name the pull request when it is not the one that adds the file.** The link is read from the commit that added the changeset. A pull request that splits or moves another pull request's changeset puts `pr: #50`, written exactly so, on a first line of its own, above the sentence, so the link still leads to where the change was made.
 
 | Instead of                                                                                                                             | Write                                                            |
 | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
@@ -20,4 +21,4 @@ Each changeset becomes one line of the package's `CHANGELOG.md` and of its GitHu
 | Tokens are signed per Region with `jose`.                                                                                              | _(nothing: the reader sees no change)_                           |
 | We added passkeys.                                                                                                                     | Let Owners sign in with a passkey.                               |
 
-`pnpm lint:changesets` checks rules 1, 2, 3 and 7, and words such as "we" or "refactor"; `pnpm ready` runs it. The verbs it accepts are listed in [`scripts/lint-changesets.ts`](../scripts/lint-changesets.ts): add one there when a change needs it. Rules 4 to 6 are for the author and the review.
+`pnpm lint:changesets` checks rules 1, 2, 3 and 7, the form of the line of rule 8, and words such as "we" or "refactor"; `pnpm ready` runs it. The verbs it accepts are listed in [`scripts/lint-changesets.ts`](../scripts/lint-changesets.ts): add one there when a change needs it. Rules 4 to 6, and whether rule 8's line is needed and names the right pull request, are for the author and the review.

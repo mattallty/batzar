@@ -3,10 +3,12 @@
 //
 // A line is the changeset's sentence, then a link to the pull request that brought it. Pull
 // requests are squash-merged with their number at the end of the title, as in `feat(api): … (#52)`,
-// so the number is read from the commit that added the changeset, with no call to GitHub.
+// so the number is read from the commit that added the changeset, with no call to GitHub, unless
+// the changeset names its pull request on a first line, `pr: #50` (`scripts/changeset-summary.ts`).
 import { execFileSync } from "node:child_process";
 import type { ChangelogFunctions } from "@changesets/types";
 import { z } from "zod";
+import { splitPullRequestLine } from "./changeset-summary.ts";
 
 const Options = z.object({ repo: z.string().regex(/^[\w.-]+\/[\w.-]+$/) });
 
@@ -34,8 +36,10 @@ function subjectOf(commit: string): string {
 const changelog: ChangelogFunctions = {
   getReleaseLine: async (changeset, _type, options) => {
     const { repo } = Options.parse(options);
-    const pullRequest = changeset.commit ? pullRequestOf(subjectOf(changeset.commit)) : undefined;
-    return releaseLine(changeset.summary, repo, pullRequest);
+    const { sentence, pullRequest: named } = splitPullRequestLine(changeset.summary);
+    const pullRequest =
+      named ?? (changeset.commit ? pullRequestOf(subjectOf(changeset.commit)) : undefined);
+    return releaseLine(sentence, repo, pullRequest);
   },
   getDependencyReleaseLine: async (_changesets, dependencies) =>
     dependencies
