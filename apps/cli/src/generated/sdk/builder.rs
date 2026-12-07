@@ -3184,6 +3184,94 @@ impl<'a> ProposalList<'a> {
         }
     }
 }
+/**Builder for [`Client::catch_up_get`]
+
+[`Client::catch_up_get`]: super::Client::catch_up_get*/
+#[derive(Debug, Clone)]
+pub struct CatchUpGet<'a> {
+    client: &'a super::Client,
+    project_id: Result<::std::string::String, String>,
+    after: Result<Option<::std::string::String>, String>,
+}
+impl<'a> CatchUpGet<'a> {
+    pub fn new(client: &'a super::Client) -> Self {
+        Self {
+            client: client,
+            project_id: Err("project_id was not initialized".to_string()),
+            after: Ok(None),
+        }
+    }
+    pub fn project_id<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.project_id = value
+            .try_into()
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for project_id failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn after<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.after = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for after failed".to_string()
+            });
+        self
+    }
+    ///Sends a `GET` request to `/v1/projects/{project_id}/catch-up`
+    pub async fn send(
+        self,
+    ) -> Result<ResponseValue<types::CatchUp>, Error<types::Error>> {
+        let Self { client, project_id, after } = self;
+        let project_id = project_id.map_err(Error::InvalidRequest)?;
+        let after = after.map_err(Error::InvalidRequest)?;
+        let url = format!(
+            "{}/v1/projects/{}/catch-up", client.baseurl, encode_path(& project_id
+            .to_string()),
+        );
+        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(1usize);
+        header_map
+            .append(
+                ::reqwest::header::HeaderName::from_static("api-version"),
+                ::reqwest::header::HeaderValue::from_static(super::Client::api_version()),
+            );
+        #[allow(unused_mut)]
+        let mut request = client
+            .client
+            .get(url)
+            .header(
+                ::reqwest::header::ACCEPT,
+                ::reqwest::header::HeaderValue::from_static("application/json"),
+            )
+            .query(&QueryParam::new("after", &after))
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "catch_up_get",
+        };
+        client.pre(&mut request, &info).await?;
+        let result = client.exec(request, &info).await;
+        client.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            500u16..=599u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+}
 /**Builder for [`Client::inbox_list`]
 
 [`Client::inbox_list`]: super::Client::inbox_list*/
@@ -3193,6 +3281,7 @@ pub struct InboxList<'a> {
     handled: Result<Option<types::InboxListHandled>, String>,
     limit: Result<Option<::std::num::NonZeroU64>, String>,
     page_token: Result<Option<::std::string::String>, String>,
+    project_id: Result<Option<::std::string::String>, String>,
 }
 impl<'a> InboxList<'a> {
     pub fn new(client: &'a super::Client) -> Self {
@@ -3201,6 +3290,7 @@ impl<'a> InboxList<'a> {
             handled: Ok(None),
             limit: Ok(None),
             page_token: Ok(None),
+            project_id: Ok(None),
         }
     }
     pub fn handled<V>(mut self, value: V) -> Self
@@ -3241,14 +3331,28 @@ impl<'a> InboxList<'a> {
             });
         self
     }
+    pub fn project_id<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.project_id = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for project_id failed"
+                    .to_string()
+            });
+        self
+    }
     ///Sends a `GET` request to `/v1/inbox`
     pub async fn send(
         self,
     ) -> Result<ResponseValue<types::InboxPage>, Error<types::Error>> {
-        let Self { client, handled, limit, page_token } = self;
+        let Self { client, handled, limit, page_token, project_id } = self;
         let handled = handled.map_err(Error::InvalidRequest)?;
         let limit = limit.map_err(Error::InvalidRequest)?;
         let page_token = page_token.map_err(Error::InvalidRequest)?;
+        let project_id = project_id.map_err(Error::InvalidRequest)?;
         let url = format!("{}/v1/inbox", client.baseurl,);
         let mut header_map = ::reqwest::header::HeaderMap::with_capacity(1usize);
         header_map
@@ -3267,6 +3371,7 @@ impl<'a> InboxList<'a> {
             .query(&QueryParam::new("handled", &handled))
             .query(&QueryParam::new("limit", &limit))
             .query(&QueryParam::new("page_token", &page_token))
+            .query(&QueryParam::new("project_id", &project_id))
             .headers(header_map)
             .build()?;
         let info = OperationInfo {

@@ -14,6 +14,7 @@ import type {
   MessageContent,
   MessagePage,
   MessageRecord,
+  ThreadChanges,
   ThreadPage,
   ThreadRecord,
   Author,
@@ -83,6 +84,20 @@ type ProjectSessionRow = {
   opened_at: number;
   last_activity_at: number;
 };
+
+/** Where a Project stands for one Agent, as `ProjectObject.catchUp` reads it. */
+export interface CatchUpRecord {
+  readonly brief: ReadonlyArray<BriefEntryRecord>;
+  readonly threads: ThreadChanges;
+  readonly tasks: TaskChanges;
+  readonly taskCount: number;
+  readonly ready: TaskPage;
+  readonly readyCount: number;
+  readonly held: TaskPage;
+  readonly heldCount: number;
+  /** The position past everything read. */
+  readonly head: number;
+}
 
 /**
  * The Project object: everything inside one Project lives in one SQLite-backed Durable
@@ -472,6 +487,27 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         }
       }),
     );
+  }
+
+  /**
+   * Where the Project stands for the Agent `agentId`, all read at `now` in one go: the Brief,
+   * what was written and which Tasks changed after the position `after`, the ready Tasks and those
+   * the Agent holds, up to `limit` of each, and the position past all of it.
+   */
+  catchUp(after: number, agentId: string, limit: number, now: number): CatchUpRecord {
+    const tasks = this.#tasks(now);
+    const threads = new Threads(this.ctx.storage);
+    return {
+      brief: new Brief(this.ctx.storage).entries(),
+      threads: threads.changes(after, limit),
+      tasks: tasks.changes({ after, limit }),
+      taskCount: tasks.changeCount(after),
+      ready: tasks.tasks({ after: undefined, limit, filter: { ready: true } }),
+      readyCount: tasks.readyCount(),
+      held: tasks.heldBy(agentId, limit),
+      heldCount: tasks.heldCount(agentId),
+      head: threads.head(),
+    };
   }
 
   /** The current entries of the Brief, in its order. */

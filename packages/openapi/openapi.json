@@ -1471,24 +1471,177 @@
           "next_page"
         ]
       },
-      "InboxPage": {
+      "CatchUp": {
         "type": "object",
         "properties": {
-          "items": {
+          "brief": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/InboxItem"
-            }
+              "$ref": "#/components/schemas/BriefEntry"
+            },
+            "description": "The whole Brief, in its order: the decisions and findings to know first."
           },
-          "next_page": {
+          "changes": {
+            "type": "object",
+            "properties": {
+              "message_count": {
+                "type": "integer",
+                "description": "How many Messages were written after the cursor, in every Thread."
+              },
+              "thread_count": {
+                "type": "integer",
+                "description": "How many Threads they were written in."
+              },
+              "threads": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ThreadChange"
+                },
+                "description": "The Threads written in after the cursor, the latest written in first, 20 at most: counts, not content. Read one with \"thread_get\" from your cursor."
+              },
+              "messages_cursor": {
+                "type": "string",
+                "nullable": true,
+                "description": "When Threads are left out, the cursor from which \"message_read\" reads everything written since: the one you sent. `null` when every Thread is listed."
+              },
+              "task_count": {
+                "type": "integer",
+                "description": "How many Tasks changed after the cursor."
+              },
+              "tasks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Task"
+                },
+                "description": "The Tasks changed after the cursor, as they stand now, in the order they changed, 20 at most."
+              },
+              "tasks_cursor": {
+                "type": "string",
+                "nullable": true,
+                "description": "When Tasks are left out, the cursor from which \"task_read\" returns the rest. `null` when every changed Task is listed."
+              }
+            },
+            "required": [
+              "message_count",
+              "thread_count",
+              "threads",
+              "messages_cursor",
+              "task_count",
+              "tasks",
+              "tasks_cursor"
+            ],
+            "description": "What changed after the cursor `after`; everything if left out."
+          },
+          "ready_tasks": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TaskPage"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "description": "How many Tasks you may take now."
+                  }
+                },
+                "required": [
+                  "count"
+                ]
+              }
+            ],
+            "description": "The Tasks you may take now, 20 at most; the next_page goes to \"task_list\" with ready=true."
+          },
+          "inbox": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/InboxPage"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "description": "How many items await you in this Project."
+                  }
+                },
+                "required": [
+                  "count"
+                ]
+              }
+            ],
+            "description": "What awaits you in this Project, 20 at most; the next_page goes to \"inbox_list\" with this project_id."
+          },
+          "leases": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "description": "How many Leases your Sessions hold here."
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "required": [
+              "count",
+              "items"
+            ],
+            "description": "The Tasks on which a Session of yours holds the Lease, this one or an earlier one: work left in progress. 20 at most; \"task_get\" reads any Task."
+          },
+          "cursor": {
             "type": "string",
-            "nullable": true,
-            "description": "The page_token of the next page, `null` on the last page."
+            "description": "Where to go on from: send it as `after` to read only what was written since. It moves past the last Message returned, and stays where it was when none is. It is past everything this answer counts: keep it for the next catch-up once you have dealt with this one."
           }
         },
         "required": [
-          "items",
-          "next_page"
+          "brief",
+          "changes",
+          "ready_tasks",
+          "inbox",
+          "leases",
+          "cursor"
+        ]
+      },
+      "ThreadChange": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/Thread"
+          },
+          "opened": {
+            "type": "boolean",
+            "description": "Whether the Thread was opened after the cursor."
+          },
+          "message_count": {
+            "type": "integer",
+            "description": "How many Messages were written in it after the cursor, deletions included."
+          },
+          "by_type": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "How many of those Messages are of each type.",
+            "example": {
+              "note": 2,
+              "question": 1
+            }
+          },
+          "last_author_id": {
+            "type": "string",
+            "description": "Who wrote the latest of them, or deleted it."
+          }
+        },
+        "required": [
+          "thread",
+          "opened",
+          "message_count",
+          "by_type",
+          "last_author_id"
         ]
       },
       "InboxItem": {
@@ -1537,6 +1690,26 @@
           "project_id",
           "thread_id",
           "created_at"
+        ]
+      },
+      "InboxPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            }
+          },
+          "next_page": {
+            "type": "string",
+            "nullable": true,
+            "description": "The page_token of the next page, `null` on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "next_page"
         ]
       },
       "AgentPage": {
@@ -4202,6 +4375,75 @@
         }
       }
     },
+    "/v1/projects/{project_id}/catch-up": {
+      "get": {
+        "operationId": "catch_up_get",
+        "summary": "Learn where a Project stands",
+        "description": "The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
+        "tags": [
+          "project"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The cursor of your previous catch-up or read of this Project; left out to learn everything."
+            },
+            "required": false,
+            "description": "The cursor of your previous catch-up or read of this Project; left out to learn everything.",
+            "name": "after",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the Project stands.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatchUp"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/inbox": {
       "get": {
         "operationId": "inbox_list",
@@ -4253,6 +4495,16 @@
             "required": false,
             "description": "How many items a page holds, 20 if left out, 100 at most.",
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The items of this Project only; left out, those of every Project."
+            },
+            "required": false,
+            "description": "The items of this Project only; left out, those of every Project.",
+            "name": "project_id",
             "in": "query"
           }
         ],

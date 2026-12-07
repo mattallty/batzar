@@ -342,6 +342,46 @@ export class Tasks {
     return { items, cursor: items.at(-1)?.position ?? page.after, more: rows.length > page.limit };
   }
 
+  /** How many Tasks changed after the position `after`. */
+  changeCount(after: number): number {
+    return this.#sql
+      .exec<{ changed: number }>("SELECT count(*) AS changed FROM tasks WHERE position > ?", after)
+      .one().changed;
+  }
+
+  /** How many Tasks may be taken now: open, with no Dependency still open. */
+  readyCount(): number {
+    return this.#sql
+      .exec<{ ready: number }>(
+        `SELECT count(*) AS ready FROM tasks AS t WHERE t.state = 'open' AND NOT ${waiting}`,
+      )
+      .one().ready;
+  }
+
+  /** How many Leases the Sessions of the Agent `agentId` hold. */
+  heldCount(agentId: string): number {
+    return this.#sql
+      .exec<{ held: number }>("SELECT count(*) AS held FROM leases WHERE agent_id = ?", agentId)
+      .one().held;
+  }
+
+  /** The Tasks on which a Session of the Agent `agentId` holds the Lease, up to `limit`. */
+  heldBy(agentId: string, limit: number): TaskPage {
+    const rows = this.#sql
+      .exec<TaskRow>(
+        `SELECT ${taskColumns} ${fromTasks}
+         WHERE t.thread_id IN (SELECT task_id FROM leases WHERE agent_id = ?)
+         ORDER BY t.thread_id LIMIT ?`,
+        agentId,
+        limit + 1,
+      )
+      .toArray();
+    return {
+      items: rows.slice(0, limit).map((row) => this.#record(row)),
+      more: rows.length > limit,
+    };
+  }
+
   /** Creates a Task, its description as its first `note` Message, and its Dependencies. */
   create(
     made: { threadId: string; messageId: string; title: string; description: MessageContent },

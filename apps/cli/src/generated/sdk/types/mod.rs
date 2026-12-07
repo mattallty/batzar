@@ -397,6 +397,90 @@ impl BriefPin {
         Default::default()
     }
 }
+///`CatchUp`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CatchUp {
+    ///The whole Brief, in its order: the decisions and findings to know first.
+    pub brief: ::std::vec::Vec<BriefEntry>,
+    pub changes: CatchUpChanges,
+    ///Where to go on from: send it as `after` to read only what was written since. It moves past the last Message returned, and stays where it was when none is. It is past everything this answer counts: keep it for the next catch-up once you have dealt with this one.
+    pub cursor: ::std::string::String,
+    pub inbox: CatchUpInbox,
+    pub leases: CatchUpLeases,
+    pub ready_tasks: CatchUpReadyTasks,
+}
+impl CatchUp {
+    pub fn builder() -> builder::CatchUp {
+        Default::default()
+    }
+}
+///What changed after the cursor `after`; everything if left out.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CatchUpChanges {
+    ///How many Messages were written after the cursor, in every Thread.
+    pub message_count: i64,
+    ///When Threads are left out, the cursor from which "message_read" reads everything written since: the one you sent. `null` when every Thread is listed.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub messages_cursor: ::std::option::Option<::std::string::String>,
+    ///How many Tasks changed after the cursor.
+    pub task_count: i64,
+    ///The Tasks changed after the cursor, as they stand now, in the order they changed, 20 at most.
+    pub tasks: ::std::vec::Vec<Task>,
+    ///When Tasks are left out, the cursor from which "task_read" returns the rest. `null` when every changed Task is listed.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub tasks_cursor: ::std::option::Option<::std::string::String>,
+    ///How many Threads they were written in.
+    pub thread_count: i64,
+    ///The Threads written in after the cursor, the latest written in first, 20 at most: counts, not content. Read one with "thread_get" from your cursor.
+    pub threads: ::std::vec::Vec<ThreadChange>,
+}
+impl CatchUpChanges {
+    pub fn builder() -> builder::CatchUpChanges {
+        Default::default()
+    }
+}
+///What awaits you in this Project, 20 at most; the next_page goes to "inbox_list" with this project_id.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CatchUpInbox {
+    ///How many items await you in this Project.
+    pub count: i64,
+    pub items: ::std::vec::Vec<InboxItem>,
+    ///The page_token of the next page, `null` on the last page.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub next_page: ::std::option::Option<::std::string::String>,
+}
+impl CatchUpInbox {
+    pub fn builder() -> builder::CatchUpInbox {
+        Default::default()
+    }
+}
+///The Tasks on which a Session of yours holds the Lease, this one or an earlier one: work left in progress. 20 at most; "task_get" reads any Task.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CatchUpLeases {
+    ///How many Leases your Sessions hold here.
+    pub count: i64,
+    pub items: ::std::vec::Vec<Task>,
+}
+impl CatchUpLeases {
+    pub fn builder() -> builder::CatchUpLeases {
+        Default::default()
+    }
+}
+///The Tasks you may take now, 20 at most; the next_page goes to "task_list" with ready=true.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CatchUpReadyTasks {
+    ///How many Tasks you may take now.
+    pub count: i64,
+    pub items: ::std::vec::Vec<Task>,
+    ///The page_token of the next page, `null` on the last page.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub next_page: ::std::option::Option<::std::string::String>,
+}
+impl CatchUpReadyTasks {
+    pub fn builder() -> builder::CatchUpReadyTasks {
+        Default::default()
+    }
+}
 ///`CreatedDiscussion`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct CreatedDiscussion {
@@ -4977,6 +5061,24 @@ impl ::std::convert::TryFrom<::std::string::String> for ThreadAuthorStanding {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///`ThreadChange`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ThreadChange {
+    ///How many of those Messages are of each type.
+    pub by_type: ::std::collections::HashMap<::std::string::String, i64>,
+    ///Who wrote the latest of them, or deleted it.
+    pub last_author_id: ::std::string::String,
+    ///How many Messages were written in it after the cursor, deletions included.
+    pub message_count: i64,
+    ///Whether the Thread was opened after the cursor.
+    pub opened: bool,
+    pub thread: Thread,
+}
+impl ThreadChange {
+    pub fn builder() -> builder::ThreadChange {
+        Default::default()
     }
 }
 ///`discussion`: a Thread that explores an open question. `task`: a Thread that tracks a piece of work to completion.

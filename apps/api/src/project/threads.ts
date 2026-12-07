@@ -113,6 +113,27 @@ export interface ThreadRecord {
   readonly lastMessageAt: number;
 }
 
+/**
+ * What was written in one Thread after a cursor: how many Messages, of which types, and who wrote
+ * the latest. Counts only, never content, so that a catch-up stays short.
+ */
+export interface ThreadChange {
+  readonly thread: ThreadRecord;
+  /** Whether the Thread was opened after the cursor. */
+  readonly opened: boolean;
+  readonly messageCount: number;
+  readonly byType: Readonly<Record<string, number>>;
+  /** Who wrote the latest of them, or deleted it. */
+  readonly lastAuthorId: string;
+}
+
+/** The Threads written in after a cursor, latest first, and how much was written in all. */
+export interface ThreadChanges {
+  readonly items: ReadonlyArray<ThreadChange>;
+  readonly threadCount: number;
+  readonly messageCount: number;
+}
+
 /** One page of Messages from a cursor: the position to go on from, and whether more follow. */
 export interface MessagePage {
   readonly items: ReadonlyArray<MessageRecord>;
@@ -410,6 +431,73 @@ export class Threads {
     ).toArray();
     const items = rows.slice(0, page.limit).map(message);
     return { items, cursor: items.at(-1)?.position ?? page.after, more: rows.length > page.limit };
+  }
+
+  /** The position of the latest change in the Project: a cursor past everything there is. */
+  head(): number {
+    return this.#sql.exec<{ last: number }>("SELECT last FROM positions").one().last;
+  }
+
+  /**
+   * The Threads written in after the position `after`, the latest written in first, up to
+   * `limit` of them, with counts of all that was written.
+   */
+  changes(after: number, limit: number): ThreadChanges {
+    const totals = this.#sql
+      .exec<{ messages: number; threads: number }>(
+        `SELECT count(*) AS messages, count(DISTINCT thread_id) AS threads FROM messages
+         WHERE position > ?`,
+        after,
+      )
+      .one();
+    const touched = this.#sql
+      .exec<{ thread_id: string; messages: number; last: number }>(
+        `SELECT thread_id, count(*) AS messages, max(position) AS last FROM messages
+         WHERE position > ? GROUP BY thread_id ORDER BY last DESC LIMIT ?`,
+        after,
+        limit,
+      )
+      .toArray();
+    const items = touched.flatMap((row): Array<ThreadChange> => {
+      const found = this.thread(row.thread_id);
+      if (found === undefined) {
+        return [];
+      }
+      const byType = Object.fromEntries(
+        this.#sql
+          .exec<{ type: string; messages: number }>(
+            `SELECT type, count(*) AS messages FROM messages WHERE thread_id = ? AND position > ?
+             GROUP BY type ORDER BY type`,
+            row.thread_id,
+            after,
+          )
+          .toArray()
+          .map(({ type, messages }) => [type, messages]),
+      );
+      const latest = this.#sql
+        .exec<{ by: string }>(
+          "SELECT coalesce(deleted_by, author_id) AS by FROM messages WHERE position = ?",
+          row.last,
+        )
+        .one();
+      const before = this.#sql
+        .exec(
+          "SELECT 1 FROM messages WHERE thread_id = ? AND position <= ? LIMIT 1",
+          row.thread_id,
+          after,
+        )
+        .toArray();
+      return [
+        {
+          thread: found,
+          opened: before.length === 0,
+          messageCount: row.messages,
+          byType,
+          lastAuthorId: latest.by,
+        },
+      ];
+    });
+    return { items, threadCount: totals.threads, messageCount: totals.messages };
   }
 
   /** Opens a Discussion with its first Message. */

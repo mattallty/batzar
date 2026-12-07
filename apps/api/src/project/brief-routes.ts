@@ -38,7 +38,7 @@ import type { WriteRefusal } from "./threads.ts";
 const entryId = z.string().regex(/^brf_[0-9A-HJKMNP-TV-Z]{26}$/);
 const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
 
-const BriefEntry = z
+export const BriefEntry = z
   .object({
     id: z.string().openapi({ example: "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     message_id: z.string().openapi({
@@ -240,7 +240,10 @@ export const proposalList = createRoute({
 });
 
 /** An entry of the Brief as a reader sees it: compact, with the Message it came from. */
-function renderEntry(record: BriefEntryRecord, standings: Standings): z.infer<typeof BriefEntry> {
+export function renderEntry(
+  record: BriefEntryRecord,
+  standings: Standings,
+): z.infer<typeof BriefEntry> {
   const { message } = record;
   const type = pinnableTypes.find((pinnable) => pinnable === message.type);
   if (type === undefined) {

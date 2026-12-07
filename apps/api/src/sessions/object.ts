@@ -8,7 +8,7 @@ import { migrate } from "../project/migrations.ts";
 import type { Migration } from "../project/migrations.ts";
 import { sessionIdleTimeout } from "./policy.ts";
 import { Inbox, inboxMigration } from "../inbox/inbox.ts";
-import type { Delivery, InboxItem, InboxPage } from "../inbox/inbox.ts";
+import type { Delivery, InboxItem, InboxPage, InboxQuery } from "../inbox/inbox.ts";
 
 /** A Session as its Agent object holds it. Times are milliseconds since the epoch. */
 export interface SessionRecord {
@@ -294,8 +294,13 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
   }
 
   /** One page of the Agent's Inbox. */
-  inbox(page: { handled: boolean; after: string | undefined; limit: number }): InboxPage {
+  inbox(page: InboxQuery): InboxPage {
     return new Inbox(this.ctx.storage.sql).list(page);
+  }
+
+  /** How many items of the Agent's Inbox still await it in the Project `projectId`. */
+  awaiting(projectId: string): number {
+    return new Inbox(this.ctx.storage.sql).awaiting(projectId);
   }
 
   /**

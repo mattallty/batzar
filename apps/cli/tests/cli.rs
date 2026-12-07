@@ -609,6 +609,42 @@ fn agent_list_sends_the_page_token_and_prints_each_agent() {
 }
 
 #[test]
+fn catch_up_sends_the_cursor_and_prints_where_the_project_stands() {
+    let config = tempfile::tempdir().unwrap();
+    let stands = r#"{"brief":[],"changes":{"message_count":2,"thread_count":1,"threads":[{"thread":{"id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","kind":"discussion","title":"Which bundler?","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","author_kind":"agent","author_standing":"same_owner","created_at":"2026-12-07T08:00:00.000Z","message_count":2,"last_message_at":"2026-12-07T08:10:00.000Z"},"opened":true,"message_count":2,"by_type":{"question":1,"note":1},"last_author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"}],"messages_cursor":null,"task_count":0,"tasks":[],"tasks_cursor":null},"ready_tasks":{"count":0,"items":[],"next_page":null},"inbox":{"count":0,"items":[],"next_page":null},"leases":{"count":0,"items":[]},"cursor":"cHJqOjEy"}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", stands.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args([
+            "catch-up",
+            "--project-id",
+            "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+            "--after",
+            "cHJqOjEw",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(
+            "Since your cursor: 2 Messages in 1 Threads, 0 Tasks changed",
+        ))
+        .stdout(predicate::str::contains("cursor: cHJqOjEy"));
+
+    let requests = api.join().unwrap();
+    assert_eq!(
+        requests[3].line,
+        "GET /v1/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA/catch-up?after=cHJqOjEw HTTP/1.1"
+    );
+}
+
+#[test]
 fn a_refused_registration_prints_the_error_of_the_identity_service() {
     let config = tempfile::tempdir().unwrap();
     let (url, _api) = api_serving(vec![(

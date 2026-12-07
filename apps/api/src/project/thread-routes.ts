@@ -228,7 +228,7 @@ export const Message = z
   })
   .openapi("Message");
 
-const Thread = z
+export const Thread = z
   .object({
     id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     kind: z.enum(["discussion", "task"]).openapi({
@@ -538,7 +538,7 @@ export function renderMessage(
 }
 
 /** A Thread as a reader sees it, with what its Author is to the reader. */
-function renderThread(record: ThreadRecord, standings: Standings): z.infer<typeof Thread> {
+export function renderThread(record: ThreadRecord, standings: Standings): z.infer<typeof Thread> {
   const author = standings(record.authorId);
   return {
     id: record.id,

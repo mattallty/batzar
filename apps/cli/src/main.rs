@@ -34,9 +34,10 @@ const EXIT_FAILED_CALL: u8 = 1;
 /// How long a call may take, as the generated client's own default.
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// A resource whose only operation is `get` and takes no input runs it when named alone:
-/// `batzar whoami` is `batzar whoami get`.
-const BARE_GET_RESOURCES: &[&str] = &["whoami"];
+/// A resource whose only operation is `get` runs it when named alone, with the options of `get`:
+/// `batzar whoami` is `batzar whoami get`, `batzar catch-up --project-id …` is
+/// `batzar catch-up get --project-id …`.
+const BARE_GET_RESOURCES: &[&str] = &["whoami", "catch-up"];
 
 /// The hand-written commands of authentication.
 fn auth_command() -> Command {
@@ -264,13 +265,18 @@ fn command() -> Command {
     }
     for (resource, commands) in resources {
         let bare_get = BARE_GET_RESOURCES.contains(&resource.as_str());
-        root = root.subcommand(
-            Command::new(resource.clone())
-                .about(format!("Operations on {resource}"))
-                .after_help(AUTHORITY)
-                .subcommand_required(!bare_get)
-                .subcommands(commands),
-        );
+        let mut command = Command::new(resource.clone())
+            .about(format!("Operations on {resource}"))
+            .after_help(AUTHORITY)
+            .subcommand_required(!bare_get);
+        // A bare resource runs its `get`, so it takes the arguments of `get` too.
+        if bare_get && let Some(get) = commands.iter().find(|each| each.get_name() == "get") {
+            command = command
+                .about(get.get_about().cloned().unwrap_or_default())
+                .args(get.get_arguments().cloned())
+                .args_conflicts_with_subcommands(true);
+        }
+        root = root.subcommand(command.subcommands(commands));
     }
     root.subcommand(auth_command())
 }

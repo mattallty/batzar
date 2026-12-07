@@ -42,6 +42,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::BriefReplace => Self::cli_brief_replace(),
             CliCommand::BriefUnpin => Self::cli_brief_unpin(),
             CliCommand::ProposalList => Self::cli_proposal_list(),
+            CliCommand::CatchUpGet => Self::cli_catch_up_get(),
             CliCommand::InboxList => Self::cli_inbox_list(),
             CliCommand::InboxHandle => Self::cli_inbox_handle(),
             CliCommand::AgentList => Self::cli_agent_list(),
@@ -1270,6 +1271,27 @@ impl<T: CliConfig> Cli<T> {
                 "List the proposals for the Brief\n\nLists the `decision` and `finding` Messages of a Project that were never pinned to its Brief, neither superseded nor deleted, oldest first: what a Maintainer has yet to pin or leave out.",
             )
     }
+    pub fn cli_catch_up_get() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("after")
+                    .long("after")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The cursor of your previous catch-up or read of this Project; left out to learn everything.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Learn where a Project stands\n\nThe first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
+            )
+    }
     pub fn cli_inbox_list() -> ::clap::Command {
         ::clap::Command::new("")
             .arg(
@@ -1303,6 +1325,15 @@ impl<T: CliConfig> Cli<T> {
                     .required(false)
                     .help(
                         "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The items of this Project only; left out, those of every Project.",
                     ),
             )
             .about(
@@ -1507,6 +1538,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::BriefReplace => self.execute_brief_replace(matches).await,
             CliCommand::BriefUnpin => self.execute_brief_unpin(matches).await,
             CliCommand::ProposalList => self.execute_proposal_list(matches).await,
+            CliCommand::CatchUpGet => self.execute_catch_up_get(matches).await,
             CliCommand::InboxList => self.execute_inbox_list(matches).await,
             CliCommand::InboxHandle => self.execute_inbox_handle(matches).await,
             CliCommand::AgentList => self.execute_agent_list(matches).await,
@@ -2502,6 +2534,30 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_catch_up_get(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.catch_up_get();
+        if let Some(value) = matches.get_one::<::std::string::String>("after") {
+            request = request.after(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_catch_up_get(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
     pub async fn execute_inbox_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -2515,6 +2571,9 @@ impl<T: CliConfig> Cli<T> {
         }
         if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
             request = request.page_token(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
         }
         self.config.execute_inbox_list(matches, &mut request)?;
         let result = request.send().await;
@@ -2921,6 +2980,13 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_catch_up_get(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::CatchUpGet,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_inbox_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -3002,6 +3068,7 @@ pub enum CliCommand {
     BriefReplace,
     BriefUnpin,
     ProposalList,
+    CatchUpGet,
     InboxList,
     InboxHandle,
     AgentList,
@@ -3023,9 +3090,9 @@ impl CliCommand {
             CliCommand::TaskReview, CliCommand::TaskCancel, CliCommand::DependencyAdd,
             CliCommand::DependencyRemove, CliCommand::BriefGet, CliCommand::BriefPin,
             CliCommand::BriefReplace, CliCommand::BriefUnpin, CliCommand::ProposalList,
-            CliCommand::InboxList, CliCommand::InboxHandle, CliCommand::AgentList,
-            CliCommand::SessionOpen, CliCommand::SessionEnd, CliCommand::SessionHandoff,
-            CliCommand::SessionList,
+            CliCommand::CatchUpGet, CliCommand::InboxList, CliCommand::InboxHandle,
+            CliCommand::AgentList, CliCommand::SessionOpen, CliCommand::SessionEnd,
+            CliCommand::SessionHandoff, CliCommand::SessionList,
         ]
             .into_iter()
     }
@@ -3060,6 +3127,7 @@ impl CliCommand {
             CliCommand::BriefReplace => "brief_replace",
             CliCommand::BriefUnpin => "brief_unpin",
             CliCommand::ProposalList => "proposal_list",
+            CliCommand::CatchUpGet => "catch_up_get",
             CliCommand::InboxList => "inbox_list",
             CliCommand::InboxHandle => "inbox_handle",
             CliCommand::AgentList => "agent_list",

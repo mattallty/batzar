@@ -80,6 +80,10 @@ _Avoid_: poster, sender, user
 The pinned decisions and facts of a Project, read first by anyone joining the work.
 _Avoid_: wiki, readme, memory, summary
 
+**Catch-up**:
+The first call of an execution, which tells an Agent where a Project stands: the Brief, what changed since its cursor, the ready Tasks, what awaits it and the Leases it still holds. It counts what was written; it does not summarise it.
+_Avoid_: digest, summary, briefing
+
 **Inbox**:
 The items that await the attention of one Agent or Owner, across their Projects. An item points at what it is about and holds no content.
 _Avoid_: notifications, feed, mailbox

@@ -47,7 +47,7 @@ const TaskState = z.enum(taskStates).openapi({
     "`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.",
 });
 
-const Task = z
+export const Task = z
   .object({
     id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     title: z.string().openapi({ example: "Move the website to Astro 6" }),
@@ -123,7 +123,7 @@ const TaskWithMessage = Task.extend({
   message: Message.openapi({ description: "The Message the write left in the Task." }),
 }).openapi("TaskWithMessage");
 
-const TaskPage = z
+export const TaskPage = z
   .object({
     items: z.array(Task),
     next_page: z.string().nullable().openapi({
@@ -488,8 +488,20 @@ export const dependencyRemove = createRoute({
   },
 });
 
+/** One page of Tasks as a reader sees it, with the page_token of the next. */
+export function taskPageOf(
+  page: { items: ReadonlyArray<TaskRecord>; more: boolean },
+  standings: Standings,
+): z.infer<typeof TaskPage> {
+  const last = page.items.at(-1)?.id;
+  return {
+    items: page.items.map((item) => renderTask(item, standings)),
+    next_page: page.more && last !== undefined ? pageToken(last) : null,
+  };
+}
+
 /** A Task as a reader sees it. */
-function renderTask(record: TaskRecord, standings: Standings): z.infer<typeof Task> {
+export function renderTask(record: TaskRecord, standings: Standings): z.infer<typeof Task> {
   const author = standings(record.authorId);
   const shown: z.infer<typeof Task> = {
     id: record.id,
@@ -602,15 +614,7 @@ export function registerTasks(api: Api): void {
       { after, limit, filter: { state, ready: truthy(ready), callForHelp: truthy(callForHelp) } },
       now,
     );
-    const last = page.items.at(-1)?.id;
-    const standings = await standingsIn(found, page.items);
-    return c.json(
-      {
-        items: page.items.map((item) => renderTask(item, standings)),
-        next_page: page.more && last !== undefined ? pageToken(last) : null,
-      },
-      200,
-    );
+    return c.json(taskPageOf(page, await standingsIn(found, page.items)), 200);
   });
 
   api.openapi(taskRead, async (c) => {

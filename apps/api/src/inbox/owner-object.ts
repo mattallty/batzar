@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { migrate } from "../project/migrations.ts";
 import { Inbox, inboxMigration } from "./inbox.ts";
-import type { Delivery, InboxItem, InboxPage } from "./inbox.ts";
+import type { Delivery, InboxItem, InboxPage, InboxQuery } from "./inbox.ts";
 
 const ownerMigrations = [inboxMigration(1)];
 
@@ -26,7 +26,7 @@ export class OwnerObject extends DurableObject<Cloudflare.Env> {
     new Inbox(this.ctx.storage.sql).settle(key, now);
   }
 
-  inbox(page: { handled: boolean; after: string | undefined; limit: number }): InboxPage {
+  inbox(page: InboxQuery): InboxPage {
     return new Inbox(this.ctx.storage.sql).list(page);
   }
 

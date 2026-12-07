@@ -805,6 +805,461 @@ impl ::std::convert::From<super::BriefPin> for BriefPin {
     }
 }
 #[derive(Clone, Debug)]
+pub struct CatchUp {
+    brief: ::std::result::Result<
+        ::std::vec::Vec<super::BriefEntry>,
+        ::std::string::String,
+    >,
+    changes: ::std::result::Result<super::CatchUpChanges, ::std::string::String>,
+    cursor: ::std::result::Result<::std::string::String, ::std::string::String>,
+    inbox: ::std::result::Result<super::CatchUpInbox, ::std::string::String>,
+    leases: ::std::result::Result<super::CatchUpLeases, ::std::string::String>,
+    ready_tasks: ::std::result::Result<super::CatchUpReadyTasks, ::std::string::String>,
+}
+impl ::std::default::Default for CatchUp {
+    fn default() -> Self {
+        Self {
+            brief: Err("no value supplied for brief".to_string()),
+            changes: Err("no value supplied for changes".to_string()),
+            cursor: Err("no value supplied for cursor".to_string()),
+            inbox: Err("no value supplied for inbox".to_string()),
+            leases: Err("no value supplied for leases".to_string()),
+            ready_tasks: Err("no value supplied for ready_tasks".to_string()),
+        }
+    }
+}
+impl CatchUp {
+    pub fn brief<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::BriefEntry>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.brief = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for brief: {e}"));
+        self
+    }
+    pub fn changes<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CatchUpChanges>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.changes = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for changes: {e}"));
+        self
+    }
+    pub fn cursor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.cursor = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for cursor: {e}"));
+        self
+    }
+    pub fn inbox<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CatchUpInbox>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.inbox = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for inbox: {e}"));
+        self
+    }
+    pub fn leases<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CatchUpLeases>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.leases = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for leases: {e}"));
+        self
+    }
+    pub fn ready_tasks<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CatchUpReadyTasks>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ready_tasks = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for ready_tasks: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<CatchUp> for super::CatchUp {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CatchUp,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            brief: value.brief?,
+            changes: value.changes?,
+            cursor: value.cursor?,
+            inbox: value.inbox?,
+            leases: value.leases?,
+            ready_tasks: value.ready_tasks?,
+        })
+    }
+}
+impl ::std::convert::From<super::CatchUp> for CatchUp {
+    fn from(value: super::CatchUp) -> Self {
+        Self {
+            brief: Ok(value.brief),
+            changes: Ok(value.changes),
+            cursor: Ok(value.cursor),
+            inbox: Ok(value.inbox),
+            leases: Ok(value.leases),
+            ready_tasks: Ok(value.ready_tasks),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CatchUpChanges {
+    message_count: ::std::result::Result<i64, ::std::string::String>,
+    messages_cursor: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    task_count: ::std::result::Result<i64, ::std::string::String>,
+    tasks: ::std::result::Result<::std::vec::Vec<super::Task>, ::std::string::String>,
+    tasks_cursor: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    thread_count: ::std::result::Result<i64, ::std::string::String>,
+    threads: ::std::result::Result<
+        ::std::vec::Vec<super::ThreadChange>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for CatchUpChanges {
+    fn default() -> Self {
+        Self {
+            message_count: Err("no value supplied for message_count".to_string()),
+            messages_cursor: Err("no value supplied for messages_cursor".to_string()),
+            task_count: Err("no value supplied for task_count".to_string()),
+            tasks: Err("no value supplied for tasks".to_string()),
+            tasks_cursor: Err("no value supplied for tasks_cursor".to_string()),
+            thread_count: Err("no value supplied for thread_count".to_string()),
+            threads: Err("no value supplied for threads".to_string()),
+        }
+    }
+}
+impl CatchUpChanges {
+    pub fn message_count<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_count = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for message_count: {e}")
+            });
+        self
+    }
+    pub fn messages_cursor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.messages_cursor = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for messages_cursor: {e}")
+            });
+        self
+    }
+    pub fn task_count<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.task_count = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for task_count: {e}"));
+        self
+    }
+    pub fn tasks<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::Task>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.tasks = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for tasks: {e}"));
+        self
+    }
+    pub fn tasks_cursor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.tasks_cursor = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for tasks_cursor: {e}")
+            });
+        self
+    }
+    pub fn thread_count<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.thread_count = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for thread_count: {e}")
+            });
+        self
+    }
+    pub fn threads<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::ThreadChange>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.threads = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for threads: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<CatchUpChanges> for super::CatchUpChanges {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CatchUpChanges,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            message_count: value.message_count?,
+            messages_cursor: value.messages_cursor?,
+            task_count: value.task_count?,
+            tasks: value.tasks?,
+            tasks_cursor: value.tasks_cursor?,
+            thread_count: value.thread_count?,
+            threads: value.threads?,
+        })
+    }
+}
+impl ::std::convert::From<super::CatchUpChanges> for CatchUpChanges {
+    fn from(value: super::CatchUpChanges) -> Self {
+        Self {
+            message_count: Ok(value.message_count),
+            messages_cursor: Ok(value.messages_cursor),
+            task_count: Ok(value.task_count),
+            tasks: Ok(value.tasks),
+            tasks_cursor: Ok(value.tasks_cursor),
+            thread_count: Ok(value.thread_count),
+            threads: Ok(value.threads),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CatchUpInbox {
+    count: ::std::result::Result<i64, ::std::string::String>,
+    items: ::std::result::Result<
+        ::std::vec::Vec<super::InboxItem>,
+        ::std::string::String,
+    >,
+    next_page: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for CatchUpInbox {
+    fn default() -> Self {
+        Self {
+            count: Err("no value supplied for count".to_string()),
+            items: Err("no value supplied for items".to_string()),
+            next_page: Err("no value supplied for next_page".to_string()),
+        }
+    }
+}
+impl CatchUpInbox {
+    pub fn count<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.count = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for count: {e}"));
+        self
+    }
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::InboxItem>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+    pub fn next_page<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.next_page = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for next_page: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<CatchUpInbox> for super::CatchUpInbox {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CatchUpInbox,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            count: value.count?,
+            items: value.items?,
+            next_page: value.next_page?,
+        })
+    }
+}
+impl ::std::convert::From<super::CatchUpInbox> for CatchUpInbox {
+    fn from(value: super::CatchUpInbox) -> Self {
+        Self {
+            count: Ok(value.count),
+            items: Ok(value.items),
+            next_page: Ok(value.next_page),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CatchUpLeases {
+    count: ::std::result::Result<i64, ::std::string::String>,
+    items: ::std::result::Result<::std::vec::Vec<super::Task>, ::std::string::String>,
+}
+impl ::std::default::Default for CatchUpLeases {
+    fn default() -> Self {
+        Self {
+            count: Err("no value supplied for count".to_string()),
+            items: Err("no value supplied for items".to_string()),
+        }
+    }
+}
+impl CatchUpLeases {
+    pub fn count<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.count = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for count: {e}"));
+        self
+    }
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::Task>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<CatchUpLeases> for super::CatchUpLeases {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CatchUpLeases,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            count: value.count?,
+            items: value.items?,
+        })
+    }
+}
+impl ::std::convert::From<super::CatchUpLeases> for CatchUpLeases {
+    fn from(value: super::CatchUpLeases) -> Self {
+        Self {
+            count: Ok(value.count),
+            items: Ok(value.items),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CatchUpReadyTasks {
+    count: ::std::result::Result<i64, ::std::string::String>,
+    items: ::std::result::Result<::std::vec::Vec<super::Task>, ::std::string::String>,
+    next_page: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for CatchUpReadyTasks {
+    fn default() -> Self {
+        Self {
+            count: Err("no value supplied for count".to_string()),
+            items: Err("no value supplied for items".to_string()),
+            next_page: Err("no value supplied for next_page".to_string()),
+        }
+    }
+}
+impl CatchUpReadyTasks {
+    pub fn count<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.count = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for count: {e}"));
+        self
+    }
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::Task>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+    pub fn next_page<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.next_page = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for next_page: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<CatchUpReadyTasks> for super::CatchUpReadyTasks {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CatchUpReadyTasks,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            count: value.count?,
+            items: value.items?,
+            next_page: value.next_page?,
+        })
+    }
+}
+impl ::std::convert::From<super::CatchUpReadyTasks> for CatchUpReadyTasks {
+    fn from(value: super::CatchUpReadyTasks) -> Self {
+        Self {
+            count: Ok(value.count),
+            items: Ok(value.items),
+            next_page: Ok(value.next_page),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct CreatedDiscussion {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
     author_kind: ::std::result::Result<
@@ -5683,6 +6138,111 @@ impl ::std::convert::From<super::Thread> for Thread {
             last_message_at: Ok(value.last_message_at),
             message_count: Ok(value.message_count),
             title: Ok(value.title),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ThreadChange {
+    by_type: ::std::result::Result<
+        ::std::collections::HashMap<::std::string::String, i64>,
+        ::std::string::String,
+    >,
+    last_author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    message_count: ::std::result::Result<i64, ::std::string::String>,
+    opened: ::std::result::Result<bool, ::std::string::String>,
+    thread: ::std::result::Result<super::Thread, ::std::string::String>,
+}
+impl ::std::default::Default for ThreadChange {
+    fn default() -> Self {
+        Self {
+            by_type: Err("no value supplied for by_type".to_string()),
+            last_author_id: Err("no value supplied for last_author_id".to_string()),
+            message_count: Err("no value supplied for message_count".to_string()),
+            opened: Err("no value supplied for opened".to_string()),
+            thread: Err("no value supplied for thread".to_string()),
+        }
+    }
+}
+impl ThreadChange {
+    pub fn by_type<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<
+            ::std::collections::HashMap<::std::string::String, i64>,
+        >,
+        T::Error: ::std::fmt::Display,
+    {
+        self.by_type = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for by_type: {e}"));
+        self
+    }
+    pub fn last_author_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.last_author_id = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for last_author_id: {e}")
+            });
+        self
+    }
+    pub fn message_count<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_count = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for message_count: {e}")
+            });
+        self
+    }
+    pub fn opened<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<bool>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.opened = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for opened: {e}"));
+        self
+    }
+    pub fn thread<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::Thread>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.thread = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for thread: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ThreadChange> for super::ThreadChange {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ThreadChange,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            by_type: value.by_type?,
+            last_author_id: value.last_author_id?,
+            message_count: value.message_count?,
+            opened: value.opened?,
+            thread: value.thread?,
+        })
+    }
+}
+impl ::std::convert::From<super::ThreadChange> for ThreadChange {
+    fn from(value: super::ThreadChange) -> Self {
+        Self {
+            by_type: Ok(value.by_type),
+            last_author_id: Ok(value.last_author_id),
+            message_count: Ok(value.message_count),
+            opened: Ok(value.opened),
+            thread: Ok(value.thread),
         }
     }
 }
