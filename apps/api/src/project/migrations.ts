@@ -1,5 +1,5 @@
 /**
- * The schema of a Project object is migrated object by object, on first access, inside the
+ * The schema of a Durable Object (a Project object, an Agent object) is migrated object by object, on first access, inside the
  * object itself (ADR-0002). Each migration runs once, in order, in one transaction with the
  * record that it ran, so that an object never sits between two versions.
  */
@@ -34,6 +34,29 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       ) STRICT`);
     },
   },
+  {
+    version: 2,
+    name: "sessions",
+    up: (sql) => {
+      // The Sessions that acted in the Project: who, since when, and their latest call here. A
+      // Session silent longer than the timeout is no longer active, ended or not (ADR-0013).
+      sql.exec(`CREATE TABLE sessions (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'ssn_*'),
+        agent_id TEXT NOT NULL CHECK (agent_id GLOB 'agt_*'),
+        agent_handle TEXT NOT NULL,
+        opened_at INTEGER NOT NULL,
+        last_activity_at INTEGER NOT NULL,
+        ended_at INTEGER
+      ) STRICT`);
+      sql.exec("CREATE INDEX sessions_by_activity ON sessions (last_activity_at)");
+      // The Sessions that ended, so that a call recorded after the end, which can arrive later
+      // than the news of the end, never lists them again.
+      sql.exec(`CREATE TABLE ended_sessions (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'ssn_*'),
+        ended_at INTEGER NOT NULL
+      ) STRICT`);
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */
@@ -54,7 +77,7 @@ export function migrate(
       continue;
     }
     if (migration.version !== reached + 1) {
-      throw new Error(`Project migration ${migration.version} does not follow version ${reached}.`);
+      throw new Error(`Migration ${migration.version} does not follow version ${reached}.`);
     }
     storage.transactionSync(() => {
       migration.up(sql);

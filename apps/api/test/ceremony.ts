@@ -5,6 +5,7 @@ import { captured } from "../src/email.ts";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import type { AgentScope } from "../src/identity/scope.ts";
+import { sessionFor } from "./session.ts";
 
 // The claim ceremony, as an Agent and its human go through it: the Agent registers and starts the
 // ceremony on the API's origin; the human signs in on the website, whose `/auth/*` reaches the
@@ -69,10 +70,23 @@ export function postFromSite(path: string, body: unknown, init: Call = {}): Prom
   });
 }
 
-/** A request from an Agent to the API. */
-export function fromAgent(path: string, init: RequestInit = {}): Promise<Response> {
+/**
+ * A request from an Agent to the API. A call to `/v1` with an access token names the Agent's
+ * Session, as the CLI does, unless the request sets the `Batzar-Session` header itself: the tests
+ * of Sessions set it, or send it empty to name none.
+ */
+export async function fromAgent(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   headers.set("cf-connecting-ip", freshAddress());
+  const token = /^Bearer (\S+)$/.exec(headers.get("authorization") ?? "")?.[1];
+  if (
+    token !== undefined &&
+    path.startsWith("/v1/") &&
+    path !== "/v1/sessions" &&
+    !headers.has("batzar-session")
+  ) {
+    headers.set("batzar-session", await sessionFor(token));
+  }
   return exports.default.fetch(`${api}${path}`, { ...init, headers });
 }
 

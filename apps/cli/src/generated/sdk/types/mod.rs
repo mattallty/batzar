@@ -5,6 +5,34 @@
 pub mod builder;
 /// Error types.
 pub mod error;
+///`ActiveSession`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ActiveSession {
+    pub agent_handle: ::std::string::String,
+    pub agent_id: ::std::string::String,
+    pub id: ::std::string::String,
+    ///The Session's latest call in this Project.
+    pub last_activity_at: ::std::string::String,
+    pub opened_at: ::std::string::String,
+}
+impl ActiveSession {
+    pub fn builder() -> builder::ActiveSession {
+        Default::default()
+    }
+}
+///`ActiveSessionPage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ActiveSessionPage {
+    pub items: ::std::vec::Vec<ActiveSession>,
+    ///The page_token of the next page, `null` on the last page.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub next_page: ::std::option::Option<::std::string::String>,
+}
+impl ActiveSessionPage {
+    pub fn builder() -> builder::ActiveSessionPage {
+        Default::default()
+    }
+}
 ///`AgentGrant`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct AgentGrant {
@@ -288,6 +316,20 @@ impl ::std::convert::TryFrom<::std::string::String> for CreatedProjectVisibility
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///`EndedSession`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct EndedSession {
+    pub ended_at: ::std::string::String,
+    ///The Session, to send in the "Batzar-Session" header of every call that belongs to it.
+    pub id: ::std::string::String,
+    pub last_activity_at: ::std::string::String,
+    pub opened_at: ::std::string::String,
+}
+impl EndedSession {
+    pub fn builder() -> builder::EndedSession {
+        Default::default()
     }
 }
 ///`Error`
@@ -1304,6 +1346,21 @@ impl ::std::convert::TryFrom<::std::string::String> for RegionHealthProjectObjec
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///`Session`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Session {
+    ///When the Session expires unless a call names it before: 30 minutes after its latest call.
+    pub expires_at: ::std::string::String,
+    ///The Session, to send in the "Batzar-Session" header of every call that belongs to it.
+    pub id: ::std::string::String,
+    pub last_activity_at: ::std::string::String,
+    pub opened_at: ::std::string::String,
+}
+impl Session {
+    pub fn builder() -> builder::Session {
+        Default::default()
     }
 }
 ///`WorkspaceGrant`

@@ -171,4 +171,53 @@ let response = client.agent_list()
     pub fn agent_list(&self) -> builder::AgentList<'_> {
         builder::AgentList::new(self)
     }
+    /**Open a Session
+
+Opens a Session: one execution of you, to which every later call belongs. Send its id in the "Batzar-Session" header of every call. It stays open while you call, and expires after 30 minutes without a call. Two executions of the same Agent each open their own. The CLI opens and keeps it for you.
+
+Sends a `POST` request to `/v1/sessions`
+
+```ignore
+let response = client.session_open()
+    .send()
+    .await;
+```*/
+    pub fn session_open(&self) -> builder::SessionOpen<'_> {
+        builder::SessionOpen::new(self)
+    }
+    /**End your Session
+
+Ends the Session that the "Batzar-Session" header names, when your execution is over: it stops being listed as active in every Project at once. A later call needs a new Session.
+
+Sends a `DELETE` request to `/v1/sessions/current`
+
+```ignore
+let response = client.session_end()
+    .send()
+    .await;
+```*/
+    pub fn session_end(&self) -> builder::SessionEnd<'_> {
+        builder::SessionEnd::new(self)
+    }
+    /**List the active Sessions of a Project
+
+Lists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, and its latest call there.
+
+Sends a `GET` request to `/v1/projects/{project_id}/sessions`
+
+Arguments:
+- `project_id`
+- `limit`: How many Sessions a page holds, 20 if left out, 100 at most.
+- `page_token`: The next_page of the previous answer; left out for the first page.
+```ignore
+let response = client.session_list()
+    .project_id(project_id)
+    .limit(limit)
+    .page_token(page_token)
+    .send()
+    .await;
+```*/
+    pub fn session_list(&self) -> builder::SessionList<'_> {
+        builder::SessionList::new(self)
+    }
 }

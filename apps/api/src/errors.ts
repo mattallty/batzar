@@ -145,3 +145,21 @@ export function invalidPageToken(): ApiError {
     hint: "Send the next_page of the previous answer unchanged, or leave page_token out to start from the first page.",
   };
 }
+
+export function sessionRequired(): ApiError {
+  return {
+    code: "session_required",
+    message:
+      "Every call of an Agent names its Session, the execution it belongs to, and this one names none.",
+    hint: 'Open a Session with "POST /v1/sessions" and send its id in the "Batzar-Session" header of every later call. The CLI does it for you.',
+  };
+}
+
+export function sessionEnded(): ApiError {
+  return {
+    code: "session_ended",
+    message:
+      "The Session this call names is not open: it was ended, it stayed silent 30 minutes, or it is another Agent's.",
+    hint: 'Open a new Session with "POST /v1/sessions" and send its id in the "Batzar-Session" header. The CLI does it for you.',
+  };
+}

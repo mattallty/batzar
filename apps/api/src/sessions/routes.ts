@@ -1,0 +1,230 @@
+import { createRoute, z } from "@hono/zod-openapi";
+import type { Api } from "../app.ts";
+import {
+  errorResponses,
+  invalidPageToken,
+  projectNotFound,
+  sessionEnded,
+  sessionRequired,
+} from "../errors.ts";
+import { authenticate } from "../identity/authenticate.ts";
+import { regional } from "../regions.ts";
+import { projectForAgent } from "../project/projects.ts";
+import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
+import type { SessionRecord } from "./object.ts";
+import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
+import {
+  endSession,
+  openSession,
+  recordInProject,
+  sessionIdPattern,
+  withSession,
+} from "./sessions.ts";
+
+const sessionId = z.string().regex(sessionIdPattern);
+
+const Session = z
+  .object({
+    id: z.string().openapi({
+      description:
+        'The Session, to send in the "Batzar-Session" header of every call that belongs to it.',
+      example: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+    }),
+    opened_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
+    last_activity_at: z.string().openapi({ example: "2026-12-07T08:12:00.000Z" }),
+    expires_at: z.string().openapi({
+      description:
+        "When the Session expires unless a call names it before: 30 minutes after its latest call.",
+      example: "2026-12-07T08:42:00.000Z",
+    }),
+  })
+  .openapi("Session");
+
+const EndedSession = Session.omit({ expires_at: true })
+  .extend({ ended_at: z.string().openapi({ example: "2026-12-07T08:20:00.000Z" }) })
+  .openapi("EndedSession");
+
+const ActiveSession = z
+  .object({
+    id: z.string().openapi({ example: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    agent_id: z.string().openapi({ example: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    agent_handle: z.string().openapi({ example: "matt-laptop" }),
+    opened_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
+    last_activity_at: z.string().openapi({
+      description: "The Session's latest call in this Project.",
+      example: "2026-12-07T08:12:00.000Z",
+    }),
+  })
+  .openapi("ActiveSession");
+
+const ActiveSessionPage = z
+  .object({
+    items: z.array(ActiveSession),
+    next_page: z.string().nullable().openapi({
+      description: "The page_token of the next page, `null` on the last page.",
+    }),
+  })
+  .openapi("ActiveSessionPage");
+
+export const sessionOpen = createRoute({
+  method: "post",
+  path: "/v1/sessions",
+  operationId: "session_open",
+  summary: "Open a Session",
+  description:
+    'Opens a Session: one execution of you, to which every later call belongs. Send its id in the "Batzar-Session" header of every call. It stays open while you call, and expires after 30 minutes without a call. Two executions of the same Agent each open their own. The CLI opens and keeps it for you.',
+  tags: ["session"],
+  security: [{ bearer: [] }],
+  middleware: [authenticate] as const,
+  responses: {
+    201: {
+      description: "The Session, open.",
+      content: { "application/json": { schema: Session } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const sessionEnd = createRoute({
+  method: "delete",
+  path: "/v1/sessions/current",
+  operationId: "session_end",
+  summary: "End your Session",
+  description:
+    'Ends the Session that the "Batzar-Session" header names, when your execution is over: it stops being listed as active in every Project at once. A later call needs a new Session.',
+  tags: ["session"],
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate] as const,
+  responses: {
+    200: {
+      description: "The Session, ended.",
+      content: { "application/json": { schema: EndedSession } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const sessionList = createRoute({
+  method: "get",
+  path: "/v1/projects/{project_id}/sessions",
+  operationId: "session_list",
+  summary: "List the active Sessions of a Project",
+  description:
+    "Lists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, and its latest call there.",
+  tags: ["session"],
+  security: [{ bearer: [], session: [] }],
+  middleware: [authenticate, withSession] as const,
+  request: {
+    params: z.object({
+      project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    }),
+    query: z.object({
+      page_token: z.string().optional().openapi({
+        description: "The next_page of the previous answer; left out for the first page.",
+      }),
+      limit: z.coerce.number().int().min(1).max(100).default(20).openapi({
+        description: "How many Sessions a page holds, 20 if left out, 100 at most.",
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: "One page of the Sessions active in the Project.",
+      content: { "application/json": { schema: ActiveSessionPage } },
+    },
+    ...errorResponses,
+  },
+});
+
+const iso = (time: number) => new Date(time).toISOString();
+
+function open(session: SessionRecord) {
+  return {
+    id: session.id,
+    opened_at: iso(session.openedAt),
+    last_activity_at: iso(session.lastActivityAt),
+    expires_at: iso(session.lastActivityAt + sessionIdleTimeout),
+  };
+}
+
+export function registerSessions(api: Api): void {
+  // The Session that a call names travels in a header, which every operation of an Agent but
+  // `session_open` requires; the CLI sends it by itself, as it sends the access token (ADR-0003).
+  api.openAPIRegistry.registerComponent("securitySchemes", "session", {
+    type: "apiKey",
+    in: "header",
+    name: sessionHeader,
+    description:
+      'The Session the call belongs to, from "POST /v1/sessions". Every call of an Agent names one.',
+  });
+
+  api.openapi(sessionOpen, async (c) => {
+    const session = await openSession(c.env, c.get("caller"), Date.now());
+    return c.json(open(session), 201);
+  });
+
+  api.openapi(sessionEnd, async (c) => {
+    const id = c.req.header(sessionHeader)?.trim() ?? "";
+    if (id === "") {
+      return c.json(sessionRequired(), 400);
+    }
+    const now = Date.now();
+    const ended = sessionId.safeParse(id).success
+      ? await endSession(c.env, c.get("caller"), id, now)
+      : undefined;
+    if (ended === undefined) {
+      return c.json(sessionEnded(), 410);
+    }
+    return c.json(
+      {
+        id: ended.id,
+        opened_at: iso(ended.openedAt),
+        last_activity_at: iso(ended.lastActivityAt),
+        ended_at: iso(now),
+      },
+      200,
+    );
+  });
+
+  api.openapi(sessionList, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const { page_token: token, limit } = c.req.valid("query");
+    const after = token === undefined ? undefined : afterOf(token, sessionId);
+    if (token !== undefined && after === undefined) {
+      return c.json(invalidPageToken(), 400);
+    }
+    const caller = await claimedCaller(c.env, c.get("caller"));
+    const reached =
+      caller === undefined || !projectId.safeParse(id).success
+        ? undefined
+        : await projectForAgent(c.env, caller.home, caller.agent, id);
+    if (caller === undefined || reached === undefined) {
+      return c.json(projectNotFound(), 404);
+    }
+    const now = Date.now();
+    await recordInProject(
+      c.env,
+      c.get("caller"),
+      c.get("session"),
+      caller.agent,
+      reached.project,
+      now,
+    );
+    const page = await regional(c.env, reached.project)
+      .projects.getByName(reached.project.id)
+      .activeSessions(now, { after, limit });
+    return c.json(
+      {
+        items: page.items.map((session) => ({
+          id: session.id,
+          agent_id: session.agentId,
+          agent_handle: session.agentHandle,
+          opened_at: iso(session.openedAt),
+          last_activity_at: iso(session.lastActivityAt),
+        })),
+        next_page: page.more ? pageToken(page.items.at(-1)?.id ?? "") : null,
+      },
+      200,
+    );
+  });
+}

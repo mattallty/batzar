@@ -22,6 +22,7 @@ import worker from "../src/index.ts";
 import { rateLimitKey } from "../src/identity/rate-limit.ts";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
+import { sessionFor } from "./session.ts";
 
 const origin = "https://api.batzar.test";
 const jwtBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer";
@@ -122,9 +123,12 @@ async function grantError(assertion: string): Promise<string> {
   return oauthError(await exchange(assertion));
 }
 
-function whoami(token?: string): Promise<Response> {
+async function whoami(token?: string): Promise<Response> {
   return call("/v1/whoami", {
-    headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+    headers:
+      token === undefined
+        ? {}
+        : { authorization: `Bearer ${token}`, "batzar-session": await sessionFor(token) },
   });
 }
 
@@ -545,7 +549,15 @@ describe("POST /oauth2/token", () => {
       const partial = { ...env, TOKEN_SIGNING_KEY_US: broken };
       const fetchWith = (path: string, init?: RequestInit) =>
         createApi().fetch(new Request(`${origin}${path}`, init), partial);
-      const who = await fetchWith("/v1/whoami", { headers: { authorization: `Bearer ${token}` } });
+      const session = await fetchWith("/v1/sessions", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(session.status).toBe(201);
+      const { id } = z.object({ id: z.string() }).parse(await session.json());
+      const who = await fetchWith("/v1/whoami", {
+        headers: { authorization: `Bearer ${token}`, "batzar-session": id },
+      });
       expect(who.status).toBe(200);
       expect((await fetchWith("/eu/.well-known/jwks.json")).status).toBe(200);
       expect((await fetchWith("/us/.well-known/jwks.json")).status).toBe(500);

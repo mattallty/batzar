@@ -17,6 +17,9 @@ pub struct Output {
     /// When set, an access token the API refused (`invalid_token`) is noted here instead of
     /// printed, so that the command can renew the token and run once more.
     pub token_refused: Option<Arc<AtomicBool>>,
+    /// When set, a Session the API refused (`session_required`, `session_ended`) is noted here
+    /// instead of printed, so that the command can open a new Session and run once more.
+    pub session_refused: Option<Arc<AtomicBool>>,
 }
 
 /// A failure in the single error shape of the API: `code`, `message`, `hint`.
@@ -131,6 +134,15 @@ impl CliConfig for Output {
         let failure = describe(value);
         if let Some(refused) = &self.token_refused
             && failure.get("code").and_then(Value::as_str) == Some("invalid_token")
+        {
+            refused.store(true, Ordering::SeqCst);
+            return;
+        }
+        if let Some(refused) = &self.session_refused
+            && failure
+                .get("code")
+                .and_then(Value::as_str)
+                .is_some_and(crate::session::is_refusal)
         {
             refused.store(true, Ordering::SeqCst);
             return;
