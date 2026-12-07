@@ -246,6 +246,45 @@ describe("the sign-in area", () => {
     expect(html).toContain("Refuse");
   });
 
+  test("offers to attach the registration to one of the Owner's Agents instead of a new one", async () => {
+    const html = await (
+      await get(site, "/claim?attempt=clk_pending", {
+        headers: { cookie: "batzar-eu.session_token=signed-in" },
+      })
+    ).text();
+    expect(html).toMatch(/<select[^>]*\bname="agent_id"/);
+    expect(html).toMatch(/<option value=""[^>]*>A new Agent<\/option>/);
+    expect(html).toContain('<option value="agt_stub">Attach to build-bot</option>');
+  });
+
+  test("sends a visitor without a session from the Agents page to sign-in", async () => {
+    const response = await get(site, "/agents");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Fagents");
+  });
+
+  test("shows a signed-in Owner their Agents: scope, last activity, identity expiry, revocation", async () => {
+    const response = await get(site, "/agents", {
+      headers: { cookie: "batzar-eu.session_token=signed-in" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Agents"[^>]*\bclient="load"/);
+    expect(html).toContain("build-bot");
+    expect(html).toContain("It may read 1 Workspace of its Owner, as its Owner can.");
+    expect(html).toContain("2026-12-06 18:30 UTC");
+    expect(html).toContain("2027-12-01 09:00 UTC");
+    expect(html).toContain("Change what it may reach");
+    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"[^>]*>/);
+    expect(html).toContain("Revoke");
+    // The revoked Agent is shown as revoked, with nothing left to change.
+    expect(html).toContain("old-bot");
+    expect(html).toContain("2026-12-02 10:00 UTC");
+    expect(html.match(/>Revoke</g)?.length).toBe(1);
+  });
+
   test("says when a claim is over, or when its link leads nowhere", async () => {
     const cookie = { cookie: "batzar-eu.session_token=signed-in" };
     const completed = await (

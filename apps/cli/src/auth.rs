@@ -206,15 +206,17 @@ fn create_private_directory(directory: &Path) -> std::io::Result<()> {
     fs::create_dir_all(directory)
 }
 
+/// What to do once the identity has expired (ADR-0005): register again, and have the Owner attach
+/// the new registration to the existing Agent rather than claim a new one.
+const REGISTER_AND_ATTACH: &str = "Run `batzar auth register`, then `batzar auth claim`, and ask your Owner to attach the new registration to your existing Agent on the claim page, so that you keep your handle and everything linked to it.";
+
 /// What to do after an error of the identity service, by its code.
 fn hint_for(code: &str) -> &'static str {
     match code {
         "rate_limited" => {
             "Too many registrations from this network: wait a minute, then try again."
         }
-        "invalid_grant" => {
-            "Your identity has expired or is no longer valid: run `batzar auth register` again."
-        }
+        "invalid_grant" => REGISTER_AND_ATTACH,
         "invalid_request" => "Update the CLI: the API refused the form of its request.",
         "claim_expired" | "expired_token" => {
             "The registration and its claim token have expired: run `batzar auth register`, then `batzar auth claim`."
@@ -258,7 +260,12 @@ async fn answer(response: reqwest::Response) -> Result<Value, Value> {
         Some(code) => {
             let message =
                 field("error_description").unwrap_or_else(|| format!("The API answered {status}."));
-            Err(failure(&code, message, hint_for(&code)))
+            let mut error = failure(&code, message, hint_for(&code));
+            // Why an identity is refused, besides OAuth's fields: `expired`, `revoked`, `replaced`.
+            if let Some(reason) = field("reason") {
+                error["reason"] = Value::String(reason);
+            }
+            Err(error)
         }
         None => Err(failure(
             "unexpected_response",
@@ -482,8 +489,23 @@ pub async fn access_token(
         }
         Err(error) if error.get("code").and_then(Value::as_str) == Some("invalid_grant") => {
             store.put(api, None)?;
+            let message = error
+                .get("message")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            // Attaching is for an Agent whose identity expired: a revoked Agent cannot be
+            // attached to, and a replaced registration has a newer one to use.
+            let hint = match error.get("reason").and_then(Value::as_str) {
+                Some("revoked") => {
+                    "Ask your Owner why. To act again, run `batzar auth register`, then `batzar auth claim`, and have an Owner claim you as a new Agent."
+                }
+                Some("replaced") => {
+                    "Use the credentials of the newer registration your Owner attached to your Agent."
+                }
+                _ => REGISTER_AND_ATTACH,
+            };
             eprintln!(
-                "note: the identity of registration {} has expired and was forgotten; run `batzar auth register` to register again.",
+                "note: the API no longer accepts the identity of registration {}, which has expired or was replaced or revoked, and it was forgotten. {message}\nhint: {hint}",
                 credentials.registration_id
             );
             Ok(None)

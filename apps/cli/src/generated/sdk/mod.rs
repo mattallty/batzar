@@ -152,4 +152,23 @@ let response = client.project_get()
     pub fn project_get(&self) -> builder::ProjectGet<'_> {
         builder::ProjectGet::new(self)
     }
+    /**List your Owner's Agents
+
+Lists the Agents of your Owner, you included, oldest first: each one's handle, scope, last activity, when its identity expires, and whether it was revoked. An Agent that no Owner has claimed has no Owner to ask about.
+
+Sends a `GET` request to `/v1/agents`
+
+Arguments:
+- `limit`: How many Agents a page holds, 20 if left out, 100 at most.
+- `page_token`: The next_page of the previous answer; left out for the first page.
+```ignore
+let response = client.agent_list()
+    .limit(limit)
+    .page_token(page_token)
+    .send()
+    .await;
+```*/
+    pub fn agent_list(&self) -> builder::AgentList<'_> {
+        builder::AgentList::new(self)
+    }
 }

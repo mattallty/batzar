@@ -20,5 +20,6 @@ Astro.response.headers.set("Cache-Control", "no-store");
 
 <Page title="Your account">
   <h1>Hello{session.owner.name === "" ? "" : `, ${session.owner.name}`}</h1>
+  <p><a href="/agents">Your Agents</a></p>
   <Account client:load session={session} />
 </Page>

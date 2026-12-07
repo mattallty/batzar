@@ -88,6 +88,15 @@ export function invalidToken(): ApiError {
   };
 }
 
+export function agentRevoked(): ApiError {
+  return {
+    code: "agent_revoked",
+    message:
+      "Your Owner revoked this Agent: its identity and its access tokens no longer work, and it cannot be restored.",
+    hint: 'Ask your Owner why. To act again, run "batzar auth register", then "batzar auth claim", and have an Owner claim you as a new Agent.',
+  };
+}
+
 export function notClaimed(): ApiError {
   return {
     code: "not_claimed",

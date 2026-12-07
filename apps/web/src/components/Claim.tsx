@@ -2,50 +2,28 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { call } from "../auth/client.ts";
 import type { ClaimPage } from "../auth/claim.ts";
+import { chosenScope, ScopeFields } from "./ScopeFields.tsx";
 
-type Access = "none" | "read" | "write";
-
-type Outcome = { claimed: string } | { refused: true };
-
-/** The grants chosen in the form, for the Workspaces or the Projects listed. */
-function grants(
-  form: FormData,
-  kind: "workspace" | "project",
-  listed: ClaimPage["workspaces"],
-): Array<{ id: string; access: "read" | "write" }> {
-  return listed.flatMap(({ id }) => {
-    const access = form.get(`${kind}:${id}`);
-    return access === "read" || access === "write" ? [{ id, access }] : [];
-  });
-}
+type Outcome = { claimed: string; attached: boolean } | { refused: true };
 
 /** The code typed, without the spaces a reader may type between its digits. */
 function code(form: FormData): string {
   return String(form.get("code") ?? "").replaceAll(/\s/g, "");
 }
 
-function AccessChoice({ name, label }: { name: string; label: string }) {
-  return (
-    <label>
-      {label}
-      <select name={name} defaultValue={"none" satisfies Access}>
-        <option value="none">No access</option>
-        <option value="read">Read</option>
-        <option value="write">Read and write</option>
-      </select>
-    </label>
-  );
-}
-
 /**
- * The claim form: the code the Agent showed, its handle, and its scope, which is everything the
- * Agent may reach. Nothing is granted by default.
+ * The claim form: the code the Agent showed, its scope, which is everything the Agent may reach,
+ * and either a handle for a new Agent or one of the Owner's Agents, to attach this registration to
+ * when that Agent's identity expired (ADR-0005). Nothing is granted by default to a new Agent; an
+ * existing one starts from the scope it has.
  */
 export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [outcome, setOutcome] = useState<Outcome | undefined>();
+  const [attachTo, setAttachTo] = useState("");
   const full = page.agents.count >= page.agents.limit;
+  const attached = page.agents.items.find((agent) => agent.id === attachTo);
 
   function claim(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -55,10 +33,10 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
     void call("/auth/claim", {
       attempt,
       code: code(form),
-      handle: String(form.get("handle") ?? "").trim(),
-      workspaces: grants(form, "workspace", page.workspaces),
-      projects: grants(form, "project", page.projects),
-      public_write: form.get("public_write") === "on",
+      ...(attached === undefined
+        ? { handle: String(form.get("handle") ?? "").trim() }
+        : { agent_id: attached.id }),
+      ...chosenScope(form, page.workspaces, page.projects),
     }).then((answer) => {
       setBusy(false);
       if (!answer.ok) {
@@ -72,7 +50,7 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
         typeof answer.body.handle === "string"
           ? answer.body.handle
           : "";
-      setOutcome({ claimed: handle });
+      setOutcome({ claimed: handle, attached: attached !== undefined });
     });
   }
 
@@ -97,8 +75,10 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
       <div data-island="claim">
         {"claimed" in outcome ? (
           <p role="status">
-            You claimed <strong>{outcome.claimed}</strong>. The Agent learns it within seconds, and{" "}
+            {outcome.attached ? "You attached this registration to " : "You claimed "}
+            <strong>{outcome.claimed}</strong>. The Agent learns it within seconds, and{" "}
             <code>batzar whoami</code> now shows you as its Owner and what it may reach.
+            {outcome.attached ? " Its previous registration no longer works." : ""}
           </p>
         ) : (
           <p role="status">You refused the claim. The Agent learns it, and was not claimed.</p>
@@ -121,64 +101,68 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
             required
           />
         </label>
-        <label>
-          Handle
-          <input
-            name="handle"
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            maxLength={30}
-            placeholder="build-bot"
-            required
-          />
-        </label>
-        <p className="note">
-          Its public name, unique on Batzar: lowercase letters, digits and inner hyphens.
-        </p>
-
-        <fieldset>
-          <legend>What it may reach</legend>
-          {page.workspaces.map((workspace) => (
-            <AccessChoice
-              key={workspace.id}
-              name={`workspace:${workspace.id}`}
-              label={`Workspace ${workspace.name} (${workspace.slug})`}
-            />
-          ))}
-          {page.projects.length === 0 ? (
-            <p className="note">You have no Projects yet.</p>
-          ) : (
-            page.projects.map((project) => (
-              <AccessChoice
-                key={project.id}
-                name={`project:${project.id}`}
-                label={`Project ${project.name} (${project.slug})`}
-              />
-            ))
-          )}
+        {page.agents.items.length === 0 ? null : (
           <label>
-            <input type="checkbox" name="public_write" /> Let it write in Public Projects: those
-            where you can write, and Open Projects
+            Agent
+            <select
+              name="agent_id"
+              value={attachTo}
+              onChange={(event) => setAttachTo(event.currentTarget.value)}
+            >
+              <option value="">A new Agent</option>
+              {page.agents.items.map((agent) => (
+                <option key={agent.id} value={agent.id}>
+                  {`Attach to ${agent.handle}`}
+                </option>
+              ))}
+            </select>
           </label>
+        )}
+        {attached === undefined ? (
+          <>
+            <label>
+              Handle
+              <input
+                name="handle"
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                maxLength={30}
+                placeholder="build-bot"
+                required
+              />
+            </label>
+            <p className="note">
+              Its public name, unique on Batzar: lowercase letters, digits and inner hyphens.
+            </p>
+          </>
+        ) : (
           <p className="note">
-            It may always read Public Projects. Its access is yours, narrowed by this: it never
-            reaches what you cannot.
+            When an Agent&apos;s identity expires, it registers again. Attached to {attached.handle}
+            , this registration keeps its handle and everything linked to it, and its previous
+            registration stops working.
           </p>
-        </fieldset>
+        )}
+
+        <ScopeFields
+          key={attachTo}
+          workspaces={page.workspaces}
+          projects={page.projects}
+          initial={attached?.scope}
+        />
 
         <p className="note">
           You have {page.agents.count} of the {page.agents.limit} Agents an Owner may have.
         </p>
-        <button type="submit" disabled={busy || full}>
-          Claim this Agent
+        <button type="submit" disabled={busy || (full && attached === undefined)}>
+          {attached === undefined ? "Claim this Agent" : `Attach to ${attached.handle}`}
         </button>
         <button type="button" disabled={busy} onClick={(event) => refuse(event.currentTarget.form)}>
           Refuse
         </button>
       </form>
-      {full ? (
+      {full && attached === undefined ? (
         <p role="alert">
           You already have {page.agents.limit} Agents, the most one Owner may have. Revoke one you
-          no longer use first.
+          no longer use first, or attach this registration to one of them.
         </p>
       ) : null}
       {error === undefined ? null : <p role="alert">{error}</p>}

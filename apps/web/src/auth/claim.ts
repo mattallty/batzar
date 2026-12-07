@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+/** What an Owner lets an Agent reach: Workspaces and Projects, and writing in public. */
+export const Scope = z.object({
+  workspaces: z.array(z.object({ id: z.string(), access: z.enum(["read", "write"]) })),
+  projects: z.array(z.object({ id: z.string(), access: z.enum(["read", "write"]) })),
+  public_write: z.boolean(),
+});
+
+export type Scope = z.infer<typeof Scope>;
+
 /** What the API's `GET /auth/claim` says about a claim ceremony, as the claim page shows it. */
 export const ClaimPage = z.object({
   claim: z.object({
@@ -8,7 +17,12 @@ export const ClaimPage = z.object({
   }),
   workspaces: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string() })),
   projects: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string() })),
-  agents: z.object({ count: z.number(), limit: z.number() }),
+  agents: z.object({
+    count: z.number(),
+    limit: z.number(),
+    // The Owner's Agents that are not revoked, to which the registration can be attached.
+    items: z.array(z.object({ id: z.string(), handle: z.string(), scope: Scope })),
+  }),
 });
 
 export type ClaimPage = z.infer<typeof ClaimPage>;

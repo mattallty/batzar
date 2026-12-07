@@ -10,7 +10,16 @@ import { currentOwner } from "../owners/routes.ts";
 import { projectIdsOfOwner, projectsOfOwner } from "../project/projects.ts";
 import { regional } from "../regions.ts";
 import type { Located, RegionalStorage } from "../regions.ts";
-import { countAgents, createAgent, forgetAgent } from "./agents.ts";
+import {
+  activeAgent,
+  agentsOfOwner,
+  attachRegistration,
+  countAgents,
+  createAgent,
+  detachRegistration,
+  forgetAgent,
+} from "./agents.ts";
+import type { Agent, Attachment } from "./agents.ts";
 import {
   attemptForLink,
   decide,
@@ -32,22 +41,24 @@ import type { AgentScope } from "./scope.ts";
  *
  * - `GET /auth/claim?attempt=<link token>` says what the page needs: the state of the ceremony,
  *   the Owner's Workspaces and Projects to choose from, and how many Agents the Owner has.
- * - `POST /auth/claim` completes the Claim: the code the Agent showed, a handle, and the scope.
+ * - `POST /auth/claim` completes the Claim: the code the Agent showed, and the scope, with either a
+ *   handle for a new Agent or one of the Owner's Agents to attach the registration to, which then
+ *   replaces the Agent's previous registration (ADR-0005).
  * - `POST /auth/claim/refuse` refuses it, with the code too.
  */
 type ClaimContext = Context<ApiEnv>;
 
-type Owner = NonNullable<Awaited<ReturnType<typeof currentOwner>>>;
+export type Owner = NonNullable<Awaited<ReturnType<typeof currentOwner>>>;
 
 /** What a check gives: its value, or the answer that refuses the request. */
 type Refused = { ok: false; refusal: Response };
-type Checked<T> = { ok: true; value: T } | Refused;
+export type Checked<T> = { ok: true; value: T } | Refused;
 
 function refuse(refusal: Response): Refused {
   return { ok: false, refusal };
 }
 
-function failure(
+export function failure(
   c: ClaimContext,
   status: ContentfulStatusCode,
   code: string,
@@ -61,18 +72,24 @@ function failure(
 const Code = z.string().regex(/^\d{6}$/);
 const LinkToken = z.string().min(1).max(128);
 
-const Completion = z.object({
-  attempt: LinkToken,
-  code: Code,
-  handle: z.string().max(64),
+/** The scope an Owner sets, at Claim or later. */
+export const ScopeChoice = z.object({
   workspaces: z.array(Grant).max(100),
   projects: z.array(Grant).max(100),
   public_write: z.boolean(),
 });
 
+/** A Claim names a handle for a new Agent, or the Agent to attach the registration to. */
+const Completion = ScopeChoice.extend({
+  attempt: LinkToken,
+  code: Code,
+  handle: z.string().max(64).optional(),
+  agent_id: z.string().max(64).optional(),
+}).refine((body) => (body.handle === undefined) !== (body.agent_id === undefined));
+
 const Refusal = z.object({ attempt: LinkToken, code: Code });
 
-async function readJson<T>(c: ClaimContext, schema: z.ZodType<T>): Promise<T | undefined> {
+export async function readJson<T>(c: ClaimContext, schema: z.ZodType<T>): Promise<T | undefined> {
   if (!/^application\/json\b/i.test(c.req.header("content-type") ?? "")) {
     return undefined;
   }
@@ -85,7 +102,7 @@ async function readJson<T>(c: ClaimContext, schema: z.ZodType<T>): Promise<T | u
 }
 
 /** The Workspaces an Owner belongs to, in their Home Region. */
-async function workspacesOf(storage: RegionalStorage, ownerId: string) {
+export async function workspacesOf(storage: RegionalStorage, ownerId: string) {
   const { results } = await storage.accounts
     .prepare(
       `SELECT workspaces.id AS id, workspaces.slug AS slug, workspaces.name AS name
@@ -111,7 +128,7 @@ function wrongCodesKey(ownerId: string): string {
 }
 
 /** The signed-in Owner of a request that changes something, which must come from the website. */
-async function ownerOfChange(c: ClaimContext): Promise<Checked<Owner>> {
+export async function ownerOfChange(c: ClaimContext): Promise<Checked<Owner>> {
   if (c.req.header("origin") !== siteOrigin(c.env)) {
     return refuse(
       failure(
@@ -236,10 +253,10 @@ async function checkCode(
  * The scope asked for, when it names only Workspaces the Owner belongs to and Projects of those
  * Workspaces, each once.
  */
-async function checkScope(
+export async function checkScope(
   c: ClaimContext,
   owner: Owner,
-  body: z.infer<typeof Completion>,
+  body: z.infer<typeof ScopeChoice>,
 ): Promise<Checked<AgentScope>> {
   const home = regional(c.env, owner.region);
   const workspaces = new Set((await workspacesOf(home, owner.ownerId)).map(({ id }) => id));
@@ -251,7 +268,7 @@ async function checkScope(
         400,
         "invalid_scope",
         "The scope names a Workspace you do not belong to, or one twice.",
-        "Choose among the Workspaces the claim page lists.",
+        "Choose among the Workspaces the page lists.",
       ),
     );
   }
@@ -268,7 +285,7 @@ async function checkScope(
         400,
         "invalid_scope",
         "The scope names a Project you cannot reach, or one twice.",
-        "Choose among the Projects the claim page lists.",
+        "Choose among the Projects the page lists.",
       ),
     );
   }
@@ -302,6 +319,106 @@ function agentLimitReached(c: ClaimContext) {
   );
 }
 
+function agentNotFound(c: ClaimContext) {
+  return failure(
+    c,
+    404,
+    "agent_not_found",
+    "You have no Agent with this identifier that is not revoked.",
+    "Choose among the Agents the claim page lists, or claim this one as a new Agent with a handle.",
+  );
+}
+
+/**
+ * Completes a Claim by attaching the registration to one of the Owner's Agents (ADR-0005): the
+ * Agent keeps its identifier, its handle and everything linked to it, takes the scope set now, and
+ * its previous registration stops working. Each step that fails undoes the ones before it.
+ */
+async function attach(
+  c: ClaimContext,
+  owner: Owner,
+  body: z.infer<typeof Completion> & { agent_id: string },
+) {
+  const asked = await checkScope(c, owner, body);
+  if (!asked.ok) {
+    return asked.refusal;
+  }
+  const home = regional(c.env, owner.region);
+  const target: Agent | undefined = await activeAgent(c.env, {
+    id: body.agent_id,
+    region: owner.region,
+  });
+  if (target === undefined || target.ownerId !== owner.ownerId) {
+    return agentNotFound(c);
+  }
+  const checked = await checkCode(c, owner, body.attempt, body.code);
+  if (!checked.ok) {
+    return checked.refusal;
+  }
+  const { storage, attempt } = checked.value;
+  const now = Date.now();
+  const expiresAt = now + claimedLifetimeMs;
+  const done = { decided: false, previous: undefined as Attachment | undefined };
+  const undo = async (): Promise<void> => {
+    if (done.previous !== undefined) {
+      await detachRegistration(home, target.id, attempt.registrationId, done.previous);
+    }
+    if (done.decided) {
+      await undecide(storage, attempt.id);
+    }
+  };
+  try {
+    done.decided = await decide(storage, attempt.id, "completed", now);
+    if (!done.decided) {
+      return failure(
+        c,
+        400,
+        "code_expired",
+        "This code expired, or was used, while the Claim was being made.",
+        "Ask the Agent to run `batzar auth claim` again for a new code.",
+      );
+    }
+    done.previous = await attachRegistration(home, target, {
+      registrationId: attempt.registrationId,
+      identityExpiresAt: expiresAt,
+      scope: asked.value,
+    });
+    if (done.previous === undefined) {
+      await undo();
+      return agentNotFound(c);
+    }
+    if (
+      !(await markClaimed(
+        storage,
+        attempt.registrationId,
+        { id: target.id, region: owner.region },
+        now,
+        expiresAt,
+      ))
+    ) {
+      await undo();
+      return failure(
+        c,
+        400,
+        "code_used",
+        "This Agent was claimed already.",
+        "Ask the Agent to run `batzar whoami`: it says who claimed it.",
+      );
+    }
+  } catch (error) {
+    await undo();
+    throw error;
+  }
+  c.header("Cache-Control", "no-store");
+  return c.json({
+    claimed: true,
+    attached: true,
+    agent_id: target.id,
+    handle: target.handle,
+    region: owner.region,
+  });
+}
+
 export function registerClaimPage(api: Api): void {
   api.get("/auth/claim", async (c) => {
     const owner = await currentOwner(c);
@@ -331,7 +448,14 @@ export function registerClaimPage(api: Api): void {
       },
       workspaces: await workspacesOf(storage, owner.ownerId),
       projects: await projectsOfOwner(c.env, storage, owner.ownerId),
-      agents: { count: await countAgents(storage, owner.ownerId), limit: agentsPerOwner },
+      agents: {
+        count: await countAgents(storage, owner.ownerId),
+        limit: agentsPerOwner,
+        // The Agents a new registration can be attached to: those not revoked.
+        items: (await agentsOfOwner(storage, owner.ownerId)).items
+          .filter((agent) => agent.revokedAt === undefined)
+          .map((agent) => ({ id: agent.id, handle: agent.handle, scope: agent.scope })),
+      },
     });
   });
 
@@ -347,11 +471,14 @@ export function registerClaimPage(api: Api): void {
         c,
         400,
         "invalid_request",
-        "Send a JSON object with the fields attempt, code, handle, workspaces, projects and public_write.",
+        "Send a JSON object with the fields attempt, code, workspaces, projects and public_write, and either handle, for a new Agent, or agent_id, to attach the registration to one of your Agents.",
         'For example {"attempt":"clk_…","code":"123456","handle":"build-bot","workspaces":[{"id":"ws_…","access":"write"}],"projects":[],"public_write":false}.',
       );
     }
-    const handle = body.handle.trim().toLowerCase();
+    if (body.agent_id !== undefined) {
+      return attach(c, owner, { ...body, agent_id: body.agent_id });
+    }
+    const handle = (body.handle ?? "").trim().toLowerCase();
     if (!isPublishedIdentifier(handle)) {
       return failure(
         c,
@@ -407,6 +534,8 @@ export function registerClaimPage(api: Api): void {
         ownerId: owner.ownerId,
         handle,
         scope,
+        registrationId: attempt.registrationId,
+        identityExpiresAt: now + claimedLifetimeMs,
         createdAt: now,
       });
       if (!done.agent) {

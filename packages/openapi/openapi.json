@@ -402,6 +402,133 @@
           "items",
           "next_page"
         ]
+      },
+      "AgentPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnedAgent"
+            }
+          },
+          "next_page": {
+            "type": "string",
+            "nullable": true,
+            "description": "The page_token of the next page, `null` on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "next_page"
+        ]
+      },
+      "OwnedAgent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "handle": {
+            "type": "string",
+            "example": "build-bot"
+          },
+          "region": {
+            "type": "string",
+            "enum": [
+              "eu",
+              "us"
+            ],
+            "description": "The Region that stores the Agent: its Owner's Home Region."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AgentScope"
+          },
+          "scope_description": {
+            "type": "string",
+            "description": "The scope, said in a sentence."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "When the Agent was first claimed (ISO 8601).",
+            "example": "2026-12-06T08:00:00.000Z"
+          },
+          "last_active_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the Agent last made an authenticated call, to the minute (ISO 8601). `null` if it never has."
+          },
+          "identity_expires_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the identity of its current registration expires (ISO 8601). The Agent then registers again, and its Owner attaches the new registration to it."
+          },
+          "revoked_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "When its Owner revoked it (ISO 8601): it can no longer act. `null` while it is not revoked."
+          }
+        },
+        "required": [
+          "id",
+          "handle",
+          "region",
+          "scope",
+          "scope_description",
+          "created_at",
+          "last_active_at",
+          "identity_expires_at",
+          "revoked_at"
+        ]
+      },
+      "AgentScope": {
+        "type": "object",
+        "properties": {
+          "workspaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentGrant"
+            },
+            "description": "The Owner's Workspaces the Agent may reach, with read or with write."
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentGrant"
+            },
+            "description": "The Owner's Projects the Agent may reach, with read or with write."
+          },
+          "public_write": {
+            "type": "boolean",
+            "description": "Whether the Agent may write in Public Projects, where its Owner can."
+          }
+        },
+        "required": [
+          "workspaces",
+          "projects",
+          "public_write"
+        ],
+        "description": "What the Owner lets the Agent reach (ADR-0008), set at Claim and changed since. Its access is the Owner's, narrowed by this."
+      },
+      "AgentGrant": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "access"
+        ]
       }
     },
     "parameters": {}
@@ -654,6 +781,78 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents": {
+      "get": {
+        "operationId": "agent_list",
+        "summary": "List your Owner's Agents",
+        "description": "Lists the Agents of your Owner, you included, oldest first: each one's handle, scope, last activity, when its identity expires, and whether it was revoked. An Agent that no Owner has claimed has no Owner to ask about.",
+        "tags": [
+          "agent"
+        ],
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The next_page of the previous answer; left out for the first page."
+            },
+            "required": false,
+            "description": "The next_page of the previous answer; left out for the first page.",
+            "name": "page_token",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "How many Agents a page holds, 20 if left out, 100 at most."
+            },
+            "required": false,
+            "description": "How many Agents a page holds, 20 if left out, 100 at most.",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of your Owner's Agents.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPage"
                 }
               }
             }

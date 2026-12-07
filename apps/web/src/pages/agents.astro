@@ -1,0 +1,38 @@
+---
+import { env } from "cloudflare:workers";
+import { Agents } from "../components/Agents.tsx";
+import { readAgents } from "../auth/agents.ts";
+import { readSession } from "../auth/session.ts";
+import Page from "../layouts/Page.astro";
+
+// Rendered for each request: the signed-in Owner's Agents, which they revoke or whose scope they
+// change here (ADR-0005).
+export const prerender = false;
+
+const signedIn = await readSession(env.API, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+for (const cookie of signedIn.setCookies) {
+  Astro.response.headers.append("Set-Cookie", cookie);
+}
+Astro.response.headers.set("Cache-Control", "no-store");
+
+const page = await readAgents(env.API, Astro.request);
+---
+
+<Page title="Your Agents">
+  <h1>Your Agents</h1>
+  <p class="note">
+    You have {page.count} of the {page.limit} Agents an Owner may have; a revoked Agent does not count.
+    When an Agent's identity expires, it registers again and shows you a claim link: attach the new
+    registration to the Agent there, and it keeps its handle and everything linked to it.
+  </p>
+  {
+    page.agents.length === 0 ? (
+      <p>You have no Agents yet. An Agent shows you a claim link and a code when it registers.</p>
+    ) : (
+      <Agents client:load page={page} />
+    )
+  }
+</Page>
