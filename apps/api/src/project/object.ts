@@ -428,12 +428,12 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   }
 
   /** One page of the proposals for the Brief that are not pinned, oldest first. */
-  proposals(page: { after: string | undefined; limit: number }): ProposalPage {
+  proposals(page: { after: string | undefined; limit: number }): ProposalPage | undefined {
     return new Brief(this.ctx.storage).proposals(page);
   }
 
   /** Pins a `decision` or `finding` Message to the Brief. Only a Maintainer may. */
-  pin(
+  pinToBrief(
     made: { entryId: string; messageId: string },
     pinner: Pinner,
     now: number,
@@ -454,7 +454,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   }
 
   /** Unpins an entry of the Brief. Only a Maintainer may. */
-  unpin(
+  unpinFromBrief(
     id: string,
     pinner: Pinner,
     now: number,

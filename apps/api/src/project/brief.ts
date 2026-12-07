@@ -85,13 +85,17 @@ export class Brief {
 
   /**
    * The proposals no Maintainer has pinned yet: the `decision` and `finding` Messages that were
-   * never pinned, neither superseded nor deleted, oldest first, after the Message `after`.
+   * never pinned, neither superseded nor deleted, oldest first, after the Message `after`;
+   * `undefined` if the Project has no Message `after`.
    */
-  proposals(page: { after: string | undefined; limit: number }): ProposalPage {
+  proposals(page: { after: string | undefined; limit: number }): ProposalPage | undefined {
+    if (page.after !== undefined && this.#threads.message(page.after) === undefined) {
+      return undefined;
+    }
     const ids = this.#sql
       .exec<{ id: string }>(
         `SELECT m.id FROM messages AS m
-         WHERE m.type IN ('decision', 'finding') AND m.deleted_at IS NULL
+         WHERE m.type IN (${pinnableTypes.map((type) => `'${type}'`).join(", ")}) AND m.deleted_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM messages AS n WHERE n.supersedes = m.id)
            AND NOT EXISTS (SELECT 1 FROM brief_entries AS e WHERE e.message_id = m.id)
            AND m.position > coalesce((SELECT position FROM messages WHERE id = ?), 0)
@@ -139,7 +143,8 @@ export class Brief {
 
   /**
    * Replaces the current entry `id` with the Message `made.messageId`: the entry ends, and a new
-   * one, `made.entryId`, takes its place in the Brief's order.
+   * one, `made.entryId`, takes its place in the Brief's order. Replacing it with the Message it
+   * already holds changes nothing.
    */
   replace(
     id: string,
@@ -159,6 +164,9 @@ export class Brief {
       const old = this.#current(id);
       if (old === undefined) {
         return { error: { code: "brief_entry_not_found" } };
+      }
+      if (old.message_id === made.messageId) {
+        return { ok: this.#must(id), made: this.#made(id) };
       }
       const unpinnable = this.#pinnable(made.messageId);
       if (unpinnable !== undefined) {

@@ -11,7 +11,7 @@ import { authenticate } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { withSession } from "../sessions/sessions.ts";
-import { maxBriefEntries } from "./brief.ts";
+import { maxBriefEntries, pinnableTypes } from "./brief.ts";
 import type { BriefEntryRecord } from "./brief.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import {
@@ -46,7 +46,7 @@ const BriefEntry = z
       description: "The Thread of that Message.",
       example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
     }),
-    type: z.enum(["decision", "finding"]).openapi({
+    type: z.enum(pinnableTypes).openapi({
       description: "`decision`: what was decided. `finding`: a fact that was learnt.",
     }),
     author_id: z.string().openapi({ description: "Who wrote the Message." }),
@@ -231,14 +231,15 @@ export const proposalList = createRoute({
 /** An entry of the Brief as a reader sees it: compact, with the Message it came from. */
 function renderEntry(record: BriefEntryRecord): z.infer<typeof BriefEntry> {
   const { message } = record;
-  if (message.type !== "decision" && message.type !== "finding") {
+  const type = pinnableTypes.find((pinnable) => pinnable === message.type);
+  if (type === undefined) {
     throw new Error(`The Brief entry ${record.id} holds a ${message.type} Message.`);
   }
   const shown: z.infer<typeof BriefEntry> = {
     id: record.id,
     message_id: message.id,
     thread_id: message.threadId,
-    type: message.type,
+    type,
     author_id: message.authorId,
     pinned_by: record.pinnedBy,
     pinned_at: iso(record.pinnedAt),
@@ -301,7 +302,7 @@ export function registerBrief(api: Api): void {
       id,
       body,
     ]);
-    const written = await found.object.pin(
+    const written = await found.object.pinToBrief(
       { entryId: newId("brf", now), messageId: body.message_id },
       { id: found.agent.id },
       now,
@@ -360,7 +361,12 @@ export function registerBrief(api: Api): void {
       id,
       entry,
     ]);
-    const written = await found.object.unpin(entry, { id: found.agent.id }, now, idempotency);
+    const written = await found.object.unpinFromBrief(
+      entry,
+      { id: found.agent.id },
+      now,
+      idempotency,
+    );
     if ("error" in written) {
       const refused = briefRefusal(written.error);
       return c.json(refused.error, refused.status);
@@ -380,6 +386,9 @@ export function registerBrief(api: Api): void {
       return c.json(found.error, found.status);
     }
     const page = await found.object.proposals({ after, limit });
+    if (page === undefined) {
+      return c.json(invalidPageToken(), 400);
+    }
     const last = page.items.at(-1)?.id;
     return c.json(
       {

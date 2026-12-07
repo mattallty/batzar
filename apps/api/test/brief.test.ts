@@ -216,6 +216,10 @@ describe("The Brief", () => {
       third.id,
     ]);
 
+    const same = await replace(maintainer, project, fresh.id, update.id);
+    expect(same.status).toBe(200);
+    expect(BriefEntry.parse(await same.json())).toEqual(fresh);
+
     const unpinned = await unpin(maintainer, project, first.id);
     expect(unpinned.status).toBe(200);
     expect(BriefEntry.parse(await unpinned.json())).toMatchObject({
@@ -384,6 +388,14 @@ describe("The proposals", () => {
     const second = await proposals(maintainer, project, `?limit=2&page_token=${first.next_page}`);
     expect(second.items.map(({ id }) => id)).toEqual(written.slice(2));
     expect(second.next_page).toBeNull();
+
+    const elsewhere = await setUp();
+    const foreign = await call(
+      elsewhere.maintainer,
+      `/v1/projects/${elsewhere.project}/proposals?page_token=${first.next_page}`,
+    );
+    expect(foreign.status).toBe(400);
+    expect(await apiError(foreign)).toBe("invalid_page_token");
   });
 
   test("leave out what was pinned once, even after it is unpinned", async () => {
