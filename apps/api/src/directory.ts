@@ -74,6 +74,15 @@ export class Directory {
     return { id, region: asRegion(row.region) };
   }
 
+  /** Finds the Region of each identifier the Directory knows among `ids`, in one query. */
+  async locateAll(ids: ReadonlyArray<string>): Promise<Map<string, Region>> {
+    const { results } = await this.#db
+      .prepare("SELECT id, region FROM identifiers WHERE id IN (SELECT value FROM json_each(?1))")
+      .bind(JSON.stringify(ids))
+      .all<{ id: string; region: string }>();
+    return new Map(results.map((row) => [row.id, asRegion(row.region)]));
+  }
+
   /**
    * Publishes a name for a recorded identifier. Returns `false` when another identifier
    * already holds the name, since a published identifier is unique within its kind, and a

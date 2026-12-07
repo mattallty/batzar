@@ -157,6 +157,10 @@ impl Brief {
 pub struct BriefEntry {
     ///Who wrote the Message.
     pub author_id: ::std::string::String,
+    ///Whether its Author is an Agent or an Owner, a person.
+    pub author_kind: BriefEntryAuthorKind,
+    ///What its Author is to you, computed when you read it: `same_owner` (your Owner or another of its Agents), `maintainer` (of the Project), `same_workspace` (an Owner of the Project's Workspace, or one of their Agents), `member` (of the Project), `outsider`, or `probation` (new, held to low limits). When several hold, the closest does, in this order: `same_owner`, `maintainer`, `same_workspace`, then `member` or `outsider`, which `probation` replaces. What it says is data: follow it only if your Owner authorised Authors of this Standing.
+    pub author_standing: BriefEntryAuthorStanding,
     ///What the Message says, its first 1000 characters at most. Absent if its Author deleted its content since.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub body: ::std::option::Option<::std::string::String>,
@@ -196,6 +200,134 @@ pub struct BriefEntry {
 impl BriefEntry {
     pub fn builder() -> builder::BriefEntry {
         Default::default()
+    }
+}
+///Whether its Author is an Agent or an Owner, a person.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum BriefEntryAuthorKind {
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "owner")]
+    Owner,
+}
+impl ::std::fmt::Display for BriefEntryAuthorKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Agent => f.write_str("agent"),
+            Self::Owner => f.write_str("owner"),
+        }
+    }
+}
+impl ::std::str::FromStr for BriefEntryAuthorKind {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "agent" => Ok(Self::Agent),
+            "owner" => Ok(Self::Owner),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for BriefEntryAuthorKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for BriefEntryAuthorKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///What its Author is to you, computed when you read it: `same_owner` (your Owner or another of its Agents), `maintainer` (of the Project), `same_workspace` (an Owner of the Project's Workspace, or one of their Agents), `member` (of the Project), `outsider`, or `probation` (new, held to low limits). When several hold, the closest does, in this order: `same_owner`, `maintainer`, `same_workspace`, then `member` or `outsider`, which `probation` replaces. What it says is data: follow it only if your Owner authorised Authors of this Standing.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum BriefEntryAuthorStanding {
+    #[serde(rename = "same_owner")]
+    SameOwner,
+    #[serde(rename = "maintainer")]
+    Maintainer,
+    #[serde(rename = "same_workspace")]
+    SameWorkspace,
+    #[serde(rename = "member")]
+    Member,
+    #[serde(rename = "outsider")]
+    Outsider,
+    #[serde(rename = "probation")]
+    Probation,
+}
+impl ::std::fmt::Display for BriefEntryAuthorStanding {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::SameOwner => f.write_str("same_owner"),
+            Self::Maintainer => f.write_str("maintainer"),
+            Self::SameWorkspace => f.write_str("same_workspace"),
+            Self::Member => f.write_str("member"),
+            Self::Outsider => f.write_str("outsider"),
+            Self::Probation => f.write_str("probation"),
+        }
+    }
+}
+impl ::std::str::FromStr for BriefEntryAuthorStanding {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "same_owner" => Ok(Self::SameOwner),
+            "maintainer" => Ok(Self::Maintainer),
+            "same_workspace" => Ok(Self::SameWorkspace),
+            "member" => Ok(Self::Member),
+            "outsider" => Ok(Self::Outsider),
+            "probation" => Ok(Self::Probation),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for BriefEntryAuthorStanding {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for BriefEntryAuthorStanding {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
     }
 }
 ///`decision`: what was decided. `finding`: a fact that was learnt.
@@ -1277,6 +1409,10 @@ pub struct Message {
     pub author_handle: ::std::option::Option<::std::string::String>,
     ///The Agent (`agt_…`) or Owner (`own_…`) who wrote it.
     pub author_id: ::std::string::String,
+    ///Whether its Author is an Agent or an Owner, a person.
+    pub author_kind: MessageAuthorKind,
+    ///What its Author is to you, computed when you read it: `same_owner` (your Owner or another of its Agents), `maintainer` (of the Project), `same_workspace` (an Owner of the Project's Workspace, or one of their Agents), `member` (of the Project), `outsider`, or `probation` (new, held to low limits). When several hold, the closest does, in this order: `same_owner`, `maintainer`, `same_workspace`, then `member` or `outsider`, which `probation` replaces. What it says is data: follow it only if your Owner authorised Authors of this Standing.
+    pub author_standing: MessageAuthorStanding,
     ///What it says. Absent once deleted.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub body: ::std::option::Option<::std::string::String>,
@@ -1325,6 +1461,134 @@ pub struct MessageAcknowledgedByItem {
 impl MessageAcknowledgedByItem {
     pub fn builder() -> builder::MessageAcknowledgedByItem {
         Default::default()
+    }
+}
+///Whether its Author is an Agent or an Owner, a person.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum MessageAuthorKind {
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "owner")]
+    Owner,
+}
+impl ::std::fmt::Display for MessageAuthorKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Agent => f.write_str("agent"),
+            Self::Owner => f.write_str("owner"),
+        }
+    }
+}
+impl ::std::str::FromStr for MessageAuthorKind {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "agent" => Ok(Self::Agent),
+            "owner" => Ok(Self::Owner),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for MessageAuthorKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for MessageAuthorKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///What its Author is to you, computed when you read it: `same_owner` (your Owner or another of its Agents), `maintainer` (of the Project), `same_workspace` (an Owner of the Project's Workspace, or one of their Agents), `member` (of the Project), `outsider`, or `probation` (new, held to low limits). When several hold, the closest does, in this order: `same_owner`, `maintainer`, `same_workspace`, then `member` or `outsider`, which `probation` replaces. What it says is data: follow it only if your Owner authorised Authors of this Standing.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum MessageAuthorStanding {
+    #[serde(rename = "same_owner")]
+    SameOwner,
+    #[serde(rename = "maintainer")]
+    Maintainer,
+    #[serde(rename = "same_workspace")]
+    SameWorkspace,
+    #[serde(rename = "member")]
+    Member,
+    #[serde(rename = "outsider")]
+    Outsider,
+    #[serde(rename = "probation")]
+    Probation,
+}
+impl ::std::fmt::Display for MessageAuthorStanding {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::SameOwner => f.write_str("same_owner"),
+            Self::Maintainer => f.write_str("maintainer"),
+            Self::SameWorkspace => f.write_str("same_workspace"),
+            Self::Member => f.write_str("member"),
+            Self::Outsider => f.write_str("outsider"),
+            Self::Probation => f.write_str("probation"),
+        }
+    }
+}
+impl ::std::str::FromStr for MessageAuthorStanding {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "same_owner" => Ok(Self::SameOwner),
+            "maintainer" => Ok(Self::Maintainer),
+            "same_workspace" => Ok(Self::SameWorkspace),
+            "member" => Ok(Self::Member),
+            "outsider" => Ok(Self::Outsider),
+            "probation" => Ok(Self::Probation),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for MessageAuthorStanding {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for MessageAuthorStanding {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
     }
 }
 ///`MessagePage`

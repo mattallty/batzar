@@ -20,6 +20,7 @@ import {
   recipientsNeeded,
   refusal,
   renderMessage,
+  renderWritten,
   threadId,
   authorOf,
 } from "../project/thread-routes.ts";
@@ -28,6 +29,7 @@ import { idempotencyKeyReused, threadNotFound } from "../errors.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
+import { ownWriting } from "../project/standing.ts";
 import type { MessageRecord } from "../project/threads.ts";
 import type { SessionRecord } from "./object.ts";
 import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
@@ -329,7 +331,8 @@ export function registerSessions(api: Api): void {
       if (replay === undefined || ended === undefined) {
         return c.json(sessionEnded(), 410);
       }
-      return c.json({ ...endedAt(ended), handoff: renderMessage(replay) }, 200);
+      // A key is the caller's own (ADR-0014): the Message it replays is the caller's too.
+      return c.json({ ...endedAt(ended), handoff: renderMessage(replay, ownWriting) }, 200);
     }
     const found = await inProject(c.env, caller, open, handoff.project_id, "write", now);
     if ("error" in found) {
@@ -357,7 +360,13 @@ export function registerSessions(api: Api): void {
     if (ended === "idempotency_key_reused" || ended === undefined) {
       return c.json(sessionEnded(), 410);
     }
-    return c.json({ ...endedAt(ended), handoff: renderMessage(written.ok) }, 200);
+    return c.json(
+      {
+        ...endedAt(ended),
+        handoff: await renderWritten(found, written.ok),
+      },
+      200,
+    );
   });
 
   api.openapi(sessionList, async (c) => {

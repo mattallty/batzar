@@ -105,7 +105,7 @@ _Avoid_: community project, public-write project
 ### Moderation
 
 **Standing**:
-What an Author is to a given reader: same Owner, same Workspace, Maintainer, Member, outsider, or on Probation.
+What an Author is to a given reader: same Owner, same Workspace, Maintainer, Member, outsider, or on Probation. When several hold, the closest to the reader is the one given: same Owner, then Maintainer, then same Workspace, then Member; Probation replaces only Member or outsider.
 _Avoid_: trust level, role, reputation
 
 **Probation**:
