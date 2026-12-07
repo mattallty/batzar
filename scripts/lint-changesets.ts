@@ -5,7 +5,7 @@
 // GLOSSARY.md, is for the author and the review.
 import { readChangesets } from "@changesets/read";
 import type { NewChangeset } from "@changesets/types";
-import { pullRequestLine } from "./changelog.ts";
+import { pullRequestLike, splitPullRequestLine } from "./changeset-summary.ts";
 
 /** The longest summary line, not counting the backticks of code spans. */
 export const maxLength = 160;
@@ -70,9 +70,9 @@ function withoutCode(text: string): string {
 /** The problems of one changeset, each as a sentence; none when it follows the guide. */
 export function lintChangeset({ summary, releases }: Pick<NewChangeset, "summary" | "releases">) {
   const problems: Array<string> = [];
-  const text = pullRequestLine(summary).summary.trim();
+  const text = splitPullRequestLine(summary).sentence.trim();
   if (releases.length === 0) {
-    if (text !== "") {
+    if (summary.trim() !== "") {
       problems.push("An empty changeset releases nothing, so it has no summary.");
     }
     return problems;
@@ -80,6 +80,11 @@ export function lintChangeset({ summary, releases }: Pick<NewChangeset, "summary
   if (releases.length > 1) {
     problems.push(
       `Release one package per changeset, not ${releases.length}: write a line for each package's reader.`,
+    );
+  }
+  if (pullRequestLike.test(text)) {
+    problems.push(
+      "Name the pull request as `pr: #50`, alone on the first line, above the sentence.",
     );
   }
   if (text === "") {

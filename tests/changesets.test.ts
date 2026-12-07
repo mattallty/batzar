@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
-import { pullRequestLine, pullRequestOf, releaseLine } from "../scripts/changelog.ts";
+import { pullRequestOf, releaseLine } from "../scripts/changelog.ts";
+import { splitPullRequestLine } from "../scripts/changeset-summary.ts";
 import { lintChangeset, maxLength } from "../scripts/lint-changesets.ts";
 
 function minor(summary: string, packages = ["@batzar/api"]) {
@@ -69,6 +70,22 @@ describe("changeset lint", () => {
     ).toEqual([]);
   });
 
+  test("refuses a pull request line that is misplaced or written otherwise", () => {
+    const misplaced = "Rename `a` to `b`.\n\npr: #50";
+    expect(
+      lintChangeset({ summary: misplaced, releases: [{ name: "@batzar/cli", type: "major" }] }),
+    ).toEqual([expect.stringContaining("alone on the first line")]);
+    expect(lintChangeset(minor("PR: 50\nAdd passkeys."))).toContainEqual(
+      expect.stringContaining("alone on the first line"),
+    );
+  });
+
+  test("refuses an empty changeset that names a pull request", () => {
+    expect(lintChangeset({ summary: "pr: #50", releases: [] })).toEqual([
+      expect.stringContaining("no summary"),
+    ]);
+  });
+
   test("lets only a major release add a migration paragraph", () => {
     const summary =
       "Rename `batzar auth` to `batzar agent`.\n\nScripts that call `batzar auth` break.";
@@ -86,12 +103,13 @@ describe("changelog lines", () => {
   });
 
   test("read the pull request a changeset names on its first line", () => {
-    expect(pullRequestLine("pr: #53\nAdd passkeys.\n")).toEqual({
-      summary: "Add passkeys.\n",
+    expect(splitPullRequestLine("pr: #53\nAdd passkeys.\n")).toEqual({
+      sentence: "Add passkeys.\n",
       pullRequest: 53,
     });
-    expect(pullRequestLine("PR: 53\nAdd passkeys.").pullRequest).toBe(53);
-    expect(pullRequestLine("Add passkeys.")).toEqual({ summary: "Add passkeys." });
+    expect(splitPullRequestLine("Add passkeys.")).toEqual({ sentence: "Add passkeys." });
+    expect(splitPullRequestLine("PR: 53\nAdd passkeys.").pullRequest).toBeUndefined();
+    expect(splitPullRequestLine("pr: #0\nAdd passkeys.").pullRequest).toBeUndefined();
   });
 
   test("follow the sentence with a link to its pull request", () => {
