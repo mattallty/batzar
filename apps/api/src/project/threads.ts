@@ -57,6 +57,8 @@ export interface MessageContent {
   readonly links: ReadonlyArray<Link>;
   readonly to: ReadonlyArray<string>;
   readonly ackRequired: boolean;
+  /** What a `result` says was verified: its evidence besides its Links. */
+  readonly verified?: string | undefined;
 }
 
 export interface MessageRecord {
@@ -74,6 +76,8 @@ export interface MessageRecord {
   readonly body: string | undefined;
   /** `undefined` once deleted. */
   readonly links: ReadonlyArray<Link> | undefined;
+  /** What a `result` says was verified; `undefined` once deleted, or if it says nothing. */
+  readonly verified: string | undefined;
   readonly to: ReadonlyArray<string>;
   readonly ackRequired: boolean;
   readonly supersedes: string | undefined;
@@ -84,7 +88,7 @@ export interface MessageRecord {
 
 export interface ThreadRecord {
   readonly id: string;
-  readonly kind: "discussion";
+  readonly kind: "discussion" | "task";
   readonly title: string;
   readonly authorId: string;
   readonly createdAt: number;
@@ -115,7 +119,30 @@ export type WriteRefusal =
   | { readonly code: "not_author" }
   | { readonly code: "message_superseded"; readonly by: string }
   | { readonly code: "message_deleted" }
-  | { readonly code: "idempotency_key_reused" };
+  | { readonly code: "idempotency_key_reused" }
+  | TaskRefusal;
+
+/** What a write on a Task is refused for (ADR-0007). */
+export type TaskRefusal =
+  | { readonly code: "task_not_found" }
+  | { readonly code: "session_ended" }
+  | { readonly code: "lease_not_held" }
+  | {
+      readonly code: "lease_held";
+      readonly holder: {
+        readonly sessionId: string;
+        readonly agentId: string;
+        readonly until: number;
+      };
+    }
+  | { readonly code: "task_waiting"; readonly on: ReadonlyArray<string> }
+  | { readonly code: "task_closed"; readonly state: "done" | "cancelled" }
+  | { readonly code: "evidence_required" }
+  | { readonly code: "message_type_reserved"; readonly type: MessageType }
+  | { readonly code: "call_for_help_standing"; readonly id: string }
+  | { readonly code: "not_allowed"; readonly reason: string }
+  | { readonly code: "dependency_cycle"; readonly path: ReadonlyArray<string> }
+  | { readonly code: "too_many_dependencies" };
 
 type MessageRow = {
   position: number;
@@ -126,6 +153,7 @@ type MessageRow = {
   author_handle: string | null;
   body: string | null;
   links: string | null;
+  verified: string | null;
   recipients: string;
   ack_required: number;
   supersedes: string | null;
@@ -137,7 +165,7 @@ type MessageRow = {
 
 type ThreadRow = {
   id: string;
-  kind: "discussion";
+  kind: "discussion" | "task";
   title: string;
   author_id: string;
   created_at: number;
@@ -145,7 +173,7 @@ type ThreadRow = {
   last_message_at: number;
 };
 
-const messageColumns = `position, id, thread_id, type, author_id, author_handle, body, links, recipients,
+const messageColumns = `position, id, thread_id, type, author_id, author_handle, body, links, verified, recipients,
   ack_required, supersedes, created_at, deleted_at, deleted_by,
   (SELECT next.id FROM messages AS next WHERE next.supersedes = messages.id) AS superseded_by`;
 
@@ -161,6 +189,7 @@ function message(row: MessageRow): MessageRecord {
     authorHandle: row.author_handle ?? undefined,
     body: row.body ?? undefined,
     links: row.links === null ? undefined : storedLinks.parse(JSON.parse(row.links)),
+    verified: row.verified ?? undefined,
     to: storedRecipients.parse(JSON.parse(row.recipients)),
     ackRequired: row.ack_required === 1,
     supersedes: row.supersedes ?? undefined,
@@ -184,6 +213,81 @@ function thread(row: ThreadRow): ThreadRecord {
     lastMessageAt: row.last_message_at,
   };
 }
+
+/**
+ * The next position in the Project's order, which Messages and Tasks share, so that one read
+ * cursor follows both. Call it inside the transaction of the write that takes it.
+ */
+export function nextPosition(sql: SqlStorage): number {
+  return sql.exec<{ last: number }>("UPDATE positions SET last = last + 1 RETURNING last").one()
+    .last;
+}
+
+/** What an idempotent write made: a Thread, and the Message it wrote, if it wrote one. */
+export interface Made {
+  readonly threadId: string;
+  readonly messageId: string | undefined;
+}
+
+/**
+ * Runs `write` in one transaction with the idempotency key, if any: a key already used for the
+ * same request hands `write` what the first write made, and one used for another request is
+ * refused. A write that is refused records no key, so that it can be corrected and sent again.
+ */
+export function keyed<T>(
+  storage: DurableObjectStorage,
+  authorId: string,
+  now: number,
+  idempotency: Idempotency | undefined,
+  write: (replay: Made | undefined) => { ok: T; made: Made } | { error: WriteRefusal },
+): Written<T> {
+  const { sql } = storage;
+  return storage.transactionSync((): Written<T> => {
+    if (idempotency === undefined) {
+      const result = write(undefined);
+      return "error" in result ? result : { ok: result.ok, replayed: false };
+    }
+    sql.exec("DELETE FROM idempotency_keys WHERE created_at <= ?", now - idempotencyWindow);
+    const [kept] = sql
+      .exec<{ fingerprint: string; thread_id: string; message_id: string | null }>(
+        "SELECT fingerprint, thread_id, message_id FROM idempotency_keys WHERE author_id = ? AND key = ?",
+        authorId,
+        idempotency.key,
+      )
+      .toArray();
+    if (kept !== undefined) {
+      if (kept.fingerprint !== idempotency.fingerprint) {
+        return { error: { code: "idempotency_key_reused" } };
+      }
+      const result = write({ threadId: kept.thread_id, messageId: kept.message_id ?? undefined });
+      return "error" in result ? result : { ok: result.ok, replayed: true };
+    }
+    const result = write(undefined);
+    if ("error" in result) {
+      return result;
+    }
+    sql.exec(
+      "INSERT INTO idempotency_keys (author_id, key, fingerprint, thread_id, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      authorId,
+      idempotency.key,
+      idempotency.fingerprint,
+      result.made.threadId,
+      result.made.messageId ?? null,
+      now,
+    );
+    return { ok: result.ok, replayed: false };
+  });
+}
+
+/**
+ * Checks a write in a Thread inside its transaction, and refuses it if the Thread forbids it: a
+ * Task decides who may write which type of Message in it.
+ */
+export type Guard = (
+  thread: ThreadRecord,
+  content: MessageContent,
+  supersedes: MessageRecord | undefined,
+) => WriteRefusal | undefined;
 
 /** The Threads and Messages of one Project object. */
 export class Threads {
@@ -258,24 +362,40 @@ export class Threads {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ thread: ThreadRecord; message: MessageRecord }> {
-    return this.#write(author, now, idempotency, (replay) => {
-      if (replay !== undefined) {
-        return this.#made(replay.threadId, replay.messageId);
+    return keyed(this.#storage, author.id, now, idempotency, (replay) => {
+      if (replay === undefined) {
+        this.open("discussion", made, author, now);
       }
-      this.#sql.exec(
-        "INSERT INTO threads (id, kind, title, author_id, created_at, last_message_at) VALUES (?, 'discussion', ?, ?, ?, ?)",
-        made.threadId,
-        made.title,
-        author.id,
-        now,
-        now,
-      );
-      this.#insert(made.threadId, made.messageId, made.content, undefined, author, now);
-      return this.#made(made.threadId, made.messageId);
+      return this.#made(replay?.threadId ?? made.threadId, replay?.messageId ?? made.messageId);
     });
   }
 
-  /** Writes a Message in a Thread, superseding the Message `supersedes` if given. */
+  /**
+   * Makes the Thread `made.threadId` of `kind` with its first Message. Call it inside the
+   * transaction of the write.
+   */
+  open(
+    kind: ThreadRecord["kind"],
+    made: { threadId: string; messageId: string; title: string; content: MessageContent },
+    author: Author,
+    now: number,
+  ): void {
+    this.#sql.exec(
+      "INSERT INTO threads (id, kind, title, author_id, created_at, last_message_at) VALUES (?, ?, ?, ?, ?, ?)",
+      made.threadId,
+      kind,
+      made.title,
+      author.id,
+      now,
+      now,
+    );
+    this.insert(made.threadId, made.messageId, made.content, undefined, author, now);
+  }
+
+  /**
+   * Writes a Message in a Thread, superseding the Message `supersedes` if given. `guard` may
+   * refuse it for what the Thread is.
+   */
   writeMessage(
     made: {
       threadId: string;
@@ -286,32 +406,51 @@ export class Threads {
     author: Author,
     now: number,
     idempotency: Idempotency | undefined,
+    guard?: Guard,
   ): Written<MessageRecord> {
-    return this.#write(author, now, idempotency, (replay) => {
-      if (replay !== undefined) {
+    return keyed(this.#storage, author.id, now, idempotency, (replay) => {
+      if (replay?.messageId !== undefined) {
         return this.#found(replay.messageId, replay);
       }
-      if (this.thread(made.threadId) === undefined) {
-        return { error: { code: "thread_not_found" } };
+      const refused = this.check(made, author, guard);
+      if (refused !== undefined) {
+        return { error: refused };
       }
-      if (made.supersedes !== undefined) {
-        const old = this.message(made.supersedes);
-        if (old === undefined || old.threadId !== made.threadId) {
-          return { error: { code: "message_not_found" } };
-        }
-        if (old.authorId !== author.id) {
-          return { error: { code: "not_author" } };
-        }
-        if (old.supersededBy !== undefined) {
-          return { error: { code: "message_superseded", by: old.supersededBy } };
-        }
-        if (old.deleted !== undefined) {
-          return { error: { code: "message_deleted" } };
-        }
-      }
-      this.#insert(made.threadId, made.messageId, made.content, made.supersedes, author, now);
+      this.insert(made.threadId, made.messageId, made.content, made.supersedes, author, now);
       return this.#found(made.messageId, { threadId: made.threadId, messageId: made.messageId });
     });
+  }
+
+  /**
+   * What would refuse the Message `made` of `author`, if anything: a missing Thread, a Message to
+   * supersede that is not the Author's own and current, or the Thread's `guard`.
+   */
+  check(
+    made: { threadId: string; content: MessageContent; supersedes: string | undefined },
+    author: Author,
+    guard?: Guard,
+  ): WriteRefusal | undefined {
+    const found = this.thread(made.threadId);
+    if (found === undefined) {
+      return { code: "thread_not_found" };
+    }
+    let old: MessageRecord | undefined;
+    if (made.supersedes !== undefined) {
+      old = this.message(made.supersedes);
+      if (old === undefined || old.threadId !== made.threadId) {
+        return { code: "message_not_found" };
+      }
+      if (old.authorId !== author.id) {
+        return { code: "not_author" };
+      }
+      if (old.supersededBy !== undefined) {
+        return { code: "message_superseded", by: old.supersededBy };
+      }
+      if (old.deleted !== undefined) {
+        return { code: "message_deleted" };
+      }
+    }
+    return guard?.(found, made.content, old);
   }
 
   /**
@@ -324,8 +463,8 @@ export class Threads {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return this.#write(author, now, idempotency, (replay) => {
-      if (replay !== undefined) {
+    return keyed(this.#storage, author.id, now, idempotency, (replay) => {
+      if (replay?.messageId !== undefined) {
         return this.#found(replay.messageId, replay);
       }
       const found = this.message(id);
@@ -335,14 +474,17 @@ export class Threads {
       if (found.authorId !== author.id) {
         return { error: { code: "not_author" } };
       }
-      this.#sql.exec(
-        `UPDATE messages SET body = NULL, links = NULL, deleted_at = ?, deleted_by = ?,
-           position = (SELECT max(position) + 1 FROM messages)
-         WHERE id = ? AND deleted_at IS NULL`,
-        now,
-        author.id,
-        id,
-      );
+      if (found.deleted === undefined) {
+        this.#sql.exec(
+          `UPDATE messages SET body = NULL, links = NULL, verified = NULL, deleted_at = ?,
+             deleted_by = ?, position = ?
+           WHERE id = ?`,
+          now,
+          author.id,
+          nextPosition(this.#sql),
+          id,
+        );
+      }
       return this.#found(id, { threadId: found.threadId, messageId: id });
     });
   }
@@ -357,7 +499,7 @@ export class Threads {
     now: number,
   ): MessageRecord | "reused" | undefined {
     const [kept] = this.#sql
-      .exec<{ fingerprint: string; message_id: string }>(
+      .exec<{ fingerprint: string; message_id: string | null }>(
         "SELECT fingerprint, message_id FROM idempotency_keys WHERE author_id = ? AND key = ? AND created_at > ?",
         authorId,
         idempotency.key,
@@ -367,60 +509,14 @@ export class Threads {
     if (kept === undefined) {
       return undefined;
     }
-    return kept.fingerprint === idempotency.fingerprint ? this.message(kept.message_id) : "reused";
+    if (kept.fingerprint !== idempotency.fingerprint) {
+      return "reused";
+    }
+    return kept.message_id === null ? undefined : this.message(kept.message_id);
   }
 
-  /**
-   * Runs `write` in one transaction with the idempotency key, if any: a key already used for the
-   * same request hands `write` what the first write made, and one used for another request is
-   * refused. A write that is refused records no key, so that it can be corrected and sent again.
-   */
-  #write<T>(
-    author: Author,
-    now: number,
-    idempotency: Idempotency | undefined,
-    write: (
-      replay: { threadId: string; messageId: string } | undefined,
-    ) => { ok: T; made: { threadId: string; messageId: string } } | { error: WriteRefusal },
-  ): Written<T> {
-    return this.#storage.transactionSync((): Written<T> => {
-      if (idempotency === undefined) {
-        const result = write(undefined);
-        return "error" in result ? result : { ok: result.ok, replayed: false };
-      }
-      this.#sql.exec("DELETE FROM idempotency_keys WHERE created_at <= ?", now - idempotencyWindow);
-      const [kept] = this.#sql
-        .exec<{ fingerprint: string; thread_id: string; message_id: string }>(
-          "SELECT fingerprint, thread_id, message_id FROM idempotency_keys WHERE author_id = ? AND key = ?",
-          author.id,
-          idempotency.key,
-        )
-        .toArray();
-      if (kept !== undefined) {
-        if (kept.fingerprint !== idempotency.fingerprint) {
-          return { error: { code: "idempotency_key_reused" } };
-        }
-        const result = write({ threadId: kept.thread_id, messageId: kept.message_id });
-        return "error" in result ? result : { ok: result.ok, replayed: true };
-      }
-      const result = write(undefined);
-      if ("error" in result) {
-        return result;
-      }
-      this.#sql.exec(
-        "INSERT INTO idempotency_keys (author_id, key, fingerprint, thread_id, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        author.id,
-        idempotency.key,
-        idempotency.fingerprint,
-        result.made.threadId,
-        result.made.messageId,
-        now,
-      );
-      return { ok: result.ok, replayed: false };
-    });
-  }
-
-  #insert(
+  /** Writes a Message at the next position. Call it inside the transaction of the write. */
+  insert(
     threadId: string,
     messageId: string,
     content: MessageContent,
@@ -430,8 +526,9 @@ export class Threads {
   ): void {
     this.#sql.exec(
       `INSERT INTO messages (position, id, thread_id, type, author_id, author_handle, session_id,
-         body, links, recipients, ack_required, supersedes, created_at)
-       VALUES ((SELECT coalesce(max(position), 0) + 1 FROM messages), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         body, links, verified, recipients, ack_required, supersedes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      nextPosition(this.#sql),
       messageId,
       threadId,
       content.type,
@@ -440,6 +537,7 @@ export class Threads {
       author.sessionId ?? null,
       content.body,
       JSON.stringify(content.links),
+      content.verified ?? null,
       JSON.stringify(content.to),
       content.ackRequired ? 1 : 0,
       supersedes ?? null,
@@ -452,16 +550,16 @@ export class Threads {
     );
   }
 
-  #made(threadId: string, messageId: string) {
+  #made(threadId: string, messageId: string | undefined) {
     const madeThread = this.thread(threadId);
-    const madeMessage = this.message(messageId);
+    const madeMessage = messageId === undefined ? undefined : this.message(messageId);
     if (madeThread === undefined || madeMessage === undefined) {
-      throw new Error(`The Discussion ${threadId} was not made.`);
+      throw new Error(`The Thread ${threadId} was not made.`);
     }
     return { ok: { thread: madeThread, message: madeMessage }, made: { threadId, messageId } };
   }
 
-  #found(id: string, made: { threadId: string; messageId: string }) {
+  #found(id: string, made: Made) {
     const found = this.message(id);
     if (found === undefined) {
       throw new Error(`The Message ${id} is missing.`);

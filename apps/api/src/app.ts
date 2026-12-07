@@ -11,6 +11,7 @@ import { registerOwnerAgents } from "./identity/owner-agents.ts";
 import { registerIdentity } from "./identity/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
 import { registerProjects } from "./project/routes.ts";
+import { registerTasks } from "./project/task-routes.ts";
 import { registerThreads } from "./project/thread-routes.ts";
 import { registerAgents } from "./routes/agents.ts";
 import { registerHealth } from "./routes/health.ts";
@@ -68,6 +69,7 @@ export function createApi(): Api {
   registerWhoami(api);
   registerProjects(api);
   registerThreads(api);
+  registerTasks(api);
   registerAgents(api);
   registerSessions(api);
   registerIdentity(api);

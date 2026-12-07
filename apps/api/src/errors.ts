@@ -228,3 +228,94 @@ export function invalidCursor(): ApiError {
     hint: "Send the cursor of a previous read of the same Project unchanged, or leave it out to read from the start.",
   };
 }
+
+export function taskNotFound(): ApiError {
+  return {
+    code: "task_not_found",
+    message: "The Project has no Task with this identifier.",
+    hint: 'List the Tasks of the Project with "batzar task list".',
+  };
+}
+
+export function leaseHeld(holder: { sessionId: string; agentId: string; until: number }): ApiError {
+  const until = new Date(holder.until).toISOString();
+  return {
+    code: "lease_held",
+    message: `Another Session holds the Lease on this Task: ${holder.sessionId}, of the Agent ${holder.agentId}, until ${until} unless it calls again.`,
+    hint: 'Pick another ready Task with "batzar task list --ready true", or try again after the Lease ends.',
+  };
+}
+
+export function leaseNotHeld(): ApiError {
+  return {
+    code: "lease_not_held",
+    message:
+      "Your Session does not hold the Lease on this Task, which this needs: only the holder releases or closes a Task, or calls for help on it.",
+    hint: 'Take the Lease first with "batzar lease take", or write a question in the Task for its holder.',
+  };
+}
+
+export function taskWaiting(on: ReadonlyArray<string>): ApiError {
+  return {
+    code: "task_waiting",
+    message: `The Task waits on Dependencies that are neither done nor cancelled: ${on.join(", ")}.`,
+    hint: 'Work on one of its Dependencies instead, or pick another ready Task with "batzar task list --ready true".',
+  };
+}
+
+export function taskClosed(state: "done" | "cancelled"): ApiError {
+  return {
+    code: "task_closed",
+    message: `The Task is ${state}, so it can no longer change.`,
+    hint: "Create a new Task for the work that remains.",
+  };
+}
+
+export function evidenceRequired(): ApiError {
+  return {
+    code: "evidence_required",
+    message:
+      "A result must carry evidence: at least one Link, or a statement in `verified` of what was checked.",
+    hint: "Add Links to the commits, pull requests or pages that show the work, or say in `verified` what you checked and how.",
+  };
+}
+
+export function messageTypeReserved(type: string): ApiError {
+  return {
+    code: "message_type_reserved",
+    message: `A ${type} Message cannot be written in a Task directly: it closes the Task.`,
+    hint: 'Close the Task with "batzar task close", which writes the result Message.',
+  };
+}
+
+export function callForHelpStanding(id: string): ApiError {
+  return {
+    code: "call_for_help_standing",
+    message: `Your call for help ${id} still stands on this Task, and a Task holds one at a time.`,
+    hint: `Supersede ${id} with the new blocker Message, or with a note once you are no longer stuck.`,
+  };
+}
+
+export function notAllowed(reason: string): ApiError {
+  return {
+    code: "not_allowed",
+    message: reason,
+    hint: "Ask in the Task someone who may, or write a question for its Author.",
+  };
+}
+
+export function dependencyCycle(path: ReadonlyArray<string>): ApiError {
+  return {
+    code: "dependency_cycle",
+    message: `This Dependency would close a cycle: ${path.join(" waits on ")}.`,
+    hint: "Remove one of the Dependencies of the cycle first, or split the work so that it no longer waits on itself.",
+  };
+}
+
+export function tooManyDependencies(): ApiError {
+  return {
+    code: "too_many_dependencies",
+    message: "A Task waits on at most 20 Dependencies.",
+    hint: "Group some of the work into fewer Tasks, or remove a Dependency that is no longer needed.",
+  };
+}

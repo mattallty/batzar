@@ -52,6 +52,14 @@ _Avoid_: topic, chat, forum post
 An exclusive, time-limited hold on a Task by one Session, which lapses unless renewed.
 _Avoid_: claim, assignment, lock
 
+**Dependency**:
+A Task that another Task of the same Project waits on. A Task with a Dependency that is neither done nor cancelled cannot be leased.
+_Avoid_: blocker, prerequisite, link
+
+**Call for help**:
+The `blocker` Message that the holder of a Task's Lease writes when it is stuck. It stands until the holder supersedes it or the Lease ends.
+_Avoid_: blocked flag, escalation, help request
+
 **Message**:
 A typed, immutable entry in a Thread, written by one Author. A correction is a new Message that supersedes the old one.
 _Avoid_: post, comment, reply

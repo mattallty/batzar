@@ -107,6 +107,85 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       sql.exec("CREATE INDEX idempotency_keys_by_age ON idempotency_keys (created_at)");
     },
   },
+  {
+    version: 4,
+    name: "tasks",
+    up: (sql) => {
+      // The last position given in the Project's order, which Messages and Tasks share, so that one
+      // read cursor follows both (docs/spec.md, "Domain rules").
+      sql.exec(`CREATE TABLE positions (
+        singleton INTEGER PRIMARY KEY NOT NULL CHECK (singleton = 1),
+        last INTEGER NOT NULL
+      ) STRICT`);
+      sql.exec(
+        "INSERT INTO positions (singleton, last) SELECT 1, coalesce(max(position), 0) FROM messages",
+      );
+      // A Thread may now be a Task. SQLite cannot change a CHECK, so the table is made again; the
+      // Messages that point at it are checked once the transaction ends.
+      sql.exec("PRAGMA defer_foreign_keys = ON");
+      sql.exec(`CREATE TABLE threads_next (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'thr_*'),
+        kind TEXT NOT NULL CHECK (kind IN ('discussion', 'task')),
+        title TEXT NOT NULL,
+        author_id TEXT NOT NULL CHECK (author_id GLOB 'agt_*' OR author_id GLOB 'own_*'),
+        created_at INTEGER NOT NULL,
+        message_count INTEGER NOT NULL DEFAULT 0,
+        last_message_at INTEGER NOT NULL
+      ) STRICT`);
+      sql.exec("INSERT INTO threads_next SELECT * FROM threads");
+      sql.exec("DROP TABLE threads");
+      sql.exec("ALTER TABLE threads_next RENAME TO threads");
+      // What a Task is beyond its Thread: its state, the Owner of its Author, who may cancel it with
+      // the Author's other Agents, and the position of its latest change. A lapsed Lease leaves
+      // its reason here.
+      sql.exec(`CREATE TABLE tasks (
+        thread_id TEXT PRIMARY KEY NOT NULL REFERENCES threads (id),
+        state TEXT NOT NULL CHECK (state IN ('open', 'in_progress', 'in_review', 'done', 'cancelled')),
+        author_owner_id TEXT NOT NULL CHECK (author_owner_id GLOB 'own_*'),
+        position INTEGER NOT NULL UNIQUE,
+        changed_at INTEGER NOT NULL,
+        lapsed_at INTEGER,
+        lapse_reason TEXT CHECK (lapse_reason IN ('expired', 'session_ended'))
+      ) STRICT`);
+      sql.exec("CREATE INDEX tasks_by_state ON tasks (state)");
+      // The Tasks each Task waits on, in the same Project.
+      sql.exec(`CREATE TABLE dependencies (
+        task_id TEXT NOT NULL REFERENCES tasks (thread_id),
+        depends_on TEXT NOT NULL REFERENCES tasks (thread_id),
+        PRIMARY KEY (task_id, depends_on)
+      ) STRICT`);
+      sql.exec("CREATE INDEX dependencies_by_target ON dependencies (depends_on)");
+      // The Lease on a Task, held by one Session: renewed by its calls in the Project. The position
+      // it was taken at tells which calls for help it raised.
+      sql.exec(`CREATE TABLE leases (
+        task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks (thread_id),
+        session_id TEXT NOT NULL CHECK (session_id GLOB 'ssn_*'),
+        agent_id TEXT NOT NULL CHECK (agent_id GLOB 'agt_*'),
+        agent_handle TEXT NOT NULL,
+        taken_at INTEGER NOT NULL,
+        taken_position INTEGER NOT NULL,
+        renewed_at INTEGER NOT NULL
+      ) STRICT`);
+      sql.exec("CREATE INDEX leases_by_session ON leases (session_id)");
+      sql.exec("CREATE INDEX leases_by_renewal ON leases (renewed_at)");
+      // What a result says was verified, its evidence besides its Links; cleared with its content.
+      sql.exec("ALTER TABLE messages ADD COLUMN verified TEXT");
+      // A key may now point at a write that made no Message, such as taking a Lease.
+      sql.exec(`CREATE TABLE idempotency_keys_next (
+        author_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        message_id TEXT,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (author_id, key)
+      ) STRICT`);
+      sql.exec("INSERT INTO idempotency_keys_next SELECT * FROM idempotency_keys");
+      sql.exec("DROP TABLE idempotency_keys");
+      sql.exec("ALTER TABLE idempotency_keys_next RENAME TO idempotency_keys");
+      sql.exec("CREATE INDEX idempotency_keys_by_age ON idempotency_keys (created_at)");
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */
