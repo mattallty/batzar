@@ -307,7 +307,9 @@ const WhoAmI = z.object({
 async function whoami(token: string, revision: "2026-07-28" | "2025-11-25") {
   const client = await mcpClient(token, revision);
   try {
-    const result = await client.callTool({ name: "whoami", arguments: {} });
+    const opened = await client.callTool({ name: "catch_up", arguments: {} });
+    const { session } = z.object({ session: z.string() }).parse(opened.structuredContent);
+    const result = await client.callTool({ name: "whoami", arguments: { session } });
     return WhoAmI.parse(result.structuredContent);
   } finally {
     await client.close();

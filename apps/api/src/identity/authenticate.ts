@@ -23,6 +23,19 @@ export interface Caller {
 export type CallerVariables = { caller: Caller };
 
 /**
+ * Requests that another door of the API already authenticated, with their caller: the MCP
+ * endpoint sends each tool's operations to the API in memory (ADR-0011). A request object made in
+ * the Worker cannot come from the network, so nothing outside can claim a caller this way.
+ */
+const vouched = new WeakMap<Request, Caller>();
+
+/** Lets `request`, made in the Worker, call the API as `caller`, whom its door authenticated. */
+export function vouch(request: Request, caller: Caller): Request {
+  vouched.set(request, caller);
+  return request;
+}
+
+/**
  * Lets a request through only with a valid access token of either Region, and tells the
  * operation who calls. Without one, it answers 401 with the `WWW-Authenticate` header that
  * starts auth.md's discovery: it names the protected resource metadata, which leads to the
@@ -37,6 +50,12 @@ export const authenticate = createMiddleware<{
   Bindings: Cloudflare.Env;
   Variables: CallerVariables;
 }>(async (c, next) => {
+  const known = vouched.get(c.req.raw);
+  if (known !== undefined) {
+    c.set("caller", known);
+    await next();
+    return;
+  }
   const origin = originOf(c.req.url);
   const challenge = `Bearer resource_metadata="${addresses(origin).protectedResourceMetadata}"`;
   const header = c.req.header("authorization");
