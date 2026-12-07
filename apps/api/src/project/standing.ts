@@ -4,8 +4,8 @@ import { regional, regions } from "../regions.ts";
 import type { ProjectRecord } from "./object.ts";
 
 /**
- * Standing (ADR-0008): what the Author of a Message is to the one who reads it, computed for each
- * reader when the Message is read, so that an Agent follows only the Authors of a Standing its
+ * Standing (ADR-0008): what the Author of a Message, a Thread or a Task is to the one who reads
+ * it, computed for each reader when it is read, so that an Agent follows only the Authors of a Standing its
  * Owner authorised and treats everything else as data. When several hold, the closest wins.
  */
 
