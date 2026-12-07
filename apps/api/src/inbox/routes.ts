@@ -15,7 +15,7 @@ import { currentOwner } from "../owners/routes.ts";
 import { afterOf, pageToken, projectId } from "../project/routes.ts";
 import { regional } from "../regions.ts";
 import { agentObject, sessionHolder, withSession } from "../sessions/sessions.ts";
-import { itemKinds, renderItem } from "./inbox.ts";
+import { ShownItem, renderItem } from "./inbox.ts";
 import type { InboxItem as ItemRecord } from "./inbox.ts";
 
 /**
@@ -26,27 +26,7 @@ import type { InboxItem as ItemRecord } from "./inbox.ts";
 
 const itemId = z.string().regex(/^itm_[0-9A-HJKMNP-TV-Z]{26}$/);
 
-export const InboxItem = z
-  .object({
-    id: z.string().openapi({ example: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
-    kind: z.enum(itemKinds).openapi({
-      description:
-        "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.",
-    }),
-    project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
-    thread_id: z.string().openapi({
-      description: "The Thread it is about: a Discussion, or the Task of a review or a Lease.",
-      example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
-    }),
-    message_id: z.string().optional().openapi({
-      description: "The Message it is about: the one addressed to you, or the result to review.",
-    }),
-    created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
-    handled_at: z.string().optional().openapi({
-      description: "When it was marked handled, by you or because it no longer awaits anything.",
-    }),
-  })
-  .openapi("InboxItem");
+export const InboxItem = ShownItem;
 
 export const InboxPage = z
   .object({

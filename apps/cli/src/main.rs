@@ -415,15 +415,17 @@ async fn wait_and_print(
             "Run `batzar auth register`, then have your Owner claim you.",
         )));
     };
+    // One deadline for the whole wait, a Session opened again included.
+    let deadline = tokio::time::Instant::now() + delay;
     let session_id = session::current(store, &http, api_url, &token, slot).await?;
-    let mut waited = wait::wait(api_url, &token, &session_id, project, delay).await;
+    let mut waited = wait::wait(api_url, &token, &session_id, project, deadline).await;
     if let Err(refusal) = &waited
         && session::is_refusal(refusal["code"].as_str().unwrap_or_default())
     {
         store.forget_session(api_url, slot, &session_id)?;
         let opened = session::open(store, &http, api_url, &token, slot, None).await?;
         let session_id = opened["id"].as_str().unwrap_or_default();
-        waited = wait::wait(api_url, &token, session_id, project, delay).await;
+        waited = wait::wait(api_url, &token, session_id, project, deadline).await;
     }
     match waited? {
         wait::Waited::Arrived(arrived) if output.json => println!("{arrived}"),

@@ -84,8 +84,21 @@ async function wait(actor: Actor, query = "") {
   }
   const received: Array<z.infer<typeof Items>> = [];
   const listeners: Array<() => void> = [];
+  const raw: Array<string> = [];
+  let closedWith: string | undefined;
+  const closed = new Promise<void>((resolve) => {
+    socket.addEventListener("close", (event) => {
+      closedWith = event.reason;
+      resolve();
+    });
+  });
   socket.addEventListener("message", (event) => {
-    received.push(Items.parse(JSON.parse(String(event.data))));
+    const text = String(event.data);
+    if (text === "pong") {
+      raw.push(text);
+      return;
+    }
+    received.push(Items.parse(JSON.parse(text)));
     listeners.splice(0).forEach((listener) => {
       listener();
     });
@@ -93,6 +106,15 @@ async function wait(actor: Actor, query = "") {
   socket.accept();
   return {
     received,
+    raw,
+    /** Resolves with the reason the server gave once it closes the wait. */
+    async closed(): Promise<string | undefined> {
+      await closed;
+      return closedWith;
+    },
+    send(text: string) {
+      socket.send(text);
+    },
     /** Resolves with the first message, or `undefined` once `ms` pass without one. */
     next(ms = 500): Promise<z.infer<typeof Items> | undefined> {
       const first = received[0];
@@ -142,7 +164,7 @@ describe("A wait", () => {
     waiting.close();
   });
 
-  test("receives nothing until its delay passes when nothing awaits, and other Projects stay out with project_id", async () => {
+  test("with project_id, receives nothing of other Projects", async () => {
     const author = await execution(await claimedAgent());
     const reader = await execution(await claimedAgent({ owner: author.agent.owner }));
     const watched = await project(author);
@@ -162,6 +184,18 @@ describe("A wait", () => {
     vi.advanceTimersByTime(45 * minute);
     expect((await call(reader, "/v1/inbox")).status).toBe(200);
     waiting.close();
+  });
+
+  test("answers its keepalive, and closes when its Session ends", async () => {
+    const reader = await execution(await claimedAgent());
+    const waiting = await wait(reader);
+    waiting.send("ping");
+    await vi.waitFor(() => {
+      expect(waiting.raw).toEqual(["pong"]);
+    });
+
+    expect((await call(reader, "/v1/sessions/current", { method: "DELETE" })).status).toBe(200);
+    expect(await waiting.closed()).toBe("session_ended");
   });
 
   test("is a WebSocket, and names a Project it may wait on", async () => {

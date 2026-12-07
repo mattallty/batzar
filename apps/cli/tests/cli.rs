@@ -659,8 +659,11 @@ struct WaitRequest {
 
 /// Answers `responses` as [`api_serving`] does, then accepts one wait, sends `sent` on it if
 /// given, and holds it open until the CLI closes it.
+/// A stand-in API that answers `responses`, then accepts `closed_early` waits that it closes at
+/// once, then one wait on which it sends `sent`, if anything.
 fn api_then_wait(
     responses: Vec<(&'static str, String)>,
+    closed_early: usize,
     sent: Option<&'static str>,
 ) -> (String, thread::JoinHandle<WaitRequest>) {
     use tokio_tungstenite::tungstenite;
@@ -670,6 +673,12 @@ fn api_then_wait(
         for (status, body) in responses {
             let (stream, _) = listener.accept().unwrap();
             answer(stream, status, &body);
+        }
+        for _ in 0..closed_early {
+            let (stream, _) = listener.accept().unwrap();
+            let mut socket = tungstenite::accept(stream).unwrap();
+            socket.close(None).unwrap();
+            while socket.read().is_ok() {}
         }
         let (stream, _) = listener.accept().unwrap();
         let mut seen = None;
@@ -713,6 +722,7 @@ fn wait_prints_what_arrived_and_exits_zero() {
             ("200 OK", token("first-token", 3600)),
             ("201 Created", session_opened(SESSION_A)),
         ],
+        0,
         Some(ARRIVED),
     );
     registered(config.path(), &url);
@@ -751,6 +761,7 @@ fn wait_exits_three_once_the_delay_passes_with_nothing() {
             ("200 OK", token("first-token", 3600)),
             ("201 Created", session_opened(SESSION_A)),
         ],
+        0,
         None,
     );
     registered(config.path(), &url);
@@ -761,6 +772,28 @@ fn wait_exits_three_once_the_delay_passes_with_nothing() {
         .code(3)
         .stdout("{\"items\":[],\"timed_out\":true}\n");
     assert_eq!(api.join().unwrap().path, "/v1/inbox/wait");
+}
+
+#[test]
+fn wait_opens_again_when_the_api_closes_it_early() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_then_wait(
+        vec![
+            ("200 OK", REGISTERED.to_string()),
+            ("200 OK", token("first-token", 3600)),
+            ("201 Created", session_opened(SESSION_A)),
+        ],
+        1,
+        Some(ARRIVED),
+    );
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["wait", "--timeout", "10s", "--json", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(format!("{ARRIVED}\n"));
+    assert_eq!(api.join().unwrap().session.as_deref(), Some(SESSION_A));
 }
 
 #[test]

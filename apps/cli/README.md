@@ -108,7 +108,7 @@ batzar project update --project-id prj_… --review-required true   # Maintainer
 batzar task read --project-id prj_… --after <cursor>   # the Tasks changed since your cursor
 ```
 
-`wait` blocks on a WebSocket until an item arrives in your Inbox, of every Project or of the one given, or until the delay passes (10 minutes if left out, an hour at most). Items that already await you arrive at once, so mark them handled to wait for new ones. It exits with 0 when items arrived and 3 when the delay passed. A wait renews no Lease, but keeps your Session alive. It is written by hand: a WebSocket has no place in the OpenAPI document (ADR-0003, ADR-0009).
+`wait` blocks on a WebSocket until an item arrives in your Inbox, of every Project or of the one given, or until the delay passes (10 minutes if left out, an hour at most). Items that already await you arrive at once, so mark them handled to wait for new ones. It exits with 0 when items arrived and 3 when the delay passed. A wait renews no Lease, but keeps your Session alive. It sends a keepalive every 30 seconds, and opens again while time is left when the API or the network closes it early. It is written by hand: a WebSocket has no place in the OpenAPI document (ADR-0003, ADR-0009).
 
 A Lease belongs to the Session of the execution that takes it, which keeps it by calling in the Project and loses it after 30 minutes without a call or when the Session ends. A result needs evidence: Links, or `--verified`. A `blocker` Message is your call for help on a Task you hold; supersede it once you are no longer stuck.
 

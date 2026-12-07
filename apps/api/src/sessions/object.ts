@@ -120,6 +120,7 @@ type KeyRow = {
 export class AgentObject extends DurableObject<Cloudflare.Env> {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     void ctx.blockConcurrencyWhile(async () => {
       migrate(ctx.storage, agentMigrations);
     });
@@ -197,6 +198,9 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
       }
       sql.exec("UPDATE sessions SET ended_at = ?, end_reason = 'ended' WHERE id = ?", now, id);
       this.#keep(idempotency, { sessionId: id }, now);
+      for (const socket of this.ctx.getWebSockets(id)) {
+        socket.close(1000, "session_ended");
+      }
       return { ...session, endedAt: now, projects: this.#projects(id) };
     });
   }
@@ -309,7 +313,11 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     for (const socket of this.ctx.getWebSockets()) {
       const waiting = waitingOn(socket);
       if (waiting !== undefined && (waiting.projectId ?? added.projectId) === added.projectId) {
-        socket.send(JSON.stringify({ items: [renderItem(added)] }));
+        try {
+          socket.send(JSON.stringify({ items: [renderItem(added)] }));
+        } catch {
+          // A wait that is closing misses the item, which stays in the Inbox; the others get it.
+        }
       }
     }
   }
@@ -343,11 +351,22 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** A wait sends nothing the object acts on: its client only listens, then closes. */
+  /**
+   * A wait sends nothing the object acts on: its client only listens, then closes. Its keepalive,
+   * `ping`, is answered `pong` without waking the object.
+   */
   override webSocketMessage(): void {}
 
-  /** A wait that ends counts as the Session's latest activity, as it kept the Session alive. */
   override webSocketClose(socket: WebSocket): void {
+    this.#waitEnded(socket);
+  }
+
+  override webSocketError(socket: WebSocket): void {
+    this.#waitEnded(socket);
+  }
+
+  /** A wait that ends counts as the Session's latest activity, as it kept the Session alive. */
+  #waitEnded(socket: WebSocket): void {
     const waiting = waitingOn(socket);
     if (waiting !== undefined) {
       this.ctx.storage.sql.exec(

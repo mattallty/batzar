@@ -8,6 +8,7 @@
  * milliseconds since the epoch.
  */
 
+import { z } from "@hono/zod-openapi";
 import { newId } from "../ids.ts";
 import type { Migration } from "../project/migrations.ts";
 import type { Region } from "../regions.ts";
@@ -101,15 +102,28 @@ function item(row: ItemRow): InboxItem {
 }
 
 /** An item as its owner reads it, through the API or a wait: times in ISO 8601. */
-export interface ShownItem {
-  id: string;
-  kind: ItemKind;
-  project_id: string;
-  thread_id: string;
-  message_id?: string;
-  created_at: string;
-  handled_at?: string;
-}
+export const ShownItem = z
+  .object({
+    id: z.string().openapi({ example: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    kind: z.enum(itemKinds).openapi({
+      description:
+        "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.",
+    }),
+    project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    thread_id: z.string().openapi({
+      description: "The Thread it is about: a Discussion, or the Task of a review or a Lease.",
+      example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+    }),
+    message_id: z.string().optional().openapi({
+      description: "The Message it is about: the one addressed to you, or the result to review.",
+    }),
+    created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
+    handled_at: z.string().optional().openapi({
+      description: "When it was marked handled, by you or because it no longer awaits anything.",
+    }),
+  })
+  .openapi("InboxItem");
+export type ShownItem = z.infer<typeof ShownItem>;
 
 const iso = (time: number) => new Date(time).toISOString();
 
