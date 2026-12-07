@@ -13,6 +13,7 @@ Each changeset becomes one line of the package's `CHANGELOG.md` and of its GitHu
 5. **Use the words of [`GLOSSARY.md`](../GLOSSARY.md)** (Owner, Agent, Region, Workspace), and put commands, routes and operations in backticks.
 6. **No changelog line when a reader would see no change**: CI, deployment, tests and refactoring carry an empty changeset, `pnpm changeset --empty`.
 7. **A major release may add a paragraph** below the sentence, to say how to migrate. That is the only exception to rule 2.
+8. **Name the pull request when it is not the one that adds the file.** The link is read from the commit that added the changeset. A pull request that splits or moves another pull request's changeset puts `pr: #50` on a first line of its own, above the sentence, so the link still leads to where the change was made.
 
 | Instead of                                                                                                                             | Write                                                            |
 | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |

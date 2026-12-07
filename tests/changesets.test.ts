@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { pullRequestOf, releaseLine } from "../scripts/changelog.ts";
+import { pullRequestLine, pullRequestOf, releaseLine } from "../scripts/changelog.ts";
 import { lintChangeset, maxLength } from "../scripts/lint-changesets.ts";
 
 function minor(summary: string, packages = ["@batzar/api"]) {
@@ -63,6 +63,12 @@ describe("changeset lint", () => {
     ]);
   });
 
+  test("accepts a first line that names the pull request", () => {
+    expect(
+      lintChangeset(minor("pr: #50\nAdd `GET /v1/whoami`, which tells the caller who it is.")),
+    ).toEqual([]);
+  });
+
   test("lets only a major release add a migration paragraph", () => {
     const summary =
       "Rename `batzar auth` to `batzar agent`.\n\nScripts that call `batzar auth` break.";
@@ -77,6 +83,15 @@ describe("changelog lines", () => {
   test("read the pull request from a squash commit's title", () => {
     expect(pullRequestOf("feat(api): register Agents (#50)\n")).toBe(50);
     expect(pullRequestOf("feat(api): register Agents")).toBeUndefined();
+  });
+
+  test("read the pull request a changeset names on its first line", () => {
+    expect(pullRequestLine("pr: #53\nAdd passkeys.\n")).toEqual({
+      summary: "Add passkeys.\n",
+      pullRequest: 53,
+    });
+    expect(pullRequestLine("PR: 53\nAdd passkeys.").pullRequest).toBe(53);
+    expect(pullRequestLine("Add passkeys.")).toEqual({ summary: "Add passkeys." });
   });
 
   test("follow the sentence with a link to its pull request", () => {
