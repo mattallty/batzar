@@ -213,6 +213,14 @@ export function idempotencyKeyReused(): ApiError {
   };
 }
 
+export function idempotencyKeyInProgress(): ApiError {
+  return {
+    code: "idempotency_key_in_progress",
+    message: "Another request with this idempotency key is still being handled.",
+    hint: "Send the same request again with the same key in a few seconds: it will return the result of the first one.",
+  };
+}
+
 export function invalidCursor(): ApiError {
   return {
     code: "invalid_cursor",

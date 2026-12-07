@@ -1196,6 +1196,19 @@
             "session": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1981,6 +1994,19 @@
             "bearer": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
         "responses": {
           "201": {
             "description": "The Session, open.",
@@ -2027,6 +2053,19 @@
           {
             "bearer": [],
             "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "responses": {

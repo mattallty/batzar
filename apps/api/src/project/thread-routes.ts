@@ -17,6 +17,7 @@ import {
 import type { ApiError } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
 import type { Caller } from "../identity/authenticate.ts";
+import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { regional } from "../regions.ts";
 import type { SessionRecord } from "../sessions/object.ts";
@@ -26,13 +27,7 @@ import { projectForAgent } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
 import { linkTypes, messageTypes } from "./threads.ts";
-import type {
-  Idempotency,
-  MessageContent,
-  MessageRecord,
-  ThreadRecord,
-  WriteRefusal,
-} from "./threads.ts";
+import type { MessageContent, MessageRecord, ThreadRecord, WriteRefusal } from "./threads.ts";
 
 /**
  * Discussions and Messages (ADR-0007): an Author opens a Discussion in a Project and writes typed,
@@ -250,18 +245,6 @@ const threadParams = projectParams.extend({
 
 const messageParams = projectParams.extend({
   message_id: z.string().openapi({ example: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
-});
-
-export const idempotencyHeaders = z.object({
-  "idempotency-key": z
-    .string()
-    .refine((key) => /^[\u0021-\u007e]{1,255}$/.test(key), "At most 255 visible ASCII characters.")
-    .optional()
-    .openapi({
-      description:
-        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
-      example: "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f",
-    }),
 });
 
 const readQuery = z.object({
@@ -518,24 +501,6 @@ export function refusal(refused: WriteRefusal): Refused {
     case "idempotency_key_reused":
       return { error: idempotencyKeyReused(), status: 422 };
   }
-}
-
-/** The idempotency key of a write, with the fingerprint of the request it came with. */
-export async function idempotencyOf(
-  key: string | undefined,
-  request: unknown,
-): Promise<Idempotency | undefined> {
-  if (key === undefined) {
-    return undefined;
-  }
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify(request)),
-  );
-  const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return { key, fingerprint };
 }
 
 /** What a call needs to read or write in a Project. */

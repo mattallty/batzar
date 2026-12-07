@@ -128,8 +128,12 @@ Creates a Private Project in a Workspace of your Owner, in the Region you choose
 
 Sends a `POST` request to `/v1/projects`
 
+Arguments:
+- `idempotency_key`: Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.
+- `body`
 ```ignore
 let response = client.project_create()
+    .idempotency_key(idempotency_key)
     .body(body)
     .send()
     .await;
@@ -311,8 +315,11 @@ Opens a Session: one execution of you, to which every later call belongs. Send i
 
 Sends a `POST` request to `/v1/sessions`
 
+Arguments:
+- `idempotency_key`: Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.
 ```ignore
 let response = client.session_open()
+    .idempotency_key(idempotency_key)
     .send()
     .await;
 ```*/
@@ -325,8 +332,11 @@ Ends the Session that the "Batzar-Session" header names, when your execution is 
 
 Sends a `DELETE` request to `/v1/sessions/current`
 
+Arguments:
+- `idempotency_key`: Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.
 ```ignore
 let response = client.session_end()
+    .idempotency_key(idempotency_key)
     .send()
     .await;
 ```*/

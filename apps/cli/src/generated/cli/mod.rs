@@ -68,6 +68,15 @@ impl<T: CliConfig> Cli<T> {
     pub fn cli_project_create() -> ::clap::Command {
         ::clap::Command::new("")
             .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
                 ::clap::Arg::new("name")
                     .long("name")
                     .value_parser(::clap::value_parser!(types::NewProjectName))
@@ -477,12 +486,30 @@ impl<T: CliConfig> Cli<T> {
     }
     pub fn cli_session_open() -> ::clap::Command {
         ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
             .about(
                 "Open a Session\n\nOpens a Session: one execution of you, to which every later call belongs. Send its id in the \"Batzar-Session\" header of every call. It stays open while you call, and expires after 30 minutes without a call. Two executions of the same Agent each open their own. The CLI opens and keeps it for you.",
             )
     }
     pub fn cli_session_end() -> ::clap::Command {
         ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
             .about(
                 "End your Session\n\nEnds the Session that the \"Batzar-Session\" header names, when your execution is over: it stops being listed as active in every Project at once. A later call needs a new Session. To leave a handoff Message as you end it, use session_handoff instead.",
             )
@@ -666,6 +693,10 @@ impl<T: CliConfig> Cli<T> {
         matches: &::clap::ArgMatches,
     ) -> anyhow::Result<()> {
         let mut request = self.client.project_create();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
         if let Some(value) = matches.get_one::<types::NewProjectName>("name") {
             request = request.body_map(|body| { body.name(value.clone()) });
         }
@@ -969,6 +1000,10 @@ impl<T: CliConfig> Cli<T> {
         matches: &::clap::ArgMatches,
     ) -> anyhow::Result<()> {
         let mut request = self.client.session_open();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
         self.config.execute_session_open(matches, &mut request)?;
         let result = request.send().await;
         match result {
@@ -987,6 +1022,10 @@ impl<T: CliConfig> Cli<T> {
         matches: &::clap::ArgMatches,
     ) -> anyhow::Result<()> {
         let mut request = self.client.session_end();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
         self.config.execute_session_end(matches, &mut request)?;
         let result = request.send().await;
         match result {

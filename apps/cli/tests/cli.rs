@@ -825,6 +825,7 @@ fn project_create_sends_its_flags_as_the_body_and_prints_the_project() {
         Some("Bearer first-token")
     );
     assert_eq!(requests[3].session.as_deref(), Some(SESSION_A));
+    assert!(requests[3].idempotency_key.is_some());
     let body: serde_json::Value = serde_json::from_str(&requests[3].body).unwrap();
     assert_eq!(
         body,
@@ -1043,6 +1044,9 @@ fn session_open_opens_a_new_session_in_place_of_the_kept_one() {
     let requests = api.join().unwrap();
     assert_eq!(requests[4].line, "POST /v1/sessions HTTP/1.1");
     assert_eq!(requests.len(), 5);
+    // `session open` is a write: it sends a key, which the CLI's own opening at first use does not.
+    assert_eq!(requests[2].idempotency_key, None);
+    assert!(requests[4].idempotency_key.is_some());
     assert_eq!(
         kept_session(config.path(), &url, "default").as_deref(),
         Some(SESSION_B)
@@ -1077,6 +1081,7 @@ fn session_end_ends_the_kept_session_and_forgets_it() {
     let requests = api.join().unwrap();
     assert_eq!(requests[4].line, "DELETE /v1/sessions/current HTTP/1.1");
     assert_eq!(requests[4].session.as_deref(), Some(SESSION_A));
+    assert!(requests[4].idempotency_key.is_some());
     assert_eq!(kept_session(config.path(), &url, "default"), None);
 
     // With none kept, there is nothing to end, and no call.

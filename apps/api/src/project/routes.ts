@@ -3,6 +3,8 @@ import type { Api } from "../app.ts";
 import { isPublishedIdentifier } from "../directory.ts";
 import {
   errorResponses,
+  idempotencyKeyInProgress,
+  idempotencyKeyReused,
   insufficientScope,
   invalidPageToken,
   notClaimed,
@@ -10,11 +12,13 @@ import {
   projectSlugTaken,
   workspaceNotFound,
 } from "../errors.ts";
+import type { ApiError } from "../errors.ts";
 import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import type { Caller } from "../identity/authenticate.ts";
-import { recordInProject, withSession } from "../sessions/sessions.ts";
+import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
+import { agentObject, recordInProject, sessionHolder, withSession } from "../sessions/sessions.ts";
 import { Access } from "../identity/scope.ts";
 import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
@@ -108,6 +112,7 @@ export const projectCreate = createRoute({
   security: [{ bearer: [], session: [] }],
   middleware: [authenticate, withSession] as const,
   request: {
+    headers: idempotencyHeaders,
     body: { required: true, content: { "application/json": { schema: NewProject } } },
   },
   responses: {
@@ -223,6 +228,43 @@ export function afterOf(token: string, pattern: z.ZodType<string> = projectId): 
   }
 }
 
+/**
+ * Makes the Project that `body` describes in a Workspace of the Agent's Owner, or says why it
+ * cannot: the Workspace is not one of the Owner's, the Agent may not write in it, or its slug is
+ * taken.
+ */
+async function makeProject(
+  env: Cloudflare.Env,
+  { agent, home }: { agent: Agent; home: RegionalStorage },
+  body: z.infer<typeof NewProject>,
+): Promise<{ project: ProjectRecord } | { error: ApiError; status: 403 | 404 | 409 }> {
+  const workspaceId =
+    body.workspace_id ?? (await personalWorkspace(home.accounts, agent.ownerId))?.id;
+  if (workspaceId === undefined || !(await isMemberOf(home, agent.ownerId, workspaceId))) {
+    return { error: workspaceNotFound(), status: 404 };
+  }
+  if (workspaceAccess(agent.scope, workspaceId) !== "write") {
+    return {
+      error: insufficientScope(
+        "Your Owner did not let you write in this Workspace, so you cannot create a Project in it.",
+      ),
+      status: 403,
+    };
+  }
+  const project = await createProject(env, {
+    workspaceId,
+    home,
+    slug: body.slug,
+    name: body.name,
+    region: body.region,
+    agent,
+  });
+  if (project === "slug_taken") {
+    return { error: projectSlugTaken(body.slug), status: 409 };
+  }
+  return { project };
+}
+
 export function registerProjects(api: Api): void {
   api.openapi(projectCreate, async (c) => {
     const caller = await claimedCaller(c.env, c.get("caller"));
@@ -231,33 +273,47 @@ export function registerProjects(api: Api): void {
     }
     const { agent, home } = caller;
     const body = c.req.valid("json");
-    const workspaceId =
-      body.workspace_id ?? (await personalWorkspace(home.accounts, agent.ownerId))?.id;
-    if (workspaceId === undefined || !(await isMemberOf(home, agent.ownerId, workspaceId))) {
-      return c.json(workspaceNotFound(), 404);
+    const now = Date.now();
+    // The key lives in the Agent object, since no Project exists before the call (ADR-0014).
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "project_create",
+      body,
+    ]);
+    const keys = agentObject(c.env, sessionHolder(c.get("caller")));
+    const kept =
+      idempotency === undefined ? undefined : await keys.reserveProjectKey(idempotency, now);
+    if (kept === "idempotency_key_reused") {
+      return c.json(idempotencyKeyReused(), 422);
     }
-    if (workspaceAccess(agent.scope, workspaceId) !== "write") {
-      return c.json(
-        insufficientScope(
-          "Your Owner did not let you write in this Workspace, so you cannot create a Project in it.",
-        ),
-        403,
-      );
+    if (kept === "in_progress") {
+      return c.json(idempotencyKeyInProgress(), 409);
     }
-    const made = await createProject(c.env, {
-      workspaceId,
-      home,
-      slug: body.slug,
-      name: body.name,
-      region: body.region,
-      agent,
+    if (kept !== undefined && kept !== "reserved") {
+      // A replay answers the Project the first call made, as it stands now.
+      const reached = await projectForAgent(c.env, home, agent, kept.projectId);
+      if (reached === undefined) {
+        return c.json(projectNotFound(), 404);
+      }
+      return c.json({ ...detail(reached), notice: regionNotice(reached.project) }, 201);
+    }
+    const made = await makeProject(c.env, caller, body).catch(async (error: unknown) => {
+      if (idempotency !== undefined) {
+        await keys.releaseProjectKey(idempotency);
+      }
+      throw error;
     });
-    if (made === "slug_taken") {
-      return c.json(projectSlugTaken(body.slug), 409);
+    if ("error" in made) {
+      if (idempotency !== undefined) {
+        await keys.releaseProjectKey(idempotency);
+      }
+      return c.json(made.error, made.status);
     }
-    await recordInProject(c.env, c.get("caller"), c.get("session"), agent, made, Date.now());
+    if (idempotency !== undefined) {
+      await keys.keepProjectKey(idempotency, made.project.id);
+    }
+    await recordInProject(c.env, c.get("caller"), c.get("session"), agent, made.project, now);
     return c.json(
-      { ...detail({ project: made, access: "write" }), notice: regionNotice(made) },
+      { ...detail({ project: made.project, access: "write" }), notice: regionNotice(made.project) },
       201,
     );
   });

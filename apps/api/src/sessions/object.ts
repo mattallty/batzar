@@ -1,4 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
+import { idempotencyWindow } from "../idempotency.ts";
+import type { Idempotency } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { isRegion } from "../regions.ts";
 import type { Located } from "../regions.ts";
@@ -13,10 +15,34 @@ export interface SessionRecord {
   readonly lastActivityAt: number;
 }
 
-/** A Session that has just ended, and the Projects it acted in, which have to learn of its end. */
+/** A Session that has ended, and the Projects it acted in, which have to learn of its end. */
 export interface EndedSession extends SessionRecord {
+  readonly endedAt: number;
   readonly projects: ReadonlyArray<Located>;
 }
+
+/**
+ * What a write with an idempotency key did: `replayed` when the key was kept for the same request,
+ * so that the answer is what the first write made; `idempotency_key_reused` when it was kept for
+ * another one, and nothing was written.
+ */
+export type Keyed<T> = { readonly ok: T; readonly replayed: boolean } | "idempotency_key_reused";
+
+/**
+ * What the key of a `project_create` holds: the Project it made, `reserved` while this call
+ * makes it, or `in_progress` while another call with the same key does.
+ */
+export type ProjectKey =
+  | { readonly projectId: string }
+  | "reserved"
+  | "in_progress"
+  | "idempotency_key_reused";
+
+/**
+ * How long the reservation of a key for a Project being made holds: a call that has not made its
+ * Project by then has failed without releasing it, and a replay makes the Project again.
+ */
+export const projectReservation = 60 * 1000;
 
 type SessionRow = { id: string; opened_at: number; last_activity_at: number };
 
@@ -43,7 +69,30 @@ export const agentMigrations: ReadonlyArray<Migration> = [
       ) STRICT`);
     },
   },
+  {
+    version: 2,
+    name: "idempotency_keys",
+    up: (sql) => {
+      // The idempotency keys of the Agent's writes that this object serves, kept 24 hours: the
+      // fingerprint of the request and what the write made, by identifier only. A key of
+      // `project_create` with no Project yet is reserved by the call making it.
+      sql.exec(`CREATE TABLE idempotency_keys (
+        key TEXT PRIMARY KEY NOT NULL,
+        fingerprint TEXT NOT NULL,
+        session_id TEXT CHECK (session_id GLOB 'ssn_*'),
+        project_id TEXT CHECK (project_id GLOB 'prj_*'),
+        created_at INTEGER NOT NULL
+      ) STRICT`);
+    },
+  },
 ];
+
+type KeyRow = {
+  fingerprint: string;
+  session_id: string | null;
+  project_id: string | null;
+  created_at: number;
+};
 
 /**
  * The Agent object: one per Agent, in the jurisdiction of its Home Region (ADR-0013). It holds the
@@ -59,16 +108,30 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     });
   }
 
-  /** Opens a new Session. */
-  open(now: number): SessionRecord {
-    const id = newId("ssn", now);
-    this.ctx.storage.sql.exec(
-      "INSERT INTO sessions (id, opened_at, last_activity_at) VALUES (?, ?, ?)",
-      id,
-      now,
-      now,
-    );
-    return { id, openedAt: now, lastActivityAt: now };
+  /**
+   * Opens a new Session. A replay of `idempotency` returns the Session the first call opened, as
+   * it stands now: `undefined` once it has ended.
+   */
+  open(now: number, idempotency?: Idempotency): Keyed<SessionRecord | undefined> {
+    const { sql } = this.ctx.storage;
+    return this.ctx.storage.transactionSync(() => {
+      const kept = this.#kept(idempotency, now);
+      if (kept === "idempotency_key_reused") {
+        return kept;
+      }
+      if (kept !== undefined && kept.session_id !== null) {
+        return { ok: this.#open(kept.session_id, now), replayed: true };
+      }
+      const id = newId("ssn", now);
+      sql.exec(
+        "INSERT INTO sessions (id, opened_at, last_activity_at) VALUES (?, ?, ?)",
+        id,
+        now,
+        now,
+      );
+      this.#keep(idempotency, { sessionId: id }, now);
+      return { ok: { id, openedAt: now, lastActivityAt: now }, replayed: false };
+    });
   }
 
   /**
@@ -96,26 +159,79 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     });
   }
 
-  /** Ends the Session `id` at the Agent's request. `undefined` if it was not open. */
-  end(id: string, now: number): EndedSession | undefined {
+  /**
+   * Ends the Session `id` at the Agent's request. `undefined` if it was not open. A replay of
+   * `idempotency` returns the Session as the first call ended it.
+   */
+  end(id: string, now: number, idempotency?: Idempotency): Keyed<EndedSession | undefined> {
     const { sql } = this.ctx.storage;
     return this.ctx.storage.transactionSync(() => {
+      const kept = this.#kept(idempotency, now);
+      if (kept === "idempotency_key_reused") {
+        return kept;
+      }
+      if (kept !== undefined && kept.session_id !== null) {
+        const ended = this.ended(kept.session_id);
+        return {
+          ok: ended === undefined ? undefined : { ...ended, projects: this.#projects(ended.id) },
+          replayed: true,
+        };
+      }
       const session = this.#open(id, now);
       if (session === undefined) {
-        return undefined;
+        return { ok: undefined, replayed: false };
       }
       sql.exec("UPDATE sessions SET ended_at = ?, end_reason = 'ended' WHERE id = ?", now, id);
-      const projects = sql
-        .exec<{ project_id: string; project_region: string }>(
-          "SELECT project_id, project_region FROM session_projects WHERE session_id = ? ORDER BY project_id",
-          id,
-        )
-        .toArray()
-        .flatMap(({ project_id: projectId, project_region: region }) =>
-          isRegion(region) ? [{ id: projectId, region }] : [],
-        );
-      return { ...session, projects };
+      this.#keep(idempotency, { sessionId: id }, now);
+      return { ok: { ...session, endedAt: now, projects: this.#projects(id) }, replayed: false };
     });
+  }
+
+  /**
+   * What the key of a `project_create` holds, reserving it for this call when it holds nothing
+   * yet, or when the call that reserved it has not made its Project in time.
+   */
+  reserveProjectKey(idempotency: Idempotency, now: number): ProjectKey {
+    const { sql } = this.ctx.storage;
+    return this.ctx.storage.transactionSync((): ProjectKey => {
+      const kept = this.#kept(idempotency, now);
+      if (kept === "idempotency_key_reused") {
+        return kept;
+      }
+      if (kept !== undefined && kept.project_id !== null) {
+        return { projectId: kept.project_id };
+      }
+      if (kept !== undefined && now - kept.created_at < projectReservation) {
+        return "in_progress";
+      }
+      sql.exec(
+        `INSERT INTO idempotency_keys (key, fingerprint, created_at) VALUES (?, ?, ?)
+         ON CONFLICT (key) DO UPDATE SET created_at = excluded.created_at`,
+        idempotency.key,
+        idempotency.fingerprint,
+        now,
+      );
+      return "reserved";
+    });
+  }
+
+  /** Records the Project that the call holding the reservation of `idempotency` made. */
+  keepProjectKey(idempotency: Idempotency, projectId: string): void {
+    this.ctx.storage.sql.exec(
+      "UPDATE idempotency_keys SET project_id = ? WHERE key = ? AND fingerprint = ? AND project_id IS NULL",
+      projectId,
+      idempotency.key,
+      idempotency.fingerprint,
+    );
+  }
+
+  /** Frees the reservation of `idempotency` when no Project was made, so that it can be retried. */
+  releaseProjectKey(idempotency: Idempotency): void {
+    this.ctx.storage.sql.exec(
+      "DELETE FROM idempotency_keys WHERE key = ? AND fingerprint = ? AND project_id IS NULL",
+      idempotency.key,
+      idempotency.fingerprint,
+    );
   }
 
   /** The Session `id` if it has ended, with when it did. */
@@ -134,6 +250,58 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
           lastActivityAt: row.last_activity_at,
           endedAt: row.ended_at,
         };
+  }
+
+  /** The Projects the Session `id` acted in. */
+  #projects(id: string): Array<Located> {
+    return this.ctx.storage.sql
+      .exec<{ project_id: string; project_region: string }>(
+        "SELECT project_id, project_region FROM session_projects WHERE session_id = ? ORDER BY project_id",
+        id,
+      )
+      .toArray()
+      .flatMap(({ project_id: projectId, project_region: region }) =>
+        isRegion(region) ? [{ id: projectId, region }] : [],
+      );
+  }
+
+  /**
+   * The key `idempotency` as it is kept, after forgetting the keys older than the window:
+   * `idempotency_key_reused` if it came with another request.
+   */
+  #kept(
+    idempotency: Idempotency | undefined,
+    now: number,
+  ): KeyRow | "idempotency_key_reused" | undefined {
+    if (idempotency === undefined) {
+      return undefined;
+    }
+    const { sql } = this.ctx.storage;
+    sql.exec("DELETE FROM idempotency_keys WHERE created_at <= ?", now - idempotencyWindow);
+    const [kept] = sql
+      .exec<KeyRow>(
+        "SELECT fingerprint, session_id, project_id, created_at FROM idempotency_keys WHERE key = ?",
+        idempotency.key,
+      )
+      .toArray();
+    if (kept === undefined) {
+      return undefined;
+    }
+    return kept.fingerprint === idempotency.fingerprint ? kept : "idempotency_key_reused";
+  }
+
+  /** Keeps `idempotency`, if any, with the Session the write made or ended. */
+  #keep(idempotency: Idempotency | undefined, made: { sessionId: string }, now: number): void {
+    if (idempotency === undefined) {
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      "INSERT INTO idempotency_keys (key, fingerprint, session_id, created_at) VALUES (?, ?, ?, ?)",
+      idempotency.key,
+      idempotency.fingerprint,
+      made.sessionId,
+      now,
+    );
   }
 
   /** The Session `id` while it is open; ended as expired if it stayed silent too long. */

@@ -418,7 +418,7 @@ async fn run(
         return execute(matches, api_url, None, None, output.json, None, None).await;
     };
     let slot = slot_of(matches);
-    let (operation, _) =
+    let (operation, operation_matches) =
         find_operation(matches).expect("clap only accepts the commands built from the operations");
 
     // A refused token (revoked, or its key rotated) is renewed once, and a refused Session
@@ -426,15 +426,22 @@ async fn run(
     // so it runs again. `session end` never replaces the Session it was asked to end.
     let mut token_renewed = false;
 
-    // `session open` opens the Session of this slot, in place of the one kept.
+    // `session open` opens the Session of this slot, in place of the one kept, with one
+    // idempotency key for every attempt: the one given with --idempotency-key, or a new one.
     if operation.operation_id() == "session_open" {
+        let idempotency_key = operation_matches
+            .get_one::<String>(IDEMPOTENCY_HEADER)
+            .cloned()
+            .unwrap_or_else(fresh_idempotency_key);
         let opened = renewing(
             &store,
             &http,
             api_url,
             &mut token,
             &mut token_renewed,
-            async |token| session::open(&store, &http, api_url, token, &slot).await,
+            async |token| {
+                session::open(&store, &http, api_url, token, &slot, Some(&idempotency_key)).await
+            },
         )
         .await?;
         let Some(opened) = opened else {
@@ -502,7 +509,7 @@ async fn run(
         }
         if session_refused.is_some_and(|refused| refused.load(Ordering::SeqCst)) {
             session_replaced = true;
-            let opened = session::open(&store, &http, api_url, &token, &slot).await?;
+            let opened = session::open(&store, &http, api_url, &token, &slot, None).await?;
             session = opened["id"].as_str().unwrap_or_default().to_string();
             continue;
         }
