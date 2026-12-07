@@ -198,27 +198,34 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     idempotency: Idempotency | undefined,
   ): Written<ProjectRecord> {
     const { sql } = this.ctx.storage;
-    return keyed<ProjectRecord>(this.ctx.storage, agentId, now, idempotency, (replay) => {
-      const project = this.read();
-      if (project === undefined) {
-        throw new Error("The Project was not made.");
-      }
-      if (replay === undefined) {
-        if (!isMaintainer(sql, agentId)) {
-          return {
-            error: {
-              code: "not_allowed",
-              reason: "Only the Maintainers of the Project may change its settings.",
-            },
-          };
+    return keyed<ProjectRecord, "project">(
+      this.ctx.storage,
+      agentId,
+      now,
+      idempotency,
+      "project",
+      (replay) => {
+        const project = this.read();
+        if (project === undefined) {
+          throw new Error("The Project was not made.");
         }
-        if (settings.reviewRequired !== undefined) {
-          sql.exec("UPDATE project SET review_required = ?", settings.reviewRequired ? 1 : 0);
+        if (replay === undefined) {
+          if (!isMaintainer(sql, agentId)) {
+            return {
+              error: {
+                code: "not_allowed",
+                reason: "Only the Maintainers of the Project may change its settings.",
+              },
+            };
+          }
+          if (settings.reviewRequired !== undefined) {
+            sql.exec("UPDATE project SET review_required = ?", settings.reviewRequired ? 1 : 0);
+          }
         }
-      }
-      const updated = this.read() ?? project;
-      return { ok: updated, made: { threadId: project.id, messageId: undefined } };
-    });
+        const updated = this.read() ?? project;
+        return { ok: updated, made: { kind: "project", projectId: project.id } };
+      },
+    );
   }
 
   /**

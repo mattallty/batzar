@@ -283,26 +283,96 @@ export function nextPosition(sql: SqlStorage): number {
 }
 
 /**
- * What an idempotent write made: a Thread, the Message it wrote, if it wrote one, and the Brief
- * entry it made or ended, if it changed the Brief.
+ * What an idempotent write made, by kind (ADR-0014): the pointer that its key keeps, never a copy
+ * of the content. Each writer of `keyed()` records its own kind and reads back only that kind.
  */
-export interface Made {
-  readonly threadId: string;
-  readonly messageId: string | undefined;
-  readonly entryId?: string | undefined;
+interface Pointers {
+  /** A Message it wrote, in its Thread: a new Discussion or Task, or a Message in one. */
+  readonly message: { readonly threadId: string; readonly messageId: string };
+  /** A Task it changed without writing a Message: its Lease or its Dependencies. */
+  readonly task: { readonly threadId: string };
+  /** A Brief entry it made or ended, with the Thread of the entry's Message. */
+  readonly entry: { readonly threadId: string; readonly entryId: string };
+  /** The settings of the Project it changed. */
+  readonly project: { readonly projectId: string };
 }
+
+/** The kinds of pointer a key keeps. */
+export type MadeKind = keyof Pointers;
+
+/** The pointer of the kind `K`. */
+export type MadeOf<K extends MadeKind> = { readonly kind: K } & Pointers[K];
+
+/** A key as the table `idempotency_keys` keeps it. */
+type KeptRow = {
+  thread_id: string;
+  message_id: string | null;
+  entry_id: string | null;
+};
+
+/** A column a pointer of its kind always sets, read back from a kept key. */
+function required(value: string | null, column: string): string {
+  if (value === null) {
+    throw new Error(`An idempotency key is missing its ${column}.`);
+  }
+  return value;
+}
+
+/** For each kind of pointer, how a key keeps it and reads it back. */
+type Keeping = {
+  readonly [K in MadeKind]: {
+    readonly columns: (made: MadeOf<K>) => KeptRow;
+    readonly read: (row: KeptRow) => MadeOf<K>;
+  };
+};
+
+/**
+ * How each kind of pointer is kept in the columns of `idempotency_keys`, and read back. A kept key
+ * is read as the kind of the write that replays it: a key replays only for the same request, so for
+ * the write that recorded it. Keys kept before the pointer had a kind read back the same, from the
+ * columns that their kind sets.
+ */
+const pointers: Keeping = {
+  message: {
+    columns: (made) => ({ thread_id: made.threadId, message_id: made.messageId, entry_id: null }),
+    read: (row) => ({
+      kind: "message",
+      threadId: row.thread_id,
+      messageId: required(row.message_id, "message_id"),
+    }),
+  },
+  task: {
+    columns: (made) => ({ thread_id: made.threadId, message_id: null, entry_id: null }),
+    read: (row) => ({ kind: "task", threadId: row.thread_id }),
+  },
+  entry: {
+    columns: (made) => ({ thread_id: made.threadId, message_id: null, entry_id: made.entryId }),
+    read: (row) => ({
+      kind: "entry",
+      threadId: row.thread_id,
+      entryId: required(row.entry_id, "entry_id"),
+    }),
+  },
+  // The column `thread_id` holds the Project's identifier for this kind, which has no Thread.
+  project: {
+    columns: (made) => ({ thread_id: made.projectId, message_id: null, entry_id: null }),
+    read: (row) => ({ kind: "project", projectId: row.thread_id }),
+  },
+};
 
 /**
  * Runs `write` in one transaction with the idempotency key, if any: a key already used for the
- * same request hands `write` what the first write made, and one used for another request is
- * refused. A write that is refused records no key, so that it can be corrected and sent again.
+ * same request hands `write` what the first write made, as a pointer of its `kind`, and one used
+ * for another request is refused. A write that is refused records no key, so that it can be
+ * corrected and sent again.
  */
-export function keyed<T>(
+export function keyed<T, K extends MadeKind>(
   storage: DurableObjectStorage,
   authorId: string,
   now: number,
   idempotency: Idempotency | undefined,
-  write: (replay: Made | undefined) => { ok: T; made: Made } | { error: WriteRefusal },
+  kind: K,
+  write: (replay: MadeOf<K> | undefined) => { ok: T; made: MadeOf<K> } | { error: WriteRefusal },
 ): Written<T> {
   const { sql } = storage;
   return storage.transactionSync((): Written<T> => {
@@ -312,12 +382,7 @@ export function keyed<T>(
     }
     sql.exec("DELETE FROM idempotency_keys WHERE created_at <= ?", now - idempotencyWindow);
     const [kept] = sql
-      .exec<{
-        fingerprint: string;
-        thread_id: string;
-        message_id: string | null;
-        entry_id: string | null;
-      }>(
+      .exec<KeptRow & { fingerprint: string }>(
         "SELECT fingerprint, thread_id, message_id, entry_id FROM idempotency_keys WHERE author_id = ? AND key = ?",
         authorId,
         idempotency.key,
@@ -327,25 +392,25 @@ export function keyed<T>(
       if (kept.fingerprint !== idempotency.fingerprint) {
         return { error: { code: "idempotency_key_reused" } };
       }
-      const result = write({
-        threadId: kept.thread_id,
-        messageId: kept.message_id ?? undefined,
-        entryId: kept.entry_id ?? undefined,
-      });
+      const result = write(pointers[kind].read(kept));
       return "error" in result ? result : { ok: result.ok, replayed: true };
     }
     const result = write(undefined);
     if ("error" in result) {
       return result;
     }
+    if (result.made.kind !== kind) {
+      throw new Error(`A write keyed as ${kind} made a pointer of kind ${result.made.kind}.`);
+    }
+    const stored = pointers[kind].columns(result.made);
     sql.exec(
       "INSERT INTO idempotency_keys (author_id, key, fingerprint, thread_id, message_id, entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
       authorId,
       idempotency.key,
       idempotency.fingerprint,
-      result.made.threadId,
-      result.made.messageId ?? null,
-      result.made.entryId ?? null,
+      stored.thread_id,
+      stored.message_id,
+      stored.entry_id,
       now,
     );
     return { ok: result.ok, replayed: false };
@@ -508,11 +573,13 @@ export class Threads {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ thread: ThreadRecord; message: MessageRecord }> {
-    return keyed(this.#storage, author.id, now, idempotency, (replay) => {
+    return keyed(this.#storage, author.id, now, idempotency, "message", (replay) => {
       if (replay === undefined) {
         this.open("discussion", made, author, now);
       }
-      return this.#made(replay?.threadId ?? made.threadId, replay?.messageId ?? made.messageId);
+      return this.#made(
+        replay ?? { kind: "message", threadId: made.threadId, messageId: made.messageId },
+      );
     });
   }
 
@@ -556,16 +623,17 @@ export class Threads {
     guard?: Guard,
     after?: AfterWrite,
   ): Written<MessageRecord> {
-    return keyed(this.#storage, author.id, now, idempotency, (replay) => {
-      if (replay?.messageId !== undefined) {
-        return this.#found(replay.messageId, replay);
+    return keyed(this.#storage, author.id, now, idempotency, "message", (replay) => {
+      if (replay !== undefined) {
+        return this.#found(replay);
       }
       const refused = this.check(made, author, guard);
       if (refused !== undefined) {
         return { error: refused };
       }
       this.insert(made.threadId, made.messageId, made.content, made.supersedes, author, now);
-      const found = this.#found(made.messageId, {
+      const found = this.#found({
+        kind: "message",
         threadId: made.threadId,
         messageId: made.messageId,
       });
@@ -617,9 +685,9 @@ export class Threads {
     idempotency: Idempotency | undefined,
     after?: AfterWrite,
   ): Written<MessageRecord> {
-    return keyed(this.#storage, author.id, now, idempotency, (replay) => {
-      if (replay?.messageId !== undefined) {
-        return this.#found(replay.messageId, replay);
+    return keyed(this.#storage, author.id, now, idempotency, "message", (replay) => {
+      if (replay !== undefined) {
+        return this.#found(replay);
       }
       const found = this.message(id);
       if (found === undefined) {
@@ -650,7 +718,7 @@ export class Threads {
         );
         after?.(found, undefined);
       }
-      return this.#found(id, { threadId: found.threadId, messageId: id });
+      return this.#found({ kind: "message", threadId: found.threadId, messageId: id });
     });
   }
 
@@ -664,9 +732,9 @@ export class Threads {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return keyed(this.#storage, author.id, now, idempotency, (replay) => {
-      if (replay?.messageId !== undefined) {
-        return this.#found(replay.messageId, replay);
+    return keyed(this.#storage, author.id, now, idempotency, "message", (replay) => {
+      if (replay !== undefined) {
+        return this.#found(replay);
       }
       const found = this.message(id);
       if (found === undefined) {
@@ -689,7 +757,7 @@ export class Threads {
         now,
       );
       send(this.#sql, [{ recipient: author.id, action: "settle", key: messageKey(id) }], now);
-      return this.#found(id, { threadId: found.threadId, messageId: id });
+      return this.#found({ kind: "message", threadId: found.threadId, messageId: id });
     });
   }
 
@@ -785,19 +853,19 @@ export class Threads {
     );
   }
 
-  #made(threadId: string, messageId: string | undefined) {
-    const madeThread = this.thread(threadId);
-    const madeMessage = messageId === undefined ? undefined : this.message(messageId);
+  #made(made: MadeOf<"message">) {
+    const madeThread = this.thread(made.threadId);
+    const madeMessage = this.message(made.messageId);
     if (madeThread === undefined || madeMessage === undefined) {
-      throw new Error(`The Thread ${threadId} was not made.`);
+      throw new Error(`The Thread ${made.threadId} was not made.`);
     }
-    return { ok: { thread: madeThread, message: madeMessage }, made: { threadId, messageId } };
+    return { ok: { thread: madeThread, message: madeMessage }, made };
   }
 
-  #found(id: string, made: Made) {
-    const found = this.message(id);
+  #found(made: MadeOf<"message">) {
+    const found = this.message(made.messageId);
     if (found === undefined) {
-      throw new Error(`The Message ${id} is missing.`);
+      throw new Error(`The Message ${made.messageId} is missing.`);
     }
     return { ok: found, made };
   }
