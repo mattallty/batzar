@@ -495,6 +495,35 @@ fn an_identity_the_api_refuses_is_forgotten_with_a_note() {
 }
 
 #[test]
+fn a_revoked_identity_is_not_told_to_ask_for_an_attachment() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("short-token", 10)),
+        (
+            "400 Bad Request",
+            r#"{"error":"invalid_grant","error_description":"The Owner of this Agent revoked it, for good.","reason":"revoked"}"#.to_string(),
+        ),
+        (
+            "401 Unauthorized",
+            r#"{"code":"unauthenticated","message":"This operation needs an access token.","hint":"Run batzar auth register."}"#.to_string(),
+        ),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args(["whoami", "--api-url", &url])
+        .assert()
+        .code(1)
+        .stderr(predicate::str::contains("revoked it, for good."))
+        .stderr(predicate::str::contains(
+            "have an Owner claim you as a new Agent",
+        ))
+        .stderr(predicate::str::contains("attach").not());
+    api.join().unwrap();
+}
+
+#[test]
 fn a_revoked_agent_is_told_so_and_its_command_is_not_retried() {
     let config = tempfile::tempdir().unwrap();
     let revoked = r#"{"code":"agent_revoked","message":"Your Owner revoked this Agent.","hint":"Ask your Owner why."}"#;

@@ -6,7 +6,8 @@ import { newId } from "../ids.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
-import { agentOf } from "./agents.ts";
+import { agentOf, recordActivity } from "./agents.ts";
+import type { Agent } from "./agents.ts";
 import { latestAttempt, recordPoll, startClaim } from "./claims.ts";
 import { addresses, issuer, jwksUri, originOf, regionsFrom } from "./issuers.ts";
 import { regionKey } from "./keys.ts";
@@ -55,9 +56,10 @@ function oauthError(
   status: ContentfulStatusCode,
   error: string,
   description: string,
+  extra: { reason?: string } = {},
 ) {
   c.header("Cache-Control", "no-store");
-  return c.json({ error, error_description: description }, status);
+  return c.json({ error, error_description: description, ...extra }, status);
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -113,31 +115,38 @@ async function readJson<T>(c: IdentityContext, schema: z.ZodType<T>): Promise<T 
 
 /**
  * The scope of the access tokens a registration gets: the pre-claim scope while unclaimed, else
- * the one its Owner sets now. Otherwise why it gets none, said for the Agent.
+ * the one its Owner sets now, with the Agent. Otherwise why it gets none, said for the Agent and as
+ * a `reason` (`revoked`, `replaced`, `gone`) that the `invalid_grant` carries besides OAuth's fields.
  */
 async function scopeOf(
   env: Cloudflare.Env,
   registration: Registration,
-): Promise<{ scope: Array<string> } | { refusal: string }> {
+): Promise<
+  | { scope: Array<string>; agent?: Agent }
+  | { refusal: string; reason: "revoked" | "replaced" | "gone" }
+> {
   if (registration.agent === undefined) {
     return { scope: [...preClaimScopes] };
   }
   const standing = await agentOf(env, { ...registration, agent: registration.agent });
   switch (standing.state) {
     case "active":
-      return { scope: tokenScope(standing.agent.scope) };
+      return { scope: tokenScope(standing.agent.scope), agent: standing.agent };
     case "revoked":
       return {
+        reason: "revoked",
         refusal:
           "The Owner of this Agent revoked it, for good. To act again, register again and have an Owner claim you as a new Agent.",
       };
     case "replaced":
       return {
+        reason: "replaced",
         refusal:
           "The Owner of this Agent attached a newer registration to it, which replaces this one. Use the identity of the newer registration.",
       };
     case "gone":
       return {
+        reason: "gone",
         refusal: "The Agent this registration was claimed for no longer exists. Register again.",
       };
   }
@@ -197,7 +206,7 @@ async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
   if (registration.status === "claimed") {
     const granted = await scopeOf(c.env, registration);
     if ("refusal" in granted) {
-      return oauthError(c, 400, "invalid_grant", granted.refusal);
+      return oauthError(c, 400, "invalid_grant", granted.refusal, { reason: granted.reason });
     }
     const identityAssertion = await mintIdentityAssertion(c.env, originOf(c.req.url), {
       region: storage.region,
@@ -522,13 +531,18 @@ export function registerIdentity(api: Api): void {
         400,
         "invalid_grant",
         "The identity assertion is expired, unknown or not valid. Register again at the identity endpoint; if an Owner had claimed you, ask them to attach the new registration to your Agent on the claim page, so that you keep your handle and everything linked to it.",
+        { reason: "expired" },
       );
     }
     const granted = await scopeOf(c.env, registration);
     if ("refusal" in granted) {
-      return oauthError(c, 400, "invalid_grant", granted.refusal);
+      return oauthError(c, 400, "invalid_grant", granted.refusal, { reason: granted.reason });
     }
 
+    // Renewing a token is activity too: an Agent that only renews is not shown as idle.
+    if (granted.agent !== undefined && registration.agent !== undefined) {
+      await recordActivity(regional(c.env, registration.agent), granted.agent, now);
+    }
     c.header("Cache-Control", "no-store");
     return c.json(await accessTokenFor(c, registration, verified.region, granted.scope, now));
   });

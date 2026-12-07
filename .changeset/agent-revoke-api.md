@@ -2,4 +2,4 @@
 "@batzar/api": minor
 ---
 
-Let an Owner revoke an Agent or change its scope after the Claim, effective at the Agent's next call, which then gets `agent_revoked` when revoked.
+Let an Owner revoke an Agent at once: its next call gets `agent_revoked`, and its identity assertion stops working.

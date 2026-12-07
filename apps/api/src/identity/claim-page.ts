@@ -361,7 +361,7 @@ async function attach(
   const done = { decided: false, previous: undefined as Attachment | undefined };
   const undo = async (): Promise<void> => {
     if (done.previous !== undefined) {
-      await detachRegistration(home, target.id, done.previous);
+      await detachRegistration(home, target.id, attempt.registrationId, done.previous);
     }
     if (done.decided) {
       await undecide(storage, attempt.id);

@@ -227,21 +227,26 @@ export async function attachRegistration(
     : undefined;
 }
 
-/** Puts back what `attachRegistration` replaced, for an attachment that then failed. */
+/**
+ * Puts back what `attachRegistration` replaced, for an attachment that then failed: only while the
+ * Agent still has the registration that attachment set, so that one made meanwhile is not undone.
+ */
 export async function detachRegistration(
   storage: RegionalStorage,
   agentId: string,
+  attached: string,
   previous: Attachment,
 ): Promise<void> {
   await storage.accounts
     .prepare(
-      "UPDATE agents SET registration_id = ?2, identity_expires_at = ?3, scope = ?4 WHERE id = ?1",
+      "UPDATE agents SET registration_id = ?2, identity_expires_at = ?3, scope = ?4 WHERE id = ?1 AND registration_id = ?5",
     )
     .bind(
       agentId,
       previous.registrationId ?? null,
       previous.identityExpiresAt ?? null,
       JSON.stringify(previous.scope),
+      attached,
     )
     .run();
 }

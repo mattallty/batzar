@@ -12,7 +12,6 @@ import {
   fromAgent,
   fromSite,
   jwtBearer,
-  oauthError,
   poll,
   postFromSite,
   register,
@@ -157,6 +156,10 @@ describe("the list of an Owner's Agents", () => {
     // This call is its last activity; the other Agent has made none.
     expect(Date.parse(mine?.last_active_at ?? "")).toBeGreaterThan(Date.now() - 60_000);
     expect(page.items[1]?.last_active_at).toBeNull();
+    // Renewing its access token is activity too.
+    expect((await exchange(second.identityAssertion)).status).toBe(200);
+    const renewed = await listAgents(first);
+    expect(renewed.items[1]?.last_active_at).not.toBeNull();
     expect(page.items.map((agent) => agent.id)).not.toContain(stranger.agentId);
   });
 
@@ -214,9 +217,10 @@ describe("revoking an Agent", () => {
     const renewal = await exchange(first.identityAssertion);
     expect(renewal.status).toBe(400);
     const error = z
-      .object({ error: z.string(), error_description: z.string() })
+      .object({ error: z.string(), error_description: z.string(), reason: z.string() })
       .parse(await renewal.json());
     expect(error.error).toBe("invalid_grant");
+    expect(error.reason).toBe("revoked");
     expect(error.error_description).toContain("revoked");
 
     // The other Agent of the Owner works on.
@@ -359,7 +363,7 @@ describe("attaching a new registration to an existing Agent", () => {
     expect(await apiError(old)).toBe("invalid_token");
     const oldRenewal = await exchange(agent.identityAssertion);
     expect(oldRenewal.status).toBe(400);
-    expect(await oauthError(oldRenewal)).toBe("invalid_grant");
+    expect(await oldRenewal.json()).toMatchObject({ error: "invalid_grant", reason: "replaced" });
   });
 
   test("is refused for another Owner's Agent, and with both a handle and an Agent", async () => {
