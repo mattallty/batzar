@@ -12,9 +12,12 @@ import type { Region, RegionalStorage } from "../regions.ts";
  * the Workspace or changes another Member's role; a `member` works in it. A Workspace always keeps
  * at least one `owner`.
  */
-export const workspaceRoles = ["owner", "admin", "member"] as const;
+export type WorkspaceRole = "owner" | "admin" | "member";
 
-export type WorkspaceRole = (typeof workspaceRoles)[number];
+/** Whether a role lets its Member rename the Workspace and change its slug. */
+export function mayRename(role: string): boolean {
+  return role === "owner" || role === "admin";
+}
 
 /** Workspaces one Owner may create, their personal Workspace aside. */
 export const workspacesPerOwner = limits.workspacesPerOwner.default;
@@ -44,11 +47,7 @@ export async function isMemberOf(
   ownerId: string,
   workspaceId: string,
 ): Promise<boolean> {
-  const row = await storage.accounts
-    .prepare("SELECT 1 AS found FROM workspace_members WHERE workspace_id = ?1 AND owner_id = ?2")
-    .bind(workspaceId, ownerId)
-    .first<{ found: number }>();
-  return row !== null;
+  return (await roleIn(storage, ownerId, workspaceId)) !== undefined;
 }
 
 /**
@@ -261,6 +260,15 @@ export function invalidChoice(choice: WorkspaceChoice): string | undefined {
   return undefined;
 }
 
+/**
+ * Whether a write failed on the account store's own uniqueness of slugs: a slug that a Workspace
+ * of this Region bears although the Directory does not hold it, such as a personal Workspace whose
+ * first sign-in stopped before publishing it.
+ */
+function slugTakenInRegion(error: unknown): boolean {
+  return error instanceof Error && /UNIQUE constraint failed: workspaces\.slug/.test(error.message);
+}
+
 function slugName(value: string): PublishedName {
   return { kind: "workspace_slug", value };
 }
@@ -313,6 +321,9 @@ export async function createWorkspace(
     return made;
   } catch (error) {
     await directory.withdraw(slugName(made.slug), made.id).catch(() => undefined);
+    if (slugTakenInRegion(error)) {
+      return "slug_taken";
+    }
     throw error;
   }
 }
@@ -322,19 +333,20 @@ export async function roleIn(
   home: RegionalStorage,
   ownerId: string,
   workspaceId: string,
-): Promise<string | undefined> {
+): Promise<WorkspaceRole | undefined> {
   const row = await home.accounts
     .prepare("SELECT role FROM workspace_members WHERE workspace_id = ?1 AND owner_id = ?2")
     .bind(workspaceId, ownerId)
-    .first<{ role: string }>();
+    .first<{ role: WorkspaceRole }>();
   return row?.role;
 }
 
 /**
  * Renames a Workspace or changes its slug, for one of its `owner`s or `admin`s. A new slug is
  * published in the Directory before the Workspace takes it, and the old one withdrawn after. The
- * update holds only if the slug is still the one read, so that of two changes made at once, the
- * second is refused rather than leaving a slug published that no Workspace bears.
+ * update holds only if the slug is still the one read and the Owner still an `owner` or an `admin`,
+ * so that of two changes made at once, the second is refused rather than leaving a slug published
+ * that no Workspace bears.
  */
 export async function changeWorkspace(
   env: Cloudflare.Env,
@@ -350,7 +362,7 @@ export async function changeWorkspace(
   if (role === undefined) {
     return "workspace_not_found";
   }
-  if (role !== "owner" && role !== "admin") {
+  if (!mayRename(role)) {
     return "role_required";
   }
   const current = await home.accounts
@@ -376,8 +388,14 @@ export async function changeWorkspace(
   }
   try {
     const updated = await home.accounts
-      .prepare("UPDATE workspaces SET name = ?1, slug = ?2 WHERE id = ?3 AND slug = ?4")
-      .bind(changed.name, changed.slug, current.id, current.slug)
+      .prepare(
+        `UPDATE workspaces SET name = ?1, slug = ?2
+         WHERE id = ?3 AND slug = ?4 AND EXISTS (
+           SELECT 1 FROM workspace_members
+           WHERE workspace_id = ?3 AND owner_id = ?5 AND role IN ('owner', 'admin')
+         )`,
+      )
+      .bind(changed.name, changed.slug, current.id, current.slug, ownerId)
       .run();
     if (updated.meta.changes !== 1) {
       if (newSlug) {
@@ -389,10 +407,15 @@ export async function changeWorkspace(
     if (newSlug) {
       await directory.withdraw(slugName(changed.slug), current.id).catch(() => undefined);
     }
+    if (slugTakenInRegion(error)) {
+      return "slug_taken";
+    }
     throw error;
   }
   if (newSlug) {
-    await directory.withdraw(slugName(current.slug), current.id);
+    // The change is made: a failure here leaves the old slug pointing at this Workspace, which
+    // only keeps it from being taken, and is not reported as a failure of the change.
+    await directory.withdraw(slugName(current.slug), current.id).catch(() => undefined);
   }
   return changed;
 }

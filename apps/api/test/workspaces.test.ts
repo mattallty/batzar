@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { Directory } from "../src/directory.ts";
+import { newId } from "../src/ids.ts";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
@@ -157,6 +158,31 @@ describe("creating a Workspace", () => {
     const [personal] = (await list(ada)).workspaces;
     const refused = await create(await owner("us"), { name: "Mine", slug: personal?.slug });
     expect(await failureCode(refused)).toBe("workspace_slug_taken");
+  });
+
+  test("refuses a slug a Workspace of the Region bears although the Directory does not hold it", async () => {
+    const slug = freshSlug();
+    // As a personal Workspace whose first sign-in stopped before publishing its slug.
+    await regional(env, "eu")
+      .accounts.prepare(
+        "INSERT INTO workspaces (id, name, slug, created_at) VALUES (?1, 'Unpublished', ?2, ?3)",
+      )
+      .bind(newId("ws"), slug, new Date().toISOString())
+      .run();
+    const ada = await owner();
+    const refused = await create(ada, { name: "Late", slug });
+    expect(refused.status).toBe(409);
+    expect(await failureCode(refused)).toBe("workspace_slug_taken");
+    expect(await new Directory(env).resolve({ kind: "workspace_slug", value: slug })).toBe(
+      undefined,
+    );
+    const team = await created(ada);
+    const changed = await change(ada, team.id, { slug });
+    expect(changed.status).toBe(409);
+    expect(await failureCode(changed)).toBe("workspace_slug_taken");
+    expect(await new Directory(env).resolve({ kind: "workspace_slug", value: slug })).toBe(
+      undefined,
+    );
   });
 
   test("refuses a name or a slug that is not valid, and a request from elsewhere or signed out", async () => {
@@ -398,9 +424,13 @@ describe("an Agent in a team Workspace", () => {
     expect(await apiError(unseen)).toBe("project_not_found");
   });
 
-  test("is offered at Claim, so that an Owner grants an Agent the Workspace then", async () => {
+  test("is offered at Claim and on the Agents page, so that an Owner grants an Agent the Workspace", async () => {
     const ada = await owner();
     const team = await created(ada);
+    const offered = z
+      .object({ workspaces: z.array(z.object({ id: z.string() })) })
+      .parse(await (await fromSite("/auth/agents", { cookie: ada.cookie })).json());
+    expect(offered.workspaces.map(({ id }) => id)).toContain(team.id);
     const agent = await claimedAgent({
       owner: ada,
       scope: () => ({

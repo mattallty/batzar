@@ -64,5 +64,13 @@ const region = regionName(signedIn.session.region);
       ))
     }
   </ul>
-  <Workspaces client:load page={page} />
+  <h2>Rename a Workspace or create one</h2>
+  <Workspaces
+    client:load
+    page={{
+      created: page.created,
+      limit: page.limit,
+      workspaces: page.workspaces.map(({ id, slug, name, role }) => ({ id, slug, name, role })),
+    }}
+  />
 </Page>

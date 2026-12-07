@@ -2,9 +2,9 @@
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`, one
 // Project of theirs with a Discussion, a Task and the Brief, read through `/v1` with that cookie,
 // three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
-// on behalf of another address), one MCP client asking to connect, two Agents, three Workspaces (personal, one the Owner created,
-// one they are a member of), and echoes every
-// other request so that tests see what the website forwarded.
+// on behalf of another address), one MCP client asking to connect, two Agents, three Workspaces
+// (the personal one, one the Owner created, one they are a member of), and echoes every other
+// request so that tests see what the website forwarded.
 
 const session = {
   owner: { id: "own_stub", name: "Ada", email: "ada@example.test" },

@@ -2,4 +2,4 @@
 "@batzar/api": minor
 ---
 
-Add `GET /auth/workspaces` and `POST /auth/workspaces`, so that an Owner creates up to 5 Workspaces beside their personal one, and renames them.
+Add `POST /auth/workspaces`, with which an Owner creates up to 5 Workspaces beside their personal one, and `GET /auth/workspaces`, which lists them.

@@ -350,7 +350,10 @@ describe("the sign-in area", () => {
     expect(html).toContain("Create the Workspace");
     // A form to rename each Workspace the Owner is an owner or an admin of, and none for the one
     // where they are a member.
-    expect(html.match(/Rename it or change its slug/g)?.length).toBe(2);
+    expect(html).toContain("Rename Platform team or change its slug");
+    expect(html.match(/Rename [^<]* or change its slug/g)?.length).toBe(2);
+    // The island gets no Member: the page shows them itself.
+    expect(html).not.toMatch(/<astro-island[^>]*own_bob/);
     expect(html).not.toMatch(/<section[^>]*data-workspace="ws_theirs"/);
   });
 
