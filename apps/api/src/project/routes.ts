@@ -204,7 +204,7 @@ export const projectUpdate = createRoute({
   operationId: "project_update",
   summary: "Change the settings of a Project",
   description:
-    "Changes the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. Setting a value twice changes nothing, so a replay answers the Project as it stands.",
+    "Changes the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A replay of its idempotency key answers the Project as it stands.",
   tags: ["project"],
   security: [{ bearer: [], session: [] }],
   middleware: [authenticate, withSession] as const,
@@ -442,24 +442,26 @@ export function registerProjects(api: Api): void {
       return c.json(insufficientScope("Your Owner let you read this Project, not change it."), 403);
     }
     const { agent } = caller;
-    if (
-      !reached.project.maintainers.some(
-        (maintainer) => maintainer === agent.id || maintainer === agent.ownerId,
-      )
-    ) {
-      return c.json(
-        maintainersOnly("Only the Maintainers of the Project may change its settings."),
-        403,
-      );
-    }
     const now = Date.now();
     await recordInProject(c.env, c.get("caller"), c.get("session"), agent, reached.project, now);
-    const project = await regional(c.env, reached.project)
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "project_update",
+      id,
+      body,
+    ]);
+    const updated = await regional(c.env, reached.project)
       .projects.getByName(reached.project.id)
-      .update({ reviewRequired: body.review_required });
-    if (project === undefined) {
-      return c.json(projectNotFound(), 404);
+      .update(
+        { reviewRequired: body.review_required },
+        { agentId: agent.id, ownerId: agent.ownerId },
+        now,
+        idempotency,
+      );
+    if ("error" in updated) {
+      return updated.error.code === "not_allowed"
+        ? c.json(maintainersOnly(updated.error.reason), 403)
+        : c.json(idempotencyKeyReused(), 422);
     }
-    return c.json(detail({ project, access: reached.access }), 200);
+    return c.json(detail({ project: updated.ok, access: reached.access }), 200);
   });
 }

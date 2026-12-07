@@ -214,7 +214,7 @@ impl<T: CliConfig> Cli<T> {
                     .help("Print the schema for the JSON body and exit."),
             )
             .about(
-                "Change the settings of a Project\n\nChanges the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. Setting a value twice changes nothing, so a replay answers the Project as it stands.",
+                "Change the settings of a Project\n\nChanges the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A replay of its idempotency key answers the Project as it stands.",
             )
     }
     pub fn cli_discussion_create() -> ::clap::Command {

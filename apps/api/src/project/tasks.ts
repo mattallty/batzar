@@ -4,9 +4,10 @@
  * `result` Message that carries evidence. A Lease is renewed by its Session's calls in the
  * Project and lapses after 30 minutes without one, or when its Session ends. A call for help is
  * the `blocker` Message the holder writes, and it stands until the holder supersedes it or the
- * Lease ends. When the Project requires review, a `result` sends the Task to `in_review`, where it
- * keeps its Lease until a `review` by another Author approves it or asks for changes. Every change of a Task moves it to the next position of the Project's order, so
- * that a reader that goes on from its cursor learns of it. Times are milliseconds since the epoch.
+ * Lease ends. When the Project requires review, a `result` sends the Task to `in_review`, where
+ * it keeps its Lease until a `review` by another Author approves it or asks for changes. Every
+ * change of a Task moves it to the next position of the Project's order, so that a reader that
+ * goes on from its cursor learns of it. Times are milliseconds since the epoch.
  */
 
 import type { Idempotency } from "../idempotency.ts";
@@ -138,6 +139,13 @@ const standing = `SELECT m.id, m.author_id, m.created_at ${standingOn("?")} ORDE
 
 /** A Task with a call for help standing, as an SQL condition on `t`. */
 const callingForHelp = `EXISTS (SELECT 1 ${standingOn("t.thread_id")})`;
+
+/** Whether the Agent `agentId` or its Owner `ownerId` is a Maintainer of the Project. */
+export function isMaintainer(sql: SqlStorage, agentId: string, ownerId: string): boolean {
+  return (
+    sql.exec("SELECT 1 FROM maintainers WHERE id IN (?, ?)", agentId, ownerId).toArray().length > 0
+  );
+}
 
 /** The Tasks of one Project object, with their Leases and Dependencies. */
 export class Tasks {
@@ -492,9 +500,9 @@ export class Tasks {
           return { error: { code: "task_not_found" } };
         }
         const found = this.#record(row);
-        const refused = this.#settled(found);
-        if (refused !== undefined) {
-          return { error: refused };
+        // A Task in review may be cancelled too, so that it is never stuck there.
+        if (found.state === "done" || found.state === "cancelled") {
+          return { error: { code: "task_closed", state: found.state } };
         }
         if (found.lease?.sessionId === actor.sessionId) {
           return {
@@ -630,6 +638,13 @@ export class Tasks {
       if (sessionId === undefined || found?.lease?.sessionId !== sessionId) {
         return { code: "lease_not_held" };
       }
+      if (found.state === "in_review") {
+        return {
+          code: "not_allowed",
+          reason:
+            "The Task is in review: its reviewer decides, and a request for changes sends it back to you.",
+        };
+      }
       if (found.callForHelp !== undefined && supersedes?.id !== found.callForHelp.messageId) {
         return { code: "call_for_help_standing", id: found.callForHelp.messageId };
       }
@@ -746,13 +761,10 @@ export class Tasks {
 
   /** Whether `actor` may steer the Task of `row`: its Author, the Author's Owner's Agents, a Maintainer. */
   #steers(row: TaskRow, actor: Actor): boolean {
-    if (row.author_id === actor.id || row.author_owner_id === actor.ownerId) {
-      return true;
-    }
     return (
-      this.#sql
-        .exec("SELECT 1 FROM maintainers WHERE id IN (?, ?)", actor.id, actor.ownerId)
-        .toArray().length > 0
+      row.author_id === actor.id ||
+      row.author_owner_id === actor.ownerId ||
+      isMaintainer(this.#sql, actor.id, actor.ownerId)
     );
   }
 

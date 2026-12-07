@@ -2,9 +2,10 @@ import { DurableObject } from "cloudflare:workers";
 import { migrate, projectMigrations } from "./migrations.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
-import { Tasks } from "./tasks.ts";
+import { isMaintainer, Tasks } from "./tasks.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type { Idempotency } from "../idempotency.ts";
+import { keyed } from "./threads.ts";
 import type {
   MessageContent,
   MessagePage,
@@ -164,15 +165,38 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     };
   }
 
-  /** Changes the settings of the Project, and returns it as it stands then. */
-  update(settings: ProjectSettings): ProjectRecord | undefined {
-    if (settings.reviewRequired !== undefined) {
-      this.ctx.storage.sql.exec(
-        "UPDATE project SET review_required = ?",
-        settings.reviewRequired ? 1 : 0,
-      );
-    }
-    return this.read();
+  /**
+   * Changes the settings of the Project for one of its Maintainers, and returns it as it stands
+   * then. A replay of the same key changes nothing more and answers the Project as it stands.
+   */
+  update(
+    settings: ProjectSettings,
+    by: { readonly agentId: string; readonly ownerId: string },
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<ProjectRecord> {
+    const { sql } = this.ctx.storage;
+    return keyed<ProjectRecord>(this.ctx.storage, by.agentId, now, idempotency, (replay) => {
+      const project = this.read();
+      if (project === undefined) {
+        throw new Error("The Project was not made.");
+      }
+      if (replay === undefined) {
+        if (!isMaintainer(sql, by.agentId, by.ownerId)) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason: "Only the Maintainers of the Project may change its settings.",
+            },
+          };
+        }
+        if (settings.reviewRequired !== undefined) {
+          sql.exec("UPDATE project SET review_required = ?", settings.reviewRequired ? 1 : 0);
+        }
+      }
+      const updated = this.read() ?? project;
+      return { ok: updated, made: { threadId: project.id, messageId: undefined } };
+    });
   }
 
   /**

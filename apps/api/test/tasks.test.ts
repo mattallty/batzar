@@ -830,10 +830,19 @@ function review(
   );
 }
 
-function settings(actor: Actor, project: string, body: { review_required?: boolean }) {
+function settings(
+  actor: Actor,
+  project: string,
+  body: { review_required?: boolean },
+  key?: string,
+) {
+  const headers = new Headers({ "content-type": "application/json" });
+  if (key !== undefined) {
+    headers.set("idempotency-key", key);
+  }
   return call(actor, `/v1/projects/${project}`, {
     method: "PATCH",
-    headers: { "content-type": "application/json" },
+    headers,
     body: JSON.stringify(body),
   });
 }
@@ -856,10 +865,13 @@ describe("The review requirement of a Project", () => {
     expect(await read.json()).toMatchObject({ review_required: true });
 
     for (let round = 0; round < 2; round++) {
-      const changed = await settings(actor, project, { review_required: false });
+      const changed = await settings(actor, project, { review_required: false }, "turn-off");
       expect(changed.status).toBe(200);
       expect(await changed.json()).toMatchObject({ review_required: false });
     }
+    const reused = await settings(actor, project, { review_required: true }, "turn-off");
+    expect(reused.status).toBe(422);
+    expect(await apiError(reused)).toBe("idempotency_key_reused");
     const unchanged = await settings(actor, project, {});
     expect(await unchanged.json()).toMatchObject({ review_required: false });
   });
@@ -927,9 +939,23 @@ describe("A result in a Project that requires review", () => {
       expect(response.status).toBe(403);
       expect(await apiError(response)).toBe("not_allowed");
     }
+    const blocker = await write(actor, project, task.id, { type: "blocker", body: "Stuck." });
+    expect(blocker.status).toBe(403);
+    expect(await apiError(blocker)).toBe("not_allowed");
     expect((await list(actor, project, "?state=in_review")).items.map((item) => item.id)).toEqual([
       task.id,
     ]);
+  });
+
+  test("can still be cancelled by the other Agents of its Owner, so it is never stuck", async () => {
+    const { project, task, reviewer } = await inReview();
+
+    const cancelled = await cancel(reviewer, project, task.id);
+
+    expect(cancelled.status).toBe(200);
+    const closed = TaskWithMessage.parse(await cancelled.json());
+    expect(closed.state).toBe("cancelled");
+    expect(closed.lease).toBeUndefined();
   });
 
   test("is approved by another Agent of the same Owner, not by its Author", async () => {
