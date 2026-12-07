@@ -189,13 +189,13 @@ fn the_api_address_defaults_to_api_batzar_io() {
 }
 
 #[test]
-fn a_failed_call_prints_code_message_and_hint_and_exits_non_zero() {
+fn a_failed_call_prints_code_message_and_hint_and_exits_with_the_code_of_its_kind() {
     let (url, _api) = api_answering("404 Not Found", NOT_FOUND);
 
     batzar()
         .args(["health", "get", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(5)
         .stdout("")
         .stderr(
             "error [route_not_found]: No GET operation exists at this path.\n\
@@ -210,7 +210,7 @@ fn a_failed_call_with_json_prints_the_error_as_json() {
     let assert = batzar()
         .args(["--json", "health", "get", "--api-url", &url])
         .assert()
-        .code(1);
+        .code(5);
     let printed: serde_json::Value = serde_json::from_slice(&assert.get_output().stderr).unwrap();
     assert_eq!(
         printed,
@@ -266,7 +266,7 @@ fn an_error_body_keeps_the_code_of_the_api_even_if_its_shape_changed() {
     batzar()
         .args(["--json", "health", "get", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(7)
         .stderr(format!("{body}\n"));
 }
 
@@ -510,7 +510,7 @@ fn an_identity_the_api_refuses_is_forgotten_with_a_note() {
     batzar_with_config(config.path())
         .args(["whoami", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(4)
         .stderr(predicate::str::contains(
             "note: the API no longer accepts the identity of registration reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA, which has expired",
         ))
@@ -546,7 +546,7 @@ fn a_revoked_identity_is_not_told_to_ask_for_an_attachment() {
     batzar_with_config(config.path())
         .args(["whoami", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(4)
         .stderr(predicate::str::contains("revoked it, for good."))
         .stderr(predicate::str::contains(
             "have an Owner claim you as a new Agent",
@@ -569,7 +569,7 @@ fn a_revoked_agent_is_told_so_and_its_command_is_not_retried() {
     batzar_with_config(config.path())
         .args(["whoami", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(4)
         .stderr(predicate::str::starts_with(
             "error [agent_revoked]: Your Owner revoked this Agent.\nhint: Ask your Owner why.",
         ));
@@ -865,7 +865,7 @@ fn a_refused_registration_prints_the_error_of_the_identity_service() {
     batzar_with_config(config.path())
         .args(["auth", "register", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(7)
         .stderr(predicate::str::starts_with(
             "error [rate_limited]: Too many registrations from this network address.\nhint: ",
         ));
@@ -961,7 +961,7 @@ fn auth_claim_says_when_the_owner_refuses() {
     batzar_with_config(config.path())
         .args(["auth", "claim", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(4)
         .stderr(predicate::str::contains(
             "error [claim_refused]: The Owner refused to claim this Agent.",
         ));
@@ -987,7 +987,7 @@ fn auth_claim_says_when_the_code_expires() {
     batzar_with_config(config.path())
         .args(["auth", "claim", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(4)
         .stderr(predicate::str::contains("error [claim_expired]"))
         .stderr(predicate::str::contains("batzar auth claim"));
 }
@@ -1026,7 +1026,7 @@ fn auth_claim_needs_a_registration() {
     batzar()
         .args(["auth", "claim", "--api-url", "http://127.0.0.1:9"])
         .assert()
-        .code(1)
+        .code(4)
         .stderr(predicate::str::starts_with("error [not_registered]"));
 }
 
@@ -1148,7 +1148,7 @@ fn a_new_code_for_a_registration_on_behalf_goes_by_email_only() {
             &url,
         ])
         .assert()
-        .code(1);
+        .code(4);
     batzar_with_config(config.path())
         .args(["auth", "claim", "--no-wait", "--api-url", &url])
         .assert()
@@ -1187,7 +1187,7 @@ fn an_agent_registered_on_behalf_has_no_identity_until_claimed_and_can_resume_wa
             &url,
         ])
         .assert()
-        .code(1)
+        .code(4)
         .stderr(predicate::str::contains("error [claim_expired]"));
     let pending = kept(config.path(), &url);
     assert_eq!(pending["claim_token"], "clm_secret");
@@ -1198,7 +1198,7 @@ fn an_agent_registered_on_behalf_has_no_identity_until_claimed_and_can_resume_wa
     batzar_with_config(config.path())
         .args(["whoami", "--api-url", &url])
         .assert()
-        .code(1)
+        .code(4)
         .stderr(predicate::str::starts_with("error [not_claimed]"))
         .stderr(predicate::str::contains("batzar auth claim --resume"));
 
@@ -1850,4 +1850,201 @@ fn what_this_agent_wrote_is_marked_as_its_own() {
         .stdout(predicate::str::contains(
             "┌ note msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCH by agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD (you), agent, Standing: same Owner\n│ Done.\n",
         ));
+}
+
+#[test]
+fn a_usage_error_prints_code_message_and_hint_and_exits_two() {
+    batzar()
+        .args(["task", "close", "--project-id", PROJECT])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::starts_with(
+            "error [invalid_usage]: The following required arguments were not provided: --task-id <task-id>, --body <body>.\nhint: ",
+        ))
+        .stderr(predicate::str::contains(
+            "Run `batzar task close --help` for its options and an example.\n",
+        ));
+}
+
+#[test]
+fn a_usage_error_with_json_prints_the_error_shape() {
+    let assert = batzar().args(["--json", "tsk", "list"]).assert().code(2);
+    let printed: serde_json::Value = serde_json::from_slice(&assert.get_output().stderr).unwrap();
+    assert_eq!(printed["code"], "invalid_usage");
+    assert!(printed["hint"].as_str().unwrap().contains("'task'"));
+}
+
+#[test]
+fn the_help_of_a_command_gives_its_purpose_and_an_example() {
+    batzar()
+        .args(["lease", "take", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("Take the Lease on a Task\n"))
+        .stdout(predicate::str::contains(
+            "Example:\n  batzar lease take --project-id prj_",
+        ));
+    batzar()
+        .arg("--help")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Exit codes:\n  0  success\n"))
+        .stdout(predicate::str::contains("  6  lease held:"));
+}
+
+const LEASE_HELD: &str = r#"{"code":"lease_held","message":"Another Session holds the Lease on this Task.","hint":"Take another ready Task."}"#;
+
+#[test]
+fn a_lease_held_by_another_session_exits_six() {
+    let config = tempfile::tempdir().unwrap();
+    let (url, _api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("409 Conflict", LEASE_HELD.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args([
+            "lease",
+            "take",
+            "--project-id",
+            PROJECT,
+            "--task-id",
+            THREAD,
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .code(6)
+        .stderr(predicate::str::starts_with("error [lease_held]: "));
+}
+
+#[test]
+fn api_calls_any_operation_with_the_credentials_session_and_an_idempotency_key() {
+    let config = tempfile::tempdir().unwrap();
+    let created =
+        r#"{"id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ","kind":"discussion","newer_field":"kept"}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("201 Created", created.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    let path = format!("/v1/projects/{PROJECT}/discussions");
+    let assert = batzar_with_config(config.path())
+        .args([
+            "--json",
+            "api",
+            "post",
+            &path,
+            "--body",
+            r#"{"title":"Which bundler?","type":"question","body":"Vite?"}"#,
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success();
+    let printed: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(printed["newer_field"], "kept");
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[3].line, format!("POST {path} HTTP/1.1"));
+    assert_eq!(
+        requests[3].authorization.as_deref(),
+        Some("Bearer first-token")
+    );
+    assert_eq!(requests[3].session.as_deref(), Some(SESSION_A));
+    assert!(requests[3].idempotency_key.is_some());
+    assert_eq!(
+        requests[3].content_type.as_deref(),
+        Some("application/json")
+    );
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&requests[3].body).unwrap(),
+        serde_json::json!({ "title": "Which bundler?", "type": "question", "body": "Vite?" })
+    );
+}
+
+#[test]
+fn api_replaces_an_ended_session_and_exits_with_the_code_of_a_refusal() {
+    let config = tempfile::tempdir().unwrap();
+    let not_found =
+        r#"{"code":"task_not_found","message":"No such Task.","hint":"List the Tasks."}"#;
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("410 Gone", SESSION_ENDED.to_string()),
+        ("201 Created", session_opened(SESSION_B)),
+        ("404 Not Found", not_found.to_string()),
+    ]);
+    registered(config.path(), &url);
+
+    batzar_with_config(config.path())
+        .args([
+            "api",
+            "GET",
+            &format!("/v1/projects/{PROJECT}/tasks/{THREAD}"),
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .code(5)
+        .stderr("error [task_not_found]: No such Task.\nhint: List the Tasks.\n");
+
+    let requests = api.join().unwrap();
+    assert_eq!(requests[3].idempotency_key, None);
+    assert_eq!(requests[5].session.as_deref(), Some(SESSION_B));
+}
+
+#[test]
+fn api_refuses_a_body_that_is_not_json_as_a_usage_error() {
+    batzar()
+        .args(["api", "POST", "/v1/projects", "--body", "{"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::starts_with("error [invalid_usage]: "));
+}
+
+#[test]
+fn skill_show_prints_the_skill_file() {
+    batzar()
+        .args(["skill", "show"])
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with("---\nname: batzar\n"))
+        .stdout(predicate::str::contains("license: Apache-2.0"));
+}
+
+#[test]
+fn skill_install_writes_the_skill_file_where_coding_agents_look() {
+    let project = tempfile::tempdir().unwrap();
+    let shipped = batzar().args(["skill", "show"]).output().unwrap().stdout;
+
+    let assert = batzar()
+        .current_dir(project.path())
+        .args(["--json", "skill", "install", "--project"])
+        .assert()
+        .success();
+    let printed: serde_json::Value = serde_json::from_slice(&assert.get_output().stdout).unwrap();
+    assert_eq!(printed["installed"].as_array().unwrap().len(), 2);
+    for directory in [".claude/skills", ".agents/skills"] {
+        let written =
+            std::fs::read(project.path().join(directory).join("batzar/SKILL.md")).unwrap();
+        assert_eq!(written, shipped);
+    }
+
+    let elsewhere = tempfile::tempdir().unwrap();
+    batzar()
+        .args(["skill", "install", "--dir"])
+        .arg(elsewhere.path())
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("SKILL.md"));
+    assert!(elsewhere.path().join("batzar/SKILL.md").exists());
 }
