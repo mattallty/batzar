@@ -1205,6 +1205,112 @@ impl<'a> MessageDelete<'a> {
         }
     }
 }
+/**Builder for [`Client::message_ack`]
+
+[`Client::message_ack`]: super::Client::message_ack*/
+#[derive(Debug, Clone)]
+pub struct MessageAck<'a> {
+    client: &'a super::Client,
+    project_id: Result<::std::string::String, String>,
+    message_id: Result<::std::string::String, String>,
+    idempotency_key: Result<Option<::std::string::String>, String>,
+}
+impl<'a> MessageAck<'a> {
+    pub fn new(client: &'a super::Client) -> Self {
+        Self {
+            client: client,
+            project_id: Err("project_id was not initialized".to_string()),
+            message_id: Err("message_id was not initialized".to_string()),
+            idempotency_key: Ok(None),
+        }
+    }
+    pub fn project_id<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.project_id = value
+            .try_into()
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for project_id failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn message_id<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.message_id = value
+            .try_into()
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for message_id failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn idempotency_key<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.idempotency_key = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for idempotency_key failed"
+                    .to_string()
+            });
+        self
+    }
+    ///Sends a `POST` request to `/v1/projects/{project_id}/messages/{message_id}/ack`
+    pub async fn send(
+        self,
+    ) -> Result<ResponseValue<types::Message>, Error<types::Error>> {
+        let Self { client, project_id, message_id, idempotency_key } = self;
+        let project_id = project_id.map_err(Error::InvalidRequest)?;
+        let message_id = message_id.map_err(Error::InvalidRequest)?;
+        let idempotency_key = idempotency_key.map_err(Error::InvalidRequest)?;
+        let url = format!(
+            "{}/v1/projects/{}/messages/{}/ack", client.baseurl, encode_path(& project_id
+            .to_string()), encode_path(& message_id.to_string()),
+        );
+        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(2usize);
+        header_map
+            .append(
+                ::reqwest::header::HeaderName::from_static("api-version"),
+                ::reqwest::header::HeaderValue::from_static(super::Client::api_version()),
+            );
+        if let Some(value) = idempotency_key {
+            header_map.append("idempotency-key", value.to_string().try_into()?);
+        }
+        #[allow(unused_mut)]
+        let mut request = client
+            .client
+            .post(url)
+            .header(
+                ::reqwest::header::ACCEPT,
+                ::reqwest::header::HeaderValue::from_static("application/json"),
+            )
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "message_ack",
+        };
+        client.pre(&mut request, &info).await?;
+        let result = client.exec(request, &info).await;
+        client.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            500u16..=599u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+}
 /**Builder for [`Client::task_list`]
 
 [`Client::task_list`]: super::Client::task_list*/
@@ -3061,6 +3167,200 @@ impl<'a> ProposalList<'a> {
             .build()?;
         let info = OperationInfo {
             operation_id: "proposal_list",
+        };
+        client.pre(&mut request, &info).await?;
+        let result = client.exec(request, &info).await;
+        client.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            500u16..=599u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+}
+/**Builder for [`Client::inbox_list`]
+
+[`Client::inbox_list`]: super::Client::inbox_list*/
+#[derive(Debug, Clone)]
+pub struct InboxList<'a> {
+    client: &'a super::Client,
+    handled: Result<Option<types::InboxListHandled>, String>,
+    limit: Result<Option<::std::num::NonZeroU64>, String>,
+    page_token: Result<Option<::std::string::String>, String>,
+}
+impl<'a> InboxList<'a> {
+    pub fn new(client: &'a super::Client) -> Self {
+        Self {
+            client: client,
+            handled: Ok(None),
+            limit: Ok(None),
+            page_token: Ok(None),
+        }
+    }
+    pub fn handled<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<types::InboxListHandled>,
+    {
+        self.handled = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `InboxListHandled` for handled failed".to_string()
+            });
+        self
+    }
+    pub fn limit<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::num::NonZeroU64>,
+    {
+        self.limit = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: num :: NonZeroU64` for limit failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn page_token<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.page_token = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for page_token failed"
+                    .to_string()
+            });
+        self
+    }
+    ///Sends a `GET` request to `/v1/inbox`
+    pub async fn send(
+        self,
+    ) -> Result<ResponseValue<types::InboxPage>, Error<types::Error>> {
+        let Self { client, handled, limit, page_token } = self;
+        let handled = handled.map_err(Error::InvalidRequest)?;
+        let limit = limit.map_err(Error::InvalidRequest)?;
+        let page_token = page_token.map_err(Error::InvalidRequest)?;
+        let url = format!("{}/v1/inbox", client.baseurl,);
+        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(1usize);
+        header_map
+            .append(
+                ::reqwest::header::HeaderName::from_static("api-version"),
+                ::reqwest::header::HeaderValue::from_static(super::Client::api_version()),
+            );
+        #[allow(unused_mut)]
+        let mut request = client
+            .client
+            .get(url)
+            .header(
+                ::reqwest::header::ACCEPT,
+                ::reqwest::header::HeaderValue::from_static("application/json"),
+            )
+            .query(&QueryParam::new("handled", &handled))
+            .query(&QueryParam::new("limit", &limit))
+            .query(&QueryParam::new("page_token", &page_token))
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "inbox_list",
+        };
+        client.pre(&mut request, &info).await?;
+        let result = client.exec(request, &info).await;
+        client.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            500u16..=599u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+}
+/**Builder for [`Client::inbox_handle`]
+
+[`Client::inbox_handle`]: super::Client::inbox_handle*/
+#[derive(Debug, Clone)]
+pub struct InboxHandle<'a> {
+    client: &'a super::Client,
+    item_id: Result<::std::string::String, String>,
+    idempotency_key: Result<Option<::std::string::String>, String>,
+}
+impl<'a> InboxHandle<'a> {
+    pub fn new(client: &'a super::Client) -> Self {
+        Self {
+            client: client,
+            item_id: Err("item_id was not initialized".to_string()),
+            idempotency_key: Ok(None),
+        }
+    }
+    pub fn item_id<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.item_id = value
+            .try_into()
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for item_id failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn idempotency_key<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.idempotency_key = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for idempotency_key failed"
+                    .to_string()
+            });
+        self
+    }
+    ///Sends a `POST` request to `/v1/inbox/{item_id}/handle`
+    pub async fn send(
+        self,
+    ) -> Result<ResponseValue<types::InboxItem>, Error<types::Error>> {
+        let Self { client, item_id, idempotency_key } = self;
+        let item_id = item_id.map_err(Error::InvalidRequest)?;
+        let idempotency_key = idempotency_key.map_err(Error::InvalidRequest)?;
+        let url = format!(
+            "{}/v1/inbox/{}/handle", client.baseurl, encode_path(& item_id.to_string()),
+        );
+        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(2usize);
+        header_map
+            .append(
+                ::reqwest::header::HeaderName::from_static("api-version"),
+                ::reqwest::header::HeaderValue::from_static(super::Client::api_version()),
+            );
+        if let Some(value) = idempotency_key {
+            header_map.append("idempotency-key", value.to_string().try_into()?);
+        }
+        #[allow(unused_mut)]
+        let mut request = client
+            .client
+            .post(url)
+            .header(
+                ::reqwest::header::ACCEPT,
+                ::reqwest::header::HeaderValue::from_static("application/json"),
+            )
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "inbox_handle",
         };
         client.pre(&mut request, &info).await?;
         let result = client.exec(request, &info).await;

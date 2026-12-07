@@ -12,6 +12,7 @@
 
 import type { Idempotency } from "../idempotency.ts";
 import { keyed, nextPosition, Threads } from "./threads.ts";
+import { send } from "./outbox.ts";
 import type {
   Author,
   Guard,
@@ -25,6 +26,9 @@ import type {
 
 /** How long a Lease lasts without a call of its Session in the Project (docs/spec.md, "Defaults"). */
 export const leaseTimeout = 30 * 60 * 1000;
+
+/** How long before it lapses a Lease's holder is warned, in its Inbox, that it is about to. */
+export const leaseWarning = 5 * 60 * 1000;
 
 /** The most Dependencies a Task has. */
 export const maxDependencies = 20;
@@ -192,12 +196,74 @@ export class Tasks {
 
   /** Renews the Leases of the Session `sessionId`, which made a call in the Project at `now`. */
   renew(sessionId: string, now: number): void {
+    const warned = this.#sql
+      .exec<{ task_id: string; agent_id: string; warned_at: number }>(
+        `SELECT task_id, agent_id, warned_at FROM leases
+         WHERE session_id = ? AND renewed_at > ? AND warned_at IS NOT NULL`,
+        sessionId,
+        now - leaseTimeout,
+      )
+      .toArray();
+    send(
+      this.#sql,
+      warned.map((lease) => ({
+        recipient: lease.agent_id,
+        action: "settle" as const,
+        key: leaseKey(lease.task_id, lease.warned_at),
+      })),
+      now,
+    );
     this.#sql.exec(
-      "UPDATE leases SET renewed_at = ? WHERE session_id = ? AND renewed_at > ?",
+      "UPDATE leases SET renewed_at = ?, warned_at = NULL WHERE session_id = ? AND renewed_at > ?",
       now,
       sessionId,
       now - leaseTimeout,
     );
+  }
+
+  /**
+   * Warns, in their Inbox, the holders of the Leases that lapse within `leaseWarning` of `now`,
+   * once for each silence of their Session.
+   */
+  warn(now: number): void {
+    const due = this.#sql
+      .exec<{ task_id: string; agent_id: string; renewed_at: number }>(
+        `SELECT task_id, agent_id, renewed_at FROM leases
+         WHERE renewed_at <= ? AND renewed_at > ? AND warned_at IS NOT renewed_at ORDER BY task_id`,
+        now - (leaseTimeout - leaseWarning),
+        now - leaseTimeout,
+      )
+      .toArray();
+    for (const lease of due) {
+      send(
+        this.#sql,
+        [
+          {
+            recipient: lease.agent_id,
+            action: "deliver",
+            key: leaseKey(lease.task_id, lease.renewed_at),
+            kind: "lease_expiring",
+            threadId: lease.task_id,
+            messageId: undefined,
+          },
+        ],
+        now,
+      );
+      this.#sql.exec("UPDATE leases SET warned_at = renewed_at WHERE task_id = ?", lease.task_id);
+    }
+  }
+
+  /** When a Lease is next to be warned of lapsing, or to lapse, if any Lease is held. */
+  nextLeaseEvent(): number | undefined {
+    const [row] = this.#sql
+      .exec<{ next: number | null }>(
+        `SELECT min(CASE WHEN warned_at IS renewed_at THEN renewed_at + ? ELSE renewed_at + ? END)
+           AS next FROM leases`,
+        leaseTimeout,
+        leaseTimeout - leaseWarning,
+      )
+      .toArray();
+    return row?.next ?? undefined;
   }
 
   /** The Leases that the Sessions `sessionIds` hold, by Session. */
@@ -464,8 +530,9 @@ export class Tasks {
           };
         }
         this.#threads.insert(id, review.messageId, review.content, undefined, actor, now);
+        this.#reviewSettled(id, now);
         if (review.content.verdict === "approve") {
-          this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+          this.#drop(id, now);
           this.#change(id, "done", now);
         } else {
           this.#change(id, found.lease === undefined ? "open" : "in_progress", now);
@@ -524,7 +591,10 @@ export class Tasks {
           };
         }
         this.#threads.insert(id, reason.messageId, reason.content, undefined, actor, now);
-        this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+        if (found.state === "in_review") {
+          this.#reviewSettled(id, now);
+        }
+        this.#drop(id, now);
         this.#change(id, "cancelled", now);
         return this.#madeWith({ threadId: id, messageId: reason.messageId });
       },
@@ -691,8 +761,10 @@ export class Tasks {
           return { error: state };
         }
         this.#threads.insert(id, message.messageId, message.content, undefined, actor, now);
-        if (state !== "in_review") {
-          this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+        if (state === "in_review") {
+          this.#reviewRequested(id, message.messageId, actor, now);
+        } else {
+          this.#drop(id, now);
         }
         this.#change(id, state, now);
         return this.#madeWith({ threadId: id, messageId: message.messageId });
@@ -705,7 +777,31 @@ export class Tasks {
    * returns to `open`; one in review stays there, and a review asking for changes reopens it.
    */
   #reopen(id: string, reason: LapseReason, at: number): void {
-    this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+    const [lease] = this.#sql
+      .exec<{ agent_id: string; taken_at: number }>(
+        "SELECT agent_id, taken_at FROM leases WHERE task_id = ?",
+        id,
+      )
+      .toArray();
+    this.#drop(id, at);
+    // Only a Lease that lapsed tells its holder. A Session ends only when its Agent ends it, so
+    // that Agent knows; a Session that falls silent lapses its Leases by expiry first.
+    if (lease !== undefined && reason === "expired") {
+      send(
+        this.#sql,
+        [
+          {
+            recipient: lease.agent_id,
+            action: "deliver",
+            key: `lapse:${id}:${String(lease.taken_at)}`,
+            kind: "lease_lapsed",
+            threadId: id,
+            messageId: undefined,
+          },
+        ],
+        at,
+      );
+    }
     this.#sql.exec(
       `UPDATE tasks SET state = CASE state WHEN 'in_progress' THEN 'open' ELSE state END,
          position = ?, changed_at = ?, lapsed_at = ?, lapse_reason = ?
@@ -808,6 +904,70 @@ export class Tasks {
       };
     }
     return undefined;
+  }
+
+  /** Ends the Lease on the Task `id`, and settles the warning its holder was given, if any. */
+  #drop(id: string, now: number): void {
+    const [lease] = this.#sql
+      .exec<{ agent_id: string; warned_at: number | null }>(
+        "SELECT agent_id, warned_at FROM leases WHERE task_id = ?",
+        id,
+      )
+      .toArray();
+    if (lease?.warned_at !== undefined && lease.warned_at !== null) {
+      send(
+        this.#sql,
+        [{ recipient: lease.agent_id, action: "settle", key: leaseKey(id, lease.warned_at) }],
+        now,
+      );
+    }
+    this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+  }
+
+  /** Asks the Maintainers but `actor`, in their Inbox, to review the result `resultId`. */
+  #reviewRequested(id: string, resultId: string, actor: Actor, now: number): void {
+    send(
+      this.#sql,
+      this.#reviewers(actor.id).map((recipient) => ({
+        recipient,
+        action: "deliver" as const,
+        key: reviewKey(resultId),
+        kind: "review_requested" as const,
+        threadId: id,
+        messageId: resultId,
+      })),
+      now,
+    );
+  }
+
+  /** Settles the request to review the result of the Task `id`, which left review. */
+  #reviewSettled(id: string, now: number): void {
+    const [result] = this.#sql
+      .exec<{ id: string; author_id: string }>(
+        "SELECT id, author_id FROM messages WHERE thread_id = ? AND type = 'result' ORDER BY position DESC LIMIT 1",
+        id,
+      )
+      .toArray();
+    if (result === undefined) {
+      return;
+    }
+    send(
+      this.#sql,
+      this.#reviewers(result.author_id).map((recipient) => ({
+        recipient,
+        action: "settle" as const,
+        key: reviewKey(result.id),
+      })),
+      now,
+    );
+  }
+
+  /** Who is asked to review a result of `authorId`: the Maintainers but its Author. */
+  #reviewers(authorId: string): Array<string> {
+    return this.#sql
+      .exec<{ id: string }>("SELECT id FROM maintainers WHERE id != ? ORDER BY id", authorId)
+      .toArray()
+      .map(({ id }) => id);
   }
 
   /** Whether the Project requires a review of every result. */
@@ -917,6 +1077,16 @@ export class Tasks {
           : { reason: row.lapse_reason, at: row.lapsed_at },
     };
   }
+}
+
+/** The key of the Inbox item that warns of the Lease on `taskId` lapsing after `renewedAt`. */
+function leaseKey(taskId: string, renewedAt: number): string {
+  return `lease:${taskId}:${String(renewedAt)}`;
+}
+
+/** The key of the Inbox item that asks to review the result `resultId`. */
+function reviewKey(resultId: string): string {
+  return `review:${resultId}`;
 }
 
 /** Whether a Dependency in `state` still holds its Task back: it is neither done nor cancelled. */

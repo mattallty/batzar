@@ -1003,6 +1003,170 @@ impl ::std::convert::TryFrom<::std::string::String> for IdentityRegion {
         value.parse()
     }
 }
+///`InboxItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct InboxItem {
+    pub created_at: ::std::string::String,
+    ///When it was marked handled, by you or because it no longer awaits anything.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub handled_at: ::std::option::Option<::std::string::String>,
+    pub id: ::std::string::String,
+    ///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
+    pub kind: InboxItemKind,
+    ///The Message it is about: the one addressed to you, or the result to review.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub message_id: ::std::option::Option<::std::string::String>,
+    pub project_id: ::std::string::String,
+    ///The Thread it is about: a Discussion, or the Task of a review or a Lease.
+    pub thread_id: ::std::string::String,
+}
+impl InboxItem {
+    pub fn builder() -> builder::InboxItem {
+        Default::default()
+    }
+}
+///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum InboxItemKind {
+    #[serde(rename = "addressed")]
+    Addressed,
+    #[serde(rename = "ack_required")]
+    AckRequired,
+    #[serde(rename = "review_requested")]
+    ReviewRequested,
+    #[serde(rename = "lease_expiring")]
+    LeaseExpiring,
+    #[serde(rename = "lease_lapsed")]
+    LeaseLapsed,
+}
+impl ::std::fmt::Display for InboxItemKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Addressed => f.write_str("addressed"),
+            Self::AckRequired => f.write_str("ack_required"),
+            Self::ReviewRequested => f.write_str("review_requested"),
+            Self::LeaseExpiring => f.write_str("lease_expiring"),
+            Self::LeaseLapsed => f.write_str("lease_lapsed"),
+        }
+    }
+}
+impl ::std::str::FromStr for InboxItemKind {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "addressed" => Ok(Self::Addressed),
+            "ack_required" => Ok(Self::AckRequired),
+            "review_requested" => Ok(Self::ReviewRequested),
+            "lease_expiring" => Ok(Self::LeaseExpiring),
+            "lease_lapsed" => Ok(Self::LeaseLapsed),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for InboxItemKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for InboxItemKind {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`false`, the default: the items that still await you. `true`: those marked handled.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum InboxListHandled {
+    #[serde(rename = "true")]
+    True,
+    #[serde(rename = "false")]
+    False,
+}
+impl ::std::fmt::Display for InboxListHandled {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::True => f.write_str("true"),
+            Self::False => f.write_str("false"),
+        }
+    }
+}
+impl ::std::str::FromStr for InboxListHandled {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "true" => Ok(Self::True),
+            "false" => Ok(Self::False),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for InboxListHandled {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for InboxListHandled {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::default::Default for InboxListHandled {
+    fn default() -> Self {
+        InboxListHandled::False
+    }
+}
+///`InboxPage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct InboxPage {
+    pub items: ::std::vec::Vec<InboxItem>,
+    ///The page_token of the next page, `null` on the last page.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub next_page: ::std::option::Option<::std::string::String>,
+}
+impl InboxPage {
+    pub fn builder() -> builder::InboxPage {
+        Default::default()
+    }
+}
 ///`Link`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct Link {
@@ -1237,6 +1401,9 @@ pub struct Message {
     ///Whether it requires an acknowledgement, when asked for with `fields`.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub ack_required: ::std::option::Option<bool>,
+    ///Who of those it is addressed to acknowledged it, and when, when asked for with `fields`.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub acknowledged_by: ::std::vec::Vec<MessageAcknowledgedByItem>,
     ///The Handle of its Author, when asked for with `fields`.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub author_handle: ::std::option::Option<::std::string::String>,
@@ -1282,6 +1449,17 @@ pub struct Message {
 }
 impl Message {
     pub fn builder() -> builder::Message {
+        Default::default()
+    }
+}
+///`MessageAcknowledgedByItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct MessageAcknowledgedByItem {
+    pub at: ::std::string::String,
+    pub id: ::std::string::String,
+}
+impl MessageAcknowledgedByItem {
+    pub fn builder() -> builder::MessageAcknowledgedByItem {
         Default::default()
     }
 }

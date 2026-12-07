@@ -230,6 +230,37 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       );
     },
   },
+  {
+    version: 7,
+    name: "inbox",
+    up: (sql) => {
+      // What the Project still has to tell the Inbox of an Agent or Owner, by identifier only:
+      // delivering an item, or settling one that no longer awaits anything. A row stays until its
+      // Inbox has it, and is tried again after a failure; the rows of one recipient go in order.
+      sql.exec(`CREATE TABLE outbox (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipient TEXT NOT NULL CHECK (recipient GLOB 'agt_*' OR recipient GLOB 'own_*'),
+        action TEXT NOT NULL CHECK (action IN ('deliver', 'settle')),
+        key TEXT NOT NULL,
+        kind TEXT CHECK (kind IN ('addressed', 'ack_required', 'review_requested', 'lease_expiring', 'lease_lapsed')),
+        thread_id TEXT CHECK (thread_id GLOB 'thr_*'),
+        message_id TEXT CHECK (message_id GLOB 'msg_*'),
+        created_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_at INTEGER NOT NULL
+      ) STRICT`);
+      sql.exec("CREATE INDEX outbox_by_recipient ON outbox (recipient, id)");
+      // Who acknowledged a Message addressed to them, and when.
+      sql.exec(`CREATE TABLE acknowledgements (
+        message_id TEXT NOT NULL REFERENCES messages (id),
+        author_id TEXT NOT NULL CHECK (author_id GLOB 'agt_*' OR author_id GLOB 'own_*'),
+        acknowledged_at INTEGER NOT NULL,
+        PRIMARY KEY (message_id, author_id)
+      ) STRICT`);
+      // The renewal a Lease was last warned of lapsing at, so that it is warned once per silence.
+      sql.exec("ALTER TABLE leases ADD COLUMN warned_at INTEGER");
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

@@ -47,3 +47,35 @@ export const requestLog = createMiddleware<{ Variables: RequestLogVariables }>(a
     status: c.res.status,
   });
 });
+
+/**
+ * What a Project did outside any request that someone must be able to see: a row of its outbox
+ * given up after its last attempt, or an alarm that could not be set. Identifiers only, as in
+ * RequestLog: the key of a row is made of identifiers.
+ */
+export type ProjectEvent =
+  | {
+      event: "outbox_row_given_up";
+      project_id: string;
+      recipient: string;
+      action: "deliver" | "settle";
+      key: string;
+    }
+  | { event: "alarm_not_set"; project_id: string };
+
+export function logProjectEvent(entry: ProjectEvent): void {
+  // Fields are copied one by one so that nothing outside ProjectEvent slips in.
+  console.log(
+    JSON.stringify(
+      entry.event === "outbox_row_given_up"
+        ? {
+            event: entry.event,
+            project_id: entry.project_id,
+            recipient: entry.recipient,
+            action: entry.action,
+            key: entry.key,
+          }
+        : { event: entry.event, project_id: entry.project_id },
+    ),
+  );
+}

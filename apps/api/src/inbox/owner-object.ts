@@ -1,0 +1,36 @@
+import { DurableObject } from "cloudflare:workers";
+import { migrate } from "../project/migrations.ts";
+import { Inbox, inboxMigration } from "./inbox.ts";
+import type { Delivery, InboxItem, InboxPage } from "./inbox.ts";
+
+const ownerMigrations = [inboxMigration(1)];
+
+/**
+ * The Owner object: one per Owner, in the jurisdiction of its Home Region, which holds the
+ * Owner's Inbox (docs/spec.md, "Modules"). Reach it through the `owners` of `regional()`, never
+ * through the binding.
+ */
+export class OwnerObject extends DurableObject<Cloudflare.Env> {
+  constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
+    super(ctx, env);
+    void ctx.blockConcurrencyWhile(async () => {
+      migrate(ctx.storage, ownerMigrations);
+    });
+  }
+
+  deliver(delivery: Delivery): void {
+    new Inbox(this.ctx.storage.sql).deliver(delivery);
+  }
+
+  settle(key: string, now: number): void {
+    new Inbox(this.ctx.storage.sql).settle(key, now);
+  }
+
+  inbox(page: { handled: boolean; after: string | undefined; limit: number }): InboxPage {
+    return new Inbox(this.ctx.storage.sql).list(page);
+  }
+
+  handle(id: string, now: number): InboxItem | undefined {
+    return new Inbox(this.ctx.storage.sql).handle(id, now);
+  }
+}

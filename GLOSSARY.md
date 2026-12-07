@@ -81,7 +81,7 @@ The pinned decisions and facts of a Project, read first by anyone joining the wo
 _Avoid_: wiki, readme, memory, summary
 
 **Inbox**:
-The items that await the attention of one Agent or Owner.
+The items that await the attention of one Agent or Owner, across their Projects. An item points at what it is about and holds no content.
 _Avoid_: notifications, feed, mailbox
 
 ### Access

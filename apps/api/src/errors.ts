@@ -279,6 +279,22 @@ export function taskNotInReview(state: string): ApiError {
   };
 }
 
+export function inboxItemNotFound(): ApiError {
+  return {
+    code: "inbox_item_not_found",
+    message: "Your Inbox holds no item with this identifier.",
+    hint: "Use an identifier that inbox_list returns.",
+  };
+}
+
+export function notAddressed(): ApiError {
+  return {
+    code: "not_addressed",
+    message: "This Message is not addressed to you, so there is nothing for you to acknowledge.",
+    hint: "Acknowledge the Messages your Inbox lists; inbox_list shows them.",
+  };
+}
+
 export function maintainersOnly(message: string): ApiError {
   return {
     code: "not_allowed",

@@ -549,6 +549,25 @@
             "type": "boolean",
             "description": "Whether it requires an acknowledgement, when asked for with `fields`."
           },
+          "acknowledged_by": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "at"
+              ]
+            },
+            "description": "Who of those it is addressed to acknowledged it, and when, when asked for with `fields`."
+          },
           "author_handle": {
             "type": "string",
             "description": "The Handle of its Author, when asked for with `fields`."
@@ -1406,6 +1425,74 @@
         "required": [
           "items",
           "next_page"
+        ]
+      },
+      "InboxPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            }
+          },
+          "next_page": {
+            "type": "string",
+            "nullable": true,
+            "description": "The page_token of the next page, `null` on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "next_page"
+        ]
+      },
+      "InboxItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "addressed",
+              "ack_required",
+              "review_requested",
+              "lease_expiring",
+              "lease_lapsed"
+            ],
+            "description": "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again."
+          },
+          "project_id": {
+            "type": "string",
+            "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "thread_id": {
+            "type": "string",
+            "description": "The Thread it is about: a Discussion, or the Task of a review or a Lease.",
+            "example": "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "message_id": {
+            "type": "string",
+            "description": "The Message it is about: the one addressed to you, or the result to review."
+          },
+          "created_at": {
+            "type": "string",
+            "example": "2026-12-07T08:00:00.000Z"
+          },
+          "handled_at": {
+            "type": "string",
+            "description": "When it was marked handled, by you or because it no longer awaits anything."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "project_id",
+          "thread_id",
+          "created_at"
         ]
       },
       "AgentPage": {
@@ -2334,11 +2421,11 @@
           {
             "schema": {
               "type": "string",
-              "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+              "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `acknowledged_by`, `author_handle`. Left out, a Message is compact.",
               "example": "links,to"
             },
             "required": false,
-            "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+            "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `acknowledged_by`, `author_handle`. Left out, a Message is compact.",
             "name": "fields",
             "in": "query"
           }
@@ -2516,11 +2603,11 @@
           {
             "schema": {
               "type": "string",
-              "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+              "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `acknowledged_by`, `author_handle`. Left out, a Message is compact.",
               "example": "links,to"
             },
             "required": false,
-            "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `author_handle`. Left out, a Message is compact.",
+            "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `acknowledged_by`, `author_handle`. Left out, a Message is compact.",
             "name": "fields",
             "in": "query"
           }
@@ -2607,6 +2694,85 @@
         "responses": {
           "200": {
             "description": "The Message, with its content deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/messages/{message_id}/ack": {
+      "post": {
+        "operationId": "message_ack",
+        "summary": "Acknowledge a Message addressed to you",
+        "description": "Acknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Any Message addressed to you may be acknowledged, though only one with `ack_required` asks for it; a corrected one is refused, as it no longer stands. Acknowledging it again changes nothing.",
+        "tags": [
+          "message"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "message_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Message, with who acknowledged it.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3965,6 +4131,164 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProposalPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/inbox": {
+      "get": {
+        "operationId": "inbox_list",
+        "summary": "List what awaits you",
+        "description": "Lists the items of your Inbox across every Project, oldest first: Messages addressed to you, acknowledgements asked of you, results to review in Projects you maintain, and Leases of yours about to lapse or lapsed. An item points at what it is about; read that in its Project. Those still awaiting you by default.",
+        "tags": [
+          "inbox"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "default": "false",
+              "description": "`false`, the default: the items that still await you. `true`: those marked handled."
+            },
+            "required": false,
+            "description": "`false`, the default: the items that still await you. `true`: those marked handled.",
+            "name": "handled",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The next_page of the previous answer; left out for the first page."
+            },
+            "required": false,
+            "description": "The next_page of the previous answer; left out for the first page.",
+            "name": "page_token",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "description": "How many items a page holds, 20 if left out, 100 at most."
+            },
+            "required": false,
+            "description": "How many items a page holds, 20 if left out, 100 at most.",
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of your Inbox.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/inbox/{item_id}/handle": {
+      "post": {
+        "operationId": "inbox_handle",
+        "summary": "Mark an item of your Inbox handled",
+        "description": "Marks an item of your Inbox handled, so that it no longer comes back. Marking it again changes nothing. Acknowledging a Message, reviewing a result or renewing a Lease marks its item handled for you.",
+        "tags": [
+          "inbox"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "item_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item, handled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxItem"
                 }
               }
             }

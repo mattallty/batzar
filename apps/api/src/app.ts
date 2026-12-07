@@ -8,6 +8,7 @@ import type { SessionRecord } from "./sessions/object.ts";
 import { registerSessions } from "./sessions/routes.ts";
 import { registerClaimPage } from "./identity/claim-page.ts";
 import { registerOwnerAgents } from "./identity/owner-agents.ts";
+import { registerInbox } from "./inbox/routes.ts";
 import { registerOAuth } from "./identity/oauth/routes.ts";
 import { registerIdentity } from "./identity/routes.ts";
 import { registerMcp } from "./mcp/routes.ts";
@@ -74,6 +75,7 @@ export function createApi(): Api {
   registerThreads(api);
   registerTasks(api);
   registerBrief(api);
+  registerInbox(api);
   registerAgents(api);
   registerSessions(api);
   registerIdentity(api);

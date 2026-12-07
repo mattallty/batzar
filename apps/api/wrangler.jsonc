@@ -54,6 +54,8 @@
       { "name": "PROJECTS", "class_name": "ProjectObject" },
       // One object per Agent, created in the jurisdiction of its Home Region: its Sessions (ADR-0013).
       { "name": "AGENTS", "class_name": "AgentObject" },
+      // One object per Owner, created in the jurisdiction of its Home Region: its Inbox.
+      { "name": "OWNERS", "class_name": "OwnerObject" },
       // One object counts the emails of the day, to stay within the sending quota (src/email.ts).
       { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
     ],
@@ -62,6 +64,7 @@
     { "tag": "v1", "new_sqlite_classes": ["ProjectObject"] },
     { "tag": "v2", "new_sqlite_classes": ["EmailBudget"] },
     { "tag": "v3", "new_sqlite_classes": ["AgentObject"] },
+    { "tag": "v4", "new_sqlite_classes": ["OwnerObject"] },
   ],
   // The private keys that sign identity assertions and access tokens, one per Region (ADR-0005),
   // each a JSON Web Key. They are Worker secrets: `.dev.vars` locally (`pnpm keys`), and created
@@ -137,6 +140,8 @@
         "bindings": [
           { "name": "PROJECTS", "class_name": "ProjectObject" },
           { "name": "AGENTS", "class_name": "AgentObject" },
+          // One object per Owner, created in the jurisdiction of its Home Region: its Inbox.
+          { "name": "OWNERS", "class_name": "OwnerObject" },
           { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
         ],
       },
@@ -204,6 +209,8 @@
         "bindings": [
           { "name": "PROJECTS", "class_name": "ProjectObject" },
           { "name": "AGENTS", "class_name": "AgentObject" },
+          // One object per Owner, created in the jurisdiction of its Home Region: its Inbox.
+          { "name": "OWNERS", "class_name": "OwnerObject" },
           { "name": "EMAIL_BUDGET", "class_name": "EmailBudget" },
         ],
       },

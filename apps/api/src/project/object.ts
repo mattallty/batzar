@@ -3,6 +3,8 @@ import { migrate, projectMigrations } from "./migrations.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
 import { isMaintainer, Tasks } from "./tasks.ts";
+import { flush, nextSend } from "./outbox.ts";
+import { logProjectEvent } from "../request-log.ts";
 import { Brief } from "./brief.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
@@ -210,9 +212,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     agent: { id: string; handle: string },
     now: number,
   ): void {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    tasks.renew(session.id, now);
+    this.#write(() => this.#tasks(now).renew(session.id, now));
     this.ctx.storage.sql.exec(
       `INSERT INTO sessions (id, agent_id, agent_handle, opened_at, last_activity_at, ended_at)
        SELECT ?1, ?2, ?3, ?4, ?5, (SELECT ended_at FROM ended_sessions WHERE id = ?1)
@@ -234,8 +234,9 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     this.ctx.storage.transactionSync(() => {
       sql.exec("INSERT OR IGNORE INTO ended_sessions (id, ended_at) VALUES (?, ?)", id, now);
       sql.exec("UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL", now, id);
-      new Tasks(this.ctx.storage).endSession(id, now);
+      this.#tasks(now).endSession(id, now);
     });
+    this.#schedule();
   }
 
   /**
@@ -246,8 +247,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     page: { after: string | undefined; limit: number },
   ): ActiveSessionPage {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
+    const tasks = this.#tasks(now);
     const rows = this.ctx.storage.sql
       .exec<ProjectSessionRow>(
         `SELECT id, agent_id, agent_handle, opened_at, last_activity_at FROM sessions
@@ -295,7 +295,9 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ thread: ThreadRecord; message: MessageRecord }> {
-    return new Threads(this.ctx.storage).openDiscussion(made, author, now, idempotency);
+    return this.#write(() =>
+      new Threads(this.ctx.storage).openDiscussion(made, author, now, idempotency),
+    );
   }
 
   /**
@@ -313,26 +315,26 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return new Threads(this.ctx.storage).writeMessage(
-      made,
-      author,
-      now,
-      idempotency,
-      tasks.guard(author.sessionId),
-      (written, replaced) => {
-        if (written.type === "blocker" || replaced?.type === "blocker") {
-          tasks.callForHelpChanged(written.threadId, now);
-        }
-      },
+    const tasks = this.#tasks(now);
+    return this.#write(() =>
+      new Threads(this.ctx.storage).writeMessage(
+        made,
+        author,
+        now,
+        idempotency,
+        tasks.guard(author.sessionId),
+        (written, replaced) => {
+          if (written.type === "blocker" || replaced?.type === "blocker") {
+            tasks.callForHelpChanged(written.threadId, now);
+          }
+        },
+      ),
     );
   }
 
   /** The Task `id`, if the Project has one, as it stands at `now`. */
   task(id: string, now: number): TaskRecord | undefined {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
+    const tasks = this.#tasks(now);
     return tasks.task(id);
   }
 
@@ -341,15 +343,13 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     page: { after: string | undefined; limit: number; filter: TaskFilter },
     now: number,
   ): TaskPage {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
+    const tasks = this.#tasks(now);
     return tasks.tasks(page);
   }
 
   /** The Tasks changed after the position `after`, as they stand at `now`. */
   taskChanges(page: { after: number; limit: number }, now: number): TaskChanges {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
+    const tasks = this.#tasks(now);
     return tasks.changes(page);
   }
 
@@ -361,9 +361,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return tasks.create(made, dependsOn, actor, now, idempotency);
+    const tasks = this.#tasks(now);
+    return this.#write(() => tasks.create(made, dependsOn, actor, now, idempotency));
   }
 
   /** Takes the Lease on a Task for the Session of `actor`. */
@@ -373,9 +372,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return tasks.take(id, actor, now, idempotency);
+    const tasks = this.#tasks(now);
+    return this.#write(() => tasks.take(id, actor, now, idempotency));
   }
 
   /** Releases the Lease on a Task with a handoff Message. */
@@ -386,9 +384,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return tasks.release(id, handoff, actor, now, idempotency);
+    const tasks = this.#tasks(now);
+    return this.#write(() => tasks.release(id, handoff, actor, now, idempotency));
   }
 
   /** Closes a Task with a result Message that carries evidence. */
@@ -399,9 +396,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return tasks.close(id, result, actor, now, idempotency);
+    const tasks = this.#tasks(now);
+    return this.#write(() => tasks.close(id, result, actor, now, idempotency));
   }
 
   /** Reviews the result of a Task in review: approves it, or asks for changes. */
@@ -412,9 +408,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return tasks.review(id, review, actor, now, idempotency);
+    const tasks = this.#tasks(now);
+    return this.#write(() => tasks.review(id, review, actor, now, idempotency));
   }
 
   /** Cancels a Task with a reason. */
@@ -425,9 +420,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return tasks.cancel(id, reason, actor, now, idempotency);
+    const tasks = this.#tasks(now);
+    return this.#write(() => tasks.cancel(id, reason, actor, now, idempotency));
   }
 
   /** Makes a Task wait on another. */
@@ -438,9 +432,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return tasks.addDependency(id, target, actor, now, idempotency);
+    const tasks = this.#tasks(now);
+    return this.#write(() => tasks.addDependency(id, target, actor, now, idempotency));
   }
 
   /** Stops a Task waiting on another. */
@@ -451,9 +444,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return tasks.removeDependency(id, target, actor, now, idempotency);
+    const tasks = this.#tasks(now);
+    return this.#write(() => tasks.removeDependency(id, target, actor, now, idempotency));
   }
 
   /** The Message an idempotent write made, if `idempotency` is kept for that same request. */
@@ -472,13 +464,14 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    const tasks = new Tasks(this.ctx.storage);
-    tasks.lapse(now);
-    return new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency, (deleted) => {
-      if (deleted.type === "blocker") {
-        tasks.callForHelpChanged(deleted.threadId, now);
-      }
-    });
+    const tasks = this.#tasks(now);
+    return this.#write(() =>
+      new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency, (deleted) => {
+        if (deleted.type === "blocker") {
+          tasks.callForHelpChanged(deleted.threadId, now);
+        }
+      }),
+    );
   }
 
   /** The current entries of the Brief, in its order. */
@@ -522,8 +515,76 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     return new Brief(this.ctx.storage).unpin(id, pinner, now, idempotency);
   }
 
+  /** Acknowledges a Message addressed to `author`, and settles its item in their Inbox. */
+  acknowledge(
+    id: string,
+    author: Author,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<MessageRecord> {
+    return this.#write(() =>
+      new Threads(this.ctx.storage).acknowledge(id, author, now, idempotency),
+    );
+  }
+
+  /**
+   * Lapses and warns of lapsing the Leases due, then sends what the outbox holds for the Inboxes,
+   * and sets the alarm again for the next of these.
+   */
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    const tasks = new Tasks(this.ctx.storage);
+    this.ctx.storage.transactionSync(() => {
+      tasks.lapse(now);
+      tasks.warn(now);
+    });
+    const project = this.read();
+    if (project !== undefined) {
+      await flush(this.ctx.storage.sql, this.env, project, now);
+    }
+    this.#schedule();
+  }
+
+  /**
+   * The Tasks of the Project with the Leases due lapsed at `now`. A read need not set the alarm
+   * again: the write that took or renewed a Lease set it for that Lease's lapse, and the alarm
+   * then sends what lapsing it queued.
+   */
+  #tasks(now: number): Tasks {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks;
+  }
+
+  /**
+   * Makes a change with `write`, then sets the alarm again, as the change may have queued what to
+   * tell an Inbox or changed a Lease. The alarm is stored with the change, under the same output
+   * gate, so the call answers only once both are.
+   */
+  #write<T>(write: () => T): T {
+    const written = write();
+    this.#schedule();
+    return written;
+  }
+
+  /** Sets the alarm for the next delivery to an Inbox or the next Lease to warn or lapse. */
+  #schedule(): void {
+    const { sql } = this.ctx.storage;
+    const next = [nextSend(sql), new Tasks(this.ctx.storage).nextLeaseEvent()].filter(
+      (time): time is number => time !== undefined,
+    );
+    const set =
+      next.length === 0
+        ? this.ctx.storage.deleteAlarm()
+        : this.ctx.storage.setAlarm(Math.min(...next));
+    set.catch(() => {
+      logProjectEvent({ event: "alarm_not_set", project_id: this.read()?.id ?? "" });
+    });
+  }
+
   /** Forgets everything: what a creation that failed halfway undoes. */
   async destroy(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
   }
 }

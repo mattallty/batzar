@@ -1903,6 +1903,196 @@ impl ::std::convert::From<super::Identity> for Identity {
     }
 }
 #[derive(Clone, Debug)]
+pub struct InboxItem {
+    created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    handled_at: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    kind: ::std::result::Result<super::InboxItemKind, ::std::string::String>,
+    message_id: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    project_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    thread_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for InboxItem {
+    fn default() -> Self {
+        Self {
+            created_at: Err("no value supplied for created_at".to_string()),
+            handled_at: Ok(Default::default()),
+            id: Err("no value supplied for id".to_string()),
+            kind: Err("no value supplied for kind".to_string()),
+            message_id: Ok(Default::default()),
+            project_id: Err("no value supplied for project_id".to_string()),
+            thread_id: Err("no value supplied for thread_id".to_string()),
+        }
+    }
+}
+impl InboxItem {
+    pub fn created_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.created_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for created_at: {e}"));
+        self
+    }
+    pub fn handled_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.handled_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for handled_at: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::InboxItemKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.kind = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for kind: {e}"));
+        self
+    }
+    pub fn message_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for message_id: {e}"));
+        self
+    }
+    pub fn project_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.project_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for project_id: {e}"));
+        self
+    }
+    pub fn thread_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.thread_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for thread_id: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<InboxItem> for super::InboxItem {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: InboxItem,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            created_at: value.created_at?,
+            handled_at: value.handled_at?,
+            id: value.id?,
+            kind: value.kind?,
+            message_id: value.message_id?,
+            project_id: value.project_id?,
+            thread_id: value.thread_id?,
+        })
+    }
+}
+impl ::std::convert::From<super::InboxItem> for InboxItem {
+    fn from(value: super::InboxItem) -> Self {
+        Self {
+            created_at: Ok(value.created_at),
+            handled_at: Ok(value.handled_at),
+            id: Ok(value.id),
+            kind: Ok(value.kind),
+            message_id: Ok(value.message_id),
+            project_id: Ok(value.project_id),
+            thread_id: Ok(value.thread_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct InboxPage {
+    items: ::std::result::Result<
+        ::std::vec::Vec<super::InboxItem>,
+        ::std::string::String,
+    >,
+    next_page: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for InboxPage {
+    fn default() -> Self {
+        Self {
+            items: Err("no value supplied for items".to_string()),
+            next_page: Err("no value supplied for next_page".to_string()),
+        }
+    }
+}
+impl InboxPage {
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::InboxItem>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+    pub fn next_page<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.next_page = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for next_page: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<InboxPage> for super::InboxPage {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: InboxPage,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            items: value.items?,
+            next_page: value.next_page?,
+        })
+    }
+}
+impl ::std::convert::From<super::InboxPage> for InboxPage {
+    fn from(value: super::InboxPage) -> Self {
+        Self {
+            items: Ok(value.items),
+            next_page: Ok(value.next_page),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct Link {
     title: ::std::result::Result<
         ::std::option::Option<super::LinkTitle>,
@@ -1979,6 +2169,10 @@ pub struct Message {
         ::std::option::Option<bool>,
         ::std::string::String,
     >,
+    acknowledged_by: ::std::result::Result<
+        ::std::vec::Vec<super::MessageAcknowledgedByItem>,
+        ::std::string::String,
+    >,
     author_handle: ::std::result::Result<
         ::std::option::Option<::std::string::String>,
         ::std::string::String,
@@ -2031,6 +2225,7 @@ impl ::std::default::Default for Message {
     fn default() -> Self {
         Self {
             ack_required: Ok(Default::default()),
+            acknowledged_by: Ok(Default::default()),
             author_handle: Ok(Default::default()),
             author_id: Err("no value supplied for author_id".to_string()),
             author_kind: Err("no value supplied for author_kind".to_string()),
@@ -2061,6 +2256,18 @@ impl Message {
             .try_into()
             .map_err(|e| {
                 format!("error converting supplied value for ack_required: {e}")
+            });
+        self
+    }
+    pub fn acknowledged_by<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::MessageAcknowledgedByItem>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.acknowledged_by = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for acknowledged_by: {e}")
             });
         self
     }
@@ -2250,6 +2457,7 @@ impl ::std::convert::TryFrom<Message> for super::Message {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             ack_required: value.ack_required?,
+            acknowledged_by: value.acknowledged_by?,
             author_handle: value.author_handle?,
             author_id: value.author_id?,
             author_kind: value.author_kind?,
@@ -2274,6 +2482,7 @@ impl ::std::convert::From<super::Message> for Message {
     fn from(value: super::Message) -> Self {
         Self {
             ack_required: Ok(value.ack_required),
+            acknowledged_by: Ok(value.acknowledged_by),
             author_handle: Ok(value.author_handle),
             author_id: Ok(value.author_id),
             author_kind: Ok(value.author_kind),
@@ -2291,6 +2500,62 @@ impl ::std::convert::From<super::Message> for Message {
             type_: Ok(value.type_),
             verdict: Ok(value.verdict),
             verified: Ok(value.verified),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct MessageAcknowledgedByItem {
+    at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for MessageAcknowledgedByItem {
+    fn default() -> Self {
+        Self {
+            at: Err("no value supplied for at".to_string()),
+            id: Err("no value supplied for id".to_string()),
+        }
+    }
+}
+impl MessageAcknowledgedByItem {
+    pub fn at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for at: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<MessageAcknowledgedByItem>
+for super::MessageAcknowledgedByItem {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: MessageAcknowledgedByItem,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            at: value.at?,
+            id: value.id?,
+        })
+    }
+}
+impl ::std::convert::From<super::MessageAcknowledgedByItem>
+for MessageAcknowledgedByItem {
+    fn from(value: super::MessageAcknowledgedByItem) -> Self {
+        Self {
+            at: Ok(value.at),
+            id: Ok(value.id),
         }
     }
 }
