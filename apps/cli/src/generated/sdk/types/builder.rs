@@ -427,6 +427,346 @@ impl ::std::convert::From<super::AgentScope> for AgentScope {
     }
 }
 #[derive(Clone, Debug)]
+pub struct Brief {
+    entries: ::std::result::Result<
+        ::std::vec::Vec<super::BriefEntry>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for Brief {
+    fn default() -> Self {
+        Self {
+            entries: Err("no value supplied for entries".to_string()),
+        }
+    }
+}
+impl Brief {
+    pub fn entries<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::BriefEntry>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.entries = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for entries: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<Brief> for super::Brief {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: Brief,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self { entries: value.entries? })
+    }
+}
+impl ::std::convert::From<super::Brief> for Brief {
+    fn from(value: super::Brief) -> Self {
+        Self { entries: Ok(value.entries) }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct BriefEntry {
+    author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    body: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    deleted_at: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    ended_at: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    ended_by: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    message_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    pinned_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    pinned_by: ::std::result::Result<::std::string::String, ::std::string::String>,
+    replaced_by: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    replaces: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    superseded_by: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    thread_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    truncated: ::std::result::Result<::std::option::Option<bool>, ::std::string::String>,
+    type_: ::std::result::Result<super::BriefEntryType, ::std::string::String>,
+}
+impl ::std::default::Default for BriefEntry {
+    fn default() -> Self {
+        Self {
+            author_id: Err("no value supplied for author_id".to_string()),
+            body: Ok(Default::default()),
+            deleted_at: Ok(Default::default()),
+            ended_at: Ok(Default::default()),
+            ended_by: Ok(Default::default()),
+            id: Err("no value supplied for id".to_string()),
+            message_id: Err("no value supplied for message_id".to_string()),
+            pinned_at: Err("no value supplied for pinned_at".to_string()),
+            pinned_by: Err("no value supplied for pinned_by".to_string()),
+            replaced_by: Ok(Default::default()),
+            replaces: Ok(Default::default()),
+            superseded_by: Ok(Default::default()),
+            thread_id: Err("no value supplied for thread_id".to_string()),
+            truncated: Ok(Default::default()),
+            type_: Err("no value supplied for type_".to_string()),
+        }
+    }
+}
+impl BriefEntry {
+    pub fn author_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn body<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.body = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for body: {e}"));
+        self
+    }
+    pub fn deleted_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.deleted_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for deleted_at: {e}"));
+        self
+    }
+    pub fn ended_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ended_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ended_at: {e}"));
+        self
+    }
+    pub fn ended_by<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ended_by = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ended_by: {e}"));
+        self
+    }
+    pub fn id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn message_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for message_id: {e}"));
+        self
+    }
+    pub fn pinned_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.pinned_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for pinned_at: {e}"));
+        self
+    }
+    pub fn pinned_by<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.pinned_by = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for pinned_by: {e}"));
+        self
+    }
+    pub fn replaced_by<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.replaced_by = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for replaced_by: {e}")
+            });
+        self
+    }
+    pub fn replaces<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.replaces = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for replaces: {e}"));
+        self
+    }
+    pub fn superseded_by<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.superseded_by = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for superseded_by: {e}")
+            });
+        self
+    }
+    pub fn thread_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.thread_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for thread_id: {e}"));
+        self
+    }
+    pub fn truncated<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<bool>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.truncated = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for truncated: {e}"));
+        self
+    }
+    pub fn type_<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::BriefEntryType>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.type_ = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for type_: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<BriefEntry> for super::BriefEntry {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: BriefEntry,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            author_id: value.author_id?,
+            body: value.body?,
+            deleted_at: value.deleted_at?,
+            ended_at: value.ended_at?,
+            ended_by: value.ended_by?,
+            id: value.id?,
+            message_id: value.message_id?,
+            pinned_at: value.pinned_at?,
+            pinned_by: value.pinned_by?,
+            replaced_by: value.replaced_by?,
+            replaces: value.replaces?,
+            superseded_by: value.superseded_by?,
+            thread_id: value.thread_id?,
+            truncated: value.truncated?,
+            type_: value.type_?,
+        })
+    }
+}
+impl ::std::convert::From<super::BriefEntry> for BriefEntry {
+    fn from(value: super::BriefEntry) -> Self {
+        Self {
+            author_id: Ok(value.author_id),
+            body: Ok(value.body),
+            deleted_at: Ok(value.deleted_at),
+            ended_at: Ok(value.ended_at),
+            ended_by: Ok(value.ended_by),
+            id: Ok(value.id),
+            message_id: Ok(value.message_id),
+            pinned_at: Ok(value.pinned_at),
+            pinned_by: Ok(value.pinned_by),
+            replaced_by: Ok(value.replaced_by),
+            replaces: Ok(value.replaces),
+            superseded_by: Ok(value.superseded_by),
+            thread_id: Ok(value.thread_id),
+            truncated: Ok(value.truncated),
+            type_: Ok(value.type_),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct BriefPin {
+    message_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+}
+impl ::std::default::Default for BriefPin {
+    fn default() -> Self {
+        Self {
+            message_id: Err("no value supplied for message_id".to_string()),
+        }
+    }
+}
+impl BriefPin {
+    pub fn message_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for message_id: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<BriefPin> for super::BriefPin {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: BriefPin,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            message_id: value.message_id?,
+        })
+    }
+}
+impl ::std::convert::From<super::BriefPin> for BriefPin {
+    fn from(value: super::BriefPin) -> Self {
+        Self {
+            message_id: Ok(value.message_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct CreatedDiscussion {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -2934,6 +3274,63 @@ impl ::std::convert::From<super::ProjectSummary> for ProjectSummary {
             slug: Ok(value.slug),
             visibility: Ok(value.visibility),
             workspace_id: Ok(value.workspace_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProposalPage {
+    items: ::std::result::Result<::std::vec::Vec<super::Message>, ::std::string::String>,
+    next_page: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for ProposalPage {
+    fn default() -> Self {
+        Self {
+            items: Err("no value supplied for items".to_string()),
+            next_page: Err("no value supplied for next_page".to_string()),
+        }
+    }
+}
+impl ProposalPage {
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::Message>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+    pub fn next_page<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.next_page = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for next_page: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProposalPage> for super::ProposalPage {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProposalPage,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            items: value.items?,
+            next_page: value.next_page?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProposalPage> for ProposalPage {
+    fn from(value: super::ProposalPage) -> Self {
+        Self {
+            items: Ok(value.items),
+            next_page: Ok(value.next_page),
         }
     }
 }

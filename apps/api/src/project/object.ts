@@ -3,6 +3,8 @@ import { migrate, projectMigrations } from "./migrations.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
 import { Tasks } from "./tasks.ts";
+import { Brief } from "./brief.ts";
+import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type { Idempotency } from "../idempotency.ts";
 import type {
@@ -418,6 +420,47 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         tasks.callForHelpChanged(deleted.threadId, now);
       }
     });
+  }
+
+  /** The current entries of the Brief, in its order. */
+  brief(): ReadonlyArray<BriefEntryRecord> {
+    return new Brief(this.ctx.storage).entries();
+  }
+
+  /** One page of the proposals for the Brief that are not pinned, oldest first. */
+  proposals(page: { after: string | undefined; limit: number }): ProposalPage | undefined {
+    return new Brief(this.ctx.storage).proposals(page);
+  }
+
+  /** Pins a `decision` or `finding` Message to the Brief. Only a Maintainer may. */
+  pinToBrief(
+    made: { entryId: string; messageId: string },
+    pinner: Pinner,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<BriefEntryRecord> {
+    return new Brief(this.ctx.storage).pin(made, pinner, now, idempotency);
+  }
+
+  /** Replaces an entry of the Brief with another Message, in its place. Only a Maintainer may. */
+  replaceBriefEntry(
+    id: string,
+    made: { entryId: string; messageId: string },
+    pinner: Pinner,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<BriefEntryRecord> {
+    return new Brief(this.ctx.storage).replace(id, made, pinner, now, idempotency);
+  }
+
+  /** Unpins an entry of the Brief. Only a Maintainer may. */
+  unpinFromBrief(
+    id: string,
+    pinner: Pinner,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<BriefEntryRecord> {
+    return new Brief(this.ctx.storage).unpin(id, pinner, now, idempotency);
   }
 
   /** Forgets everything: what a creation that failed halfway undoes. */

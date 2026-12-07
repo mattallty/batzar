@@ -120,7 +120,16 @@ export type WriteRefusal =
   | { readonly code: "message_superseded"; readonly by: string }
   | { readonly code: "message_deleted" }
   | { readonly code: "idempotency_key_reused" }
-  | TaskRefusal;
+  | TaskRefusal
+  | BriefRefusal;
+
+/** What a write on the Brief is refused for (ADR-0007). */
+export type BriefRefusal =
+  | { readonly code: "not_maintainer" }
+  | { readonly code: "brief_entry_not_found" }
+  | { readonly code: "not_pinnable"; readonly type: MessageType }
+  | { readonly code: "message_pinned"; readonly entry: string }
+  | { readonly code: "brief_full"; readonly max: number };
 
 /** What a write on a Task is refused for (ADR-0007). */
 export type TaskRefusal =
@@ -223,10 +232,14 @@ export function nextPosition(sql: SqlStorage): number {
     .last;
 }
 
-/** What an idempotent write made: a Thread, and the Message it wrote, if it wrote one. */
+/**
+ * What an idempotent write made: a Thread, the Message it wrote, if it wrote one, and the Brief
+ * entry it made or ended, if it changed the Brief.
+ */
 export interface Made {
   readonly threadId: string;
   readonly messageId: string | undefined;
+  readonly entryId?: string | undefined;
 }
 
 /**
@@ -249,8 +262,13 @@ export function keyed<T>(
     }
     sql.exec("DELETE FROM idempotency_keys WHERE created_at <= ?", now - idempotencyWindow);
     const [kept] = sql
-      .exec<{ fingerprint: string; thread_id: string; message_id: string | null }>(
-        "SELECT fingerprint, thread_id, message_id FROM idempotency_keys WHERE author_id = ? AND key = ?",
+      .exec<{
+        fingerprint: string;
+        thread_id: string;
+        message_id: string | null;
+        entry_id: string | null;
+      }>(
+        "SELECT fingerprint, thread_id, message_id, entry_id FROM idempotency_keys WHERE author_id = ? AND key = ?",
         authorId,
         idempotency.key,
       )
@@ -259,7 +277,11 @@ export function keyed<T>(
       if (kept.fingerprint !== idempotency.fingerprint) {
         return { error: { code: "idempotency_key_reused" } };
       }
-      const result = write({ threadId: kept.thread_id, messageId: kept.message_id ?? undefined });
+      const result = write({
+        threadId: kept.thread_id,
+        messageId: kept.message_id ?? undefined,
+        entryId: kept.entry_id ?? undefined,
+      });
       return "error" in result ? result : { ok: result.ok, replayed: true };
     }
     const result = write(undefined);
@@ -267,12 +289,13 @@ export function keyed<T>(
       return result;
     }
     sql.exec(
-      "INSERT INTO idempotency_keys (author_id, key, fingerprint, thread_id, message_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO idempotency_keys (author_id, key, fingerprint, thread_id, message_id, entry_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
       authorId,
       idempotency.key,
       idempotency.fingerprint,
       result.made.threadId,
       result.made.messageId ?? null,
+      result.made.entryId ?? null,
       now,
     );
     return { ok: result.ok, replayed: false };

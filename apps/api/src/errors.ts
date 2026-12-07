@@ -319,3 +319,60 @@ export function tooManyDependencies(max: number): ApiError {
     hint: "Group some of the work into fewer Tasks, or remove a Dependency that is no longer needed.",
   };
 }
+
+export function notMaintainer(): ApiError {
+  return {
+    code: "not_maintainer",
+    message:
+      "Only a Maintainer of the Project pins to its Brief, replaces an entry or unpins one, so that the Brief has one writer.",
+    hint: 'Propose it instead: write it as a decision or a finding Message in a Thread with "batzar message create". A Maintainer sees it among the proposals and may pin it.',
+  };
+}
+
+export function briefEntryNotFound(): ApiError {
+  return {
+    code: "brief_entry_not_found",
+    message: "The Brief of the Project has no current entry with this identifier.",
+    hint: 'Read the Brief with "batzar brief get": the entry may have been replaced or unpinned.',
+  };
+}
+
+export function notPinnable(type: string): ApiError {
+  return {
+    code: "not_pinnable",
+    message: `A ${type} Message cannot be pinned: only a decision or a finding goes to the Brief.`,
+    hint: "Write the decision or the finding as a Message of that type, then pin that one.",
+  };
+}
+
+export function messagePinned(entry: string): ApiError {
+  return {
+    code: "message_pinned",
+    message: `This Message is pinned already, as the Brief entry ${entry}.`,
+    hint: `Read the Brief with "batzar brief get", or replace ${entry} to change it.`,
+  };
+}
+
+export function briefFull(max: number): ApiError {
+  return {
+    code: "brief_full",
+    message: `The Brief holds at most ${max} entries, and it is full.`,
+    hint: "Replace an entry that the new one updates, or unpin one that no longer holds, then pin again.",
+  };
+}
+
+export function supersededNotPinnable(by: string): ApiError {
+  return {
+    code: "message_superseded",
+    message: `The Message was superseded, by ${by}, so it cannot be pinned.`,
+    hint: `Pin ${by}, the current version, instead.`,
+  };
+}
+
+export function deletedNotPinnable(): ApiError {
+  return {
+    code: "message_deleted",
+    message: "The Message was deleted, so it cannot be pinned.",
+    hint: "Pin another Message that says what still holds.",
+  };
+}

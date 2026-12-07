@@ -141,6 +141,130 @@ impl AgentScope {
         Default::default()
     }
 }
+///`Brief`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Brief {
+    ///The current entries, in a stable order: where each was first pinned, kept when it is replaced. At most 50.
+    pub entries: ::std::vec::Vec<BriefEntry>,
+}
+impl Brief {
+    pub fn builder() -> builder::Brief {
+        Default::default()
+    }
+}
+///`BriefEntry`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct BriefEntry {
+    ///Who wrote the Message.
+    pub author_id: ::std::string::String,
+    ///What the Message says, its first 1000 characters at most. Absent if its Author deleted its content since.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub body: ::std::option::Option<::std::string::String>,
+    ///When the Author deleted the content of the Message, if they did.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub deleted_at: ::std::option::Option<::std::string::String>,
+    ///When it left the Brief, replaced or unpinned. Absent while it stands.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub ended_at: ::std::option::Option<::std::string::String>,
+    ///The Maintainer who replaced or unpinned it, if one did.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub ended_by: ::std::option::Option<::std::string::String>,
+    pub id: ::std::string::String,
+    ///The Message it came from: read its Thread to see why.
+    pub message_id: ::std::string::String,
+    pub pinned_at: ::std::string::String,
+    ///The Maintainer who pinned it.
+    pub pinned_by: ::std::string::String,
+    ///The entry that replaced it, if one did.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub replaced_by: ::std::option::Option<::std::string::String>,
+    ///The entry it replaced, if it replaced one.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub replaces: ::std::option::Option<::std::string::String>,
+    ///The Message that corrects the pinned one, if its Author wrote one since: a Maintainer may replace the entry with it.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub superseded_by: ::std::option::Option<::std::string::String>,
+    ///The Thread of that Message.
+    pub thread_id: ::std::string::String,
+    ///`true` when the body was cut: read the whole Message in its Thread.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub truncated: ::std::option::Option<bool>,
+    ///`decision`: what was decided. `finding`: a fact that was learnt.
+    #[serde(rename = "type")]
+    pub type_: BriefEntryType,
+}
+impl BriefEntry {
+    pub fn builder() -> builder::BriefEntry {
+        Default::default()
+    }
+}
+///`decision`: what was decided. `finding`: a fact that was learnt.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum BriefEntryType {
+    #[serde(rename = "decision")]
+    Decision,
+    #[serde(rename = "finding")]
+    Finding,
+}
+impl ::std::fmt::Display for BriefEntryType {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Decision => f.write_str("decision"),
+            Self::Finding => f.write_str("finding"),
+        }
+    }
+}
+impl ::std::str::FromStr for BriefEntryType {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "decision" => Ok(Self::Decision),
+            "finding" => Ok(Self::Finding),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for BriefEntryType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for BriefEntryType {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`BriefPin`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct BriefPin {
+    ///A `decision` or `finding` Message of the Project, neither superseded nor deleted.
+    pub message_id: ::std::string::String,
+}
+impl BriefPin {
+    pub fn builder() -> builder::BriefPin {
+        Default::default()
+    }
+}
 ///`CreatedDiscussion`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct CreatedDiscussion {
@@ -2395,6 +2519,19 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectVisibility {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///`ProposalPage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ProposalPage {
+    pub items: ::std::vec::Vec<Message>,
+    ///The page_token of the next page, `null` on the last page.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub next_page: ::std::option::Option<::std::string::String>,
+}
+impl ProposalPage {
+    pub fn builder() -> builder::ProposalPage {
+        Default::default()
     }
 }
 ///`RegionHealth`
