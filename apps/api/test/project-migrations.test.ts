@@ -72,4 +72,53 @@ describe("Project object migrations", () => {
       );
     });
   });
+
+  test("index what a Project held before search, but the content of deleted Messages", async () => {
+    const { projects } = regional(env, "eu");
+    const search = projectMigrations.find((migration) => migration.name === "search");
+    if (search === undefined) {
+      throw new Error("The search migration is missing.");
+    }
+
+    await runInDurableObject(projects.get(projects.newUniqueId()), (_instance, state) => {
+      const { sql } = state.storage;
+      // Back to the schema before search, with what a Project held then.
+      sql.exec("DROP TABLE search");
+      sql.exec("DROP TABLE search_entries");
+      sql.exec("DELETE FROM _migrations WHERE version >= ?", search.version);
+      const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+      const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+      sql.exec(
+        "INSERT INTO threads (id, kind, title, author_id, created_at, last_message_at) VALUES (?, 'discussion', 'Kept title', ?, 1, 1)",
+        thread,
+        author,
+      );
+      const message = (id: string, position: number, body: string | null) =>
+        sql.exec(
+          `INSERT INTO messages (id, position, thread_id, type, author_id, body, recipients, ack_required, created_at)
+           VALUES (?, ?, ?, 'note', ?, ?, '[]', 0, 1)`,
+          id,
+          position,
+          thread,
+          author,
+          body,
+        );
+      message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", 1, "A kept body");
+      message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB", 2, null);
+
+      expect(migrate(state.storage, projectMigrations)).toBe(base);
+      const found = (match: string) =>
+        sql
+          .exec(
+            "SELECT e.message_id FROM search JOIN search_entries AS e ON e.id = search.rowid WHERE search MATCH ? ORDER BY e.id",
+            match,
+          )
+          .toArray();
+      expect(found("kept")).toEqual([
+        { message_id: null },
+        { message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" },
+      ]);
+      expect(sql.exec("SELECT count(*) AS rows FROM search_entries").one()).toEqual({ rows: 2 });
+    });
+  });
 });

@@ -12,6 +12,7 @@ import { z } from "zod";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { send } from "./outbox.ts";
+import { indexBody, indexTitle, unindex } from "./search.ts";
 
 /** The closed list of Message types (docs/spec.md, "Domain rules"). */
 export const messageTypes = [
@@ -534,6 +535,7 @@ export class Threads {
       now,
       now,
     );
+    indexTitle(this.#sql, made.threadId, made.title);
     this.insert(made.threadId, made.messageId, made.content, undefined, author, now);
   }
 
@@ -636,6 +638,7 @@ export class Threads {
           nextPosition(this.#sql),
           id,
         );
+        unindex(this.#sql, id);
         send(
           this.#sql,
           found.to.map((recipient) => ({
@@ -745,6 +748,7 @@ export class Threads {
       supersedes ?? null,
       now,
     );
+    indexBody(this.#sql, threadId, messageId, content.body);
     this.#sql.exec(
       "UPDATE threads SET message_count = message_count + 1, last_message_at = ? WHERE id = ?",
       now,

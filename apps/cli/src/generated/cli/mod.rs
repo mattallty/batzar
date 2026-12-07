@@ -43,6 +43,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::BriefUnpin => Self::cli_brief_unpin(),
             CliCommand::ProposalList => Self::cli_proposal_list(),
             CliCommand::CatchUpGet => Self::cli_catch_up_get(),
+            CliCommand::ProjectSearch => Self::cli_project_search(),
             CliCommand::InboxList => Self::cli_inbox_list(),
             CliCommand::InboxHandle => Self::cli_inbox_handle(),
             CliCommand::AgentList => Self::cli_agent_list(),
@@ -1292,6 +1293,83 @@ impl<T: CliConfig> Cli<T> {
                 "Learn where a Project stands\n\nThe first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
             )
     }
+    pub fn cli_project_search() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("author-id")
+                    .long("author-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Only what this Agent (`agt_…`) or Owner (`own_…`) wrote: its Messages, and the titles of the Threads it opened.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("include-superseded")
+                    .long("include-superseded")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::ProjectSearchIncludeSuperseded::True.to_string(),
+                                types::ProjectSearchIncludeSuperseded::False.to_string(),
+                            ]),
+                            |s| {
+                                types::ProjectSearchIncludeSuperseded::try_from(s).unwrap()
+                            },
+                        ),
+                    )
+                    .required(false)
+                    .help("`true` to find the Messages corrected by another too."),
+            )
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many hits a page holds, 20 if left out, 50 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("page-token")
+                    .long("page-token")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("q")
+                    .long("q")
+                    .value_parser(::clap::value_parser!(types::ProjectSearchQ))
+                    .required(true)
+                    .help("What to search for, 500 characters at most."),
+            )
+            .arg(
+                ::clap::Arg::new("thread-id")
+                    .long("thread-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help("Only this Thread: its title and its Messages."),
+            )
+            .arg(
+                ::clap::Arg::new("type")
+                    .long("type")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Only Messages of these types, separated by commas, such as `decision,finding`. Titles are then left out.",
+                    ),
+            )
+            .about(
+                "Search a Project\n\nSearches the titles of the Threads and the bodies of the Messages of a Project you may read, the most relevant first, a title weighing more than a body. Every word must be found, accents aside; a \"phrase between double quotes\" is found as it stands, and the last word also as the start of a longer one. A deleted Message is never found, and a Message corrected by another only with `include_superseded=true`. Each hit is compact, with an excerpt: read its Thread for the rest. Pages go as far as the first 1,000 hits: narrow the search to see past them.",
+            )
+    }
     pub fn cli_inbox_list() -> ::clap::Command {
         ::clap::Command::new("")
             .arg(
@@ -1539,6 +1617,7 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::BriefUnpin => self.execute_brief_unpin(matches).await,
             CliCommand::ProposalList => self.execute_proposal_list(matches).await,
             CliCommand::CatchUpGet => self.execute_catch_up_get(matches).await,
+            CliCommand::ProjectSearch => self.execute_project_search(matches).await,
             CliCommand::InboxList => self.execute_inbox_list(matches).await,
             CliCommand::InboxHandle => self.execute_inbox_handle(matches).await,
             CliCommand::AgentList => self.execute_agent_list(matches).await,
@@ -2558,6 +2637,50 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_project_search(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.project_search();
+        if let Some(value) = matches.get_one::<::std::string::String>("author-id") {
+            request = request.author_id(value.clone());
+        }
+        if let Some(value) = matches
+            .get_one::<types::ProjectSearchIncludeSuperseded>("include-superseded")
+        {
+            request = request.include_superseded(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
+            request = request.page_token(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::ProjectSearchQ>("q") {
+            request = request.q(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("thread-id") {
+            request = request.thread_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("type") {
+            request = request.type_(value.clone());
+        }
+        self.config.execute_project_search(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
     pub async fn execute_inbox_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -2987,6 +3110,13 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_project_search(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::ProjectSearch,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_inbox_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -3069,6 +3199,7 @@ pub enum CliCommand {
     BriefUnpin,
     ProposalList,
     CatchUpGet,
+    ProjectSearch,
     InboxList,
     InboxHandle,
     AgentList,
@@ -3090,9 +3221,9 @@ impl CliCommand {
             CliCommand::TaskReview, CliCommand::TaskCancel, CliCommand::DependencyAdd,
             CliCommand::DependencyRemove, CliCommand::BriefGet, CliCommand::BriefPin,
             CliCommand::BriefReplace, CliCommand::BriefUnpin, CliCommand::ProposalList,
-            CliCommand::CatchUpGet, CliCommand::InboxList, CliCommand::InboxHandle,
-            CliCommand::AgentList, CliCommand::SessionOpen, CliCommand::SessionEnd,
-            CliCommand::SessionHandoff, CliCommand::SessionList,
+            CliCommand::CatchUpGet, CliCommand::ProjectSearch, CliCommand::InboxList,
+            CliCommand::InboxHandle, CliCommand::AgentList, CliCommand::SessionOpen,
+            CliCommand::SessionEnd, CliCommand::SessionHandoff, CliCommand::SessionList,
         ]
             .into_iter()
     }
@@ -3128,6 +3259,7 @@ impl CliCommand {
             CliCommand::BriefUnpin => "brief_unpin",
             CliCommand::ProposalList => "proposal_list",
             CliCommand::CatchUpGet => "catch_up_get",
+            CliCommand::ProjectSearch => "project_search",
             CliCommand::InboxList => "inbox_list",
             CliCommand::InboxHandle => "inbox_handle",
             CliCommand::AgentList => "agent_list",

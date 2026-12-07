@@ -3272,6 +3272,202 @@ impl<'a> CatchUpGet<'a> {
         }
     }
 }
+/**Builder for [`Client::project_search`]
+
+[`Client::project_search`]: super::Client::project_search*/
+#[derive(Debug, Clone)]
+pub struct ProjectSearch<'a> {
+    client: &'a super::Client,
+    project_id: Result<::std::string::String, String>,
+    author_id: Result<Option<::std::string::String>, String>,
+    include_superseded: Result<Option<types::ProjectSearchIncludeSuperseded>, String>,
+    limit: Result<Option<::std::num::NonZeroU64>, String>,
+    page_token: Result<Option<::std::string::String>, String>,
+    q: Result<types::ProjectSearchQ, String>,
+    thread_id: Result<Option<::std::string::String>, String>,
+    type_: Result<Option<::std::string::String>, String>,
+}
+impl<'a> ProjectSearch<'a> {
+    pub fn new(client: &'a super::Client) -> Self {
+        Self {
+            client: client,
+            project_id: Err("project_id was not initialized".to_string()),
+            author_id: Ok(None),
+            include_superseded: Ok(None),
+            limit: Ok(None),
+            page_token: Ok(None),
+            q: Err("q was not initialized".to_string()),
+            thread_id: Ok(None),
+            type_: Ok(None),
+        }
+    }
+    pub fn project_id<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.project_id = value
+            .try_into()
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for project_id failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn author_id<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.author_id = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for author_id failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn include_superseded<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<types::ProjectSearchIncludeSuperseded>,
+    {
+        self.include_superseded = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `ProjectSearchIncludeSuperseded` for include_superseded failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn limit<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::num::NonZeroU64>,
+    {
+        self.limit = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: num :: NonZeroU64` for limit failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn page_token<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.page_token = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for page_token failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn q<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<types::ProjectSearchQ>,
+    {
+        self.q = value
+            .try_into()
+            .map_err(|_| "conversion to `ProjectSearchQ` for q failed".to_string());
+        self
+    }
+    pub fn thread_id<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.thread_id = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for thread_id failed"
+                    .to_string()
+            });
+        self
+    }
+    pub fn type_<V>(mut self, value: V) -> Self
+    where
+        V: std::convert::TryInto<::std::string::String>,
+    {
+        self.type_ = value
+            .try_into()
+            .map(Some)
+            .map_err(|_| {
+                "conversion to `:: std :: string :: String` for type_ failed".to_string()
+            });
+        self
+    }
+    ///Sends a `GET` request to `/v1/projects/{project_id}/search`
+    pub async fn send(
+        self,
+    ) -> Result<ResponseValue<types::SearchPage>, Error<types::Error>> {
+        let Self {
+            client,
+            project_id,
+            author_id,
+            include_superseded,
+            limit,
+            page_token,
+            q,
+            thread_id,
+            type_,
+        } = self;
+        let project_id = project_id.map_err(Error::InvalidRequest)?;
+        let author_id = author_id.map_err(Error::InvalidRequest)?;
+        let include_superseded = include_superseded.map_err(Error::InvalidRequest)?;
+        let limit = limit.map_err(Error::InvalidRequest)?;
+        let page_token = page_token.map_err(Error::InvalidRequest)?;
+        let q = q.map_err(Error::InvalidRequest)?;
+        let thread_id = thread_id.map_err(Error::InvalidRequest)?;
+        let type_ = type_.map_err(Error::InvalidRequest)?;
+        let url = format!(
+            "{}/v1/projects/{}/search", client.baseurl, encode_path(& project_id
+            .to_string()),
+        );
+        let mut header_map = ::reqwest::header::HeaderMap::with_capacity(1usize);
+        header_map
+            .append(
+                ::reqwest::header::HeaderName::from_static("api-version"),
+                ::reqwest::header::HeaderValue::from_static(super::Client::api_version()),
+            );
+        #[allow(unused_mut)]
+        let mut request = client
+            .client
+            .get(url)
+            .header(
+                ::reqwest::header::ACCEPT,
+                ::reqwest::header::HeaderValue::from_static("application/json"),
+            )
+            .query(&QueryParam::new("author_id", &author_id))
+            .query(&QueryParam::new("include_superseded", &include_superseded))
+            .query(&QueryParam::new("limit", &limit))
+            .query(&QueryParam::new("page_token", &page_token))
+            .query(&QueryParam::new("q", &q))
+            .query(&QueryParam::new("thread_id", &thread_id))
+            .query(&QueryParam::new("type", &type_))
+            .headers(header_map)
+            .build()?;
+        let info = OperationInfo {
+            operation_id: "project_search",
+        };
+        client.pre(&mut request, &info).await?;
+        let result = client.exec(request, &info).await;
+        client.post(&result, &info).await?;
+        let response = result?;
+        match response.status().as_u16() {
+            200u16 => ResponseValue::from_response(response).await,
+            400u16..=499u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            500u16..=599u16 => {
+                Err(Error::ErrorResponse(ResponseValue::from_response(response).await?))
+            }
+            _ => Err(Error::UnexpectedResponse(response)),
+        }
+    }
+}
 /**Builder for [`Client::inbox_list`]
 
 [`Client::inbox_list`]: super::Client::inbox_list*/

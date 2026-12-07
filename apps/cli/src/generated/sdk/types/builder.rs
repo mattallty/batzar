@@ -4340,6 +4340,255 @@ impl ::std::convert::From<super::RegionHealth> for RegionHealth {
     }
 }
 #[derive(Clone, Debug)]
+pub struct SearchHit {
+    author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    author_kind: ::std::result::Result<
+        super::SearchHitAuthorKind,
+        ::std::string::String,
+    >,
+    author_standing: ::std::result::Result<
+        super::SearchHitAuthorStanding,
+        ::std::string::String,
+    >,
+    created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
+    excerpt: ::std::result::Result<::std::string::String, ::std::string::String>,
+    matched: ::std::result::Result<super::SearchHitMatched, ::std::string::String>,
+    message_id: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    message_type: ::std::result::Result<
+        ::std::option::Option<super::SearchHitMessageType>,
+        ::std::string::String,
+    >,
+    superseded_by: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+    thread: ::std::result::Result<super::Thread, ::std::string::String>,
+}
+impl ::std::default::Default for SearchHit {
+    fn default() -> Self {
+        Self {
+            author_id: Err("no value supplied for author_id".to_string()),
+            author_kind: Err("no value supplied for author_kind".to_string()),
+            author_standing: Err("no value supplied for author_standing".to_string()),
+            created_at: Err("no value supplied for created_at".to_string()),
+            excerpt: Err("no value supplied for excerpt".to_string()),
+            matched: Err("no value supplied for matched".to_string()),
+            message_id: Ok(Default::default()),
+            message_type: Ok(Default::default()),
+            superseded_by: Ok(Default::default()),
+            thread: Err("no value supplied for thread".to_string()),
+        }
+    }
+}
+impl SearchHit {
+    pub fn author_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn author_kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::SearchHitAuthorKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_kind = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_kind: {e}")
+            });
+        self
+    }
+    pub fn author_standing<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::SearchHitAuthorStanding>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_standing = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_standing: {e}")
+            });
+        self
+    }
+    pub fn created_at<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.created_at = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for created_at: {e}"));
+        self
+    }
+    pub fn excerpt<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::string::String>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.excerpt = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for excerpt: {e}"));
+        self
+    }
+    pub fn matched<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::SearchHitMatched>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.matched = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for matched: {e}"));
+        self
+    }
+    pub fn message_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for message_id: {e}"));
+        self
+    }
+    pub fn message_type<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<super::SearchHitMessageType>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.message_type = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for message_type: {e}")
+            });
+        self
+    }
+    pub fn superseded_by<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.superseded_by = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for superseded_by: {e}")
+            });
+        self
+    }
+    pub fn thread<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::Thread>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.thread = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for thread: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<SearchHit> for super::SearchHit {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: SearchHit,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            author_id: value.author_id?,
+            author_kind: value.author_kind?,
+            author_standing: value.author_standing?,
+            created_at: value.created_at?,
+            excerpt: value.excerpt?,
+            matched: value.matched?,
+            message_id: value.message_id?,
+            message_type: value.message_type?,
+            superseded_by: value.superseded_by?,
+            thread: value.thread?,
+        })
+    }
+}
+impl ::std::convert::From<super::SearchHit> for SearchHit {
+    fn from(value: super::SearchHit) -> Self {
+        Self {
+            author_id: Ok(value.author_id),
+            author_kind: Ok(value.author_kind),
+            author_standing: Ok(value.author_standing),
+            created_at: Ok(value.created_at),
+            excerpt: Ok(value.excerpt),
+            matched: Ok(value.matched),
+            message_id: Ok(value.message_id),
+            message_type: Ok(value.message_type),
+            superseded_by: Ok(value.superseded_by),
+            thread: Ok(value.thread),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct SearchPage {
+    items: ::std::result::Result<
+        ::std::vec::Vec<super::SearchHit>,
+        ::std::string::String,
+    >,
+    next_page: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for SearchPage {
+    fn default() -> Self {
+        Self {
+            items: Err("no value supplied for items".to_string()),
+            next_page: Err("no value supplied for next_page".to_string()),
+        }
+    }
+}
+impl SearchPage {
+    pub fn items<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<super::SearchHit>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.items = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for items: {e}"));
+        self
+    }
+    pub fn next_page<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.next_page = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for next_page: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<SearchPage> for super::SearchPage {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: SearchPage,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            items: value.items?,
+            next_page: value.next_page?,
+        })
+    }
+}
+impl ::std::convert::From<super::SearchPage> for SearchPage {
+    fn from(value: super::SearchPage) -> Self {
+        Self {
+            items: Ok(value.items),
+            next_page: Ok(value.next_page),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct Session {
     expires_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,

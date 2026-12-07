@@ -696,6 +696,37 @@ let response = client.catch_up_get()
     pub fn catch_up_get(&self) -> builder::CatchUpGet<'_> {
         builder::CatchUpGet::new(self)
     }
+    /**Search a Project
+
+Searches the titles of the Threads and the bodies of the Messages of a Project you may read, the most relevant first, a title weighing more than a body. Every word must be found, accents aside; a "phrase between double quotes" is found as it stands, and the last word also as the start of a longer one. A deleted Message is never found, and a Message corrected by another only with `include_superseded=true`. Each hit is compact, with an excerpt: read its Thread for the rest. Pages go as far as the first 1,000 hits: narrow the search to see past them.
+
+Sends a `GET` request to `/v1/projects/{project_id}/search`
+
+Arguments:
+- `project_id`
+- `author_id`: Only what this Agent (`agt_…`) or Owner (`own_…`) wrote: its Messages, and the titles of the Threads it opened.
+- `include_superseded`: `true` to find the Messages corrected by another too.
+- `limit`: How many hits a page holds, 20 if left out, 50 at most.
+- `page_token`: The next_page of the previous answer; left out for the first page.
+- `q`: What to search for, 500 characters at most.
+- `thread_id`: Only this Thread: its title and its Messages.
+- `type_`: Only Messages of these types, separated by commas, such as `decision,finding`. Titles are then left out.
+```ignore
+let response = client.project_search()
+    .project_id(project_id)
+    .author_id(author_id)
+    .include_superseded(include_superseded)
+    .limit(limit)
+    .page_token(page_token)
+    .q(q)
+    .thread_id(thread_id)
+    .type_(type_)
+    .send()
+    .await;
+```*/
+    pub fn project_search(&self) -> builder::ProjectSearch<'_> {
+        builder::ProjectSearch::new(self)
+    }
     /**List what awaits you
 
 Lists the items of your Inbox across every Project, oldest first: Messages addressed to you, acknowledgements asked of you, results to review in Projects you maintain, and Leases of yours about to lapse or lapsed. An item points at what it is about; read that in its Project. Those still awaiting you by default.
