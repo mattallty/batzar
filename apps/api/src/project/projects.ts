@@ -211,11 +211,30 @@ export async function projectsOfOwner(
   home: RegionalStorage,
   ownerId: string,
 ): Promise<Array<{ id: string; slug: string; name: string }>> {
-  return (await read(env, await indexed(home, ownerId))).map(({ id, slug, name }) => ({
+  return (await projectsByWorkspace(env, home, ownerId)).map(({ id, slug, name }) => ({
     id,
     slug,
     name,
   }));
+}
+
+/** The Projects of an Owner's Workspaces, for the Workspaces page: with their Region and Workspace. */
+export async function projectsByWorkspace(
+  env: Cloudflare.Env,
+  home: RegionalStorage,
+  ownerId: string,
+): Promise<
+  Array<{ id: string; slug: string; name: string; region: Region; workspace_id: string }>
+> {
+  return (await read(env, await indexed(home, ownerId))).map(
+    ({ id, slug, name, region, workspaceId }) => ({
+      id,
+      slug,
+      name,
+      region,
+      workspace_id: workspaceId,
+    }),
+  );
 }
 
 export interface NewProject {

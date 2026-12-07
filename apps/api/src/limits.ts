@@ -28,6 +28,8 @@ export const limits = {
   briefEntryBody: { default: 1000, ceiling: 1000 },
   /** Agents one Owner may have, revoked Agents aside. */
   agentsPerOwner: { default: 25, ceiling: 25 },
+  /** Workspaces one Owner may create, their personal Workspace aside. */
+  workspacesPerOwner: { default: 5, ceiling: 5 },
   /**
    * Requests a minute with one access token, at the edge. The rate limiter binding
    * `API_TOKEN_RATE_LIMIT` of wrangler.jsonc holds this number, which the code cannot read.

@@ -412,6 +412,35 @@ describe("the sign-in area", () => {
     expect(html.match(/>Revoke</g)?.length).toBe(1);
   });
 
+  test("sends a visitor without a session from the Workspaces page to sign-in", async () => {
+    const response = await get(site, "/workspaces");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Fworkspaces");
+  });
+
+  test("shows a signed-in Owner their Workspaces: Members, roles, Projects, and the forms to create and rename", async () => {
+    const response = await get(site, "/workspaces", { headers: signedIn });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toContain("You created 1 of the 5 Workspaces an Owner may create");
+    expect(html).toContain("Platform team");
+    expect(html).toContain("platform-team");
+    expect(html).toContain("Bob: member");
+    expect(html).toContain("An Owner with no name: owner");
+    expect(html).toContain('href="/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"');
+    expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Workspaces"[^>]*\bclient="load"/);
+    expect(html).toContain("Create the Workspace");
+    // A form to rename each Workspace the Owner is an owner or an admin of, and none for the one
+    // where they are a member.
+    expect(html).toContain("Rename Platform team or change its slug");
+    expect(html.match(/Rename [^<]* or change its slug/g)?.length).toBe(2);
+    // The island gets no Member: the page shows them itself.
+    expect(html).not.toMatch(/<astro-island[^>]*own_bob/);
+    expect(html).not.toMatch(/<section[^>]*data-workspace="ws_theirs"/);
+  });
+
   test("says when a claim is over, or when its link leads nowhere", async () => {
     const cookie = { cookie: "batzar-eu.session_token=signed-in" };
     const completed = await (
