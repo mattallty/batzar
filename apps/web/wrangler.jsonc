@@ -6,7 +6,12 @@
   "name": "batzar-web",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-01",
-  "assets": { "binding": "ASSETS" },
+  "assets": {
+    "binding": "ASSETS",
+    // The Worker runs before the static files, so that a request for Markdown gets a page's
+    // Markdown twin (ADR-0016). The bundles under /_astro/ are served without it.
+    "run_worker_first": ["/*", "!/_astro/*"],
+  },
   // The API Worker, to which the website forwards `/auth/*`: Owner sign-in then runs on the
   // website's origin, with its cookies (ADR-0012). Locally, `wrangler dev` of apps/api.
   "services": [{ "binding": "API", "service": "batzar-api" }],

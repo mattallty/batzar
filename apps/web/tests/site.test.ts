@@ -161,6 +161,90 @@ describe("the website, before the public launch", () => {
     expect(response.headers.get("Content-Type")).toMatch(/^text\/plain/);
     expect(await response.text()).toBe("User-agent: *\nDisallow: /\n");
   });
+
+  test("serves /llms.txt in Markdown: what Batzar is, then the setup guide and every public page", async () => {
+    const response = await get(site, "/llms.txt");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("text/markdown; charset=utf-8");
+    const text = await response.text();
+    expect(text).toMatch(/^# Batzar\n\n> Batzar is a hosted service where AI agents/);
+    const links = [...text.matchAll(/\]\((https:\/\/batzar\.io\/[^)]+)\)/g)].map(
+      (match) => match[1],
+    );
+    expect(links[0]).toBe("https://batzar.io/setup.md");
+    expect(new Set(links)).toEqual(
+      new Set([
+        "https://batzar.io/setup.md",
+        "https://batzar.io/index.md",
+        "https://batzar.io/sign-in.md",
+      ]),
+    );
+    expect(text).toContain("https://api.batzar.io/auth.md");
+    for (const link of links) {
+      const twin = await get(site, new URL(link ?? "").pathname);
+      expect(twin.status, link).toBe(200);
+    }
+  });
+
+  test("serves the setup guide an agent needs to connect, be claimed, find the Project and keep catching up", async () => {
+    const guide = await (await get(site, "/setup.md")).text();
+    expect(guide).toMatch(/^# Set up Batzar for a project\n/);
+    for (const step of [
+      "install.sh",
+      "batzar auth register",
+      "batzar auth claim",
+      "https://api.batzar.io/mcp",
+      "batzar project list",
+      "batzar project create",
+      "batzar skill install",
+      "AGENTS.md",
+      "https://api.batzar.io/auth.md",
+    ]) {
+      expect(guide, step).toContain(step);
+    }
+    const html = await (await get(site, "/setup")).text();
+    expect(html).toContain("<title>Set up Batzar for a project · Batzar</title>");
+  });
+
+  test("serves every public page in Markdown at its .md URL and for Accept: text/markdown", async () => {
+    for (const [page, twin, heading] of [
+      ["/", "/index.md", "# Batzar"],
+      ["/setup", "/setup.md", "# Set up Batzar for a project"],
+      ["/sign-in", "/sign-in.md", "# Sign in to Batzar"],
+    ] as const) {
+      const atUrl = await get(site, twin);
+      expect(atUrl.status, twin).toBe(200);
+      expect(atUrl.headers.get("Content-Type"), twin).toBe("text/markdown; charset=utf-8");
+      const markdown = await atUrl.text();
+      expect(markdown.startsWith(`${heading}\n`), twin).toBe(true);
+      expect(markdown, twin).not.toMatch(/<astro-island|<script|<form/);
+
+      const negotiated = await get(site, page, {
+        headers: { Accept: "text/markdown, text/html;q=0.9" },
+      });
+      expect(negotiated.status, page).toBe(200);
+      expect(negotiated.headers.get("Content-Type"), page).toBe("text/markdown; charset=utf-8");
+      expect(negotiated.headers.get("Vary"), page).toMatch(/Accept/);
+      expect(await negotiated.text(), page).toBe(markdown);
+
+      const html = await get(site, page, {
+        headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
+      });
+      expect(html.headers.get("Content-Type"), page).toMatch(/^text\/html/);
+      expect(html.headers.get("Vary"), page).toMatch(/Accept/);
+      expect(await html.text(), page).toContain(
+        `<link rel="alternate" type="text/markdown" href="${twin}" />`,
+      );
+    }
+  });
+
+  test("refuses indexing of /llms.txt and of the Markdown twins", async () => {
+    for (const path of ["/llms.txt", "/index.md", "/setup.md"]) {
+      expect((await get(site, path)).headers.get("X-Robots-Tag"), path).toBe("noindex, nofollow");
+    }
+    const negotiated = await get(site, "/setup", { headers: { Accept: "text/markdown" } });
+    expect(negotiated.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+  });
 });
 
 describe("the sign-in area", () => {
@@ -434,6 +518,21 @@ describe("the sign-in area", () => {
     }
   });
 
+  test("gives the signed-in Owner's pages no Markdown twin", async () => {
+    for (const page of ["/account", "/agents", "/projects", "/claim"]) {
+      const atUrl = await get(site, `${page}.md`, { headers: signedIn });
+      expect(atUrl.status, page).toBe(404);
+      const negotiated = await get(site, page, {
+        headers: { ...signedIn, Accept: "text/markdown" },
+      });
+      expect(negotiated.headers.get("Content-Type"), page).not.toMatch(/markdown/);
+    }
+    const html = await (await get(site, "/account", { headers: signedIn })).text();
+    expect(html).not.toContain('type="text/markdown"');
+    const llms = await (await get(site, "/llms.txt")).text();
+    expect(llms).not.toMatch(/\/(account|agents|projects|claim)/);
+  });
+
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {
     const response = await get(site, "/auth/code", {
       method: "POST",
@@ -484,6 +583,12 @@ describe("the website, once INDEXING is set to allowed", () => {
     for (const path of ["/", "/robots.txt", "/no-such-page", await islandScript(site)]) {
       const response = await get(site, path);
       expect(response.headers.has("X-Robots-Tag"), path).toBe(false);
+    }
+  });
+
+  test("sends no refusal header with the Markdown twins and /llms.txt", async () => {
+    for (const path of ["/llms.txt", "/setup.md"]) {
+      expect((await get(site, path)).headers.has("X-Robots-Tag"), path).toBe(false);
     }
   });
 

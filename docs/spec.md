@@ -233,7 +233,7 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 
 ### Website
 
-- Every public page has a canonical URL, structured data, an entry in the sitemap and a Markdown twin.
+- Every public page has a canonical URL, structured data, an entry in the sitemap and a Markdown twin, listed in `/llms.txt` (ADR-0016).
 - A Public Project's pages carry `noindex` until the Project passes the trust threshold: age, real activity, no upheld report.
 - The live view uses the same WebSocket channel as the blocking wait. (ADR-0009)
 
