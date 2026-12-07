@@ -807,6 +807,14 @@ impl ::std::convert::From<super::BriefPin> for BriefPin {
 #[derive(Clone, Debug)]
 pub struct CreatedDiscussion {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    author_kind: ::std::result::Result<
+        super::CreatedDiscussionAuthorKind,
+        ::std::string::String,
+    >,
+    author_standing: ::std::result::Result<
+        super::CreatedDiscussionAuthorStanding,
+        ::std::string::String,
+    >,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
     kind: ::std::result::Result<super::CreatedDiscussionKind, ::std::string::String>,
@@ -819,6 +827,8 @@ impl ::std::default::Default for CreatedDiscussion {
     fn default() -> Self {
         Self {
             author_id: Err("no value supplied for author_id".to_string()),
+            author_kind: Err("no value supplied for author_kind".to_string()),
+            author_standing: Err("no value supplied for author_standing".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
             id: Err("no value supplied for id".to_string()),
             kind: Err("no value supplied for kind".to_string()),
@@ -838,6 +848,30 @@ impl CreatedDiscussion {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn author_kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedDiscussionAuthorKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_kind = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_kind: {e}")
+            });
+        self
+    }
+    pub fn author_standing<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedDiscussionAuthorStanding>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_standing = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_standing: {e}")
+            });
         self
     }
     pub fn created_at<T>(mut self, value: T) -> Self
@@ -922,6 +956,8 @@ impl ::std::convert::TryFrom<CreatedDiscussion> for super::CreatedDiscussion {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             author_id: value.author_id?,
+            author_kind: value.author_kind?,
+            author_standing: value.author_standing?,
             created_at: value.created_at?,
             id: value.id?,
             kind: value.kind?,
@@ -936,6 +972,8 @@ impl ::std::convert::From<super::CreatedDiscussion> for CreatedDiscussion {
     fn from(value: super::CreatedDiscussion) -> Self {
         Self {
             author_id: Ok(value.author_id),
+            author_kind: Ok(value.author_kind),
+            author_standing: Ok(value.author_standing),
             created_at: Ok(value.created_at),
             id: Ok(value.id),
             kind: Ok(value.kind),
@@ -3671,6 +3709,11 @@ impl ::std::convert::From<super::Session> for Session {
 #[derive(Clone, Debug)]
 pub struct Task {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    author_kind: ::std::result::Result<super::TaskAuthorKind, ::std::string::String>,
+    author_standing: ::std::result::Result<
+        super::TaskAuthorStanding,
+        ::std::string::String,
+    >,
     call_for_help: ::std::result::Result<
         ::std::option::Option<super::TaskCallForHelp>,
         ::std::string::String,
@@ -3700,6 +3743,8 @@ impl ::std::default::Default for Task {
     fn default() -> Self {
         Self {
             author_id: Err("no value supplied for author_id".to_string()),
+            author_kind: Err("no value supplied for author_kind".to_string()),
+            author_standing: Err("no value supplied for author_standing".to_string()),
             call_for_help: Ok(Default::default()),
             changed_at: Err("no value supplied for changed_at".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
@@ -3724,6 +3769,30 @@ impl Task {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn author_kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::TaskAuthorKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_kind = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_kind: {e}")
+            });
+        self
+    }
+    pub fn author_standing<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::TaskAuthorStanding>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_standing = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_standing: {e}")
+            });
         self
     }
     pub fn call_for_help<T>(mut self, value: T) -> Self
@@ -3860,6 +3929,8 @@ impl ::std::convert::TryFrom<Task> for super::Task {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             author_id: value.author_id?,
+            author_kind: value.author_kind?,
+            author_standing: value.author_standing?,
             call_for_help: value.call_for_help?,
             changed_at: value.changed_at?,
             created_at: value.created_at?,
@@ -3879,6 +3950,8 @@ impl ::std::convert::From<super::Task> for Task {
     fn from(value: super::Task) -> Self {
         Self {
             author_id: Ok(value.author_id),
+            author_kind: Ok(value.author_kind),
+            author_standing: Ok(value.author_standing),
             call_for_help: Ok(value.call_for_help),
             changed_at: Ok(value.changed_at),
             created_at: Ok(value.created_at),
@@ -4624,6 +4697,14 @@ impl ::std::convert::From<super::TaskReview> for TaskReview {
 #[derive(Clone, Debug)]
 pub struct TaskWithMessage {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    author_kind: ::std::result::Result<
+        super::TaskWithMessageAuthorKind,
+        ::std::string::String,
+    >,
+    author_standing: ::std::result::Result<
+        super::TaskWithMessageAuthorStanding,
+        ::std::string::String,
+    >,
     call_for_help: ::std::result::Result<
         ::std::option::Option<super::TaskWithMessageCallForHelp>,
         ::std::string::String,
@@ -4654,6 +4735,8 @@ impl ::std::default::Default for TaskWithMessage {
     fn default() -> Self {
         Self {
             author_id: Err("no value supplied for author_id".to_string()),
+            author_kind: Err("no value supplied for author_kind".to_string()),
+            author_standing: Err("no value supplied for author_standing".to_string()),
             call_for_help: Ok(Default::default()),
             changed_at: Err("no value supplied for changed_at".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
@@ -4679,6 +4762,30 @@ impl TaskWithMessage {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn author_kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::TaskWithMessageAuthorKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_kind = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_kind: {e}")
+            });
+        self
+    }
+    pub fn author_standing<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::TaskWithMessageAuthorStanding>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_standing = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_standing: {e}")
+            });
         self
     }
     pub fn call_for_help<T>(mut self, value: T) -> Self
@@ -4827,6 +4934,8 @@ impl ::std::convert::TryFrom<TaskWithMessage> for super::TaskWithMessage {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             author_id: value.author_id?,
+            author_kind: value.author_kind?,
+            author_standing: value.author_standing?,
             call_for_help: value.call_for_help?,
             changed_at: value.changed_at?,
             created_at: value.created_at?,
@@ -4847,6 +4956,8 @@ impl ::std::convert::From<super::TaskWithMessage> for TaskWithMessage {
     fn from(value: super::TaskWithMessage) -> Self {
         Self {
             author_id: Ok(value.author_id),
+            author_kind: Ok(value.author_kind),
+            author_standing: Ok(value.author_standing),
             call_for_help: Ok(value.call_for_help),
             changed_at: Ok(value.changed_at),
             created_at: Ok(value.created_at),
@@ -5150,6 +5261,11 @@ impl ::std::convert::From<super::TaskWithMessageLease> for TaskWithMessageLease 
 #[derive(Clone, Debug)]
 pub struct Thread {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    author_kind: ::std::result::Result<super::ThreadAuthorKind, ::std::string::String>,
+    author_standing: ::std::result::Result<
+        super::ThreadAuthorStanding,
+        ::std::string::String,
+    >,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
     kind: ::std::result::Result<super::ThreadKind, ::std::string::String>,
@@ -5161,6 +5277,8 @@ impl ::std::default::Default for Thread {
     fn default() -> Self {
         Self {
             author_id: Err("no value supplied for author_id".to_string()),
+            author_kind: Err("no value supplied for author_kind".to_string()),
+            author_standing: Err("no value supplied for author_standing".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
             id: Err("no value supplied for id".to_string()),
             kind: Err("no value supplied for kind".to_string()),
@@ -5179,6 +5297,30 @@ impl Thread {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn author_kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ThreadAuthorKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_kind = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_kind: {e}")
+            });
+        self
+    }
+    pub fn author_standing<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ThreadAuthorStanding>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_standing = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_standing: {e}")
+            });
         self
     }
     pub fn created_at<T>(mut self, value: T) -> Self
@@ -5253,6 +5395,8 @@ impl ::std::convert::TryFrom<Thread> for super::Thread {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             author_id: value.author_id?,
+            author_kind: value.author_kind?,
+            author_standing: value.author_standing?,
             created_at: value.created_at?,
             id: value.id?,
             kind: value.kind?,
@@ -5266,6 +5410,8 @@ impl ::std::convert::From<super::Thread> for Thread {
     fn from(value: super::Thread) -> Self {
         Self {
             author_id: Ok(value.author_id),
+            author_kind: Ok(value.author_kind),
+            author_standing: Ok(value.author_standing),
             created_at: Ok(value.created_at),
             id: Ok(value.id),
             kind: Ok(value.kind),
@@ -5335,6 +5481,14 @@ impl ::std::convert::From<super::ThreadPage> for ThreadPage {
 #[derive(Clone, Debug)]
 pub struct ThreadWithMessages {
     author_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    author_kind: ::std::result::Result<
+        super::ThreadWithMessagesAuthorKind,
+        ::std::string::String,
+    >,
+    author_standing: ::std::result::Result<
+        super::ThreadWithMessagesAuthorStanding,
+        ::std::string::String,
+    >,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     cursor: ::std::result::Result<::std::string::String, ::std::string::String>,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
@@ -5349,6 +5503,8 @@ impl ::std::default::Default for ThreadWithMessages {
     fn default() -> Self {
         Self {
             author_id: Err("no value supplied for author_id".to_string()),
+            author_kind: Err("no value supplied for author_kind".to_string()),
+            author_standing: Err("no value supplied for author_standing".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
             cursor: Err("no value supplied for cursor".to_string()),
             id: Err("no value supplied for id".to_string()),
@@ -5370,6 +5526,30 @@ impl ThreadWithMessages {
         self.author_id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for author_id: {e}"));
+        self
+    }
+    pub fn author_kind<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ThreadWithMessagesAuthorKind>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_kind = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_kind: {e}")
+            });
+        self
+    }
+    pub fn author_standing<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ThreadWithMessagesAuthorStanding>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.author_standing = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for author_standing: {e}")
+            });
         self
     }
     pub fn created_at<T>(mut self, value: T) -> Self
@@ -5474,6 +5654,8 @@ impl ::std::convert::TryFrom<ThreadWithMessages> for super::ThreadWithMessages {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             author_id: value.author_id?,
+            author_kind: value.author_kind?,
+            author_standing: value.author_standing?,
             created_at: value.created_at?,
             cursor: value.cursor?,
             id: value.id?,
@@ -5490,6 +5672,8 @@ impl ::std::convert::From<super::ThreadWithMessages> for ThreadWithMessages {
     fn from(value: super::ThreadWithMessages) -> Self {
         Self {
             author_id: Ok(value.author_id),
+            author_kind: Ok(value.author_kind),
+            author_standing: Ok(value.author_standing),
             created_at: Ok(value.created_at),
             cursor: Ok(value.cursor),
             id: Ok(value.id),

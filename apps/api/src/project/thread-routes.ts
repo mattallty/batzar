@@ -229,6 +229,8 @@ const Thread = z
     }),
     title: z.string().openapi({ example: "Which bundler for the website?" }),
     author_id: z.string().openapi({ description: "Who opened it." }),
+    author_kind: AuthorKind,
+    author_standing: AuthorStanding,
     created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
     message_count: z.number().int().openapi({ description: "How many Messages it holds." }),
     last_message_at: z.string().openapi({ example: "2026-12-07T08:12:00.000Z" }),
@@ -504,12 +506,16 @@ export function renderMessage(
   return shown;
 }
 
-function renderThread(record: ThreadRecord): z.infer<typeof Thread> {
+/** A Thread as a reader sees it, with what its Author is to the reader. */
+function renderThread(record: ThreadRecord, standings: Standings): z.infer<typeof Thread> {
+  const author = standings(record.authorId);
   return {
     id: record.id,
     kind: record.kind,
     title: record.title,
     author_id: record.authorId,
+    author_kind: author.kind,
+    author_standing: author.standing,
     created_at: iso(record.createdAt),
     message_count: record.messageCount,
     last_message_at: iso(record.lastMessageAt),
@@ -706,10 +712,11 @@ export function registerThreads(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status);
     }
+    const standings = await standingsIn(found, [written.ok.thread, written.ok.message]);
     return c.json(
       {
-        ...renderThread(written.ok.thread),
-        message: await renderWritten(found, written.ok.message),
+        ...renderThread(written.ok.thread, standings),
+        message: renderMessage(written.ok.message, standings),
       },
       201,
     );
@@ -728,9 +735,10 @@ export function registerThreads(api: Api): void {
     }
     const page = await found.object.threads({ after, limit });
     const last = page.items.at(-1)?.id;
+    const standings = await standingsIn(found, page.items);
     return c.json(
       {
-        items: page.items.map(renderThread),
+        items: page.items.map((item) => renderThread(item, standings)),
         next_page: page.more && last !== undefined ? pageToken(last) : null,
       },
       200,
@@ -756,10 +764,10 @@ export function registerThreads(api: Api): void {
     }
     const page = await found.object.messages({ after, limit, threadId: thread });
     const shown = fieldsOf(fields);
-    const standings = await standingsIn(found, page.items);
+    const standings = await standingsIn(found, [record, ...page.items]);
     return c.json(
       {
-        ...renderThread(record),
+        ...renderThread(record, standings),
         items: page.items.map((item) => renderMessage(item, standings, shown)),
         cursor: cursorOf(id, page.cursor),
         more: page.more,
