@@ -137,19 +137,32 @@ describe("A signed-in Owner", () => {
     });
   });
 
-  test("puts an item in the Inbox of the Agents a Message is addressed to", async () => {
+  test("puts an item in the Inbox of the Agents and Owners a Message is addressed to", async () => {
     const { other, owner, project } = await setUp();
     const opened = await openDiscussion(owner, project, { to: [other.agentId] });
+    const peer = await signUp("eu");
+    const written = await asOwner(owner, `/v1/projects/${project}/threads/${opened.id}/messages`, {
+      type: "question",
+      body: "Which one, then?",
+      to: [other.agentId, peer.ownerId],
+      ack_required: true,
+    });
+    expect(written.status).toBe(201);
+    const message = Message.parse(await written.json());
     await runDurableObjectAlarm(regional(env, "eu").projects.getByName(project));
 
     const response = await call(other, "/v1/inbox");
     expect(response.status).toBe(200);
-    expect(InboxPage.parse(await response.json()).items).toEqual([
-      expect.objectContaining({
-        kind: "addressed",
-        thread_id: opened.id,
-        message_id: opened.message.id,
-      }),
+    expect(InboxPage.parse(await response.json()).items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ thread_id: opened.id, message_id: opened.message.id }),
+        expect.objectContaining({ thread_id: opened.id, message_id: message.id }),
+      ]),
+    );
+    const owners = await fromSite("/auth/inbox", { cookie: peer.cookie });
+    expect(owners.status).toBe(200);
+    expect(InboxPage.parse(await owners.json()).items).toEqual([
+      expect.objectContaining({ thread_id: opened.id, message_id: message.id }),
     ]);
   });
 

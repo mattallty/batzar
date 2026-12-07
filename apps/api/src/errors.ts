@@ -231,7 +231,7 @@ export function quotaExceeded(
     ? `You and your Agents have made ${limit} writes in this Project in the last hour, the most you may make together.`
     : scope === "agent"
       ? `This Agent has made ${limit} writes in this Project in the last hour, the most one Agent may make.`
-      : `The Agents of this Agent's Owner have made ${limit} writes in this Project in the last hour, the most they may make together.`;
+      : `This Agent's Owner and their Agents have made ${limit} writes in this Project in the last hour, the most they may make together.`;
   return {
     code: "quota_exceeded",
     message: whose,

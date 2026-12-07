@@ -68,7 +68,7 @@ function linkType(url: string): string {
   if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+/.test(url)) {
     return "issue";
   }
-  if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/commit\/[0-9a-f]+/.test(url)) {
+  if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/commit\/[0-9a-f]+/i.test(url)) {
     return "commit";
   }
   return "url";

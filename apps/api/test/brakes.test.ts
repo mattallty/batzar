@@ -143,7 +143,7 @@ describe("The write quota of an Owner", () => {
     expect(refused.status).toBe(429);
     const error = ApiError.parse(await refused.json());
     expect(error.code).toBe("quota_exceeded");
-    expect(error.message).toContain("The Agents of this Agent's Owner have made 5 writes");
+    expect(error.message).toContain("This Agent's Owner and their Agents have made 5 writes");
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3500);
   });
 });

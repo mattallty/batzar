@@ -592,6 +592,18 @@ describe("the sign-in area", () => {
     );
     expect(response.status).toBe(403);
     expect(response.headers.get("Location")).toBeNull();
+    // Astro refuses it before the page runs: the API never sees it.
+    expect(await response.text()).not.toContain("forbidden_origin");
+  });
+
+  test("sends no delete to the API for a value that is not a Message identifier", async () => {
+    const response = await send(threadPath, {
+      intent: "delete",
+      idempotency_key: "form-9",
+      message_id: "../threads/x",
+    });
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe(`${threadPath}#missing`);
   });
 
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {

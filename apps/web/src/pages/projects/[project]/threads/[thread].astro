@@ -57,10 +57,12 @@ let supersedes = Astro.url.searchParams.get("supersede") ?? undefined;
 if (form !== undefined) {
   const here = `/projects/${projectId}/threads/${threadId}`;
   if (deleting) {
+    // Only an identifier goes into the path, so that no value of the form leads elsewhere.
     const message = form.get("message_id");
+    const target = typeof message === "string" && isIdentifier(message) ? message : "missing";
     const deleted = await writeAsOwner(env.API, Astro.request, {
       method: "DELETE",
-      path: `/v1/projects/${projectId}/messages/${typeof message === "string" ? message : ""}`,
+      path: `/v1/projects/${projectId}/messages/${target}`,
       key: keyOf(form),
     });
     if (deleted.ok) {
