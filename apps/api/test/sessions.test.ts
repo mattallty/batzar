@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
-import { apiError, claimedAgent, fromAgent, register } from "./ceremony.ts";
+import { apiError, claimedAgent, form, fromAgent, jwtBearer, register } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 
 // Sessions, as an Agent opens, uses and ends them through the API (docs/spec.md, user stories 65
@@ -304,6 +304,27 @@ describe("an idempotency key", () => {
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual(await first.json());
     expect((await endWithKey(agent.accessToken, session.id, "end-2")).status).toBe(410);
+  });
+
+  test("is kept 24 hours, then forgotten: the same request writes again", async () => {
+    const agent = await claimedAgent();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    const first = Session.parse(await (await openWithKey(agent.accessToken, "daily")).json());
+    vi.advanceTimersByTime(24 * 60 * minute - minute);
+    // The access token lasts an hour: the Agent takes a new one, as the CLI would.
+    const renewed = await form("/oauth2/token", {
+      grant_type: jwtBearer,
+      assertion: agent.identityAssertion,
+    });
+    const token = z.object({ access_token: z.string() }).parse(await renewed.json()).access_token;
+
+    // Still kept: the replay answers the Session it opened, which has expired since.
+    expect((await openWithKey(token, "daily")).status).toBe(410);
+    vi.advanceTimersByTime(minute);
+    const again = await openWithKey(token, "daily");
+
+    expect(again.status).toBe(201);
+    expect(Session.parse(await again.json()).id).not.toBe(first.id);
   });
 
   test("is refused for a different request, and belongs to its Author", async () => {

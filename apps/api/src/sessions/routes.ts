@@ -266,10 +266,10 @@ export function registerSessions(api: Api): void {
       return c.json(idempotencyKeyReused(), 422);
     }
     // A replay answers the Session the first call opened, as long as it is open.
-    if (opened.ok === undefined) {
+    if (opened === undefined) {
       return c.json(sessionEnded(), 410);
     }
-    return c.json(open(opened.ok), 201);
+    return c.json(open(opened), 201);
   });
 
   api.openapi(sessionEnd, async (c) => {
@@ -287,10 +287,10 @@ export function registerSessions(api: Api): void {
     if (ended === "idempotency_key_reused") {
       return c.json(idempotencyKeyReused(), 422);
     }
-    if (ended?.ok === undefined) {
+    if (ended === undefined) {
       return c.json(sessionEnded(), 410);
     }
-    return c.json(endedAt(ended.ok), 200);
+    return c.json(endedAt(ended), 200);
   });
 
   api.openapi(sessionHandoff, async (c) => {
@@ -346,10 +346,10 @@ export function registerSessions(api: Api): void {
       return c.json(refused.error, refused.status);
     }
     const ended = await endSession(c.env, caller, id, now);
-    if (ended === "idempotency_key_reused" || ended.ok === undefined) {
+    if (ended === "idempotency_key_reused" || ended === undefined) {
       return c.json(sessionEnded(), 410);
     }
-    return c.json({ ...endedAt(ended.ok), handoff: renderMessage(written.ok) }, 200);
+    return c.json({ ...endedAt(ended), handoff: renderMessage(written.ok) }, 200);
   });
 
   api.openapi(sessionList, async (c) => {

@@ -229,14 +229,16 @@ export function afterOf(token: string, pattern: z.ZodType<string> = projectId): 
 }
 
 /**
- * Makes the Project that `body` describes in a Workspace of the Agent's Owner, or says why it
- * cannot: the Workspace is not one of the Owner's, the Agent may not write in it, or its slug is
- * taken.
+ * Makes the Project that `body` describes in a Workspace of the Agent's Owner, with the identifier
+ * `id` if given, or says why it cannot: the Workspace is not one of the Owner's, the Agent may not
+ * write in it, or its slug is taken.
  */
 async function makeProject(
   env: Cloudflare.Env,
   { agent, home }: { agent: Agent; home: RegionalStorage },
   body: z.infer<typeof NewProject>,
+  id: string | undefined,
+  now: number,
 ): Promise<{ project: ProjectRecord } | { error: ApiError; status: 403 | 404 | 409 }> {
   const workspaceId =
     body.workspace_id ?? (await personalWorkspace(home.accounts, agent.ownerId))?.id;
@@ -251,14 +253,11 @@ async function makeProject(
       status: 403,
     };
   }
-  const project = await createProject(env, {
-    workspaceId,
-    home,
-    slug: body.slug,
-    name: body.name,
-    region: body.region,
-    agent,
-  });
+  const project = await createProject(
+    env,
+    { id, workspaceId, home, slug: body.slug, name: body.name, region: body.region, agent },
+    now,
+  );
   if (project === "slug_taken") {
     return { error: projectSlugTaken(body.slug), status: 409 };
   }
@@ -280,36 +279,45 @@ export function registerProjects(api: Api): void {
       body,
     ]);
     const keys = agentObject(c.env, sessionHolder(c.get("caller")));
-    const kept =
+    let held =
       idempotency === undefined ? undefined : await keys.reserveProjectKey(idempotency, now);
-    if (kept === "idempotency_key_reused") {
+    if (held === "idempotency_key_reused") {
       return c.json(idempotencyKeyReused(), 422);
     }
-    if (kept === "in_progress") {
-      return c.json(idempotencyKeyInProgress(), 409);
-    }
-    if (kept !== undefined && kept !== "reserved") {
+    if (idempotency !== undefined && held !== undefined && !held.fresh) {
       // A replay answers the Project the first call made, as it stands now.
-      const reached = await projectForAgent(c.env, home, agent, kept.projectId);
-      if (reached === undefined) {
-        return c.json(projectNotFound(), 404);
+      const reached = await projectForAgent(c.env, home, agent, held.projectId);
+      if (reached !== undefined) {
+        await recordInProject(
+          c.env,
+          c.get("caller"),
+          c.get("session"),
+          agent,
+          reached.project,
+          now,
+        );
+        return c.json({ ...detail(reached), notice: regionNotice(reached.project) }, 201);
       }
-      return c.json({ ...detail(reached), notice: regionNotice(reached.project) }, 201);
+      // Not made yet: another call is making it, or failed to and left its reservation.
+      held = await keys.takeOverProjectKey(idempotency, held, now);
+      if (held === undefined) {
+        return c.json(idempotencyKeyInProgress(), 409);
+      }
     }
-    const made = await makeProject(c.env, caller, body).catch(async (error: unknown) => {
-      if (idempotency !== undefined) {
-        await keys.releaseProjectKey(idempotency);
+    const release = async () => {
+      if (idempotency !== undefined && held !== undefined) {
+        await keys.releaseProjectKey(idempotency, held);
       }
-      throw error;
-    });
+    };
+    const made = await makeProject(c.env, caller, body, held?.projectId, now).catch(
+      async (error: unknown) => {
+        await release();
+        throw error;
+      },
+    );
     if ("error" in made) {
-      if (idempotency !== undefined) {
-        await keys.releaseProjectKey(idempotency);
-      }
+      await release();
       return c.json(made.error, made.status);
-    }
-    if (idempotency !== undefined) {
-      await keys.keepProjectKey(idempotency, made.project.id);
     }
     await recordInProject(c.env, c.get("caller"), c.get("session"), agent, made.project, now);
     return c.json(

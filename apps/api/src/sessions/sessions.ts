@@ -47,17 +47,16 @@ export async function endSession(
   now: number,
   idempotency?: Idempotency,
 ): Promise<Keyed<EndedSession | undefined>> {
-  const result = await agentObject(env, sessionHolder(caller)).end(id, now, idempotency);
-  if (result === "idempotency_key_reused" || result.ok === undefined) {
-    return result;
+  const ended = await agentObject(env, sessionHolder(caller)).end(id, now, idempotency);
+  if (ended === "idempotency_key_reused" || ended === undefined) {
+    return ended;
   }
-  const ended = result.ok;
   await Promise.all(
     ended.projects.map((project) =>
       regional(env, project).projects.getByName(project.id).endSession(ended.id, ended.endedAt),
     ),
   );
-  return result;
+  return ended;
 }
 
 /**

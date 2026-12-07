@@ -22,25 +22,25 @@ export interface EndedSession extends SessionRecord {
 }
 
 /**
- * What a write with an idempotency key did: `replayed` when the key was kept for the same request,
- * so that the answer is what the first write made; `idempotency_key_reused` when it was kept for
- * another one, and nothing was written.
+ * What a write with an idempotency key did, or `idempotency_key_reused` when the key was kept for
+ * another request, and nothing was written. A replay answers what the first write made.
  */
-export type Keyed<T> = { readonly ok: T; readonly replayed: boolean } | "idempotency_key_reused";
+export type Keyed<T> = T | "idempotency_key_reused";
 
 /**
- * What the key of a `project_create` holds: the Project it made, `reserved` while this call
- * makes it, or `in_progress` while another call with the same key does.
+ * The key of a `project_create`: the identifier the Project takes, fixed when the key is first
+ * reserved so that every attempt makes the same Project, and when this reservation was made.
+ * `fresh` when this call made it.
  */
-export type ProjectKey =
-  | { readonly projectId: string }
-  | "reserved"
-  | "in_progress"
-  | "idempotency_key_reused";
+export interface ProjectKey {
+  readonly projectId: string;
+  readonly reservedAt: number;
+  readonly fresh: boolean;
+}
 
 /**
- * How long the reservation of a key for a Project being made holds: a call that has not made its
- * Project by then has failed without releasing it, and a replay makes the Project again.
+ * How long a reservation of a key of `project_create` holds while its Project is not found made:
+ * past that, the call that reserved it is taken to have failed, and another one may make it.
  */
 export const projectReservation = 60 * 1000;
 
@@ -75,7 +75,7 @@ export const agentMigrations: ReadonlyArray<Migration> = [
     up: (sql) => {
       // The idempotency keys of the Agent's writes that this object serves, kept 24 hours: the
       // fingerprint of the request and what the write made, by identifier only. A key of
-      // `project_create` with no Project yet is reserved by the call making it.
+      // `project_create` holds the identifier its Project takes from the moment it is reserved.
       sql.exec(`CREATE TABLE idempotency_keys (
         key TEXT PRIMARY KEY NOT NULL,
         fingerprint TEXT NOT NULL,
@@ -120,7 +120,7 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
         return kept;
       }
       if (kept !== undefined && kept.session_id !== null) {
-        return { ok: this.#open(kept.session_id, now), replayed: true };
+        return this.#open(kept.session_id, now);
       }
       const id = newId("ssn", now);
       sql.exec(
@@ -130,7 +130,7 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
         now,
       );
       this.#keep(idempotency, { sessionId: id }, now);
-      return { ok: { id, openedAt: now, lastActivityAt: now }, replayed: false };
+      return { id, openedAt: now, lastActivityAt: now };
     });
   }
 
@@ -172,65 +172,80 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
       }
       if (kept !== undefined && kept.session_id !== null) {
         const ended = this.ended(kept.session_id);
-        return {
-          ok: ended === undefined ? undefined : { ...ended, projects: this.#projects(ended.id) },
-          replayed: true,
-        };
+        return ended === undefined ? undefined : { ...ended, projects: this.#projects(ended.id) };
       }
       const session = this.#open(id, now);
       if (session === undefined) {
-        return { ok: undefined, replayed: false };
+        return undefined;
       }
       sql.exec("UPDATE sessions SET ended_at = ?, end_reason = 'ended' WHERE id = ?", now, id);
       this.#keep(idempotency, { sessionId: id }, now);
-      return { ok: { ...session, endedAt: now, projects: this.#projects(id) }, replayed: false };
+      return { ...session, endedAt: now, projects: this.#projects(id) };
     });
   }
 
   /**
-   * What the key of a `project_create` holds, reserving it for this call when it holds nothing
-   * yet, or when the call that reserved it has not made its Project in time.
+   * The key of a `project_create`, reserved for this call with a new Project identifier when it
+   * is not kept yet.
    */
-  reserveProjectKey(idempotency: Idempotency, now: number): ProjectKey {
+  reserveProjectKey(idempotency: Idempotency, now: number): Keyed<ProjectKey> {
     const { sql } = this.ctx.storage;
-    return this.ctx.storage.transactionSync((): ProjectKey => {
+    return this.ctx.storage.transactionSync((): Keyed<ProjectKey> => {
       const kept = this.#kept(idempotency, now);
       if (kept === "idempotency_key_reused") {
         return kept;
       }
       if (kept !== undefined && kept.project_id !== null) {
-        return { projectId: kept.project_id };
+        return { projectId: kept.project_id, reservedAt: kept.created_at, fresh: false };
       }
-      if (kept !== undefined && now - kept.created_at < projectReservation) {
-        return "in_progress";
-      }
+      const projectId = newId("prj", now);
       sql.exec(
-        `INSERT INTO idempotency_keys (key, fingerprint, created_at) VALUES (?, ?, ?)
-         ON CONFLICT (key) DO UPDATE SET created_at = excluded.created_at`,
+        "INSERT INTO idempotency_keys (key, fingerprint, project_id, created_at) VALUES (?, ?, ?, ?)",
         idempotency.key,
         idempotency.fingerprint,
+        projectId,
         now,
       );
-      return "reserved";
+      return { projectId, reservedAt: now, fresh: true };
     });
   }
 
-  /** Records the Project that the call holding the reservation of `idempotency` made. */
-  keepProjectKey(idempotency: Idempotency, projectId: string): void {
-    this.ctx.storage.sql.exec(
-      "UPDATE idempotency_keys SET project_id = ? WHERE key = ? AND fingerprint = ? AND project_id IS NULL",
-      projectId,
+  /**
+   * Takes over the reservation `held` of a key whose Project is not made, once it is older than
+   * `projectReservation`; `undefined` while it is younger, or if another call took it over first.
+   */
+  takeOverProjectKey(
+    idempotency: Idempotency,
+    held: ProjectKey,
+    now: number,
+  ): ProjectKey | undefined {
+    if (now - held.reservedAt < projectReservation) {
+      return undefined;
+    }
+    const taken = this.ctx.storage.sql.exec(
+      "UPDATE idempotency_keys SET created_at = ? WHERE key = ? AND fingerprint = ? AND project_id = ? AND created_at = ?",
+      now,
       idempotency.key,
       idempotency.fingerprint,
+      held.projectId,
+      held.reservedAt,
     );
+    return taken.rowsWritten === 1
+      ? { projectId: held.projectId, reservedAt: now, fresh: false }
+      : undefined;
   }
 
-  /** Frees the reservation of `idempotency` when no Project was made, so that it can be retried. */
-  releaseProjectKey(idempotency: Idempotency): void {
+  /**
+   * Frees the reservation `held` when its Project could not be made, so that the key can be sent
+   * again; a reservation another call has taken over since stays.
+   */
+  releaseProjectKey(idempotency: Idempotency, held: ProjectKey): void {
     this.ctx.storage.sql.exec(
-      "DELETE FROM idempotency_keys WHERE key = ? AND fingerprint = ? AND project_id IS NULL",
+      "DELETE FROM idempotency_keys WHERE key = ? AND fingerprint = ? AND project_id = ? AND created_at = ?",
       idempotency.key,
       idempotency.fingerprint,
+      held.projectId,
+      held.reservedAt,
     );
   }
 

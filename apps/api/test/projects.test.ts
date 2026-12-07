@@ -461,9 +461,12 @@ describe("an idempotency key on the creation of a Project", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     // A first call reserved the key, then failed before making its Project and releasing it.
     const fingerprint = await fingerprintOf(["project_create", body]);
-    await regional(env, { id: agent.agentId, region: "eu" })
+    const reserved = await regional(env, { id: agent.agentId, region: "eu" })
       .agents.getByName(agent.agentId)
       .reserveProjectKey({ key: "in-flight", fingerprint }, Date.now());
+    if (reserved === "idempotency_key_reused") {
+      throw new Error("The key was new.");
+    }
 
     const pending = await createWithKey(agent, body, "in-flight");
     expect(pending.status).toBe(409);
@@ -473,6 +476,8 @@ describe("an idempotency key on the creation of a Project", () => {
     const retried = await createWithKey(agent, body, "in-flight");
     expect(retried.status).toBe(201);
     const made = Created.parse(await retried.json());
+    // The Project takes the identifier fixed when the key was first reserved.
+    expect(made.id).toBe(reserved.projectId);
     expect(Created.parse(await (await createWithKey(agent, body, "in-flight")).json())).toEqual(
       made,
     );
