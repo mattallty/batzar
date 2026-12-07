@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import { migrate, projectMigrations } from "./migrations.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
+import { Tasks } from "./tasks.ts";
+import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type { Idempotency } from "../idempotency.ts";
 import type {
   MessageContent,
@@ -56,6 +58,8 @@ export interface ProjectSession {
   readonly agentHandle: string;
   readonly openedAt: number;
   readonly lastActivityAt: number;
+  /** The Leases it holds in the Project. */
+  readonly leases: ReadonlyArray<{ readonly taskId: string; readonly expiresAt: number }>;
 }
 
 type ProjectSessionRow = {
@@ -149,12 +153,18 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     };
   }
 
-  /** Records a call that the Session `session` of an Agent made in the Project. */
+  /**
+   * Records a call that the Session `session` of an Agent made in the Project, which renews the
+   * Leases it holds there.
+   */
   recordSession(
     session: { id: string; openedAt: number },
     agent: { id: string; handle: string },
     now: number,
   ): void {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    tasks.renew(session.id, now);
     this.ctx.storage.sql.exec(
       `INSERT INTO sessions (id, agent_id, agent_handle, opened_at, last_activity_at, ended_at)
        SELECT ?1, ?2, ?3, ?4, ?5, (SELECT ended_at FROM ended_sessions WHERE id = ?1)
@@ -169,13 +179,14 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
 
   /**
    * Notes that the Session `id` ended, so that it is no longer listed as active, even if a call it
-   * made before its end is recorded after this.
+   * made before its end is recorded after this, and lapses the Leases it held.
    */
   endSession(id: string, now: number): void {
     const { sql } = this.ctx.storage;
     this.ctx.storage.transactionSync(() => {
       sql.exec("INSERT OR IGNORE INTO ended_sessions (id, ended_at) VALUES (?, ?)", id, now);
       sql.exec("UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL", now, id);
+      new Tasks(this.ctx.storage).endSession(id, now);
     });
   }
 
@@ -187,6 +198,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     page: { after: string | undefined; limit: number },
   ): ActiveSessionPage {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
     const rows = this.ctx.storage.sql
       .exec<ProjectSessionRow>(
         `SELECT id, agent_id, agent_handle, opened_at, last_activity_at FROM sessions
@@ -197,13 +210,16 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         page.limit + 1,
       )
       .toArray();
+    const shown = rows.slice(0, page.limit);
+    const leases = tasks.leasesOf(shown.map((row) => row.id));
     return {
-      items: rows.slice(0, page.limit).map((row) => ({
+      items: shown.map((row) => ({
         id: row.id,
         agentId: row.agent_id,
         agentHandle: row.agent_handle,
         openedAt: row.opened_at,
         lastActivityAt: row.last_activity_at,
+        leases: leases.get(row.id) ?? [],
       })),
       more: rows.length > page.limit,
     };
@@ -234,7 +250,10 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     return new Threads(this.ctx.storage).openDiscussion(made, author, now, idempotency);
   }
 
-  /** Writes a Message in a Thread, superseding another if asked. */
+  /**
+   * Writes a Message in a Thread, superseding another if asked. In a Task, a `result` goes through
+   * closing it, and a `blocker` is the Lease holder's call for help.
+   */
   writeMessage(
     made: {
       threadId: string;
@@ -246,7 +265,134 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return new Threads(this.ctx.storage).writeMessage(made, author, now, idempotency);
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return new Threads(this.ctx.storage).writeMessage(
+      made,
+      author,
+      now,
+      idempotency,
+      tasks.guard(author.sessionId),
+      (written, replaced) => {
+        if (written.type === "blocker" || replaced?.type === "blocker") {
+          tasks.callForHelpChanged(written.threadId, now);
+        }
+      },
+    );
+  }
+
+  /** The Task `id`, if the Project has one, as it stands at `now`. */
+  task(id: string, now: number): TaskRecord | undefined {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.task(id);
+  }
+
+  /** One page of the Tasks that `filter` keeps, oldest first, as they stand at `now`. */
+  tasks(
+    page: { after: string | undefined; limit: number; filter: TaskFilter },
+    now: number,
+  ): TaskPage {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.tasks(page);
+  }
+
+  /** The Tasks changed after the position `after`, as they stand at `now`. */
+  taskChanges(page: { after: number; limit: number }, now: number): TaskChanges {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.changes(page);
+  }
+
+  /** Creates a Task with its description and its Dependencies. */
+  createTask(
+    made: { threadId: string; messageId: string; title: string; description: MessageContent },
+    dependsOn: ReadonlyArray<string>,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.create(made, dependsOn, actor, now, idempotency);
+  }
+
+  /** Takes the Lease on a Task for the Session of `actor`. */
+  takeLease(
+    id: string,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<TaskRecord> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.take(id, actor, now, idempotency);
+  }
+
+  /** Releases the Lease on a Task with a handoff Message. */
+  releaseLease(
+    id: string,
+    handoff: { messageId: string; content: MessageContent },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.release(id, handoff, actor, now, idempotency);
+  }
+
+  /** Closes a Task with a result Message that carries evidence. */
+  closeTask(
+    id: string,
+    result: { messageId: string; content: MessageContent },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.close(id, result, actor, now, idempotency);
+  }
+
+  /** Cancels a Task with a reason. */
+  cancelTask(
+    id: string,
+    reason: { messageId: string; content: MessageContent },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.cancel(id, reason, actor, now, idempotency);
+  }
+
+  /** Makes a Task wait on another. */
+  addDependency(
+    id: string,
+    target: string,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<TaskRecord> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.addDependency(id, target, actor, now, idempotency);
+  }
+
+  /** Stops a Task waiting on another. */
+  removeDependency(
+    id: string,
+    target: string,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<TaskRecord> {
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return tasks.removeDependency(id, target, actor, now, idempotency);
   }
 
   /** The Message an idempotent write made, if `idempotency` is kept for that same request. */
@@ -265,7 +411,13 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency);
+    const tasks = new Tasks(this.ctx.storage);
+    tasks.lapse(now);
+    return new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency, (deleted) => {
+      if (deleted.type === "blocker") {
+        tasks.callForHelpChanged(deleted.threadId, now);
+      }
+    });
   }
 
   /** Forgets everything: what a creation that failed halfway undoes. */

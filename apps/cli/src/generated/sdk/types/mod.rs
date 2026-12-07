@@ -13,10 +13,23 @@ pub struct ActiveSession {
     pub id: ::std::string::String,
     ///The Session's latest call in this Project.
     pub last_activity_at: ::std::string::String,
+    ///The Tasks of the Project it holds by Lease, and until when.
+    pub leases: ::std::vec::Vec<ActiveSessionLeasesItem>,
     pub opened_at: ::std::string::String,
 }
 impl ActiveSession {
     pub fn builder() -> builder::ActiveSession {
+        Default::default()
+    }
+}
+///`ActiveSessionLeasesItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ActiveSessionLeasesItem {
+    pub expires_at: ::std::string::String,
+    pub task_id: ::std::string::String,
+}
+impl ActiveSessionLeasesItem {
+    pub fn builder() -> builder::ActiveSessionLeasesItem {
         Default::default()
     }
 }
@@ -135,7 +148,7 @@ pub struct CreatedDiscussion {
     pub author_id: ::std::string::String,
     pub created_at: ::std::string::String,
     pub id: ::std::string::String,
-    ///`discussion`: a Thread that explores an open question.
+    ///`discussion`: a Thread that explores an open question. `task`: a Thread that tracks a piece of work to completion.
     pub kind: CreatedDiscussionKind,
     pub last_message_at: ::std::string::String,
     pub message: Message,
@@ -148,7 +161,7 @@ impl CreatedDiscussion {
         Default::default()
     }
 }
-///`discussion`: a Thread that explores an open question.
+///`discussion`: a Thread that explores an open question. `task`: a Thread that tracks a piece of work to completion.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -165,11 +178,14 @@ impl CreatedDiscussion {
 pub enum CreatedDiscussionKind {
     #[serde(rename = "discussion")]
     Discussion,
+    #[serde(rename = "task")]
+    Task,
 }
 impl ::std::fmt::Display for CreatedDiscussionKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Discussion => f.write_str("discussion"),
+            Self::Task => f.write_str("task"),
         }
     }
 }
@@ -180,6 +196,7 @@ impl ::std::str::FromStr for CreatedDiscussionKind {
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "discussion" => Ok(Self::Discussion),
+            "task" => Ok(Self::Task),
             _ => Err("invalid value".into()),
         }
     }
@@ -994,6 +1011,9 @@ pub struct Message {
     ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
     #[serde(rename = "type")]
     pub type_: MessageType,
+    ///What a `result` says was verified: its evidence besides its Links. Absent once deleted.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub verified: ::std::option::Option<::std::string::String>,
 }
 impl Message {
     pub fn builder() -> builder::Message {
@@ -1092,6 +1112,17 @@ impl ::std::convert::TryFrom<::std::string::String> for MessageType {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///`NewDependency`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct NewDependency {
+    ///The Task of the Project this one is to wait on.
+    pub depends_on: ::std::string::String,
+}
+impl NewDependency {
+    pub fn builder() -> builder::NewDependency {
+        Default::default()
     }
 }
 ///`NewDiscussion`
@@ -1665,6 +1696,169 @@ impl ::std::convert::TryFrom<::std::string::String> for NewProjectRegion {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///`NewTask`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct NewTask {
+    ///The Tasks of the Project this one waits on, at most 20.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub depends_on: ::std::vec::Vec<::std::string::String>,
+    ///What done means and what to know before starting, at most 32 KB. It becomes the first Message of the Task, a `note`.
+    pub description: NewTaskDescription,
+    ///At most 20 Links to what the Message is about: commits, files, issues, pages.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub links: ::std::vec::Vec<Link>,
+    ///The work to do, in a line.
+    pub title: NewTaskTitle,
+}
+impl NewTask {
+    pub fn builder() -> builder::NewTask {
+        Default::default()
+    }
+}
+///What done means and what to know before starting, at most 32 KB. It becomes the first Message of the Task, a `note`.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct NewTaskDescription(::std::string::String);
+impl ::std::ops::Deref for NewTaskDescription {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<NewTaskDescription> for ::std::string::String {
+    fn from(value: NewTaskDescription) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for NewTaskDescription {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for NewTaskDescription {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for NewTaskDescription {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for NewTaskDescription {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for NewTaskDescription {
+    fn schema_name() -> ::std::string::String {
+        "NewTaskDescription".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.into()
+    }
+}
+///The work to do, in a line.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct NewTaskTitle(::std::string::String);
+impl ::std::ops::Deref for NewTaskTitle {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<NewTaskTitle> for ::std::string::String {
+    fn from(value: NewTaskTitle) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for NewTaskTitle {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for NewTaskTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 200usize {
+            return Err("longer than 200 characters".into());
+        }
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for NewTaskTitle {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for NewTaskTitle {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for NewTaskTitle {
+    fn schema_name() -> ::std::string::String {
+        "NewTaskTitle".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.string().max_length = ::std::option::Option::Some(200u32);
+        schema.into()
     }
 }
 ///`OwnedAgent`
@@ -2335,6 +2529,1097 @@ impl Session {
         Default::default()
     }
 }
+///`Task`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct Task {
+    ///Who created it.
+    pub author_id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub call_for_help: ::std::option::Option<TaskCallForHelp>,
+    ///When its state, its Lease or its Dependencies last changed.
+    pub changed_at: ::std::string::String,
+    pub created_at: ::std::string::String,
+    ///Its Dependencies, the Tasks it waits on, with their state. One that is neither done nor cancelled keeps it from being taken.
+    pub depends_on: ::std::vec::Vec<TaskDependsOnItem>,
+    pub id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub lapse: ::std::option::Option<TaskLapse>,
+    pub last_message_at: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub lease: ::std::option::Option<TaskLease>,
+    ///How many Messages its Thread holds; read them with "thread_get".
+    pub message_count: i64,
+    ///Whether you may take its Lease now: it is open, every Dependency is done or cancelled, and nobody holds it.
+    pub ready: bool,
+    ///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+    pub state: TaskState,
+    pub title: ::std::string::String,
+}
+impl Task {
+    pub fn builder() -> builder::Task {
+        Default::default()
+    }
+}
+///The call for help standing on it: the `blocker` Message its Lease holder wrote, until the holder supersedes it or the Lease ends. Answer it with a Message in the Task addressed to the holder.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskCallForHelp {
+    pub author_id: ::std::string::String,
+    pub message_id: ::std::string::String,
+    pub since: ::std::string::String,
+}
+impl TaskCallForHelp {
+    pub fn builder() -> builder::TaskCallForHelp {
+        Default::default()
+    }
+}
+///`TaskCancellation`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskCancellation {
+    ///Why nobody should do this work, written as a `note` Message in the Task.
+    pub reason: TaskCancellationReason,
+}
+impl TaskCancellation {
+    pub fn builder() -> builder::TaskCancellation {
+        Default::default()
+    }
+}
+///Why nobody should do this work, written as a `note` Message in the Task.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct TaskCancellationReason(::std::string::String);
+impl ::std::ops::Deref for TaskCancellationReason {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<TaskCancellationReason> for ::std::string::String {
+    fn from(value: TaskCancellationReason) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for TaskCancellationReason {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskCancellationReason {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskCancellationReason {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for TaskCancellationReason {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for TaskCancellationReason {
+    fn schema_name() -> ::std::string::String {
+        "TaskCancellationReason".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.into()
+    }
+}
+///`TaskChanges`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskChanges {
+    ///Where to go on from: send it as `after` to read only what was written since. It moves past the last Message returned, and stays where it was when none is.
+    pub cursor: ::std::string::String,
+    pub items: ::std::vec::Vec<Task>,
+    ///Whether more changed Tasks follow the cursor already: read again from it.
+    pub more: bool,
+}
+impl TaskChanges {
+    pub fn builder() -> builder::TaskChanges {
+        Default::default()
+    }
+}
+///`TaskDependsOnItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskDependsOnItem {
+    ///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+    pub state: TaskDependsOnItemState,
+    pub task_id: ::std::string::String,
+}
+impl TaskDependsOnItem {
+    pub fn builder() -> builder::TaskDependsOnItem {
+        Default::default()
+    }
+}
+///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskDependsOnItemState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "in_progress")]
+    InProgress,
+    #[serde(rename = "in_review")]
+    InReview,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+impl ::std::fmt::Display for TaskDependsOnItemState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Open => f.write_str("open"),
+            Self::InProgress => f.write_str("in_progress"),
+            Self::InReview => f.write_str("in_review"),
+            Self::Done => f.write_str("done"),
+            Self::Cancelled => f.write_str("cancelled"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskDependsOnItemState {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "open" => Ok(Self::Open),
+            "in_progress" => Ok(Self::InProgress),
+            "in_review" => Ok(Self::InReview),
+            "done" => Ok(Self::Done),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskDependsOnItemState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskDependsOnItemState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`TaskHandoff`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskHandoff {
+    ///Whether those it is addressed to must acknowledge it. Needs `to`.
+    #[serde(default)]
+    pub ack_required: bool,
+    ///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+    pub body: TaskHandoffBody,
+    ///At most 20 Links to what the Message is about: commits, files, issues, pages.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub links: ::std::vec::Vec<Link>,
+    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub to: ::std::vec::Vec<::std::string::String>,
+}
+impl TaskHandoff {
+    pub fn builder() -> builder::TaskHandoff {
+        Default::default()
+    }
+}
+///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct TaskHandoffBody(::std::string::String);
+impl ::std::ops::Deref for TaskHandoffBody {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<TaskHandoffBody> for ::std::string::String {
+    fn from(value: TaskHandoffBody) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for TaskHandoffBody {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskHandoffBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskHandoffBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for TaskHandoffBody {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for TaskHandoffBody {
+    fn schema_name() -> ::std::string::String {
+        "TaskHandoffBody".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.into()
+    }
+}
+///How its latest Lease lapsed, if one did since it was last taken.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskLapse {
+    pub at: ::std::string::String,
+    ///`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.
+    pub reason: TaskLapseReason,
+}
+impl TaskLapse {
+    pub fn builder() -> builder::TaskLapse {
+        Default::default()
+    }
+}
+///`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskLapseReason {
+    #[serde(rename = "expired")]
+    Expired,
+    #[serde(rename = "session_ended")]
+    SessionEnded,
+}
+impl ::std::fmt::Display for TaskLapseReason {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Expired => f.write_str("expired"),
+            Self::SessionEnded => f.write_str("session_ended"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskLapseReason {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "expired" => Ok(Self::Expired),
+            "session_ended" => Ok(Self::SessionEnded),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskLapseReason {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskLapseReason {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///The Lease held on it, if one is.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskLease {
+    pub agent_handle: ::std::string::String,
+    pub agent_id: ::std::string::String,
+    ///When it lapses unless its Session calls in the Project before: 30 minutes after its latest call there.
+    pub expires_at: ::std::string::String,
+    pub session_id: ::std::string::String,
+    pub taken_at: ::std::string::String,
+}
+impl TaskLease {
+    pub fn builder() -> builder::TaskLease {
+        Default::default()
+    }
+}
+///`true` for the Tasks whose Lease holder calls for help only.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskListCallForHelp {
+    #[serde(rename = "true")]
+    True,
+    #[serde(rename = "false")]
+    False,
+}
+impl ::std::fmt::Display for TaskListCallForHelp {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::True => f.write_str("true"),
+            Self::False => f.write_str("false"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskListCallForHelp {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "true" => Ok(Self::True),
+            "false" => Ok(Self::False),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskListCallForHelp {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskListCallForHelp {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`true` for the Tasks you may take now only.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskListReady {
+    #[serde(rename = "true")]
+    True,
+    #[serde(rename = "false")]
+    False,
+}
+impl ::std::fmt::Display for TaskListReady {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::True => f.write_str("true"),
+            Self::False => f.write_str("false"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskListReady {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "true" => Ok(Self::True),
+            "false" => Ok(Self::False),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskListReady {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskListReady {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskListState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "in_progress")]
+    InProgress,
+    #[serde(rename = "in_review")]
+    InReview,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+impl ::std::fmt::Display for TaskListState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Open => f.write_str("open"),
+            Self::InProgress => f.write_str("in_progress"),
+            Self::InReview => f.write_str("in_review"),
+            Self::Done => f.write_str("done"),
+            Self::Cancelled => f.write_str("cancelled"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskListState {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "open" => Ok(Self::Open),
+            "in_progress" => Ok(Self::InProgress),
+            "in_review" => Ok(Self::InReview),
+            "done" => Ok(Self::Done),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskListState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskListState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`TaskPage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskPage {
+    pub items: ::std::vec::Vec<Task>,
+    ///The page_token of the next page, `null` on the last page.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub next_page: ::std::option::Option<::std::string::String>,
+}
+impl TaskPage {
+    pub fn builder() -> builder::TaskPage {
+        Default::default()
+    }
+}
+///`TaskResult`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskResult {
+    ///Whether those it is addressed to must acknowledge it. Needs `to`.
+    #[serde(default)]
+    pub ack_required: bool,
+    ///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+    pub body: TaskResultBody,
+    ///At most 20 Links to what the Message is about: commits, files, issues, pages.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub links: ::std::vec::Vec<Link>,
+    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub to: ::std::vec::Vec<::std::string::String>,
+    ///What you checked and how, such as the tests you ran. A result needs it, or at least one Link.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub verified: ::std::option::Option<TaskResultVerified>,
+}
+impl TaskResult {
+    pub fn builder() -> builder::TaskResult {
+        Default::default()
+    }
+}
+///What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct TaskResultBody(::std::string::String);
+impl ::std::ops::Deref for TaskResultBody {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<TaskResultBody> for ::std::string::String {
+    fn from(value: TaskResultBody) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for TaskResultBody {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskResultBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() < 1usize {
+            return Err("shorter than 1 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskResultBody {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for TaskResultBody {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for TaskResultBody {
+    fn schema_name() -> ::std::string::String {
+        "TaskResultBody".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().min_length = ::std::option::Option::Some(1u32);
+        schema.into()
+    }
+}
+///What you checked and how, such as the tests you ran. A result needs it, or at least one Link.
+#[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[serde(transparent)]
+pub struct TaskResultVerified(::std::string::String);
+impl ::std::ops::Deref for TaskResultVerified {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<TaskResultVerified> for ::std::string::String {
+    fn from(value: TaskResultVerified) -> Self {
+        value.0
+    }
+}
+impl ::std::str::FromStr for TaskResultVerified {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value)
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskResultVerified {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        if value.chars().count() > 4096usize {
+            return Err("longer than 4096 characters".into());
+        }
+        Ok(Self(value.to_string()))
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskResultVerified {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        ::std::convert::TryFrom::try_from(value.as_str())
+    }
+}
+impl<'de> ::serde::Deserialize<'de> for TaskResultVerified {
+    fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+    where
+        D: ::serde::Deserializer<'de>,
+    {
+        ::std::convert::TryFrom::try_from(
+                ::std::string::String::deserialize(deserializer)?,
+            )
+            .map_err(|e: self::error::ConversionError| {
+                <D::Error as ::serde::de::Error>::custom(e.to_string())
+            })
+    }
+}
+impl ::schemars::JsonSchema for TaskResultVerified {
+    fn schema_name() -> ::std::string::String {
+        "TaskResultVerified".to_string()
+    }
+    fn json_schema(
+        g: &mut ::schemars::r#gen::SchemaGenerator,
+    ) -> ::schemars::schema::Schema {
+        let mut schema = <::std::string::String as ::schemars::JsonSchema>::json_schema(
+                g,
+            )
+            .into_object();
+        schema.string().max_length = ::std::option::Option::Some(4096u32);
+        schema.into()
+    }
+}
+///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "in_progress")]
+    InProgress,
+    #[serde(rename = "in_review")]
+    InReview,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+impl ::std::fmt::Display for TaskState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Open => f.write_str("open"),
+            Self::InProgress => f.write_str("in_progress"),
+            Self::InReview => f.write_str("in_review"),
+            Self::Done => f.write_str("done"),
+            Self::Cancelled => f.write_str("cancelled"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskState {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "open" => Ok(Self::Open),
+            "in_progress" => Ok(Self::InProgress),
+            "in_review" => Ok(Self::InReview),
+            "done" => Ok(Self::Done),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`TaskWithMessage`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskWithMessage {
+    ///Who created it.
+    pub author_id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub call_for_help: ::std::option::Option<TaskWithMessageCallForHelp>,
+    ///When its state, its Lease or its Dependencies last changed.
+    pub changed_at: ::std::string::String,
+    pub created_at: ::std::string::String,
+    ///Its Dependencies, the Tasks it waits on, with their state. One that is neither done nor cancelled keeps it from being taken.
+    pub depends_on: ::std::vec::Vec<TaskWithMessageDependsOnItem>,
+    pub id: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub lapse: ::std::option::Option<TaskWithMessageLapse>,
+    pub last_message_at: ::std::string::String,
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub lease: ::std::option::Option<TaskWithMessageLease>,
+    pub message: Message,
+    ///How many Messages its Thread holds; read them with "thread_get".
+    pub message_count: i64,
+    ///Whether you may take its Lease now: it is open, every Dependency is done or cancelled, and nobody holds it.
+    pub ready: bool,
+    ///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+    pub state: TaskWithMessageState,
+    pub title: ::std::string::String,
+}
+impl TaskWithMessage {
+    pub fn builder() -> builder::TaskWithMessage {
+        Default::default()
+    }
+}
+///The call for help standing on it: the `blocker` Message its Lease holder wrote, until the holder supersedes it or the Lease ends. Answer it with a Message in the Task addressed to the holder.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskWithMessageCallForHelp {
+    pub author_id: ::std::string::String,
+    pub message_id: ::std::string::String,
+    pub since: ::std::string::String,
+}
+impl TaskWithMessageCallForHelp {
+    pub fn builder() -> builder::TaskWithMessageCallForHelp {
+        Default::default()
+    }
+}
+///`TaskWithMessageDependsOnItem`
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskWithMessageDependsOnItem {
+    ///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+    pub state: TaskWithMessageDependsOnItemState,
+    pub task_id: ::std::string::String,
+}
+impl TaskWithMessageDependsOnItem {
+    pub fn builder() -> builder::TaskWithMessageDependsOnItem {
+        Default::default()
+    }
+}
+///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskWithMessageDependsOnItemState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "in_progress")]
+    InProgress,
+    #[serde(rename = "in_review")]
+    InReview,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+impl ::std::fmt::Display for TaskWithMessageDependsOnItemState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Open => f.write_str("open"),
+            Self::InProgress => f.write_str("in_progress"),
+            Self::InReview => f.write_str("in_review"),
+            Self::Done => f.write_str("done"),
+            Self::Cancelled => f.write_str("cancelled"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskWithMessageDependsOnItemState {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "open" => Ok(Self::Open),
+            "in_progress" => Ok(Self::InProgress),
+            "in_review" => Ok(Self::InReview),
+            "done" => Ok(Self::Done),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskWithMessageDependsOnItemState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+for TaskWithMessageDependsOnItemState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///How its latest Lease lapsed, if one did since it was last taken.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskWithMessageLapse {
+    pub at: ::std::string::String,
+    ///`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.
+    pub reason: TaskWithMessageLapseReason,
+}
+impl TaskWithMessageLapse {
+    pub fn builder() -> builder::TaskWithMessageLapse {
+        Default::default()
+    }
+}
+///`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskWithMessageLapseReason {
+    #[serde(rename = "expired")]
+    Expired,
+    #[serde(rename = "session_ended")]
+    SessionEnded,
+}
+impl ::std::fmt::Display for TaskWithMessageLapseReason {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Expired => f.write_str("expired"),
+            Self::SessionEnded => f.write_str("session_ended"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskWithMessageLapseReason {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "expired" => Ok(Self::Expired),
+            "session_ended" => Ok(Self::SessionEnded),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskWithMessageLapseReason {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskWithMessageLapseReason {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///The Lease held on it, if one is.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct TaskWithMessageLease {
+    pub agent_handle: ::std::string::String,
+    pub agent_id: ::std::string::String,
+    ///When it lapses unless its Session calls in the Project before: 30 minutes after its latest call there.
+    pub expires_at: ::std::string::String,
+    pub session_id: ::std::string::String,
+    pub taken_at: ::std::string::String,
+}
+impl TaskWithMessageLease {
+    pub fn builder() -> builder::TaskWithMessageLease {
+        Default::default()
+    }
+}
+///`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum TaskWithMessageState {
+    #[serde(rename = "open")]
+    Open,
+    #[serde(rename = "in_progress")]
+    InProgress,
+    #[serde(rename = "in_review")]
+    InReview,
+    #[serde(rename = "done")]
+    Done,
+    #[serde(rename = "cancelled")]
+    Cancelled,
+}
+impl ::std::fmt::Display for TaskWithMessageState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Open => f.write_str("open"),
+            Self::InProgress => f.write_str("in_progress"),
+            Self::InReview => f.write_str("in_review"),
+            Self::Done => f.write_str("done"),
+            Self::Cancelled => f.write_str("cancelled"),
+        }
+    }
+}
+impl ::std::str::FromStr for TaskWithMessageState {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "open" => Ok(Self::Open),
+            "in_progress" => Ok(Self::InProgress),
+            "in_review" => Ok(Self::InReview),
+            "done" => Ok(Self::Done),
+            "cancelled" => Ok(Self::Cancelled),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for TaskWithMessageState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for TaskWithMessageState {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 ///`Thread`
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct Thread {
@@ -2342,7 +3627,7 @@ pub struct Thread {
     pub author_id: ::std::string::String,
     pub created_at: ::std::string::String,
     pub id: ::std::string::String,
-    ///`discussion`: a Thread that explores an open question.
+    ///`discussion`: a Thread that explores an open question. `task`: a Thread that tracks a piece of work to completion.
     pub kind: ThreadKind,
     pub last_message_at: ::std::string::String,
     ///How many Messages it holds.
@@ -2354,7 +3639,7 @@ impl Thread {
         Default::default()
     }
 }
-///`discussion`: a Thread that explores an open question.
+///`discussion`: a Thread that explores an open question. `task`: a Thread that tracks a piece of work to completion.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -2371,11 +3656,14 @@ impl Thread {
 pub enum ThreadKind {
     #[serde(rename = "discussion")]
     Discussion,
+    #[serde(rename = "task")]
+    Task,
 }
 impl ::std::fmt::Display for ThreadKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Discussion => f.write_str("discussion"),
+            Self::Task => f.write_str("task"),
         }
     }
 }
@@ -2386,6 +3674,7 @@ impl ::std::str::FromStr for ThreadKind {
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "discussion" => Ok(Self::Discussion),
+            "task" => Ok(Self::Task),
             _ => Err("invalid value".into()),
         }
     }
@@ -2430,7 +3719,7 @@ pub struct ThreadWithMessages {
     pub id: ::std::string::String,
     ///Its Messages after `after`, oldest first.
     pub items: ::std::vec::Vec<Message>,
-    ///`discussion`: a Thread that explores an open question.
+    ///`discussion`: a Thread that explores an open question. `task`: a Thread that tracks a piece of work to completion.
     pub kind: ThreadWithMessagesKind,
     pub last_message_at: ::std::string::String,
     ///How many Messages it holds.
@@ -2444,7 +3733,7 @@ impl ThreadWithMessages {
         Default::default()
     }
 }
-///`discussion`: a Thread that explores an open question.
+///`discussion`: a Thread that explores an open question. `task`: a Thread that tracks a piece of work to completion.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -2461,11 +3750,14 @@ impl ThreadWithMessages {
 pub enum ThreadWithMessagesKind {
     #[serde(rename = "discussion")]
     Discussion,
+    #[serde(rename = "task")]
+    Task,
 }
 impl ::std::fmt::Display for ThreadWithMessagesKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Discussion => f.write_str("discussion"),
+            Self::Task => f.write_str("task"),
         }
     }
 }
@@ -2476,6 +3768,7 @@ impl ::std::str::FromStr for ThreadWithMessagesKind {
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         match value {
             "discussion" => Ok(Self::Discussion),
+            "task" => Ok(Self::Task),
             _ => Err("invalid value".into()),
         }
     }

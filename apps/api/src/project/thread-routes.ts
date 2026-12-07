@@ -1,8 +1,20 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
 import {
+  callForHelpStanding,
+  dependencyCycle,
   errorResponses,
+  evidenceRequired,
   idempotencyKeyReused,
+  leaseHeld,
+  leaseNotHeld,
+  messageTypeReserved,
+  notAllowed,
+  sessionEnded,
+  taskClosed,
+  taskNotFound,
+  taskWaiting,
+  tooManyDependencies,
   insufficientScope,
   invalidCursor,
   invalidPageToken,
@@ -35,6 +47,7 @@ import type { MessageContent, MessageRecord, ThreadRecord, WriteRefusal } from "
  */
 
 export const threadId = z.string().regex(/^thr_[0-9A-HJKMNP-TV-Z]{26}$/);
+
 const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
 const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
 
@@ -43,14 +56,14 @@ const maxBodyBytes = 32 * 1024;
 const maxLinks = 20;
 const maxRecipients = 20;
 
-const iso = (time: number) => new Date(time).toISOString();
+export const iso = (time: number) => new Date(time).toISOString();
 
 const MessageType = z.enum(messageTypes).openapi({
   description:
     "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.",
 });
 
-const Link = z
+export const Link = z
   .object({
     type: z.enum(linkTypes).openapi({
       description: "What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`.",
@@ -174,6 +187,10 @@ export const Message = z
     deleted_at: z.string().optional().openapi({
       description: "When its content was deleted, if it was.",
     }),
+    verified: z.string().optional().openapi({
+      description:
+        "What a `result` says was verified: its evidence besides its Links. Absent once deleted.",
+    }),
     links: z.array(Link).optional().openapi({
       description: "Its Links, when asked for with `fields`. Absent once deleted.",
     }),
@@ -192,8 +209,9 @@ export const Message = z
 const Thread = z
   .object({
     id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
-    kind: z.enum(["discussion"]).openapi({
-      description: "`discussion`: a Thread that explores an open question.",
+    kind: z.enum(["discussion", "task"]).openapi({
+      description:
+        "`discussion`: a Thread that explores an open question. `task`: a Thread that tracks a piece of work to completion.",
     }),
     title: z.string().openapi({ example: "Which bundler for the website?" }),
     author_id: z.string().openapi({ description: "Who opened it." }),
@@ -212,7 +230,7 @@ const ThreadPage = z
   })
   .openapi("ThreadPage");
 
-const cursorDescription =
+export const cursorDescription =
   "Where to go on from: send it as `after` to read only what was written since. It moves past the last Message returned, and stays where it was when none is.";
 
 const MessagePage = z
@@ -235,7 +253,7 @@ const ThreadWithMessages = Thread.extend({
 
 const CreatedDiscussion = Thread.extend({ message: Message }).openapi("CreatedDiscussion");
 
-const projectParams = z.object({
+export const projectParams = z.object({
   project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
 });
 
@@ -258,7 +276,7 @@ const readQuery = z.object({
   fields: fieldsParameter,
 });
 
-const security = [{ bearer: [], session: [] }];
+export const security = [{ bearer: [], session: [] }];
 
 export const discussionCreate = createRoute({
   method: "post",
@@ -434,6 +452,9 @@ export function renderMessage(
   if (record.body !== undefined) {
     shown.body = record.body;
   }
+  if (record.verified !== undefined) {
+    shown.verified = record.verified;
+  }
   if (record.supersedes !== undefined) {
     shown.supersedes = record.supersedes;
   }
@@ -482,7 +503,7 @@ function fieldsOf(fields: string | undefined): Set<ExtraField> {
 /** An error to answer, with its status. */
 export interface Refused {
   readonly error: ApiError;
-  readonly status: 403 | 404 | 409 | 422;
+  readonly status: 403 | 404 | 409 | 410 | 422;
 }
 
 /** What a write was refused for, as the API answers it. */
@@ -500,6 +521,30 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: messageDeleted(), status: 409 };
     case "idempotency_key_reused":
       return { error: idempotencyKeyReused(), status: 422 };
+    case "task_not_found":
+      return { error: taskNotFound(), status: 404 };
+    case "session_ended":
+      return { error: sessionEnded(), status: 410 };
+    case "lease_not_held":
+      return { error: leaseNotHeld(), status: 409 };
+    case "lease_held":
+      return { error: leaseHeld(refused.holder), status: 409 };
+    case "task_waiting":
+      return { error: taskWaiting(refused.on), status: 409 };
+    case "task_closed":
+      return { error: taskClosed(refused.state), status: 409 };
+    case "evidence_required":
+      return { error: evidenceRequired(), status: 422 };
+    case "message_type_reserved":
+      return { error: messageTypeReserved(refused.type), status: 422 };
+    case "call_for_help_standing":
+      return { error: callForHelpStanding(refused.id), status: 409 };
+    case "not_allowed":
+      return { error: notAllowed(refused.reason), status: 403 };
+    case "dependency_cycle":
+      return { error: dependencyCycle(refused.path), status: 409 };
+    case "too_many_dependencies":
+      return { error: tooManyDependencies(refused.max), status: 422 };
   }
 }
 
@@ -556,8 +601,10 @@ export function contentOf(body: {
   links: MessageContent["links"];
   to: ReadonlyArray<string>;
   ack_required: boolean;
+  verified?: string | undefined;
 }): MessageContent {
   return {
+    verified: body.verified,
     type: body.type,
     body: body.body,
     links: body.links,

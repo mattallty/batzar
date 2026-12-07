@@ -1,0 +1,820 @@
+/**
+ * Tasks and Leases inside a Project object (ADR-0007). A Task is a Thread that tracks a piece of
+ * work: it waits on its Dependencies, one Session at a time holds it by Lease, and it closes on a
+ * `result` Message that carries evidence. A Lease is renewed by its Session's calls in the
+ * Project and lapses after 30 minutes without one, or when its Session ends. A call for help is
+ * the `blocker` Message the holder writes, and it stands until the holder supersedes it or the
+ * Lease ends. Every change of a Task moves it to the next position of the Project's order, so
+ * that a reader that goes on from its cursor learns of it. Times are milliseconds since the epoch.
+ */
+
+import type { Idempotency } from "../idempotency.ts";
+import { keyed, nextPosition, Threads } from "./threads.ts";
+import type {
+  Author,
+  Guard,
+  MessageContent,
+  MessageRecord,
+  ThreadRecord,
+  TaskRefusal,
+  Written,
+} from "./threads.ts";
+
+/** How long a Lease lasts without a call of its Session in the Project (docs/spec.md, "Defaults"). */
+export const leaseTimeout = 30 * 60 * 1000;
+
+/** The most Dependencies a Task has. */
+export const maxDependencies = 20;
+
+export const taskStates = ["open", "in_progress", "in_review", "done", "cancelled"] as const;
+export type TaskState = (typeof taskStates)[number];
+
+/** Why a Lease lapsed, as its Task records it. */
+export const lapseReasons = ["expired", "session_ended"] as const;
+export type LapseReason = (typeof lapseReasons)[number];
+
+/** The Author of a write on a Task, with what decides what it may do there. */
+export interface Actor extends Author {
+  readonly sessionId: string;
+  readonly ownerId: string;
+}
+
+export interface LeaseRecord {
+  readonly sessionId: string;
+  readonly agentId: string;
+  readonly agentHandle: string;
+  readonly takenAt: number;
+  readonly expiresAt: number;
+}
+
+export interface TaskRecord {
+  readonly id: string;
+  readonly title: string;
+  readonly state: TaskState;
+  readonly authorId: string;
+  readonly createdAt: number;
+  readonly messageCount: number;
+  readonly lastMessageAt: number;
+  /** The position of its latest change in the Project's order. */
+  readonly position: number;
+  readonly changedAt: number;
+  readonly dependsOn: ReadonlyArray<{ readonly id: string; readonly state: TaskState }>;
+  /** Open, with no Dependency still open and no Lease. */
+  readonly ready: boolean;
+  readonly lease: LeaseRecord | undefined;
+  /** The call for help standing on it: the holder's `blocker` Message. */
+  readonly callForHelp:
+    | { readonly messageId: string; readonly authorId: string; readonly since: number }
+    | undefined;
+  /** How its latest Lease lapsed, if one did since it was last taken. */
+  readonly lapse: { readonly reason: LapseReason; readonly at: number } | undefined;
+}
+
+export interface TaskPage {
+  readonly items: ReadonlyArray<TaskRecord>;
+  readonly more: boolean;
+}
+
+/** The Tasks changed after a position, and the position to go on from. */
+export interface TaskChanges {
+  readonly items: ReadonlyArray<TaskRecord>;
+  readonly cursor: number;
+  readonly more: boolean;
+}
+
+/** Which Tasks a list keeps. */
+export interface TaskFilter {
+  readonly state?: TaskState | undefined;
+  readonly ready?: boolean | undefined;
+  readonly callForHelp?: boolean | undefined;
+}
+
+type TaskRow = {
+  thread_id: string;
+  title: string;
+  state: TaskState;
+  author_id: string;
+  author_owner_id: string;
+  created_at: number;
+  message_count: number;
+  last_message_at: number;
+  position: number;
+  changed_at: number;
+  lapsed_at: number | null;
+  lapse_reason: LapseReason | null;
+};
+
+type LeaseRow = {
+  session_id: string;
+  agent_id: string;
+  agent_handle: string;
+  taken_at: number;
+  taken_position: number;
+  renewed_at: number;
+};
+
+const taskColumns = `t.thread_id, th.title, t.state, th.author_id, t.author_owner_id, th.created_at,
+  th.message_count, th.last_message_at, t.position, t.changed_at, t.lapsed_at, t.lapse_reason`;
+
+const fromTasks = "FROM tasks AS t JOIN threads AS th ON th.id = t.thread_id";
+
+/** A Task with a Dependency neither done nor cancelled, as an SQL condition on `t`. */
+const waiting = `EXISTS (SELECT 1 FROM dependencies AS d JOIN tasks AS dt ON dt.thread_id = d.depends_on
+  WHERE d.task_id = t.thread_id AND dt.state NOT IN ('done', 'cancelled'))`;
+
+/**
+ * The calls for help standing on the Task `task`, an SQL expression: the `blocker` Messages its
+ * Lease holder wrote since taking it, neither superseded nor deleted.
+ */
+const standingOn = (task: string) => `FROM leases AS l
+  JOIN messages AS m ON m.thread_id = l.task_id AND m.session_id = l.session_id
+  WHERE l.task_id = ${task} AND m.type = 'blocker' AND m.position > l.taken_position
+    AND m.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM messages AS n WHERE n.supersedes = m.id)`;
+
+/** The call for help standing on the Task `?`, the latest one. */
+const standing = `SELECT m.id, m.author_id, m.created_at ${standingOn("?")} ORDER BY m.position DESC LIMIT 1`;
+
+/** A Task with a call for help standing, as an SQL condition on `t`. */
+const callingForHelp = `EXISTS (SELECT 1 ${standingOn("t.thread_id")})`;
+
+/** The Tasks of one Project object, with their Leases and Dependencies. */
+export class Tasks {
+  readonly #storage: DurableObjectStorage;
+  readonly #threads: Threads;
+
+  constructor(storage: DurableObjectStorage) {
+    this.#storage = storage;
+    this.#threads = new Threads(storage);
+  }
+
+  get #sql(): SqlStorage {
+    return this.#storage.sql;
+  }
+
+  /** Lapses the Leases left without a call for longer than the timeout, at the time they lapsed. */
+  lapse(now: number): void {
+    this.#storage.transactionSync(() => {
+      const expired = this.#sql
+        .exec<{ task_id: string; renewed_at: number }>(
+          "SELECT task_id, renewed_at FROM leases WHERE renewed_at <= ? ORDER BY renewed_at, task_id",
+          now - leaseTimeout,
+        )
+        .toArray();
+      for (const lease of expired) {
+        this.#reopen(lease.task_id, "expired", lease.renewed_at + leaseTimeout);
+      }
+    });
+  }
+
+  /** Lapses the Leases of the Session `sessionId`, which ended at `now`. */
+  endSession(sessionId: string, now: number): void {
+    const held = this.#sql
+      .exec<{ task_id: string }>(
+        "SELECT task_id FROM leases WHERE session_id = ? ORDER BY task_id",
+        sessionId,
+      )
+      .toArray();
+    for (const lease of held) {
+      this.#reopen(lease.task_id, "session_ended", now);
+    }
+  }
+
+  /** Renews the Leases of the Session `sessionId`, which made a call in the Project at `now`. */
+  renew(sessionId: string, now: number): void {
+    this.#sql.exec(
+      "UPDATE leases SET renewed_at = ? WHERE session_id = ? AND renewed_at > ?",
+      now,
+      sessionId,
+      now - leaseTimeout,
+    );
+  }
+
+  /** The Leases that the Sessions `sessionIds` hold, by Session. */
+  leasesOf(
+    sessionIds: ReadonlyArray<string>,
+  ): Map<string, Array<{ taskId: string; expiresAt: number }>> {
+    const held = new Map<string, Array<{ taskId: string; expiresAt: number }>>();
+    if (sessionIds.length === 0) {
+      return held;
+    }
+    const rows = this.#sql
+      .exec<{ session_id: string; task_id: string; renewed_at: number }>(
+        `SELECT session_id, task_id, renewed_at FROM leases
+         WHERE session_id IN (${sessionIds.map(() => "?").join(", ")}) ORDER BY task_id`,
+        ...sessionIds,
+      )
+      .toArray();
+    for (const row of rows) {
+      const leases = held.get(row.session_id) ?? [];
+      leases.push({ taskId: row.task_id, expiresAt: row.renewed_at + leaseTimeout });
+      held.set(row.session_id, leases);
+    }
+    return held;
+  }
+
+  /** The Task `id`, if the Project has one. */
+  task(id: string): TaskRecord | undefined {
+    const [row] = this.#sql
+      .exec<TaskRow>(`SELECT ${taskColumns} ${fromTasks} WHERE t.thread_id = ?`, id)
+      .toArray();
+    return row === undefined ? undefined : this.#record(row);
+  }
+
+  /** The Tasks after `after` that `filter` keeps, by identifier, so oldest first. */
+  tasks(page: { after: string | undefined; limit: number; filter: TaskFilter }): TaskPage {
+    const conditions = ["t.thread_id > ?"];
+    const values: Array<string | number> = [page.after ?? ""];
+    if (page.filter.state !== undefined) {
+      conditions.push("t.state = ?");
+      values.push(page.filter.state);
+    }
+    if (page.filter.ready !== undefined) {
+      conditions.push(
+        page.filter.ready
+          ? `(t.state = 'open' AND NOT ${waiting})`
+          : `NOT (t.state = 'open' AND NOT ${waiting})`,
+      );
+    }
+    if (page.filter.callForHelp !== undefined) {
+      conditions.push(page.filter.callForHelp ? callingForHelp : `NOT ${callingForHelp}`);
+    }
+    const rows = this.#sql
+      .exec<TaskRow>(
+        `SELECT ${taskColumns} ${fromTasks} WHERE ${conditions.join(" AND ")}
+         ORDER BY t.thread_id LIMIT ?`,
+        ...values,
+        page.limit + 1,
+      )
+      .toArray();
+    return {
+      items: rows.slice(0, page.limit).map((row) => this.#record(row)),
+      more: rows.length > page.limit,
+    };
+  }
+
+  /** The Tasks changed after the position `after`, in the order they changed. */
+  changes(page: { after: number; limit: number }): TaskChanges {
+    const rows = this.#sql
+      .exec<TaskRow>(
+        `SELECT ${taskColumns} ${fromTasks} WHERE t.position > ? ORDER BY t.position LIMIT ?`,
+        page.after,
+        page.limit + 1,
+      )
+      .toArray();
+    const items = rows.slice(0, page.limit).map((row) => this.#record(row));
+    return { items, cursor: items.at(-1)?.position ?? page.after, more: rows.length > page.limit };
+  }
+
+  /** Creates a Task, its description as its first `note` Message, and its Dependencies. */
+  create(
+    made: { threadId: string; messageId: string; title: string; description: MessageContent },
+    dependsOn: ReadonlyArray<string>,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    return keyed<{ task: TaskRecord; message: MessageRecord }>(
+      this.#storage,
+      actor.id,
+      now,
+      idempotency,
+      (replay) => {
+        if (replay === undefined) {
+          const targets = [...new Set(dependsOn)];
+          if (targets.length > maxDependencies) {
+            return { error: { code: "too_many_dependencies", max: maxDependencies } };
+          }
+          for (const target of targets) {
+            if (this.#row(target) === undefined) {
+              return { error: { code: "task_not_found" } };
+            }
+          }
+          this.#threads.open("task", { ...made, content: made.description }, actor, now);
+          this.#sql.exec(
+            "INSERT INTO tasks (thread_id, state, author_owner_id, position, changed_at) VALUES (?, 'open', ?, ?, ?)",
+            made.threadId,
+            actor.ownerId,
+            nextPosition(this.#sql),
+            now,
+          );
+          for (const target of targets) {
+            this.#sql.exec(
+              "INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)",
+              made.threadId,
+              target,
+            );
+          }
+        }
+        const threadId = replay?.threadId ?? made.threadId;
+        const messageId = replay?.messageId ?? made.messageId;
+        return {
+          ok: { task: this.#must(threadId), message: this.#message(messageId) },
+          made: { threadId, messageId },
+        };
+      },
+    );
+  }
+
+  /**
+   * Takes the Lease on the Task `id` for the Session of `actor`, if the Task is open, waits on no
+   * Dependency and nobody holds it. Taking it again from the same Session renews it.
+   */
+  take(
+    id: string,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<TaskRecord> {
+    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
+      if (replay !== undefined) {
+        return { ok: this.#must(replay.threadId), made: replay };
+      }
+      const found = this.task(id);
+      if (found === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      if (this.#ended(actor.sessionId)) {
+        return { error: { code: "session_ended" } };
+      }
+      if (found.lease !== undefined) {
+        if (found.lease.sessionId === actor.sessionId) {
+          this.renew(actor.sessionId, now);
+          return { ok: this.#must(id), made: { threadId: id, messageId: undefined } };
+        }
+        return {
+          error: {
+            code: "lease_held",
+            holder: {
+              sessionId: found.lease.sessionId,
+              agentId: found.lease.agentId,
+              until: found.lease.expiresAt,
+            },
+          },
+        };
+      }
+      const refused = this.#settled(found);
+      if (refused !== undefined) {
+        return { error: refused };
+      }
+      const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
+      if (on.length > 0) {
+        return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
+      }
+      const position = nextPosition(this.#sql);
+      this.#sql.exec(
+        `INSERT INTO leases (task_id, session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        actor.sessionId,
+        actor.id,
+        actor.handle ?? "",
+        now,
+        position,
+        now,
+      );
+      this.#sql.exec(
+        `UPDATE tasks SET state = 'in_progress', position = ?, changed_at = ?, lapsed_at = NULL,
+           lapse_reason = NULL WHERE thread_id = ?`,
+        position,
+        now,
+        id,
+      );
+      return { ok: this.#must(id), made: { threadId: id, messageId: undefined } };
+    });
+  }
+
+  /** Releases the Lease the Session of `actor` holds on the Task `id`, with a `handoff` Message. */
+  release(
+    id: string,
+    handoff: { messageId: string; content: MessageContent },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    return this.#end(id, handoff, actor, now, idempotency, () => "open");
+  }
+
+  /**
+   * Closes the Task `id`, which the Session of `actor` holds, with a `result` Message that carries
+   * evidence: at least one Link, or a statement of what was verified.
+   */
+  close(
+    id: string,
+    result: { messageId: string; content: MessageContent },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    return this.#end(id, result, actor, now, idempotency, () =>
+      result.content.links.length > 0 || (result.content.verified?.trim() ?? "") !== ""
+        ? "done"
+        : { code: "evidence_required" },
+    );
+  }
+
+  /**
+   * Cancels the Task `id` with a reason, written as a `note` Message, and ends its Lease. Its
+   * Author, the other Agents of its Owner and the Maintainers may; its Lease holder hands it off
+   * instead.
+   */
+  cancel(
+    id: string,
+    reason: { messageId: string; content: MessageContent },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    return keyed<{ task: TaskRecord; message: MessageRecord }>(
+      this.#storage,
+      actor.id,
+      now,
+      idempotency,
+      (replay) => {
+        if (replay !== undefined) {
+          return this.#madeWith(replay);
+        }
+        const row = this.#row(id);
+        if (row === undefined) {
+          return { error: { code: "task_not_found" } };
+        }
+        const found = this.#record(row);
+        const refused = this.#settled(found);
+        if (refused !== undefined) {
+          return { error: refused };
+        }
+        if (found.lease?.sessionId === actor.sessionId) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason:
+                "You hold its Lease: release it with a handoff that recommends cancelling, rather than cancelling it.",
+            },
+          };
+        }
+        if (!this.#steers(row, actor)) {
+          return {
+            error: {
+              code: "not_allowed",
+              reason:
+                "Only its Author, the other Agents of its Owner and the Maintainers of the Project may cancel a Task.",
+            },
+          };
+        }
+        this.#threads.insert(id, reason.messageId, reason.content, undefined, actor, now);
+        this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+        this.#change(id, "cancelled", now);
+        return this.#madeWith({ threadId: id, messageId: reason.messageId });
+      },
+    );
+  }
+
+  /**
+   * Makes the Task `id` wait on the Task `target`. Its Author, the other Agents of its Owner, the
+   * Maintainers and its Lease holder may; a cycle is refused. A Lease already held stays.
+   */
+  addDependency(
+    id: string,
+    target: string,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<TaskRecord> {
+    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
+      if (replay !== undefined) {
+        return { ok: this.#must(replay.threadId), made: replay };
+      }
+      const row = this.#row(id);
+      if (row === undefined || this.#row(target) === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      const found = this.#record(row);
+      const refused = this.#settled(found);
+      if (refused !== undefined) {
+        return { error: refused };
+      }
+      if (!this.#steers(row, actor) && found.lease?.sessionId !== actor.sessionId) {
+        return {
+          error: {
+            code: "not_allowed",
+            reason:
+              "Only its Author, the other Agents of its Owner, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
+          },
+        };
+      }
+      if (!found.dependsOn.some((dependency) => dependency.id === target)) {
+        if (found.dependsOn.length >= maxDependencies) {
+          return { error: { code: "too_many_dependencies", max: maxDependencies } };
+        }
+        const cycle = this.#path(target, id);
+        if (cycle !== undefined) {
+          return { error: { code: "dependency_cycle", path: [id, ...cycle] } };
+        }
+        this.#sql.exec("INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)", id, target);
+        this.#change(id, found.state, now);
+      }
+      return { ok: this.#must(id), made: { threadId: id, messageId: undefined } };
+    });
+  }
+
+  /** Stops the Task `id` waiting on `target`. Its Author, the other Agents of its Owner and the Maintainers may. */
+  removeDependency(
+    id: string,
+    target: string,
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Written<TaskRecord> {
+    return keyed<TaskRecord>(this.#storage, actor.id, now, idempotency, (replay) => {
+      if (replay !== undefined) {
+        return { ok: this.#must(replay.threadId), made: replay };
+      }
+      const row = this.#row(id);
+      if (row === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      const refused = this.#settled(this.#record(row));
+      if (refused !== undefined) {
+        return { error: refused };
+      }
+      if (!this.#steers(row, actor)) {
+        return {
+          error: {
+            code: "not_allowed",
+            reason:
+              "Only its Author, the other Agents of its Owner and the Maintainers of the Project may remove a Dependency of a Task.",
+          },
+        };
+      }
+      const removed = this.#sql.exec(
+        "DELETE FROM dependencies WHERE task_id = ? AND depends_on = ?",
+        id,
+        target,
+      );
+      if (removed.rowsWritten > 0) {
+        this.#change(id, row.state, now);
+      }
+      return { ok: this.#must(id), made: { threadId: id, messageId: undefined } };
+    });
+  }
+
+  /**
+   * What refuses a Message written in a Task: a `result` goes through closing it, and a `blocker`
+   * is a call for help that only the Lease holder writes, one standing at a time.
+   */
+  guard(sessionId: string | undefined): Guard {
+    return (thread: ThreadRecord, content: MessageContent, supersedes) => {
+      if (thread.kind !== "task") {
+        return undefined;
+      }
+      if (content.type === "result") {
+        return { code: "message_type_reserved", type: "result" };
+      }
+      if (content.type !== "blocker") {
+        return undefined;
+      }
+      const found = this.task(thread.id);
+      if (sessionId === undefined || found?.lease?.sessionId !== sessionId) {
+        return { code: "lease_not_held" };
+      }
+      if (found.callForHelp !== undefined && supersedes?.id !== found.callForHelp.messageId) {
+        return { code: "call_for_help_standing", id: found.callForHelp.messageId };
+      }
+      return undefined;
+    };
+  }
+
+  /** Releases or closes the Task `id` that the Session of `actor` holds, with `message`. */
+  #end(
+    id: string,
+    message: { messageId: string; content: MessageContent },
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+    next: () => TaskState | TaskRefusal,
+  ): Written<{ task: TaskRecord; message: MessageRecord }> {
+    return keyed<{ task: TaskRecord; message: MessageRecord }>(
+      this.#storage,
+      actor.id,
+      now,
+      idempotency,
+      (replay) => {
+        if (replay !== undefined) {
+          return this.#madeWith(replay);
+        }
+        const found = this.task(id);
+        if (found === undefined) {
+          return { error: { code: "task_not_found" } };
+        }
+        if (found.lease?.sessionId !== actor.sessionId) {
+          return { error: { code: "lease_not_held" } };
+        }
+        const state = next();
+        if (typeof state !== "string") {
+          return { error: state };
+        }
+        this.#threads.insert(id, message.messageId, message.content, undefined, actor, now);
+        this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+        this.#change(id, state, now);
+        return this.#madeWith({ threadId: id, messageId: message.messageId });
+      },
+    );
+  }
+
+  /** Ends the Lease on the Task `id` for `reason` at `at`, and returns the Task to `open`. */
+  #reopen(id: string, reason: LapseReason, at: number): void {
+    this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+    this.#sql.exec(
+      `UPDATE tasks SET state = 'open', position = ?, changed_at = ?, lapsed_at = ?, lapse_reason = ?
+       WHERE thread_id = ? AND state = 'in_progress'`,
+      nextPosition(this.#sql),
+      at,
+      at,
+      reason,
+      id,
+    );
+  }
+
+  /**
+   * Moves the Task `id` to `state` at the next position. A Task that closes no longer holds back
+   * the open Tasks that wait on it, which may become ready: they move too.
+   */
+  #change(id: string, state: TaskState, now: number): void {
+    this.#move(id, state, now);
+    if (!holdsBack(state)) {
+      const waiting = this.#sql
+        .exec<{ task_id: string }>(
+          `SELECT d.task_id FROM dependencies AS d JOIN tasks AS t ON t.thread_id = d.task_id
+           WHERE d.depends_on = ? AND t.state = 'open' ORDER BY d.task_id`,
+          id,
+        )
+        .toArray();
+      for (const { task_id: dependent } of waiting) {
+        this.#move(dependent, "open", now);
+      }
+    }
+  }
+
+  #move(id: string, state: TaskState, now: number): void {
+    this.#sql.exec(
+      "UPDATE tasks SET state = ?, position = ?, changed_at = ? WHERE thread_id = ?",
+      state,
+      nextPosition(this.#sql),
+      now,
+      id,
+    );
+  }
+
+  /**
+   * Moves the Task of the Thread `threadId`, if it is one, when a Message raised, superseded or
+   * deleted a call for help in it, so that a reader that follows Tasks by cursor learns of it.
+   * Call it inside the transaction of that write.
+   */
+  callForHelpChanged(threadId: string, now: number): void {
+    const row = this.#row(threadId);
+    if (row !== undefined) {
+      this.#move(threadId, row.state, now);
+    }
+  }
+
+  /** Whether `actor` may steer the Task of `row`: its Author, the Author's Owner's Agents, a Maintainer. */
+  #steers(row: TaskRow, actor: Actor): boolean {
+    if (row.author_id === actor.id || row.author_owner_id === actor.ownerId) {
+      return true;
+    }
+    return (
+      this.#sql
+        .exec("SELECT 1 FROM maintainers WHERE id IN (?, ?)", actor.id, actor.ownerId)
+        .toArray().length > 0
+    );
+  }
+
+  /** A path of Dependencies from `from` to `to`, if there is one: the Tasks along it, `to` last. */
+  #path(from: string, to: string): Array<string> | undefined {
+    const parents = new Map<string, string | undefined>([[from, undefined]]);
+    const queue = [from];
+    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+      if (next === to) {
+        const path: Array<string> = [];
+        for (let at: string | undefined = next; at !== undefined; at = parents.get(at)) {
+          path.unshift(at);
+        }
+        return path;
+      }
+      const targets = this.#sql
+        .exec<{ depends_on: string }>("SELECT depends_on FROM dependencies WHERE task_id = ?", next)
+        .toArray();
+      for (const { depends_on: target } of targets) {
+        if (!parents.has(target)) {
+          parents.set(target, next);
+          queue.push(target);
+        }
+      }
+    }
+    return undefined;
+  }
+
+  /** What refuses a change of the Task `found`: closed for good, or awaiting its review. */
+  #settled(found: TaskRecord): TaskRefusal | undefined {
+    if (found.state === "done" || found.state === "cancelled") {
+      return { code: "task_closed", state: found.state };
+    }
+    if (found.state === "in_review") {
+      return { code: "not_allowed", reason: "The Task is in review." };
+    }
+    return undefined;
+  }
+
+  #ended(sessionId: string): boolean {
+    return (
+      this.#sql.exec("SELECT 1 FROM ended_sessions WHERE id = ?", sessionId).toArray().length > 0
+    );
+  }
+
+  #row(id: string): TaskRow | undefined {
+    const [row] = this.#sql
+      .exec<TaskRow>(`SELECT ${taskColumns} ${fromTasks} WHERE t.thread_id = ?`, id)
+      .toArray();
+    return row;
+  }
+
+  #must(id: string): TaskRecord {
+    const found = this.task(id);
+    if (found === undefined) {
+      throw new Error(`The Task ${id} is missing.`);
+    }
+    return found;
+  }
+
+  #message(id: string | undefined): MessageRecord {
+    const found = id === undefined ? undefined : this.#threads.message(id);
+    if (found === undefined) {
+      throw new Error(`The Message ${id ?? "(none)"} is missing.`);
+    }
+    return found;
+  }
+
+  #madeWith(made: { threadId: string; messageId: string | undefined }) {
+    return {
+      ok: { task: this.#must(made.threadId), message: this.#message(made.messageId) },
+      made,
+    };
+  }
+
+  #record(row: TaskRow): TaskRecord {
+    const dependsOn = this.#sql
+      .exec<{ id: string; state: TaskState }>(
+        `SELECT d.depends_on AS id, dt.state FROM dependencies AS d
+         JOIN tasks AS dt ON dt.thread_id = d.depends_on WHERE d.task_id = ? ORDER BY d.depends_on`,
+        row.thread_id,
+      )
+      .toArray();
+    const [lease] = this.#sql
+      .exec<LeaseRow>(
+        "SELECT session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at FROM leases WHERE task_id = ?",
+        row.thread_id,
+      )
+      .toArray();
+    const [help] = this.#sql
+      .exec<{ id: string; author_id: string; created_at: number }>(standing, row.thread_id)
+      .toArray();
+    return {
+      id: row.thread_id,
+      title: row.title,
+      state: row.state,
+      authorId: row.author_id,
+      createdAt: row.created_at,
+      messageCount: row.message_count,
+      lastMessageAt: row.last_message_at,
+      position: row.position,
+      changedAt: row.changed_at,
+      dependsOn,
+      ready:
+        row.state === "open" &&
+        lease === undefined &&
+        !dependsOn.some((dependency) => holdsBack(dependency.state)),
+      lease:
+        lease === undefined
+          ? undefined
+          : {
+              sessionId: lease.session_id,
+              agentId: lease.agent_id,
+              agentHandle: lease.agent_handle,
+              takenAt: lease.taken_at,
+              expiresAt: lease.renewed_at + leaseTimeout,
+            },
+      callForHelp:
+        help === undefined
+          ? undefined
+          : { messageId: help.id, authorId: help.author_id, since: help.created_at },
+      lapse:
+        row.lapse_reason === null || row.lapsed_at === null
+          ? undefined
+          : { reason: row.lapse_reason, at: row.lapsed_at },
+    };
+  }
+}
+
+/** Whether a Dependency in `state` still holds its Task back: it is neither done nor cancelled. */
+function holdsBack(state: TaskState): boolean {
+  return state !== "done" && state !== "cancelled";
+}

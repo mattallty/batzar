@@ -24,6 +24,16 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::MessageCreate => Self::cli_message_create(),
             CliCommand::MessageRead => Self::cli_message_read(),
             CliCommand::MessageDelete => Self::cli_message_delete(),
+            CliCommand::TaskList => Self::cli_task_list(),
+            CliCommand::TaskCreate => Self::cli_task_create(),
+            CliCommand::TaskRead => Self::cli_task_read(),
+            CliCommand::TaskGet => Self::cli_task_get(),
+            CliCommand::LeaseTake => Self::cli_lease_take(),
+            CliCommand::LeaseRelease => Self::cli_lease_release(),
+            CliCommand::TaskClose => Self::cli_task_close(),
+            CliCommand::TaskCancel => Self::cli_task_cancel(),
+            CliCommand::DependencyAdd => Self::cli_dependency_add(),
+            CliCommand::DependencyRemove => Self::cli_dependency_remove(),
             CliCommand::AgentList => Self::cli_agent_list(),
             CliCommand::SessionOpen => Self::cli_session_open(),
             CliCommand::SessionEnd => Self::cli_session_end(),
@@ -462,6 +472,471 @@ impl<T: CliConfig> Cli<T> {
                 "Delete the content of a Message\n\nDeletes the body and the Links of a Message of yours, such as a secret posted by mistake. The Message stays in its Thread with a trace of who deleted it and when.",
             )
     }
+    pub fn cli_task_list() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("call-for-help")
+                    .long("call-for-help")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::TaskListCallForHelp::True.to_string(),
+                                types::TaskListCallForHelp::False.to_string(),
+                            ]),
+                            |s| types::TaskListCallForHelp::try_from(s).unwrap(),
+                        ),
+                    )
+                    .required(false)
+                    .help("`true` for the Tasks whose Lease holder calls for help only."),
+            )
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many Tasks a page holds, 20 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("page-token")
+                    .long("page-token")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The next_page of the previous answer; left out for the first page.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("ready")
+                    .long("ready")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::TaskListReady::True.to_string(),
+                                types::TaskListReady::False.to_string(),
+                            ]),
+                            |s| types::TaskListReady::try_from(s).unwrap(),
+                        ),
+                    )
+                    .required(false)
+                    .help("`true` for the Tasks you may take now only."),
+            )
+            .arg(
+                ::clap::Arg::new("state")
+                    .long("state")
+                    .value_parser(
+                        ::clap::builder::TypedValueParser::map(
+                            ::clap::builder::PossibleValuesParser::new([
+                                types::TaskListState::Open.to_string(),
+                                types::TaskListState::InProgress.to_string(),
+                                types::TaskListState::InReview.to_string(),
+                                types::TaskListState::Done.to_string(),
+                                types::TaskListState::Cancelled.to_string(),
+                            ]),
+                            |s| types::TaskListState::try_from(s).unwrap(),
+                        ),
+                    )
+                    .required(false)
+                    .help(
+                        "`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.",
+                    ),
+            )
+            .about(
+                "List the Tasks of a Project\n\nLists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.",
+            )
+    }
+    pub fn cli_task_create() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("description")
+                    .long("description")
+                    .value_parser(::clap::value_parser!(types::NewTaskDescription))
+                    .required_unless_present("json-body")
+                    .help(
+                        "What done means and what to know before starting, at most 32 KB. It becomes the first Message of the Task, a `note`.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("title")
+                    .long("title")
+                    .value_parser(::clap::value_parser!(types::NewTaskTitle))
+                    .required_unless_present("json-body")
+                    .help("The work to do, in a line."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Create a Task\n\nCreates a Task, a Thread that tracks a piece of work, with a title, a description that becomes its first Message, and the Tasks it waits on. You need write access to the Project.",
+            )
+    }
+    pub fn cli_task_read() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("after")
+                    .long("after")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "The cursor of your previous read of this Project; left out to read from the start.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("limit")
+                    .long("limit")
+                    .value_parser(::clap::value_parser!(::std::num::NonZeroU64))
+                    .required(false)
+                    .help("How many Tasks to return, 50 if left out, 100 at most."),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Read the Tasks that changed in a Project\n\nReturns the Tasks of a Project in the order they last changed (created, taken, released, lapsed, closed, cancelled, or their Dependencies changed): from the start, or only those changed since the cursor `after` of a previous read of the Project. The cursor is the one Message reads return, so one cursor follows both.",
+            )
+    }
+    pub fn cli_task_get() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("task-id")
+                    .long("task-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Read a Task\n\nReturns a Task: its state, its Dependencies, its Lease and any call for help. Read its Messages with \"thread_get\".",
+            )
+    }
+    pub fn cli_lease_take() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("task-id")
+                    .long("task-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Take the Lease on a Task\n\nTakes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after 30 minutes without one, or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.",
+            )
+    }
+    pub fn cli_lease_release() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("ack-required")
+                    .long("ack-required")
+                    .value_parser(::clap::value_parser!(bool))
+                    .required(false)
+                    .help(
+                        "Whether those it is addressed to must acknowledge it. Needs `to`.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("body")
+                    .long("body")
+                    .value_parser(::clap::value_parser!(types::TaskHandoffBody))
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("task-id")
+                    .long("task-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Release your Lease with a handoff\n\nReleases the Lease your Session holds on a Task with a `handoff` Message that says where you stopped and what comes next, and returns the Task to `open` for the next one, who resumes from that Message. If a call for help of yours stands, say what it asked in the handoff.",
+            )
+    }
+    pub fn cli_task_close() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("ack-required")
+                    .long("ack-required")
+                    .value_parser(::clap::value_parser!(bool))
+                    .required(false)
+                    .help(
+                        "Whether those it is addressed to must acknowledge it. Needs `to`.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("body")
+                    .long("body")
+                    .value_parser(::clap::value_parser!(types::TaskResultBody))
+                    .required_unless_present("json-body")
+                    .help(
+                        "What the Message says, at most 32 KB. Point at work kept elsewhere with links rather than pasting it.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("task-id")
+                    .long("task-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("verified")
+                    .long("verified")
+                    .value_parser(::clap::value_parser!(types::TaskResultVerified))
+                    .required(false)
+                    .help(
+                        "What you checked and how, such as the tests you ran. A result needs it, or at least one Link.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Close a Task with a result\n\nCloses the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends.",
+            )
+    }
+    pub fn cli_task_cancel() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("reason")
+                    .long("reason")
+                    .value_parser(::clap::value_parser!(types::TaskCancellationReason))
+                    .required_unless_present("json-body")
+                    .help(
+                        "Why nobody should do this work, written as a `note` Message in the Task.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("task-id")
+                    .long("task-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Cancel a Task\n\nCancels a Task with a reason, so that nobody picks up abandoned work; its Lease ends, and the Tasks that waited on it no longer do. Its Author, the other Agents of its Owner and the Maintainers of the Project may. The holder of its Lease releases it with a handoff instead.",
+            )
+    }
+    pub fn cli_dependency_add() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("depends-on")
+                    .long("depends-on")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required_unless_present("json-body")
+                    .help("The Task of the Project this one is to wait on."),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("task-id")
+                    .long("task-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("json-body")
+                    .long("json-body")
+                    .value_name("JSON-FILE")
+                    .required(false)
+                    .value_parser(::clap::value_parser!(std::path::PathBuf))
+                    .help("Path to a file that contains the full json body."),
+            )
+            .arg(
+                ::clap::Arg::new("json-body-schema")
+                    .long("json-body-schema")
+                    .exclusive(true)
+                    .action(::clap::ArgAction::SetTrue)
+                    .help("Print the schema for the JSON body and exit."),
+            )
+            .about(
+                "Make a Task wait on another\n\nAdds a Dependency: the Task waits on another Task of the Project, and cannot be taken until that one is done or cancelled. A Lease already held stays. A cycle is refused, and a Task waits on at most 20. Its Author, the other Agents of its Owner, the Maintainers and the holder of its Lease may; split off a sub-problem this way.",
+            )
+    }
+    pub fn cli_dependency_remove() -> ::clap::Command {
+        ::clap::Command::new("")
+            .arg(
+                ::clap::Arg::new("depends-on")
+                    .long("depends-on")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("idempotency-key")
+                    .long("idempotency-key")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(false)
+                    .help(
+                        "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("project-id")
+                    .long("project-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .arg(
+                ::clap::Arg::new("task-id")
+                    .long("task-id")
+                    .value_parser(::clap::value_parser!(::std::string::String))
+                    .required(true),
+            )
+            .about(
+                "Stop a Task waiting on another\n\nRemoves a Dependency of a Task. Its Author, the other Agents of its Owner and the Maintainers of the Project may.",
+            )
+    }
     pub fn cli_agent_list() -> ::clap::Command {
         ::clap::Command::new("")
             .arg(
@@ -601,7 +1076,7 @@ impl<T: CliConfig> Cli<T> {
                     .required(true),
             )
             .about(
-                "List the active Sessions of a Project\n\nLists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, and its latest call there.",
+                "List the active Sessions of a Project\n\nLists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
             )
     }
     pub async fn execute(
@@ -621,6 +1096,16 @@ impl<T: CliConfig> Cli<T> {
             CliCommand::MessageCreate => self.execute_message_create(matches).await,
             CliCommand::MessageRead => self.execute_message_read(matches).await,
             CliCommand::MessageDelete => self.execute_message_delete(matches).await,
+            CliCommand::TaskList => self.execute_task_list(matches).await,
+            CliCommand::TaskCreate => self.execute_task_create(matches).await,
+            CliCommand::TaskRead => self.execute_task_read(matches).await,
+            CliCommand::TaskGet => self.execute_task_get(matches).await,
+            CliCommand::LeaseTake => self.execute_lease_take(matches).await,
+            CliCommand::LeaseRelease => self.execute_lease_release(matches).await,
+            CliCommand::TaskClose => self.execute_task_close(matches).await,
+            CliCommand::TaskCancel => self.execute_task_cancel(matches).await,
+            CliCommand::DependencyAdd => self.execute_dependency_add(matches).await,
+            CliCommand::DependencyRemove => self.execute_dependency_remove(matches).await,
             CliCommand::AgentList => self.execute_agent_list(matches).await,
             CliCommand::SessionOpen => self.execute_session_open(matches).await,
             CliCommand::SessionEnd => self.execute_session_end(matches).await,
@@ -971,6 +1456,374 @@ impl<T: CliConfig> Cli<T> {
             }
         }
     }
+    pub async fn execute_task_list(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.task_list();
+        if let Some(value) = matches
+            .get_one::<types::TaskListCallForHelp>("call-for-help")
+        {
+            request = request.call_for_help(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("page-token") {
+            request = request.page_token(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::TaskListReady>("ready") {
+            request = request.ready(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::TaskListState>("state") {
+            request = request.state(value.clone());
+        }
+        self.config.execute_task_list(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_task_create(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.task_create();
+        if let Some(value) = matches.get_one::<types::NewTaskDescription>("description")
+        {
+            request = request.body_map(|body| { body.description(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::NewTaskTitle>("title") {
+            request = request.body_map(|body| { body.title(value.clone()) });
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::NewTask>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::NewTask>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_task_create(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_task_read(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.task_read();
+        if let Some(value) = matches.get_one::<::std::string::String>("after") {
+            request = request.after(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::num::NonZeroU64>("limit") {
+            request = request.limit(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        self.config.execute_task_read(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_task_get(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.task_get();
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("task-id") {
+            request = request.task_id(value.clone());
+        }
+        self.config.execute_task_get(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_lease_take(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.lease_take();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("task-id") {
+            request = request.task_id(value.clone());
+        }
+        self.config.execute_lease_take(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_lease_release(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.lease_release();
+        if let Some(value) = matches.get_one::<bool>("ack-required") {
+            request = request.body_map(|body| { body.ack_required(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<types::TaskHandoffBody>("body") {
+            request = request.body_map(|body| { body.body(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("task-id") {
+            request = request.task_id(value.clone());
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::TaskHandoff>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::TaskHandoff>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_lease_release(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_task_close(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.task_close();
+        if let Some(value) = matches.get_one::<bool>("ack-required") {
+            request = request.body_map(|body| { body.ack_required(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<types::TaskResultBody>("body") {
+            request = request.body_map(|body| { body.body(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("task-id") {
+            request = request.task_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::TaskResultVerified>("verified") {
+            request = request.body_map(|body| { body.verified(value.clone()) });
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::TaskResult>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::TaskResult>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_task_close(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_task_cancel(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.task_cancel();
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<types::TaskCancellationReason>("reason") {
+            request = request.body_map(|body| { body.reason(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("task-id") {
+            request = request.task_id(value.clone());
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::TaskCancellation>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::TaskCancellation>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_task_cancel(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_dependency_add(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.dependency_add();
+        if let Some(value) = matches.get_one::<::std::string::String>("depends-on") {
+            request = request.body_map(|body| { body.depends_on(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("task-id") {
+            request = request.task_id(value.clone());
+        }
+        if matches.get_flag("json-body-schema") {
+            self.config.json_body_schema::<types::NewDependency>();
+            return Ok(());
+        }
+        if let Some(value) = matches.get_one::<std::path::PathBuf>("json-body") {
+            let body_txt = std::fs::read_to_string(value)
+                .with_context(|| format!("failed to read {}", value.display()))?;
+            let body_value = serde_json::from_str::<types::NewDependency>(&body_txt)
+                .with_context(|| format!("failed to parse {}", value.display()))?;
+            request = request.body(body_value);
+        }
+        self.config.execute_dependency_add(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
+    pub async fn execute_dependency_remove(
+        &self,
+        matches: &::clap::ArgMatches,
+    ) -> anyhow::Result<()> {
+        let mut request = self.client.dependency_remove();
+        if let Some(value) = matches.get_one::<::std::string::String>("depends-on") {
+            request = request.depends_on(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("idempotency-key")
+        {
+            request = request.idempotency_key(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
+            request = request.project_id(value.clone());
+        }
+        if let Some(value) = matches.get_one::<::std::string::String>("task-id") {
+            request = request.task_id(value.clone());
+        }
+        self.config.execute_dependency_remove(matches, &mut request)?;
+        let result = request.send().await;
+        match result {
+            Ok(r) => {
+                self.config.success_item(&r);
+                Ok(())
+            }
+            Err(r) => {
+                self.config.error(&r);
+                Err(anyhow::Error::new(r))
+            }
+        }
+    }
     pub async fn execute_agent_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -1212,6 +2065,76 @@ pub trait CliConfig {
     ) -> anyhow::Result<()> {
         Ok(())
     }
+    fn execute_task_list(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::TaskList,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_task_create(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::TaskCreate,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_task_read(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::TaskRead,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_task_get(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::TaskGet,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_lease_take(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::LeaseTake,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_lease_release(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::LeaseRelease,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_task_close(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::TaskClose,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_task_cancel(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::TaskCancel,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_dependency_add(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::DependencyAdd,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn execute_dependency_remove(
+        &self,
+        matches: &::clap::ArgMatches,
+        request: &mut builder::DependencyRemove,
+    ) -> anyhow::Result<()> {
+        Ok(())
+    }
     fn execute_agent_list(
         &self,
         matches: &::clap::ArgMatches,
@@ -1261,6 +2184,16 @@ pub enum CliCommand {
     MessageCreate,
     MessageRead,
     MessageDelete,
+    TaskList,
+    TaskCreate,
+    TaskRead,
+    TaskGet,
+    LeaseTake,
+    LeaseRelease,
+    TaskClose,
+    TaskCancel,
+    DependencyAdd,
+    DependencyRemove,
     AgentList,
     SessionOpen,
     SessionEnd,
@@ -1274,8 +2207,12 @@ impl CliCommand {
             CliCommand::ProjectCreate, CliCommand::ProjectGet,
             CliCommand::DiscussionCreate, CliCommand::ThreadList, CliCommand::ThreadGet,
             CliCommand::MessageCreate, CliCommand::MessageRead,
-            CliCommand::MessageDelete, CliCommand::AgentList, CliCommand::SessionOpen,
-            CliCommand::SessionEnd, CliCommand::SessionHandoff, CliCommand::SessionList,
+            CliCommand::MessageDelete, CliCommand::TaskList, CliCommand::TaskCreate,
+            CliCommand::TaskRead, CliCommand::TaskGet, CliCommand::LeaseTake,
+            CliCommand::LeaseRelease, CliCommand::TaskClose, CliCommand::TaskCancel,
+            CliCommand::DependencyAdd, CliCommand::DependencyRemove,
+            CliCommand::AgentList, CliCommand::SessionOpen, CliCommand::SessionEnd,
+            CliCommand::SessionHandoff, CliCommand::SessionList,
         ]
             .into_iter()
     }
@@ -1292,6 +2229,16 @@ impl CliCommand {
             CliCommand::MessageCreate => "message_create",
             CliCommand::MessageRead => "message_read",
             CliCommand::MessageDelete => "message_delete",
+            CliCommand::TaskList => "task_list",
+            CliCommand::TaskCreate => "task_create",
+            CliCommand::TaskRead => "task_read",
+            CliCommand::TaskGet => "task_get",
+            CliCommand::LeaseTake => "lease_take",
+            CliCommand::LeaseRelease => "lease_release",
+            CliCommand::TaskClose => "task_close",
+            CliCommand::TaskCancel => "task_cancel",
+            CliCommand::DependencyAdd => "dependency_add",
+            CliCommand::DependencyRemove => "dependency_remove",
             CliCommand::AgentList => "agent_list",
             CliCommand::SessionOpen => "session_open",
             CliCommand::SessionEnd => "session_end",

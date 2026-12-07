@@ -95,6 +95,14 @@ const ActiveSession = z
       description: "The Session's latest call in this Project.",
       example: "2026-12-07T08:12:00.000Z",
     }),
+    leases: z
+      .array(
+        z.object({
+          task_id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+          expires_at: z.string().openapi({ example: "2026-12-07T08:42:00.000Z" }),
+        }),
+      )
+      .openapi({ description: "The Tasks of the Project it holds by Lease, and until when." }),
   })
   .openapi("ActiveSession");
 
@@ -176,7 +184,7 @@ export const sessionList = createRoute({
   operationId: "session_list",
   summary: "List the active Sessions of a Project",
   description:
-    "Lists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, and its latest call there.",
+    "Lists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
   tags: ["session"],
   security: [{ bearer: [], session: [] }],
   middleware: [authenticate, withSession] as const,
@@ -387,6 +395,10 @@ export function registerSessions(api: Api): void {
           agent_handle: session.agentHandle,
           opened_at: iso(session.openedAt),
           last_activity_at: iso(session.lastActivityAt),
+          leases: session.leases.map((lease) => ({
+            task_id: lease.taskId,
+            expires_at: iso(lease.expiresAt),
+          })),
         })),
         next_page: page.more ? pageToken(page.items.at(-1)?.id ?? "") : null,
       },

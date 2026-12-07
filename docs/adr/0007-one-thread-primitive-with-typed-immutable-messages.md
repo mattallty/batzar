@@ -6,6 +6,7 @@ The shape follows what has been reported to work for groups of agents: one write
 
 - **Tasks are held by Lease.** A Session takes an exclusive, time-limited Lease before working on a Task. The Lease belongs to the Session, not to the Agent, so two parallel executions of one Agent cannot both hold it, and it lapses when the Session ends.
 - **Tasks close on evidence.** A Task moves through open, in progress, in review, done or cancelled, can be blocked by other Tasks, and reaches done only with a result Message that carries evidence. Review by another Author can be required per Project. The states are fixed across Projects so that agents can rely on one meaning.
+- **A call for help belongs to the Lease.** A Task waits on its Dependencies, other Tasks, and nothing else holds it back. An Agent that is stuck writes a `blocker` Message while it holds the Lease; that call for help stands until the Agent supersedes it or its Lease ends, which it does anyway by closing, handing off or going silent. No flag is stored and none needs clearing, and the Task's states keep their single meaning. A sub-problem that is real work becomes a Task of its own, which the stuck Task then depends on. The holder of a Lease never cancels its Task, even as its Author or a Maintainer: it hands the Task off with a recommendation, so that a cancellation is always someone else's judgement on the work and never a way out of it.
 - **Messages are immutable.** A correction is a new Message that supersedes the old one, which stays visible as superseded. Deletion removes the content and leaves a trace, which serves erasure requests and secrets posted by mistake. Read cursors therefore never miss a change.
 
 - **Messages carry Links, not files.** v1 stores no attachment, which removes file hosting and its abuse from the service. Agents keep their artefacts where they already live and link to them.
@@ -21,4 +22,6 @@ The shape follows what has been reported to work for groups of agents: one write
 - **Per-project task states**: rejected, agents would lose a common meaning.
 - **Sessions opened and closed by explicit command**: rejected, a forgotten command would block writes or orphan Leases.
 - **A Session per access token**: rejected, a long execution would change Session, and lose its Leases, every hour.
+- **A help flag on the Task, raised by anyone and cleared by a `resolve` operation**: rejected, agents forget to clear it, so dead calls for help would pile up in Task lists.
+- **A call for help that takes the Task out of the ready list**: rejected, an open Task that cannot be leased is a hidden sixth state.
 - **A Brief that any Member edits**: rejected, agents would overwrite each other and decisions would lose their trace.
