@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Api } from "../api.ts";
 
 /**
  * What the API's `GET /auth/session` says about the signed-in Owner, as the account page shows
@@ -26,12 +27,12 @@ export type AccountSession = z.infer<typeof AccountSession>;
 const sessionCookie = /(?:^|;\s*)(?:__Secure-)?batzar-(?:eu|us)\.session_token=/;
 
 /**
- * The signed-in Owner of a request to the website, asked of the API Worker, or `undefined` when
+ * The signed-in Owner of a request to the website, asked of the API, or `undefined` when
  * nobody is signed in. A request without a session cookie does not reach the API. The cookies
  * the API sets, when it extends the session, go back to the browser with the page.
  */
 export async function readSession(
-  api: Fetcher,
+  api: Api,
   request: Request,
 ): Promise<{ session: AccountSession; setCookies: Array<string> } | undefined> {
   const cookie = request.headers.get("cookie") ?? "";

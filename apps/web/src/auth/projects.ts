@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Api } from "../api.ts";
 
 /**
  * What the signed-in Owner reads of their Projects, through the same API operations as the CLI
@@ -184,13 +185,13 @@ export function isIdentifier(value: string | undefined): value is string {
 }
 
 /**
- * Asks the API Worker for `path`, with the cookies of the Owner's request and nothing else, and
+ * Asks the API for `path`, with the cookies of the Owner's request and nothing else, and
  * parses the answer with `schema`; `undefined` when the API finds nothing to show: not found, a
  * page token or cursor of the address it refuses (400), or a session that ended since the page
  * read it (401), which the next load sends to sign-in.
  */
 export async function readAsOwner<T>(
-  api: Fetcher,
+  api: Api,
   request: Request,
   path: string,
   schema: z.ZodType<T>,

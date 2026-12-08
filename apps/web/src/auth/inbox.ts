@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Project, ThreadWithMessages, isIdentifier, readAsOwner } from "./projects.ts";
 import type { Message } from "./projects.ts";
+import type { Api } from "../api.ts";
 
 /**
  * The signed-in Owner's Inbox, as the website shows it: what awaits them across their Projects,
@@ -73,7 +74,7 @@ export function kindShown(kind: string): KindShown {
 }
 
 /** How many items await the signed-in Owner, or `undefined` when the API cannot say. */
-export async function awaitingOf(api: Fetcher, request: Request): Promise<number | undefined> {
+export async function awaitingOf(api: Api, request: Request): Promise<number | undefined> {
   const response = await api.fetch(
     new Request(new URL("/auth/inbox/awaiting", request.url), {
       headers: { cookie: request.headers.get("cookie") ?? "" },
@@ -119,7 +120,7 @@ const threadPages = 5;
  * page by page until all are found or the Thread ends.
  */
 async function readThread(
-  api: Fetcher,
+  api: Api,
   request: Request,
   projectId: string,
   threadId: string,
@@ -169,7 +170,7 @@ async function readThread(
  * once, however many items point at it.
  */
 export async function showItems(
-  api: Fetcher,
+  api: Api,
   request: Request,
   items: ReadonlyArray<InboxItem>,
 ): Promise<Array<ShownItem>> {

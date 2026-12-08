@@ -28,9 +28,9 @@ The environments are the `staging` and `production` sections of each app's `wran
 
 1. `astro build` with `CLOUDFLARE_ENV` set builds the site for that environment, and writes its indexing policy into the static files (see [`apps/web`](../apps/web/README.md#indexing)).
 2. `wrangler deploy` uploads the Worker and the static files. It refuses a build made for another environment.
-3. The smoke check requests `/` and fails unless it answers 200 with the indexing policy the build was made with, then `/auth/passkey/options`, which the website forwards to the API through its service binding.
+3. The smoke check requests `/` and fails unless it answers 200 with the indexing policy the build was made with, then `/auth/passkey/options`, which the website forwards to the API at its address.
 
-The website depends on the API: it forwards `/auth/*` to the API Worker of its environment through the service binding `API` (`batzar-api-staging`, `batzar-api-production`), so that Owner sign-in answers on the website's origin (ADR-0012). The two jobs run in parallel, and the website's smoke check retries for ten minutes, which covers the API's deployment of the same push. In production, release the API with or before a website that needs something new from it: Changesets releases both together when one change touches both.
+The website depends on the API: it forwards `/auth/*` to the API of its environment at the address that `API_ORIGIN` of `apps/web/wrangler.jsonc` gives (`https://api.staging.batzar.io`, `https://api.batzar.io`), so that Owner sign-in answers on the website's origin (ADR-0012), and so that it follows the API to the server (ADR-0022). The two jobs run in parallel, and the website's smoke check retries for ten minutes, which covers the API's deployment of the same push. In production, release the API with or before a website that needs something new from it: Changesets releases both together when one change touches both.
 
 On staging, both smoke checks carry the Cloudflare Access service token, and a last step checks that a request without it is stopped by Access (see [Staging behind Cloudflare Access](#staging-behind-cloudflare-access)).
 

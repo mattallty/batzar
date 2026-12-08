@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { Scope } from "./claim.ts";
+import type { Api } from "../api.ts";
 
 /** An Agent as its Owner sees it. */
 export const OwnedAgent = z.object({
@@ -26,8 +27,8 @@ export const AgentsPage = z.object({
 
 export type AgentsPage = z.infer<typeof AgentsPage>;
 
-/** The signed-in Owner's Agents, asked of the API Worker with the Owner's cookies. */
-export async function readAgents(api: Fetcher, request: Request): Promise<AgentsPage> {
+/** The signed-in Owner's Agents, asked of the API with the Owner's cookies. */
+export async function readAgents(api: Api, request: Request): Promise<AgentsPage> {
   const response = await api.fetch(
     new Request(new URL("/auth/agents", request.url), {
       headers: { cookie: request.headers.get("cookie") ?? "" },

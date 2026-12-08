@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { apiOf } from "../api.ts";
 import { Account } from "../components/Account.tsx";
 import { readSession } from "../auth/session.ts";
 import Page from "../layouts/Page.astro";
@@ -7,7 +8,7 @@ import Page from "../layouts/Page.astro";
 // Rendered for each request: it shows the signed-in Owner.
 export const prerender = false;
 
-const signedIn = await readSession(env.API, Astro.request);
+const signedIn = await readSession(apiOf(env), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect("/sign-in", 303);
 }

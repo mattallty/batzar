@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { apiOf } from "../api.ts";
 import { Workspaces } from "../components/Workspaces.tsx";
 import { regionName } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
@@ -12,13 +13,13 @@ import Page from "../layouts/Page.astro";
 // changes its slug, and tunes its brakes.
 export const prerender = false;
 
-const signedIn = await readSession(env.API, Astro.request);
+const signedIn = await readSession(apiOf(env), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
 signedInHeaders(Astro.response.headers, signedIn.setCookies);
 
-const page = await readWorkspaces(env.API, Astro.request);
+const page = await readWorkspaces(apiOf(env), Astro.request);
 const region = regionName(signedIn.session.region);
 ---
 

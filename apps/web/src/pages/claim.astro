@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { apiOf } from "../api.ts";
 import { Claim } from "../components/Claim.tsx";
 import { ClientConsent } from "../components/ClientConsent.tsx";
 import { readClaim, readClient } from "../auth/claim.ts";
@@ -12,7 +13,7 @@ import Page from "../layouts/Page.astro";
 // the query it signed, and the Owner makes the client an Agent, or attaches it to one of theirs.
 export const prerender = false;
 
-const signedIn = await readSession(env.API, Astro.request);
+const signedIn = await readSession(apiOf(env), Astro.request);
 if (signedIn === undefined) {
   const next = `${Astro.url.pathname}${Astro.url.search}`;
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(next)}`, 303);
@@ -27,9 +28,9 @@ Astro.response.headers.set("Referrer-Policy", "no-referrer");
 // The query exactly as Better Auth signed it, without its leading `?`.
 const consentQuery = Astro.url.searchParams.has("sig") ? Astro.url.search.slice(1) : undefined;
 const client =
-  consentQuery === undefined ? undefined : await readClient(env.API, Astro.request, consentQuery);
+  consentQuery === undefined ? undefined : await readClient(apiOf(env), Astro.request, consentQuery);
 const attempt = Astro.url.searchParams.get("attempt") ?? "";
-const claim = attempt === "" ? undefined : await readClaim(env.API, Astro.request, attempt);
+const claim = attempt === "" ? undefined : await readClaim(apiOf(env), Astro.request, attempt);
 const states = {
   expired:
     "This claim code has expired: a code is valid ten minutes. Ask the Agent to run batzar auth claim again.",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Api } from "../api.ts";
 
 /**
  * What the signed-in Owner writes in their Projects from the website's forms, through the same
@@ -127,11 +128,11 @@ export function keyOf(form: FormData): string {
 }
 
 /**
- * Sends a write of the Owner to the API Worker: the cookies and the `Origin` of the browser's
+ * Sends a write of the Owner to the API: the cookies and the `Origin` of the browser's
  * request, the idempotency key, and `body` as JSON. Answers what the API made, or why it refused.
  */
 export async function writeAsOwner(
-  api: Fetcher,
+  api: Api,
   request: Request,
   write: { method: "POST" | "PATCH" | "DELETE"; path: string; key: string; body?: unknown },
 ): Promise<{ ok: true; made: unknown } | { ok: false; refused: WriteRefused }> {

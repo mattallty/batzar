@@ -85,11 +85,7 @@ function locate(headers: Headers, network: Network | undefined): Headers {
  * Sends `request` to the server listening on `port` as Cloudflare Tunnel does: over HTTP on the
  * loopback, with the address the caller used in `Host` and its scheme in `X-Forwarded-Proto`.
  */
-async function overTheTunnel(
-  port: number,
-  request: Request,
-  network?: Network,
-): Promise<Response> {
+async function overTheTunnel(port: number, request: Request, network?: Network): Promise<Response> {
   const url = new URL(request.url);
   const headers = locate(new Headers(request.headers), network);
   headers.set("host", url.host);

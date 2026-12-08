@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { apiOf } from "../../api.ts";
 import {
   Brief,
   Project,
@@ -37,7 +38,7 @@ import Page from "../../layouts/Page.astro";
 // what they made.
 export const prerender = false;
 
-const signedIn = await readSession(env.API, Astro.request);
+const signedIn = await readSession(apiOf(env), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
@@ -60,7 +61,7 @@ let taskRefused: WriteRefused | undefined;
 const taskKey = form?.get("intent") === "create_task" ? idempotencyKey : newKey();
 if (form?.get("intent") === "create_task") {
   const typed = taskValuesOf(form);
-  const created = await writeAsOwner(env.API, Astro.request, {
+  const created = await writeAsOwner(apiOf(env), Astro.request, {
     method: "POST",
     path: `/v1/projects/${id}/tasks`,
     key: idempotencyKey,
@@ -74,7 +75,7 @@ if (form?.get("intent") === "create_task") {
   Astro.response.status = taskRefused.status;
 } else if (form?.get("intent") === "delete_project") {
   const slug = form.get("slug");
-  const deleted = await writeAsOwner(env.API, Astro.request, {
+  const deleted = await writeAsOwner(apiOf(env), Astro.request, {
     method: "POST",
     path: `/auth/projects/${id}/delete`,
     key: idempotencyKey,
@@ -87,7 +88,7 @@ if (form?.get("intent") === "create_task") {
   Astro.response.status = deletionRefused.status;
 } else if (form !== undefined) {
   const typed = valuesOf(form);
-  const written = await writeAsOwner(env.API, Astro.request, {
+  const written = await writeAsOwner(apiOf(env), Astro.request, {
     method: "POST",
     path: `/v1/projects/${id}/discussions`,
     key: idempotencyKey,
@@ -102,7 +103,7 @@ if (form?.get("intent") === "create_task") {
 }
 
 const project = isIdentifier(id)
-  ? await readAsOwner(env.API, Astro.request, `/v1/projects/${id}`, Project)
+  ? await readAsOwner(apiOf(env), Astro.request, `/v1/projects/${id}`, Project)
   : undefined;
 if (id === undefined || project === undefined) {
   Astro.response.status = 404;
@@ -118,10 +119,10 @@ const [threads, tasks, sessions, brief] =
   project === undefined
     ? [undefined, undefined, undefined, undefined]
     : await Promise.all([
-        readAsOwner(env.API, Astro.request, `${base}/threads?${threadQuery}`, ThreadPage),
-        readAsOwner(env.API, Astro.request, `${base}/tasks?limit=100`, TaskPage),
-        readAsOwner(env.API, Astro.request, `${base}/sessions?limit=100`, SessionPage),
-        readAsOwner(env.API, Astro.request, `${base}/brief`, Brief),
+        readAsOwner(apiOf(env), Astro.request, `${base}/threads?${threadQuery}`, ThreadPage),
+        readAsOwner(apiOf(env), Astro.request, `${base}/tasks?limit=100`, TaskPage),
+        readAsOwner(apiOf(env), Astro.request, `${base}/sessions?limit=100`, SessionPage),
+        readAsOwner(apiOf(env), Astro.request, `${base}/brief`, Brief),
       ]);
 const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? false;
 const discussions = threads?.items.filter((thread) => thread.kind === "discussion") ?? [];

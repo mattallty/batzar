@@ -1,5 +1,5 @@
 import { z } from "zod";
-// A stand-in for the API Worker, which the website reaches through its `API` service binding.
+// A stand-in for the API, which the website reaches at the address of its `API_ORIGIN`.
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`, one
 // Project of theirs with a Discussion, a Task and the Brief, read through `/v1` with that cookie,
 // the Owner's Inbox, three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered

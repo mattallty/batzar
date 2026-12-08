@@ -26,7 +26,7 @@ async function buildSite(dir: string, indexing?: string): Promise<void> {
     const main = join(root, rawConfig.main ?? "");
     await writeFile(
       configPath,
-      JSON.stringify({ ...rawConfig, main, vars: { INDEXING: indexing } }),
+      JSON.stringify({ ...rawConfig, main, vars: { ...rawConfig.vars, INDEXING: indexing } }),
     );
   }
   await build({
@@ -37,16 +37,24 @@ async function buildSite(dir: string, indexing?: string): Promise<void> {
   });
 }
 
+/**
+ * Builds and starts the site, which reaches the API at `apiOrigin` when a test gives one, as
+ * `API_ORIGIN` sets it once deployed.
+ */
 async function startSite(
   indexing?: string,
-  registry?: string,
+  apiOrigin?: string,
 ): Promise<{ site: Site; stop: () => Promise<void> }> {
   const dir = await mkdtemp(join(tmpdir(), "batzar-web-"));
   await buildSite(dir, indexing);
-  const site = await unstable_startWorker({
+  const options: Parameters<typeof unstable_startWorker>[0] = {
     config: join(dir, "dist", "server", "wrangler.json"),
-    dev: { server: { port: 0 }, inspector: false, watch: false, logLevel: "none", registry },
-  });
+    dev: { server: { port: 0 }, inspector: false, watch: false, logLevel: "none" },
+  };
+  if (apiOrigin !== undefined) {
+    options.bindings = { API_ORIGIN: { type: "plain_text", value: apiOrigin } };
+  }
+  const site = await unstable_startWorker(options);
   await site.ready;
   return {
     site,
@@ -65,15 +73,11 @@ async function get(
   return site.fetch(new URL(path, await site.url), { redirect: "manual", ...init });
 }
 
-/**
- * Starts the stand-in for the API Worker under the name the website's service binding uses, in
- * a dev registry of its own, where the website started with the same registry finds it.
- */
-async function startApi(): Promise<{ registry: string; stop: () => Promise<void> }> {
+/** Starts the stand-in for the API at an address of its own, which the website is given. */
+async function startApi(): Promise<{ origin: string; stop: () => Promise<void> }> {
   // A configuration of its own, so that wrangler does not look for one in this directory.
   const dir = await mkdtemp(join(tmpdir(), "batzar-api-stub-"));
   const config = join(dir, "wrangler.json");
-  const registry = join(dir, "registry");
   await writeFile(
     config,
     JSON.stringify({
@@ -84,11 +88,11 @@ async function startApi(): Promise<{ registry: string; stop: () => Promise<void>
   );
   const api = await unstable_startWorker({
     config,
-    dev: { server: { port: 0 }, inspector: false, watch: false, logLevel: "none", registry },
+    dev: { server: { port: 0 }, inspector: false, watch: false, logLevel: "none" },
   });
   await api.ready;
   return {
-    registry,
+    origin: (await api.url).origin,
     stop: async () => {
       await api.dispose();
       await rm(dir, { recursive: true, force: true });
@@ -270,7 +274,7 @@ describe("the sign-in area", () => {
   beforeAll(async () => {
     const api = await startApi();
     stopApi = api.stop;
-    ({ site, stop: stopSite } = await startSite(undefined, api.registry));
+    ({ site, stop: stopSite } = await startSite(undefined, api.origin));
   });
   afterAll(async () => {
     await stopSite();
@@ -1302,7 +1306,7 @@ describe("the website, once INDEXING is set to allowed", () => {
   beforeAll(async () => {
     const api = await startApi();
     stopApi = api.stop;
-    ({ site, stop } = await startSite("allowed", api.registry));
+    ({ site, stop } = await startSite("allowed", api.origin));
   });
   afterAll(async () => {
     await stop();
@@ -1361,5 +1365,13 @@ describe("the website, when INDEXING holds anything but allowed", () => {
 
 test("the configuration in the repository refuses indexing", () => {
   const { rawConfig } = experimental_readRawConfig({ config: join(root, "wrangler.jsonc") });
-  expect(rawConfig.vars).toEqual({ INDEXING: "refused" });
+  expect(rawConfig.vars?.INDEXING).toBe("refused");
+});
+
+test("the configuration in the repository reaches the API of each environment at its address", () => {
+  const { rawConfig } = experimental_readRawConfig({ config: join(root, "wrangler.jsonc") });
+  expect(rawConfig.vars?.API_ORIGIN).toBe("http://localhost:8787");
+  expect(rawConfig.env?.staging?.vars?.API_ORIGIN).toBe("https://api.staging.batzar.io");
+  expect(rawConfig.env?.production?.vars?.API_ORIGIN).toBe("https://api.batzar.io");
+  expect(rawConfig.services).toBeUndefined();
 });
