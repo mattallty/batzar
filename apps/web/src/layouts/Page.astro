@@ -1,4 +1,6 @@
 ---
+import { awaitingOf } from "../auth/inbox.ts";
+
 interface Props {
   title: string;
   /** What the page is about, in one sentence, for search engines and `/llms.txt`. */
@@ -7,6 +9,11 @@ interface Props {
   signedIn?: boolean;
 }
 const { title, description, signedIn = false } = Astro.props;
+// A page of the signed-in area tells how many items await the Owner in their Inbox. The binding
+// is imported only then, so that the pages built ahead of time never reach for it.
+const awaiting = signedIn
+  ? await import("cloudflare:workers").then(({ env }) => awaitingOf(env.API, Astro.request))
+  : undefined;
 ---
 
 <!doctype html>
@@ -36,6 +43,9 @@ const { title, description, signedIn = false } = Astro.props;
         font: inherit;
         padding: 0.4rem 0.6rem;
       }
+      header {
+        margin-bottom: 1rem;
+      }
       [role="alert"] {
         color: #b00020;
       }
@@ -55,6 +65,21 @@ const { title, description, signedIn = false } = Astro.props;
     </style>
   </head>
   <body>
+    {
+      signedIn && (
+        <header>
+          <nav>
+            <a href="/inbox">
+              Inbox{" "}
+              <span class="awaiting">
+                {awaiting === undefined ? "" : `(${awaiting} waiting)`}
+              </span>
+            </a>{" "}
+            · <a href="/projects">Projects</a> · <a href="/account">Account</a>
+          </nav>
+        </header>
+      )
+    }
     <main>
       <slot />
     </main>

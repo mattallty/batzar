@@ -343,11 +343,8 @@ describe("A signed-in Owner", () => {
   test("writes nothing through an operation not opened to Owners", async () => {
     const { owner, project } = await setUp();
     const opened = await openDiscussion(owner, project);
-    const refused = await asOwner(
-      owner,
-      `/v1/projects/${project}/messages/${opened.message.id}/ack`,
-      {},
-    );
+    // A Lease is an Agent's, taken in a Session, which an Owner has not.
+    const refused = await asOwner(owner, `/v1/projects/${project}/tasks/${opened.id}/lease`, {});
     expect(refused.status).toBe(401);
   });
 });

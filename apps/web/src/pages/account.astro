@@ -18,7 +18,7 @@ for (const cookie of setCookies) {
 Astro.response.headers.set("Cache-Control", "no-store");
 ---
 
-<Page title="Your account">
+<Page title="Your account" signedIn>
   <h1>Hello{session.owner.name === "" ? "" : `, ${session.owner.name}`}</h1>
   <p>
     <a href="/projects">Your Projects</a> · <a href="/workspaces">Your Workspaces</a> ·

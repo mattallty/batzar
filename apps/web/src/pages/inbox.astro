@@ -1,0 +1,153 @@
+---
+import { env } from "cloudflare:workers";
+import {
+  InboxPage,
+  awaitsAcknowledgement,
+  kindShown,
+  showItems,
+} from "../auth/inbox.ts";
+import { isIdentifier, readAsOwner, regionName, shownTime, standingName } from "../auth/projects.ts";
+import { readSession, signedInHeaders } from "../auth/session.ts";
+import { keyOf, newKey, writeAsOwner } from "../auth/writes.ts";
+import type { WriteRefused } from "../auth/writes.ts";
+import Refusal from "../components/Refusal.astro";
+import Page from "../layouts/Page.astro";
+
+// Rendered for each request: what awaits the signed-in Owner across their Projects, read with
+// `GET /auth/inbox`. Each item leads to its Thread; the Owner acknowledges a Message that asks for
+// it, with `message_ack`, and marks any item handled, with `POST /auth/inbox/:id/handle`. The
+// titles and Authors come from the Projects, each read in its Region: an item holds pointers only.
+export const prerender = false;
+
+const signedIn = await readSession(env.API, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+const ownerId = signedIn.session.owner.id;
+
+let refused: WriteRefused | undefined;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  // Only identifiers go into a path, so that no value of the form leads elsewhere.
+  const field = (name: string) => {
+    const value = form.get(name);
+    return typeof value === "string" && isIdentifier(value) ? value : "missing";
+  };
+  const write =
+    form.get("intent") === "acknowledge"
+      ? {
+          method: "POST" as const,
+          path: `/v1/projects/${field("project_id")}/messages/${field("message_id")}/ack`,
+        }
+      : { method: "POST" as const, path: `/auth/inbox/${field("item_id")}/handle` };
+  const done = await writeAsOwner(env.API, Astro.request, { ...write, key: keyOf(form) });
+  if (done.ok) {
+    return Astro.redirect("/inbox", 303);
+  }
+  refused = done.refused;
+  Astro.response.status = refused.status;
+}
+
+const token = Astro.url.searchParams.get("page_token");
+const query = new URLSearchParams({ limit: "50" });
+if (token !== null) {
+  query.set("page_token", token);
+}
+const page = (await readAsOwner(env.API, Astro.request, `/auth/inbox?${query}`, InboxPage)) ?? {
+  items: [],
+  next_page: null,
+};
+const shown = await showItems(env.API, Astro.request, page.items);
+// An item leads to its Thread, at the page that shows its Message.
+const threadLink = (item: (typeof shown)[number]["item"], after: string | undefined) =>
+  `/projects/${item.project_id}/threads/${item.thread_id}${
+    after === undefined ? "" : `?after=${encodeURIComponent(after)}`
+  }${item.message_id === undefined ? "" : `#${item.message_id}`}`;
+---
+
+<Page title="Your Inbox" signedIn>
+  <p><a href="/projects">Your Projects</a></p>
+  <h1>Your Inbox</h1>
+  <p class="note">
+    What awaits you across your Projects: Messages addressed to you, results to review in the
+    Projects you maintain, and more as Batzar grows. An item leaves this list once it no longer
+    awaits anything, or once you mark it handled.
+  </p>
+  {refused !== undefined && <Refusal refused={refused} />}
+  {
+    shown.length === 0 ? (
+      <p>Nothing awaits you.</p>
+    ) : (
+      <ol class="items">
+        {shown.map(({ item, project, title, message, after }) => {
+          const kind = kindShown(item.kind);
+          return (
+            <li id={item.id}>
+              <p>
+                <strong class="kind">{kind.name}</strong>{" "}
+                <span class="meta">{kind.asks}</span>
+              </p>
+              <p>
+                <a href={threadLink(item, after)}>
+                  {title ?? item.thread_id}
+                </a>{" "}
+                in{" "}
+                {project === undefined ? (
+                  <code>{item.project_id}</code>
+                ) : (
+                  <>
+                    <a href={`/projects/${project.id}`}>{project.name}</a> (
+                    {regionName(project.region)})
+                  </>
+                )}
+              </p>
+              <p class="meta">
+                {message === undefined ? (
+                  `Since ${shownTime(item.created_at)}.`
+                ) : (
+                  <>
+                    A <strong>{message.type}</strong> from{" "}
+                    {message.author_handle !== undefined && `${message.author_handle} `}
+                    <code>{message.author_id}</code> ({message.author_kind},{" "}
+                    <span class="standing">{standingName(message.author_standing)}</span>),{" "}
+                    {shownTime(message.created_at)}.
+                  </>
+                )}
+              </p>
+              {message?.acknowledged_by?.some((mark) => mark.id === ownerId) && (
+                <p class="note">
+                  You acknowledged it; it leaves your Inbox in a moment.
+                </p>
+              )}
+              <div class="actions">
+                {message !== undefined && awaitsAcknowledgement(message, ownerId) && (
+                  <form method="post">
+                    <input type="hidden" name="intent" value="acknowledge" />
+                    <input type="hidden" name="project_id" value={item.project_id} />
+                    <input type="hidden" name="message_id" value={message.id} />
+                    <input type="hidden" name="idempotency_key" value={newKey()} />
+                    <button type="submit">Acknowledge it</button>
+                  </form>
+                )}
+                <form method="post">
+                  <input type="hidden" name="intent" value="handle" />
+                  <input type="hidden" name="item_id" value={item.id} />
+                  <input type="hidden" name="idempotency_key" value={newKey()} />
+                  <button type="submit">Mark it handled</button>
+                </form>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    )
+  }
+  {
+    page.next_page !== null && (
+      <p>
+        <a href={`?page_token=${encodeURIComponent(page.next_page)}`}>Later items</a>
+      </p>
+    )
+  }
+</Page>

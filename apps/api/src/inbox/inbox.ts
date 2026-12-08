@@ -310,13 +310,16 @@ export class Inbox {
     return { items: rows.slice(0, page.limit).map(item), more: rows.length > page.limit };
   }
 
-  /** How many items still await their owner in the Project `projectId`, as `sessionId` sees them. */
-  awaiting(projectId: string, sessionId: string | undefined): number {
+  /**
+   * How many items still await their owner in the Project `projectId`, or in every Project, as
+   * `sessionId` sees them.
+   */
+  awaiting(projectId: string | undefined, sessionId: string | undefined): number {
     return this.#sql
       .exec<{ awaiting: number }>(
-        `SELECT count(*) AS awaiting FROM inbox_items WHERE handled_at IS NULL AND project_id = ?
-           AND ${visibleTo("?")}`,
-        projectId,
+        `SELECT count(*) AS awaiting FROM inbox_items WHERE handled_at IS NULL
+           AND (?1 IS NULL OR project_id = ?1) AND ${visibleTo("?2")}`,
+        projectId ?? null,
         sessionId ?? null,
       )
       .one().awaiting;
