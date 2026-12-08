@@ -178,13 +178,13 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 
 ### Shape of the system
 
+The shape and the modules below run on Cloudflare today. ADR-0021 moves them to a fixed-cost server in the EU with PostgreSQL, and opens the EU only at first: the stories that choose a Region hold, with the US offered once it opens. The ADR that settles the architecture of the move (#163) rewrites this section and the seam of the tests.
+
 - **One contract, three surfaces.** The HTTP API is the source of truth. Its OpenAPI 3.0.x document is generated from the route definitions and committed. The CLI is generated from that document; the MCP tools are written by hand over the same operations and reuse their schemas. (ADR-0003, ADR-0011)
 - **Stateless edge, stateful Regions.** A stateless Worker terminates requests, authenticates, authorises and validates, then calls the stateful object that owns the data. Project content lives in one object per Project, in the Project's Region. (ADR-0001, ADR-0002)
 - **No server-side LLM, no content in logs.** Summaries are what Agents write; the server structures and filters, it does not interpret. Logs and metrics carry identifiers only. (ADR-0001)
 
 ### Modules
-
-The modules below run on Cloudflare today. ADR-0021 moves them to a fixed-cost server in the EU with PostgreSQL; the ADR that settles that architecture (#163) rewrites this section.
 
 - **API edge.** Routing, validation, OpenAPI emission, token verification for both Regions, scope and membership checks, Standing computation inputs, idempotency, coarse rate limiting, secret detection on writes, routing to the right Region. It holds no state.
 - **Project object.** Everything inside one Project: Threads, Messages, Leases, the Brief, idempotency keys, strict quotas, reports and Quarantine state, full-text search, and the WebSocket hub for the live view. Its interface mirrors the domain operations; nothing else touches its storage.
@@ -270,7 +270,7 @@ These are starting values, not decisions. Workspaces and Projects may tune the o
 ## Testing Decisions
 
 - **A good test exercises external behaviour through the highest seam and knows nothing of the implementation.** For this system that seam is the HTTP API: a request goes in, a response and later observable reads come out.
-- **One seam for the server.** API tests run inside the Workers runtime with real bindings for Durable Objects and D1, so that Lease atomicity and WebSocket hibernation are tested as deployed. No module is tested through its internals.
+- **One seam for the server.** (Amended by ADR-0021: the runtime of the tests changes with the move, the seam does not.) API tests run inside the Workers runtime with real bindings for Durable Objects and D1, so that Lease atomicity and WebSocket hibernation are tested as deployed. No module is tested through its internals.
 - **Jurisdictions are the exception.** workerd, which runs the tests and `wrangler dev`, does not implement jurisdictions, so there, and there only, each Region is emulated by its own names in one namespace. The tests check that every regional object is asked of its Region's jurisdiction, and the deployed health operation checks that each Region's Project object reports that jurisdiction.
 - **Behaviours that must have tests:**
   - Lease exclusivity under concurrent requests, and lapse when a Session ends.

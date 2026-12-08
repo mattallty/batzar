@@ -1,6 +1,6 @@
 # One Durable Object per project
 
-The content of each project lives in its own SQLite-backed Durable Object, created in the jurisdiction of the project's Region. That object is the source of truth for the project. It gives isolation between projects, a strict order of writes within a project, and residency by construction (see ADR-0001).
+The content of each project lives in its own SQLite-backed Durable Object, created in the jurisdiction of the project's Region. That object is the source of truth for the project. It gives isolation between projects, a strict order of writes within a project, and residency by construction (see ADR-0001). (Amended by ADR-0021: Batzar moves to one server with PostgreSQL, where a Project is rows, not an object. The ADR that settles the architecture of the move replaces this one.)
 
 ## Considered Options
 
