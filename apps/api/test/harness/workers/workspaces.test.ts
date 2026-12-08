@@ -9,8 +9,9 @@ import { postFromSite, signUp } from "../../ceremony.ts";
 import type { SignedIn } from "../../ceremony.ts";
 
 // Team Workspaces in the account stores of the Regions and in the Directory (issue #93, and
-// test/workspaces.test.ts for what the API answers): what a Workspace's row keeps, and a slug that
-// a Workspace of the Region bears although the Directory does not hold it, which no request makes.
+// test/workspaces.test.ts for what the API answers): what a Workspace's row keeps, what the
+// Directory records of it and of the slugs it refuses or lets go, and a slug that a Workspace of
+// the Region bears although the Directory does not hold it, which no request makes.
 
 const Made = z.object({ id: z.string(), slug: z.string(), name: z.string() });
 
@@ -57,6 +58,23 @@ describe("creating a Workspace", () => {
     }
   });
 
+  test("records its identifier, Region and slug in the Directory, and nothing else", async () => {
+    const ada = await owner("us");
+    const made = await created(ada);
+    const directory = new Directory(env);
+    expect(await directory.locate(made.id)).toEqual({ id: made.id, region: "us" });
+    expect(await directory.resolve({ kind: "workspace_slug", value: made.slug })).toEqual({
+      id: made.id,
+      region: "us",
+    });
+    const rows = await env.DIRECTORY.prepare(
+      "SELECT kind, within, value FROM published_identifiers WHERE id = ?1",
+    )
+      .bind(made.id)
+      .all();
+    expect(rows.results).toEqual([{ kind: "workspace_slug", within: "", value: made.slug }]);
+  });
+
   test("refuses a slug a Workspace of the Region bears although the Directory does not hold it", async () => {
     const slug = freshSlug();
     // As a personal Workspace whose first sign-in stopped before publishing its slug.
@@ -80,5 +98,34 @@ describe("creating a Workspace", () => {
     expect(await new Directory(env).resolve({ kind: "workspace_slug", value: slug })).toBe(
       undefined,
     );
+  });
+
+  test("stops at the ceiling of Workspaces per Owner, with an error that states it", async () => {
+    const ada = await owner();
+    // Five Workspaces, the ceiling.
+    for (let made = 0; made < 5; made++) {
+      await created(ada);
+    }
+    const slug = freshSlug();
+    const refused = await create(ada, { name: "One too many", slug });
+    expect(refused.status).toBe(403);
+    expect(await failureCode(refused)).toBe("workspace_limit_reached");
+    // The slug stays free for someone else.
+    expect(await new Directory(env).resolve({ kind: "workspace_slug", value: slug })).toBe(
+      undefined,
+    );
+  });
+});
+
+describe("renaming a Workspace and changing its slug", () => {
+  test("lets its owner rename it and change its slug, which moves in the Directory", async () => {
+    const ada = await owner();
+    const team = await created(ada);
+    const slug = freshSlug();
+    const changed = await change(ada, team.id, { name: "Core team", slug });
+    expect(changed.status).toBe(200);
+    const directory = new Directory(env);
+    expect((await directory.resolve({ kind: "workspace_slug", value: slug }))?.id).toBe(team.id);
+    expect(await directory.resolve({ kind: "workspace_slug", value: team.slug })).toBe(undefined);
   });
 });

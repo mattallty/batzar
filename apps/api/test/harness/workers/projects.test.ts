@@ -9,9 +9,10 @@ import type { ClaimedAgent } from "../../ceremony.ts";
 import { clock } from "../index.ts";
 
 // Projects in the account stores of the Regions, in the Directory and in the Agent objects
-// (test/projects.test.ts for what the API answers): what the index of a Workspace keeps, a slug
-// that the index holds although the Directory does not, and a key of `project_create` that a
-// first call reserved and never released, which no request leaves behind.
+// (test/projects.test.ts for what the API answers): what the Directory records of a Project, what
+// the index of a Workspace keeps, a slug that the index holds although the Directory does not, and
+// a key of `project_create` that a first call reserved and never released, which no request leaves
+// behind.
 
 const Created = z.object({ id: z.string() }).loose();
 const Page = z.object({ items: z.array(z.object({ id: z.string() })) });
@@ -35,6 +36,28 @@ function create(
 }
 
 describe("where a Project is stored", () => {
+  test("the Directory records its identifier, slug and Region, and nothing else", async () => {
+    const agent = await claimedAgent({ region: "eu" });
+    const name = "A name only its Region knows";
+
+    const response = await create(agent, { name, slug: "residency", region: "us" });
+    expect(response.status).toBe(201);
+    const project = Created.parse(await response.json());
+
+    const identifiers = await env.DIRECTORY.prepare("SELECT * FROM identifiers WHERE id = ?1")
+      .bind(project.id)
+      .all();
+    expect(identifiers.results).toEqual([{ id: project.id, region: "us" }]);
+    const published = await env.DIRECTORY.prepare(
+      "SELECT * FROM published_identifiers WHERE id = ?1",
+    )
+      .bind(project.id)
+      .all();
+    expect(published.results).toEqual([
+      { kind: "project_slug", within: agent.workspace.id, value: "residency", id: project.id },
+    ]);
+  });
+
   test("the name stays in the Project's Region: the account stores index identifiers only", async () => {
     const agent = await claimedAgent({ region: "eu" });
 

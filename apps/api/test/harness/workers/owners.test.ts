@@ -22,9 +22,9 @@ import {
 import { clock, emailsTo, sendWith, turnstile } from "../index.ts";
 import type { Settings } from "../index.ts";
 
-// What the account stores and the email budget keep of Owner sign-in, and what no request
-// reaches: a sign-up under way in the other Region, a personal Workspace lost or made twice at
-// once (test/owners.test.ts tests sign-in over HTTP).
+// What the account stores, the Directory and the email budget keep of Owner sign-in, and what no
+// request reaches: a sign-up under way in the other Region, a personal Workspace lost or made
+// twice at once (test/owners.test.ts tests sign-in over HTTP).
 
 const minute = 60 * 1000;
 const hour = 60 * minute;
@@ -84,12 +84,28 @@ async function session(cookie: string) {
   return Session.parse(await response.json());
 }
 
+/** The session of an Owner whose sign-in gave them their personal Workspace, as every one does. */
+async function sessionWithWorkspace(cookie: string) {
+  const { personal_workspace: workspace, ...signedIn } = await session(cookie);
+  if (workspace === null) {
+    throw new Error("The Owner has no personal Workspace.");
+  }
+  return { ...signedIn, personal_workspace: workspace };
+}
+
 async function countIn(region: Region, sql: string, ...values: Array<string>): Promise<number> {
   const row = await regional(env, region)
     .accounts.prepare(sql)
     .bind(...values)
     .first<{ n: number }>();
   return row?.n ?? 0;
+}
+
+/** Rows of the Directory, as JSON values. */
+async function directory(sql: string, ...values: Array<string>) {
+  return env.DIRECTORY.prepare(sql)
+    .bind(...values)
+    .all<Record<string, string>>();
 }
 
 /** The accounts of an address, in every Region. */
@@ -122,6 +138,28 @@ function challenges(): Promise<number> {
 }
 
 describe("sign-up with an emailed code", () => {
+  test("the Directory learns the Owner's and the Workspace's Region and slug, never the email", async () => {
+    const email = freshMailbox();
+    const { cookie } = await signUp("eu", email);
+    const { owner, personal_workspace: workspace } = await sessionWithWorkspace(cookie);
+
+    expect(
+      (await directory("SELECT region FROM identifiers WHERE id = ?1", owner.id)).results,
+    ).toEqual([{ region: "eu" }]);
+    expect(
+      (await directory("SELECT value FROM published_identifiers WHERE id = ?1", workspace.id))
+        .results,
+    ).toEqual([{ value: workspace.slug }]);
+
+    // Nothing in the Directory holds the address, any part of it, or anything about passkeys.
+    const everything = JSON.stringify([
+      (await directory("SELECT * FROM identifiers")).results,
+      (await directory("SELECT * FROM published_identifiers")).results,
+    ]);
+    expect(everything).not.toContain("@");
+    expect(everything).not.toContain(email.split("@")[0]);
+  });
+
   test("refuses to guess the Region when codes are pending in both and the browser asked none", async () => {
     const email = freshMailbox();
     await askForCode(email, "eu");
@@ -210,12 +248,16 @@ describe("sign-up with an emailed code", () => {
         owner.id,
       ),
     ).toBe(1);
+    const { personal_workspace: workspace } = await sessionWithWorkspace(cookie);
+    expect(
+      (await directory("SELECT id FROM published_identifiers WHERE value = ?1", workspace.slug))
+        .results,
+    ).toEqual([{ id: workspace.id }]);
     // Its slug is its own in both Regions: an Owner of the other Region cannot take it.
-    const workspace = (await session(cookie)).personal_workspace;
     const other = await signUp("us");
     const taken = await postFromSite(
       "/auth/workspaces",
-      { name: "Taken", slug: workspace?.slug },
+      { name: "Taken", slug: workspace.slug },
       { cookie: other.cookie },
     );
     expect(taken.status).toBe(409);

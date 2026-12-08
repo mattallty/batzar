@@ -2,16 +2,17 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
+import { Directory } from "../../../src/directory.ts";
 import { regional } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite } from "../../ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "../../ceremony.ts";
 import { clock } from "../index.ts";
 
-// A deleted Project in its object and in the account stores (issue #108, ADR-0017; and
-// test/project-deletion.test.ts for what the API answers): no alarm left once it is restored,
-// nothing left once it is erased, and a restore that comes after the grace while the alarm that
-// erases it is late, which no clock that runs what comes due can arrange.
+// A deleted Project in its object, in the account stores and in the Directory (issue #108,
+// ADR-0017; and test/project-deletion.test.ts for what the API answers): no alarm left once it is
+// restored, nothing left once it is erased, and a restore that comes after the grace while the
+// alarm that erases it is late, which no clock that runs what comes due can arrange.
 
 const day = 24 * 60 * 60 * 1000;
 const minute = 60 * 1000;
@@ -70,6 +71,7 @@ async function setUp(region: Region) {
   expect(question.status).toBe(201);
   await clock.runDue();
   return {
+    actor,
     owner: agent.owner,
     project,
     slug,
@@ -118,7 +120,7 @@ describe("Restoring a deleted Project past its grace", () => {
 
 describe("Erasing a deleted Project", () => {
   test("after 30 days leaves nothing of it, and its slug can be taken again", async () => {
-    const { owner, project, slug, stub } = await setUp("us");
+    const { actor, owner, project, slug, stub } = await setUp("us");
     expect((await deleteProject(owner, project, slug)).status).toBe(200);
 
     await clock.advance(30 * day + minute);
@@ -138,6 +140,15 @@ describe("Erasing a deleted Project", () => {
     expect(
       await runInDurableObject(stub, (_instance, state) => state.storage.getAlarm()),
     ).toBeNull();
+    const directory = new Directory(env);
+    expect(await directory.locate(project)).toBeUndefined();
+    expect(
+      await directory.resolve({
+        kind: "project_slug",
+        workspaceId: actor.agent.workspace.id,
+        value: slug,
+      }),
+    ).toBeUndefined();
     // The index of its Workspace, in the Owner's Home Region, holds it no more.
     const indexed = await regional(env, owner.region)
       .accounts.prepare("SELECT id FROM projects WHERE id = ?1")

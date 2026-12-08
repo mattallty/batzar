@@ -16,8 +16,8 @@ import { sendWith } from "../index.ts";
 import type { Settings } from "../index.ts";
 
 // What the account stores keep of registrations on behalf of an Owner: the address, until the
-// Claim, and nothing of a registration whose human was not emailed (test/service-auth.test.ts
-// tests them over HTTP).
+// Claim, which the Directory never holds, and nothing of a registration whose human was not
+// emailed (test/service-auth.test.ts tests them over HTTP).
 
 const Registered = z.object({
   registration_id: z.string(),
@@ -54,6 +54,17 @@ async function storedIn(region: Region, registrationId: string) {
     .first<{ type: string; status: string; owner_email: string | null }>();
 }
 
+/** Every value of every table of the Directory, as text. */
+async function directoryDump(): Promise<string> {
+  const tables = await env.DIRECTORY.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name != 'd1_migrations'",
+  ).all<{ name: string }>();
+  const rows = await Promise.all(
+    tables.results.map(async ({ name }) => env.DIRECTORY.prepare(`SELECT * FROM "${name}"`).all()),
+  );
+  return JSON.stringify(rows.map(({ results }) => results));
+}
+
 /** The registrations that keep an address, in every Region. */
 async function registrationsFor(email: string): Promise<number> {
   let count = 0;
@@ -76,6 +87,7 @@ describe("registration on behalf of an Owner", () => {
       status: "unclaimed",
       owner_email: email,
     });
+    expect(await directoryDump()).not.toContain(email);
   });
 
   test("stores them in the Owner's Home Region when the address has an account, whatever Region is named", async () => {
@@ -83,6 +95,7 @@ describe("registration on behalf of an Owner", () => {
     await signUp("eu", email);
     const body = await registered(email, "us");
     expect((await storedIn("eu", body.registration_id))?.owner_email).toBe(email);
+    expect(await directoryDump()).not.toContain(email);
   });
 
   test("an address with no account signs up through the link, then claims the Agent", async () => {
