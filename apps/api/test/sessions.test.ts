@@ -1,10 +1,9 @@
-import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, form, fromAgent, jwtBearer, register } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 
 // Sessions, as an Agent opens, uses and ends them through the API (docs/spec.md, user stories 65
 // to 67 and "Domain rules"; ADR-0007 and ADR-0013).
@@ -30,10 +29,6 @@ const ActiveSessions = z.object({
 });
 
 const minute = 60 * 1000;
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 /** A call of the Agent holding `token`, naming the Session `session`, or none when `null`. */
 function call(
@@ -93,7 +88,7 @@ async function handleOf(agent: ClaimedAgent, session: string): Promise<string> {
 describe("a Session", () => {
   test("is opened for the Agent, and expires 30 minutes after its latest call", async () => {
     const agent = await claimedAgent();
-    const before = Date.now();
+    const before = clock.now();
 
     const session = await open(agent.accessToken);
 
@@ -167,24 +162,24 @@ describe("a Session", () => {
   // The clock moves less than the hour an access token lasts, so that the token stays valid.
   test("stays open while the Agent calls", async () => {
     const agent = await claimedAgent();
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     const session = await open(agent.accessToken);
 
-    vi.advanceTimersByTime(29 * minute);
+    await clock.advance(29 * minute);
     expect((await whoami(agent.accessToken, session.id)).status).toBe(200);
     // The call above renewed it: 58 minutes after it opened, it is 29 after its latest call.
-    vi.advanceTimersByTime(29 * minute);
+    await clock.advance(29 * minute);
 
     expect((await whoami(agent.accessToken, session.id)).status).toBe(200);
   });
 
   test("expires after 30 minutes without a call", async () => {
     const agent = await claimedAgent();
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     const session = await open(agent.accessToken);
-    vi.advanceTimersByTime(10 * minute);
+    await clock.advance(10 * minute);
     expect((await whoami(agent.accessToken, session.id)).status).toBe(200);
-    vi.advanceTimersByTime(30 * minute);
+    await clock.advance(30 * minute);
 
     const refused = await whoami(agent.accessToken, session.id);
 
@@ -229,15 +224,12 @@ describe("a Session", () => {
     async (region) => {
       const agent = await claimedAgent({ region });
       const session = await open(agent.accessToken);
-      const other = region === "eu" ? "us" : "eu";
-      const now = Date.now();
 
-      expect(
-        await regional(env, region).agents.getByName(agent.agentId).touch(session.id, now),
-      ).toMatchObject({ id: session.id });
-      expect(
-        await regional(env, other).agents.getByName(agent.agentId).touch(session.id, now),
-      ).toBeUndefined();
+      // The API does not show which Region's object holds the Session: it shows the Session
+      // naming the calls of the Agent of that Region.
+      const answer = await whoami(agent.accessToken, session.id);
+      expect(answer.status).toBe(200);
+      expect(z.object({ region: z.string() }).parse(await answer.json()).region).toBe(region);
     },
   );
 });
@@ -308,9 +300,9 @@ describe("an idempotency key", () => {
 
   test("is kept 24 hours, then forgotten: the same request writes again", async () => {
     const agent = await claimedAgent();
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     const first = Session.parse(await (await openWithKey(agent.accessToken, "daily")).json());
-    vi.advanceTimersByTime(24 * 60 * minute - minute);
+    await clock.advance(24 * 60 * minute - minute);
     // The access token lasts an hour: the Agent takes a new one, as the CLI would.
     const renewed = await form("/oauth2/token", {
       grant_type: jwtBearer,
@@ -320,7 +312,7 @@ describe("an idempotency key", () => {
 
     // Still kept: the replay answers the Session it opened, which has expired since.
     expect((await openWithKey(token, "daily")).status).toBe(410);
-    vi.advanceTimersByTime(minute);
+    await clock.advance(minute);
     const again = await openWithKey(token, "daily");
 
     expect(again.status).toBe(201);
@@ -502,33 +494,16 @@ describe("the active Sessions of a Project", () => {
     expect(sessions.items.map((session) => session.id)).toEqual([watcher.id]);
   });
 
-  // The news of an end and a call made just before it reach the Project object in either order,
-  // which the HTTP API cannot arrange on demand: the object is asked directly, in the bad order.
-  test("leave out a Session whose end arrives before a call it made earlier", async () => {
-    const agent = await claimedAgent();
-    const watcher = await open(agent.accessToken);
-    const project = await createProject(agent, watcher.id);
-    const late = await open(agent.accessToken);
-    const object = regional(env, "eu").projects.getByName(project);
-    const now = Date.now();
-
-    await object.endSession(late.id, now);
-    await object.recordSession(
-      { id: late.id, openedAt: Date.parse(late.opened_at) },
-      { id: agent.agentId, handle: "late" },
-      now - 1,
-    );
-
-    const sessions = await activeSessions(agent, watcher.id, project);
-    expect(sessions.items.map((session) => session.id)).toEqual([watcher.id]);
-  });
+  // A Session whose end reaches the Project before a call it made earlier is left out too: no
+  // request arranges that order on demand, so test/harness/workers/sessions.test.ts asks the
+  // Project object directly.
 
   test("leave out a Session silent for 30 minutes", async () => {
     const agent = await claimedAgent();
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     const silent = await open(agent.accessToken);
     const project = await createProject(agent, silent.id);
-    vi.advanceTimersByTime(30 * minute);
+    await clock.advance(30 * minute);
     const watcher = await open(agent.accessToken);
 
     const sessions = await activeSessions(agent, watcher.id, project);

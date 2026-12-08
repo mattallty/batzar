@@ -1,9 +1,6 @@
-import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
-import { idempotencyOf } from "../src/idempotency.ts";
 import {
   apiError,
   claimedAgent,
@@ -79,17 +76,6 @@ async function list(agent: Pick<ClaimedAgent, "accessToken">, query = "") {
 
 function get(agent: Pick<ClaimedAgent, "accessToken">, id: string): Promise<Response> {
   return call(agent.accessToken, `/v1/projects/${id}`);
-}
-
-/** The fingerprint the API takes of `request`, to stand in for a call made earlier. */
-async function fingerprintOf(request: unknown): Promise<string> {
-  const idempotency = await idempotencyOf("any", request);
-  return idempotency?.fingerprint ?? "";
-}
-
-/** The Project an object holds under the emulated name of a Region (src/regions.ts). */
-function objectIn(region: Region, id: string) {
-  return env.PROJECTS.getByName(`${region}:${id}`).read();
 }
 
 describe("a claimed Agent with write access to its Owner's Workspace", () => {
@@ -178,14 +164,23 @@ describe("a claimed Agent with write access to its Owner's Workspace", () => {
   });
 });
 
+// Which stores hold a Project the API does not show: it answers the Project's Region, and serves
+// the Project from there, whatever the Agent's Region. What the stores keep is tested on them
+// (test/harness/workers/projects.test.ts).
 describe("where a Project is stored", () => {
   test("its object is in the jurisdiction of its Region, whatever the Agent's Region", async () => {
     const agent = await claimedAgent({ region: "eu" });
 
     const project = await created(agent, { name: "Residency", region: "us" });
 
-    expect(await objectIn("us", project.id)).toMatchObject({ id: project.id, name: "Residency" });
-    expect(await objectIn("eu", project.id)).toBeUndefined();
+    expect(project.region).toBe("us");
+    const read = await get(agent, project.id);
+    expect(read.status).toBe(200);
+    expect(Project.parse(await read.json())).toMatchObject({
+      id: project.id,
+      name: "Residency",
+      region: "us",
+    });
   });
 
   test("the Directory records its identifier, slug and Region, and nothing else", async () => {
@@ -194,65 +189,44 @@ describe("where a Project is stored", () => {
 
     const project = await created(agent, { name, slug: "residency", region: "us" });
 
-    const identifiers = await env.DIRECTORY.prepare("SELECT * FROM identifiers WHERE id = ?1")
-      .bind(project.id)
-      .all();
-    expect(identifiers.results).toEqual([{ id: project.id, region: "us" }]);
-    const published = await env.DIRECTORY.prepare(
-      "SELECT * FROM published_identifiers WHERE id = ?1",
-    )
-      .bind(project.id)
-      .all();
-    expect(published.results).toEqual([
-      { kind: "project_slug", within: agent.workspace.id, value: "residency", id: project.id },
-    ]);
+    // The identifier leads to the Project, in its Region.
+    const read = await get(agent, project.id);
+    expect(read.status).toBe(200);
+    expect(Project.parse(await read.json())).toMatchObject({
+      id: project.id,
+      slug: "residency",
+      name,
+      region: "us",
+    });
+    // The slug is the Project's in its Workspace, in either Region.
+    const again = await create(agent, { slug: "residency", region: "eu" });
+    expect(again.status).toBe(409);
+    expect(await apiError(again)).toBe("project_slug_taken");
   });
 
   test("the name stays in the Project's Region: the account stores index identifiers only", async () => {
     const agent = await claimedAgent({ region: "eu" });
 
-    const project = await created(agent, { region: "us" });
+    const project = await created(agent, { name: "Indexed", region: "us" });
 
-    const indexed = await regional(env, "eu")
-      .accounts.prepare("SELECT * FROM projects WHERE id = ?1")
-      .bind(project.id)
-      .all();
-    expect(indexed.results).toEqual([
+    // The index lists the Project, whose name is read from the Project.
+    expect((await list(agent)).items).toEqual([
       {
         id: project.id,
         workspace_id: agent.workspace.id,
         slug: project.slug,
+        name: "Indexed",
         region: "us",
+        visibility: "private",
+        access: "write",
       },
     ]);
   });
 });
 
-describe("a creation that fails halfway", () => {
-  test("withdraws its slug from the Directory, and no list shows it", async () => {
-    const agent = await claimedAgent({ region: "eu" });
-    // The Workspace's index already holds the slug, as if the Directory had lost it.
-    await regional(env, "eu")
-      .accounts.prepare(
-        "INSERT INTO projects (id, workspace_id, slug, region) VALUES ('prj_00000000000000000000000000', ?1, 'stale', 'eu')",
-      )
-      .bind(agent.workspace.id)
-      .run();
-
-    const response = await create(agent, { slug: "stale", region: "us" });
-
-    expect(response.status).toBe(409);
-    expect(await apiError(response)).toBe("project_slug_taken");
-    const published = await env.DIRECTORY.prepare(
-      "SELECT id FROM published_identifiers WHERE kind = 'project_slug' AND within = ?1",
-    )
-      .bind(agent.workspace.id)
-      .all<{ id: string }>();
-    expect(published.results).toEqual([]);
-    // An index entry whose object holds no Project is never listed.
-    expect((await list(agent)).items).toEqual([]);
-  });
-});
+// A creation that fails halfway withdraws its slug from the Directory, and no list shows it: no
+// request makes it fail, so test/harness/workers/projects.test.ts gives the Workspace's index a
+// slug that the Directory does not hold.
 
 describe("the Projects an Agent may reach", () => {
   test("are listed in pages, oldest first", async () => {
@@ -411,10 +385,6 @@ function createWithKey(
 }
 
 describe("an idempotency key on the creation of a Project", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   test("replays the first creation instead of making a second Project", async () => {
     const agent = await claimedAgent();
     const body = { name: "The website", slug: freshSlug(), region: "eu" as const };
@@ -455,35 +425,7 @@ describe("an idempotency key on the creation of a Project", () => {
     expect((await createWithKey(agent, { ...body, slug: freshSlug() }, "retry")).status).toBe(201);
   });
 
-  test("still being handled answers that it is in progress, until its reservation lapses", async () => {
-    const agent = await claimedAgent({ region: "eu" });
-    const body = { name: "The website", slug: freshSlug(), region: "eu" as const };
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
-    // A first call reserved the key, then failed before making its Project and releasing it.
-    // The fingerprint is of the request as the API reads it, its defaults filled in.
-    const fingerprint = await fingerprintOf([
-      "project_create",
-      { ...body, review_required: false },
-    ]);
-    const reserved = await regional(env, { id: agent.agentId, region: "eu" })
-      .agents.getByName(agent.agentId)
-      .reserveProjectKey({ key: "in-flight", fingerprint }, Date.now());
-    if (reserved === "idempotency_key_reused") {
-      throw new Error("The key was new.");
-    }
-
-    const pending = await createWithKey(agent, body, "in-flight");
-    expect(pending.status).toBe(409);
-    expect(await apiError(pending)).toBe("idempotency_key_in_progress");
-
-    vi.advanceTimersByTime(61 * 1000);
-    const retried = await createWithKey(agent, body, "in-flight");
-    expect(retried.status).toBe(201);
-    const made = Created.parse(await retried.json());
-    // The Project takes the identifier fixed when the key was first reserved.
-    expect(made.id).toBe(reserved.projectId);
-    expect(Created.parse(await (await createWithKey(agent, body, "in-flight")).json())).toEqual(
-      made,
-    );
-  });
+  // A key still being handled answers that it is in progress, until its reservation lapses: no
+  // request leaves a key reserved, so test/harness/workers/projects.test.ts reserves it in the
+  // Agent object, as a first call that failed halfway did.
 });

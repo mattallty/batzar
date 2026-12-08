@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 
 // Tasks and Leases, as Agents create, take, hand off, close, review and cancel them through the
 // API (docs/spec.md, user stories 44 to 55, 67 and "Domain rules"; ADR-0007).
@@ -64,10 +65,6 @@ const ActiveSessions = z.object({
 });
 
 const minute = 60 * 1000;
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 /** An Agent acting in one of its Sessions. */
 interface Actor {
@@ -320,15 +317,15 @@ describe("A Lease", () => {
   test("is renewed by any call of its Session in the Project, and lapses after 30 silent minutes", async () => {
     const { actor, project } = await setUp();
     const task = await create(actor, project);
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     await taken(actor, project, task.id);
 
-    vi.advanceTimersByTime(20 * minute);
+    await clock.advance(20 * minute);
     // A read in the Project renews the Lease.
     expect((await call(actor, `/v1/projects/${project}/threads`)).status).toBe(200);
-    vi.advanceTimersByTime(20 * minute);
+    await clock.advance(20 * minute);
     expect((await get(await execution(actor.agent), project, task.id)).state).toBe("in_progress");
-    vi.advanceTimersByTime(11 * minute);
+    await clock.advance(11 * minute);
 
     const other = await execution(actor.agent);
     const lapsed = await get(other, project, task.id);
@@ -663,7 +660,7 @@ describe("Dependencies", () => {
 describe("Reading Tasks from a cursor", () => {
   test("returns every change since the cursor, a lapse included, on the cursor of Messages", async () => {
     const { actor, project } = await setUp();
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     const task = await create(actor, project);
     const start = await call(actor, `/v1/projects/${project}/task-changes`).then(async (response) =>
       TaskChanges.parse(await response.json()),
@@ -684,7 +681,7 @@ describe("Reading Tasks from a cursor", () => {
       [task.id, "in_progress"],
     ]);
 
-    vi.advanceTimersByTime(31 * minute);
+    await clock.advance(31 * minute);
     const watcher = await execution(actor.agent);
     const afterLapse = await call(
       watcher,
@@ -1039,9 +1036,9 @@ describe("A result in a Project that requires review", () => {
     expect(back.lease?.session_id).toBe(actor.session);
     expect(back.message).toMatchObject({ type: "review", verdict: "request_changes" });
 
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     expect((await close(actor, project, task.id, verified)).status).toBe(200);
-    vi.advanceTimersByTime(31 * minute);
+    await clock.advance(31 * minute);
     const later = await execution(reviewer.agent);
     const lapsed = await get(later, project, task.id);
     expect(lapsed.state).toBe("in_review");
