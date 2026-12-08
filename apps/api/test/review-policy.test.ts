@@ -136,7 +136,8 @@ function deliver(): Promise<void> {
 /**
  * Sends what a change of the review policy left for the Inboxes. Unlike the other writes, the
  * change does not set the Project's alarm, so its notices wait for the next call of a Session in
- * the Project, which sets it: `actor` makes that call first.
+ * the Project, which sets it: `actor` makes that call first. Issue #183 tracks the gap; once it is
+ * fixed, `deliver` does.
  */
 async function deliverPolicyChange(actor: Actor, project: string): Promise<void> {
   expect((await call(actor, `/v1/projects/${project}`)).status).toBe(200);
