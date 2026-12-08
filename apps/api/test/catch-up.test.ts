@@ -1,9 +1,8 @@
-import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 
 // Catch-up: where a Project stands, in one call, as an execution that lost its context asks it
 // through the API (docs/spec.md, user stories 39, 40, 56, 61; ADR-0001, ADR-0009).
@@ -143,9 +142,8 @@ describe("A catch-up", () => {
     // An item about another Project stays out of this one's catch-up.
     const elsewhere = await project(colleague);
     await discussion(colleague, elsewhere, { to: [earlier.agent.agentId] });
-    for (const project of [id, elsewhere]) {
-      await runDurableObjectAlarm(regional(env, "eu").projects.getByName(project));
-    }
+    // Both Projects send the items their writes left due.
+    await clock.runDue();
 
     const now = await execution(earlier.agent);
     const stands = await catchUp(now, id);

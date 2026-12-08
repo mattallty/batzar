@@ -1,9 +1,8 @@
-import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
-import { apiError, claimedAgent, fromAgent, fromSite } from "./ceremony.ts";
+import { apiError, claimedAgent, fromAgent, fromSite, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 
 // The review policy of a Project (ADR-0019, issue #148): who reviews the results of its Tasks, who
 // is told of one, and who is refused, through the HTTP API.
@@ -129,9 +128,19 @@ function review(actor: Actor, project: string, task: string, verdict = "approve"
   return send(actor, `/v1/projects/${project}/tasks/${task}/review`, { verdict, body: "Checked." });
 }
 
-/** Sends what the Project still has to tell the Inboxes, as its alarm does. */
-async function deliver(project: string): Promise<void> {
-  await runDurableObjectAlarm(regional(env, "eu").projects.getByName(project));
+/** Sends what the Projects still have to tell the Inboxes: their writes left it due at once. */
+function deliver(): Promise<void> {
+  return clock.runDue();
+}
+
+/**
+ * Sends what a change of the review policy left for the Inboxes. Unlike the other writes, the
+ * change does not set the Project's alarm, so its notices wait for the next call of a Session in
+ * the Project, which sets it: `actor` makes that call first.
+ */
+async function deliverPolicyChange(actor: Actor, project: string): Promise<void> {
+  expect((await call(actor, `/v1/projects/${project}`)).status).toBe(200);
+  await deliver();
 }
 
 /** The kinds of the items that await `actor` about the Task `task`. */
@@ -254,7 +263,7 @@ describe("A result under a review policy", () => {
 
     const { task, closed } = await result(first, project);
     expect(closed.status).toBe(200);
-    await deliver(project);
+    await deliver();
 
     expect(await told(maker, task)).toEqual(["review_requested"]);
     expect(await told(second, task)).toEqual(["review_requested"]);
@@ -264,7 +273,7 @@ describe("A result under a review policy", () => {
 
     // Any of them may review it, a writer who is not a Maintainer too; the others' items settle.
     expect((await review(second, project, task)).status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect(await told(maker, task)).toEqual([]);
     expect(await ownerTold(owner.cookie, task)).toEqual([]);
   });
@@ -274,7 +283,7 @@ describe("A result under a review policy", () => {
     await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
 
     const { task } = await result(first, project);
-    await deliver(project);
+    await deliver();
 
     expect(await told(second, task)).toEqual(["review_requested"]);
     expect(await told(maker, task)).toEqual([]);
@@ -309,7 +318,7 @@ describe("A result under a review policy", () => {
     const { task, closed } = await result(first, project, [second.agent.agentId]);
     expect(closed.status).toBe(200);
     expect(Task.parse(await closed.json()).state).toBe("in_review");
-    await deliver(project);
+    await deliver();
     expect((await told(second, task)).toSorted()).toEqual(["addressed", "review_requested"]);
   });
 
@@ -340,14 +349,17 @@ describe("A result under a review policy", () => {
   test("that can no longer be decided, as a reviewer lost access, tells the Maintainers", async () => {
     const { maker, owner, first, second, project } = await setUp();
     await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
-    await regional(env, "eu")
-      .accounts.prepare("UPDATE agents SET revoked_at = ?2 WHERE id = ?1")
-      .bind(second.agent.agentId, Date.now())
-      .run();
+    // Their Owner revokes the only designated reviewer.
+    const revoked = await postFromSite(
+      `/auth/agents/${second.agent.agentId}/revoke`,
+      {},
+      { cookie: owner.cookie },
+    );
+    expect(revoked.status).toBe(200);
 
     const { task, closed } = await result(first, project);
     expect(Task.parse(await closed.json()).state).toBe("in_review");
-    await deliver(project);
+    await deliver();
 
     expect(await told(maker, task)).toEqual(["review_unmet"]);
     expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
@@ -355,11 +367,11 @@ describe("A result under a review policy", () => {
     // The Maintainers unblock it by changing the policy: they are told to review it instead, and
     // a verdict settles their items.
     await policy(maker, project, { reviewers: "maintainers" });
-    await deliver(project);
+    await deliverPolicyChange(maker, project);
     expect(await told(maker, task)).toEqual(["review_requested"]);
     expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);
     expect((await review(maker, project, task)).status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect(await told(maker, task)).toEqual([]);
     expect(await ownerTold(owner.cookie, task)).toEqual([]);
   });
@@ -368,11 +380,11 @@ describe("A result under a review policy", () => {
     const { maker, owner, first, second, project } = await setUp();
     await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
     const { task } = await result(first, project);
-    await deliver(project);
+    await deliver();
     expect(await told(second, task)).toEqual(["review_requested"]);
 
     await policy(maker, project, { reviewers: "maintainers" });
-    await deliver(project);
+    await deliverPolicyChange(maker, project);
 
     expect(await told(second, task)).toEqual([]);
     expect(await told(maker, task)).toEqual(["review_requested"]);
