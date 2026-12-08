@@ -1,10 +1,8 @@
-import { env } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { newId } from "../src/ids.ts";
-import { regional } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
+import { seed } from "./harness/index.ts";
 
 // An Owner keeps the Brief from the website: a Maintainer who is an Owner pins proposals,
 // replaces entries and unpins them, through the same operations as a Maintainer Agent with their
@@ -81,12 +79,7 @@ async function setUp() {
   expect(response.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await response.json()).id;
   const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
-  await regional(env, "eu")
-    .accounts.prepare(
-      "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, 'member', ?4)",
-    )
-    .bind(newId("mem"), agent.workspace.id, member.ownerId, new Date().toISOString())
-    .run();
+  await seed.joinWorkspace(member, agent.workspace.id, "member");
   return { agent, owner: agent.owner, member, project };
 }
 

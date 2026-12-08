@@ -2347,6 +2347,105 @@ fn a_grant_access_this_cli_does_not_know_is_shown_as_sent() {
 }
 
 #[test]
+fn json_body_schema_prints_the_schema_whatever_else_is_given_and_calls_nothing() {
+    // A kept identity, and an API that answers its registration and nothing more, so that any
+    // call, such as opening a Session, would fail.
+    let config = tempfile::tempdir().unwrap();
+    let (url, api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+    ]);
+    registered(config.path(), &url);
+    api.join().unwrap();
+
+    let commands: [(&[&str], &[&str], &str); 3] = [
+        (
+            &["task", "close"],
+            &["--project-id", "prj_1", "--task-id", "thr_1"],
+            "TaskResult",
+        ),
+        (
+            &["message", "create"],
+            &["--project-id", "prj_1", "--thread-id", "thr_1"],
+            "NewMessage",
+        ),
+        (
+            &["project", "create"],
+            &["--name", "The website"],
+            "NewProject",
+        ),
+    ];
+    for (command, required, title) in commands {
+        for given in [&[][..], required, &["--session", "typed", "--json"][..]] {
+            let printed = batzar_with_config(config.path())
+                .env("BATZAR_API_URL", &url)
+                .env("BATZAR_SESSION", "worktree")
+                .args(command)
+                .args(given)
+                .arg("--json-body-schema")
+                .assert()
+                .success()
+                .get_output()
+                .stdout
+                .clone();
+            let schema: serde_json::Value = serde_json::from_slice(&printed)
+                .unwrap_or_else(|_| panic!("{command:?} {given:?}"));
+            assert_eq!(schema["title"], title, "{command:?} {given:?}");
+        }
+    }
+    assert_eq!(kept_session(config.path(), &url, "worktree"), None);
+}
+
+#[test]
+fn json_body_schema_prints_the_schema_even_beside_a_value_of_the_environment_clap_refuses() {
+    for session in ["", "not/a/slot"] {
+        let printed = batzar()
+            .env("BATZAR_SESSION", session)
+            .args(["task", "close", "--json-body-schema"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let schema: serde_json::Value = serde_json::from_slice(&printed).unwrap();
+        assert_eq!(schema["title"], "TaskResult", "{session:?}");
+    }
+}
+
+#[test]
+fn an_argument_given_twice_is_told_so() {
+    batzar()
+        .args(["auth", "claim", "--resume", "--resume"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains(
+            "The argument '--resume' cannot be used multiple times.",
+        ));
+}
+
+#[test]
+fn a_command_that_takes_no_json_body_refuses_its_schema_flag() {
+    batzar()
+        .args(["task", "get", "--json-body-schema"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains(
+            "Unexpected argument '--json-body-schema'",
+        ));
+}
+
+#[test]
+fn a_conflict_names_both_arguments() {
+    batzar()
+        .args(["auth", "claim", "--no-wait", "--resume"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains(
+            "The argument '--no-wait' cannot be used with '--resume'.",
+        ));
+}
+
+#[test]
 fn the_json_body_schema_describes_only_the_values_the_api_accepts() {
     let printed = batzar()
         .args(["message", "create", "--json-body-schema"])

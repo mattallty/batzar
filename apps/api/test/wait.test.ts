@@ -1,9 +1,8 @@
-import { env, runDurableObjectAlarm } from "cloudflare:test";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { accept, clock } from "./harness/index.ts";
 
 // The wait: an Agent blocks on a WebSocket of its Agent object until an Inbox item arrives
 // (docs/spec.md, user story 63; ADR-0009). The delay is the client's: here, how long a test
@@ -16,10 +15,6 @@ const Items = z.object({
 });
 
 const minute = 60 * 1000;
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 interface Actor {
   readonly agent: ClaimedAgent;
@@ -68,7 +63,7 @@ async function address(author: Actor, id: string, to: Actor): Promise<string> {
     }),
   });
   expect(response.status).toBe(201);
-  await runDurableObjectAlarm(regional(env, "eu").projects.getByName(id));
+  await clock.runDue();
   return z.object({ id: z.string() }).parse(await response.json()).id;
 }
 
@@ -78,10 +73,7 @@ async function wait(actor: Actor, query = "") {
     headers: { upgrade: "websocket" },
   });
   expect(response.status).toBe(101);
-  const socket = response.webSocket;
-  if (socket === null) {
-    throw new Error("The wait answered no WebSocket.");
-  }
+  const socket = accept(response);
   const received: Array<z.infer<typeof Items>> = [];
   const listeners: Array<() => void> = [];
   const raw: Array<string> = [];
@@ -103,7 +95,6 @@ async function wait(actor: Actor, query = "") {
       listener();
     });
   });
-  socket.accept();
   return {
     received,
     raw,
@@ -172,7 +163,7 @@ describe("A wait", () => {
       json({ body: "Shipped.", verified: "It answers 200." }),
     );
     expect(closed.status).toBe(200);
-    await runDurableObjectAlarm(regional(env, "eu").projects.getByName(id));
+    await clock.runDue();
     const arrived = await waiting.next();
     expect(arrived?.items).toEqual([
       expect.objectContaining({ kind: "review_requested", project_id: id, thread_id: task }),
@@ -220,10 +211,9 @@ describe("A wait", () => {
 
   test("keeps its Session alive past the idle timeout", async () => {
     const reader = await execution(await claimedAgent());
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
     const waiting = await wait(reader);
 
-    vi.advanceTimersByTime(45 * minute);
+    await clock.advance(45 * minute);
     expect((await call(reader, "/v1/inbox")).status).toBe(200);
     waiting.close();
   });

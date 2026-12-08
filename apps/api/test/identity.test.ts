@@ -1,10 +1,4 @@
 import {
-  createExecutionContext,
-  createScheduledController,
-  waitOnExecutionContext,
-} from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
-import {
   SignJWT,
   createLocalJWKSet,
   decodeJwt,
@@ -17,32 +11,26 @@ import type { CryptoKey } from "jose";
 import type { JSONWebKeySet } from "jose";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { createApi } from "../src/app.ts";
-import worker from "../src/index.ts";
 import { rateLimitKey } from "../src/identity/rate-limit.ts";
-import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
+import { clock, send, sendWith, setting } from "./harness/index.ts";
+import type { Network } from "./harness/index.ts";
 import { sessionFor } from "./session.ts";
 
 const origin = "https://api.batzar.test";
 const jwtBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 
+const hour = 60 * 60 * 1000;
+/** How long an unclaimed registration lasts, and its identity assertion and claim token. */
+const day = 24 * hour;
+
 function call(path: string, init?: RequestInit): Promise<Response> {
-  return exports.default.fetch(`${origin}${path}`, init);
+  return send(`${origin}${path}`, init);
 }
 
-/** Where Cloudflare says a request comes from. */
-interface Location {
-  continent?: string;
-  longitude?: string;
-}
-
-/** A request with the location Cloudflare would attach, which `exports.default` cannot set. */
-function callFrom(location: Location, path: string, init?: RequestInit) {
-  // Only the fields the API reads are given; the runtime passes them through as they are.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const cf = location as IncomingRequestCfProperties;
-  return createApi().fetch(new Request(`${origin}${path}`, { ...init, cf }), env);
+/** A request from where Cloudflare says the caller is. */
+function callFrom(location: Network, path: string, init?: RequestInit) {
+  return send(`${origin}${path}`, init, location);
 }
 
 interface RegistrationRequest {
@@ -54,7 +42,7 @@ interface RegistrationRequest {
 
 let addresses = 0;
 
-/** A network address that no other registration of the tests comes from. */
+/** A network address that no other request of the tests comes from. */
 function freshAddress(): string {
   addresses++;
   return `10.${(addresses >> 16) & 255}.${(addresses >> 8) & 255}.${addresses & 255}`;
@@ -92,10 +80,17 @@ async function registered(region: Region = "eu") {
   return Registered.parse(await response.json());
 }
 
+/**
+ * Exchanges an assertion at the token endpoint, from a network address of its own: the API takes
+ * 60 requests a minute without an access token from one address, and this file sends more.
+ */
 function exchange(assertion: string, extra: Record<string, string> = {}): Promise<Response> {
   return call("/oauth2/token", {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "cf-connecting-ip": freshAddress(),
+    },
     body: new URLSearchParams({ grant_type: jwtBearer, assertion, ...extra }),
   });
 }
@@ -132,23 +127,19 @@ async function whoami(token?: string): Promise<Response> {
   });
 }
 
-async function expireRegistration(region: Region, id: string): Promise<void> {
-  await regional(env, region)
-    .accounts.prepare(
-      "UPDATE agent_registrations SET created_at = created_at - 100000000, expires_at = ?2 WHERE id = ?1",
-    )
-    .bind(id, Date.now() - 1000)
-    .run();
+/** Lets an unclaimed registration expire: the clock moves past its day. */
+async function expireRegistration(): Promise<void> {
+  await clock.advance(day + 1000);
 }
 
 const AuthorizationServers = z.object({ authorization_servers: z.array(z.string()) });
 
-async function servers(location: Location): Promise<Array<string>> {
+async function servers(location: Network): Promise<Array<string>> {
   const response = await callFrom(location, "/.well-known/oauth-protected-resource");
   return AuthorizationServers.parse(await response.json()).authorization_servers;
 }
 
-async function regionRegisteredFrom(location: Location): Promise<string> {
+async function regionRegisteredFrom(location: Network): Promise<string> {
   const response = await callFrom(location, "/agent/identity", {
     method: "POST",
     headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
@@ -165,22 +156,30 @@ async function oauthError(response: Response, status = 400): Promise<string> {
   return OAuthError.parse(await response.json()).error;
 }
 
+/** Revokes an access token, from a network address of its own as `exchange` explains. */
 function revoke(token: string): Promise<Response> {
   return call("/oauth2/revoke", {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      "cf-connecting-ip": freshAddress(),
+    },
     body: new URLSearchParams({ token, token_type_hint: "access_token" }),
   });
 }
 
-async function count(region: Region, sql: string, id: string): Promise<number | undefined> {
-  const row = await regional(env, region).accounts.prepare(sql).bind(id).first<{ n: number }>();
-  return row?.n;
+/** Starts a claim ceremony with `claimToken`, as the Agent does. */
+function startClaim(claimToken: string): Promise<Response> {
+  return call("/agent/identity/claim", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
+    body: JSON.stringify({ claim_token: claimToken }),
+  });
 }
 
-/** The kid and private key of a Region's signing key, as the tests' bindings hold it. */
+/** The kid and private key of a Region's signing key, as the API's settings hold it. */
 async function signingKey(region: Region): Promise<{ kid: string; key: CryptoKey }> {
-  const secret = region === "eu" ? env.TOKEN_SIGNING_KEY_EU : env.TOKEN_SIGNING_KEY_US;
+  const secret = setting(region === "eu" ? "TOKEN_SIGNING_KEY_EU" : "TOKEN_SIGNING_KEY_US");
   const jwk = z
     .object({ kid: z.string() })
     .loose()
@@ -295,7 +294,7 @@ describe("discovery from a 401", () => {
 
 describe("POST /agent/identity", () => {
   test("registers an anonymous Agent with a 24-hour assertion, a claim token and the pre-claim scope", async () => {
-    const before = Date.now();
+    const before = clock.now();
     const body = await registered("eu");
 
     expect(body.pre_claim_scopes).toEqual(["public:read"]);
@@ -311,10 +310,10 @@ describe("POST /agent/identity", () => {
       aud: `${origin}/eu`,
       sub: body.registration_id,
     });
-    expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(24 * 60 * 60);
+    expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(day / 1000);
     const expires = Date.parse(body.assertion_expires);
-    expect(expires - before).toBeGreaterThanOrEqual(24 * 60 * 60 * 1000 - 1000);
-    expect(expires - before).toBeLessThanOrEqual(24 * 60 * 60 * 1000 + 5000);
+    expect(expires - before).toBeGreaterThanOrEqual(day - 1000);
+    expect(expires - before).toBeLessThanOrEqual(day + 5000);
     expect(body.claim_token_expires).toBe(body.assertion_expires);
   });
 
@@ -329,56 +328,29 @@ describe("POST /agent/identity", () => {
     expect(payload.sub).toBe(body.registration_id);
   });
 
-  test("stores the registration in the Region the Agent names, and nowhere else", async () => {
+  test("registers the Agent in the Region it names", async () => {
     const body = await registered("us");
-    const find = (region: Region) =>
-      regional(env, region)
-        .accounts.prepare("SELECT id FROM agent_registrations WHERE id = ?1")
-        .bind(body.registration_id)
-        .first();
 
     expect(body.region).toBe("us");
-    expect(await find("us")).not.toBeNull();
-    expect(await find("eu")).toBeNull();
+    expect(decodeJwt(body.identity_assertion).iss).toBe(`${origin}/us`);
+    const who = await whoami(await accessToken(body.identity_assertion));
+    expect(await who.json()).toMatchObject({ registration_id: body.registration_id, region: "us" });
   });
 
-  test("stores it in the Region nearest the request when the Agent names none", async () => {
+  test("registers it in the Region nearest the request when the Agent names none", async () => {
     expect(await regionRegisteredFrom({ continent: "SA" })).toBe("us");
     expect(await regionRegisteredFrom({ continent: "EU" })).toBe("eu");
   });
 
   test("an anonymous registration holds no personal data, and keeps only the hash of the claim token", async () => {
+    // What the store keeps is tested with the store (test/harness/workers/identity.test.ts); what
+    // the API shows of it is here.
     const body = await registered("eu");
-    const columns = await regional(env, "eu")
-      .accounts.prepare("SELECT name FROM pragma_table_info('agent_registrations') ORDER BY cid")
-      .all<{ name: string }>();
-    // Once claimed, it names its Agent and the Agent's Region, nothing about the Owner. Only a
-    // service_auth registration names an address, until its Claim.
-    expect(columns.results.map((column) => column.name)).toEqual([
-      "id",
-      "type",
-      "status",
-      "claim_token_hash",
-      "claim_token_expires_at",
-      "agent_id",
-      "agent_region",
-      "claimed_at",
-      "owner_email",
-      "created_at",
-      "expires_at",
-    ]);
+    const who = await whoami(await accessToken(body.identity_assertion));
+    expect(await who.json()).toMatchObject({ owner_id: null, owner_name: null });
 
-    const row = await regional(env, "eu")
-      .accounts.prepare("SELECT claim_token_hash FROM agent_registrations WHERE id = ?1")
-      .bind(body.registration_id)
-      .first<{ claim_token_hash: string }>();
-    expect(row?.claim_token_hash).toMatch(/^[0-9a-f]{64}$/);
-    expect(row?.claim_token_hash).not.toContain(body.claim_token);
-    const stored = await regional(env, "eu")
-      .accounts.prepare("SELECT owner_email FROM agent_registrations WHERE id = ?1")
-      .bind(body.registration_id)
-      .first<{ owner_email: string | null }>();
-    expect(stored?.owner_email).toBeNull();
+    // The claim token starts a ceremony; what the store keeps of it starts none, on the store.
+    expect((await startClaim(body.claim_token)).status).toBe(200);
   });
 
   test("refuses the identity types it does not accept, and malformed bodies", async () => {
@@ -478,11 +450,8 @@ describe("POST /oauth2/token", () => {
 
   test("never issues an access token that outlives the assertion", async () => {
     const body = await registered("eu");
-    const soon = Date.now() + 10 * 60 * 1000;
-    await regional(env, "eu")
-      .accounts.prepare("UPDATE agent_registrations SET expires_at = ?2 WHERE id = ?1")
-      .bind(body.registration_id, soon)
-      .run();
+    // Ten minutes are left of the registration's day.
+    await clock.advance(day - 10 * 60 * 1000);
 
     const token = await (await exchange(body.identity_assertion)).json<{ expires_in: number }>();
     expect(token.expires_in).toBeLessThanOrEqual(600);
@@ -508,7 +477,7 @@ describe("POST /oauth2/token", () => {
     const accessAsAssertion = await accessToken(body.identity_assertion);
     expect(await grantError(accessAsAssertion)).toBe("invalid_grant");
 
-    await expireRegistration("us", body.registration_id);
+    await expireRegistration();
     expect(await grantError(body.identity_assertion)).toBe("invalid_grant");
   });
 
@@ -555,9 +524,8 @@ describe("POST /oauth2/token", () => {
     const body = await registered("eu");
     const token = await accessToken(body.identity_assertion);
     for (const broken of ["", "{not json"]) {
-      const partial = { ...env, TOKEN_SIGNING_KEY_US: broken };
       const fetchWith = (path: string, init?: RequestInit) =>
-        createApi().fetch(new Request(`${origin}${path}`, init), partial);
+        sendWith({ TOKEN_SIGNING_KEY_US: broken }, `${origin}${path}`, init);
       const session = await fetchWith("/v1/sessions", {
         method: "POST",
         headers: { authorization: `Bearer ${token}` },
@@ -640,7 +608,7 @@ describe("GET /v1/whoami", () => {
     // An identity assertion is not an access token.
     expect((await whoami(body.identity_assertion)).status).toBe(401);
 
-    await expireRegistration("eu", body.registration_id);
+    await expireRegistration();
     expect((await whoami(token)).status).toBe(401);
   });
 });
@@ -674,44 +642,20 @@ describe("POST /oauth2/revoke", () => {
 
 describe("the purge of expired registrations", () => {
   test("the scheduled run deletes expired registrations and their revoked tokens, and keeps live ones", async () => {
+    // What the store keeps is tested with the store (test/harness/workers/identity.test.ts); what
+    // the API shows of it is here.
     const expired = await registered("eu");
+    await clock.advance(day - hour);
     const live = await registered("us");
     const token = await accessToken(expired.identity_assertion);
-    await call("/oauth2/revoke", {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token }),
-    });
-    await expireRegistration("eu", expired.registration_id);
+    expect((await revoke(token)).status).toBe(200);
+    // The scheduled run comes due as the clock moves past the day of the first registration.
+    await clock.advance(hour + 1000);
 
-    const controller = createScheduledController({
-      scheduledTime: Date.now(),
-      cron: "*/15 * * * *",
-    });
-    const ctx = createExecutionContext();
-    worker.scheduled(controller, env, ctx);
-    await waitOnExecutionContext(ctx);
-
-    expect(
-      await count(
-        "eu",
-        "SELECT count(*) AS n FROM agent_registrations WHERE id = ?1",
-        expired.registration_id,
-      ),
-    ).toBe(0);
-    expect(
-      await count(
-        "eu",
-        "SELECT count(*) AS n FROM revoked_access_tokens WHERE registration_id = ?1",
-        expired.registration_id,
-      ),
-    ).toBe(0);
-    expect(
-      await count(
-        "us",
-        "SELECT count(*) AS n FROM agent_registrations WHERE id = ?1",
-        live.registration_id,
-      ),
-    ).toBe(1);
+    expect(await grantError(expired.identity_assertion)).toBe("invalid_grant");
+    expect(await oauthError(await startClaim(expired.claim_token), 410)).toBe("claim_expired");
+    expect((await whoami(token)).status).toBe(401);
+    expect((await whoami(await accessToken(live.identity_assertion))).status).toBe(200);
+    expect((await startClaim(live.claim_token)).status).toBe(200);
   });
 });

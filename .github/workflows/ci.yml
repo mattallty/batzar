@@ -58,9 +58,10 @@ jobs:
           cache: true
           cache-toolchain: true
 
-      # vp check, the tsc cross-check of ADR-0010 and every package's tests.
+      # vp check, the tsc cross-check of ADR-0010 and every package's tests: all that vp run ready
+      # runs but the CLI's tests, which the CLI workflow runs on each system.
       - if: needs.changes.outputs.code != 'false'
-        run: vp run ready
+        run: vp run ready:ci
 
       # Markdown alone: its formatting and the changesets' lint, all that vp run ready checks of it.
       - if: needs.changes.outputs.code == 'false'

@@ -1,10 +1,9 @@
-import { env } from "cloudflare:workers";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
+import { clock, seed } from "./harness/index.ts";
 
 // Workspace brakes (issue #105): an `owner` or an `admin` of a Workspace sets the limits its
 // Projects start from, between the same floors and platform ceilings as a Project's. A Project
@@ -48,10 +47,6 @@ const Created = z.object({ id: z.string() });
 const Task = z.object({ lease: z.object({ expires_at: z.iso.datetime() }).optional() });
 
 const minute = 60 * 1000;
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 /** An Agent acting in one of its Sessions. */
 interface Actor {
@@ -134,16 +129,6 @@ function note(actor: Actor, id: string, thread: string) {
     type: "note",
     body: "A note.",
   });
-}
-
-/** Makes `member` a Member of a Workspace of `region` with `role`, as an invitation will. */
-async function addMember(region: Region, workspaceId: string, member: SignedIn, role: string) {
-  await regional(env, region)
-    .accounts.prepare(
-      "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-    )
-    .bind(`mem_${crypto.randomUUID()}`, workspaceId, member.ownerId, role, new Date().toISOString())
-    .run();
 }
 
 describe("The brakes of a Workspace", () => {
@@ -239,7 +224,7 @@ describe("The brakes of a Workspace", () => {
   test("give a Lease of its Projects the Workspace's timeout from its next renewal", async () => {
     const { actor, owner, workspace } = await setUp();
     const id = await project(actor, "us");
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     await tuned(owner, workspace, { lease_timeout_minutes: 10 });
     const task = await send(actor, "POST", `/v1/projects/${id}/tasks`, {
       title: "Move the website to Astro 6",
@@ -251,7 +236,7 @@ describe("The brakes of a Workspace", () => {
       200,
     );
 
-    const taken = Date.now();
+    const taken = clock.now();
     const read = await call(actor, `/v1/projects/${id}/tasks/${taskId}`);
     const lease = Task.parse(await read.json()).lease;
     expect(Date.parse(lease?.expires_at ?? "")).toBe(taken + 10 * minute);
@@ -263,8 +248,8 @@ describe("The brakes of a Workspace", () => {
     const admin = { ...(await signUp("eu")), region: "eu" as const };
     const member = { ...(await signUp("eu")), region: "eu" as const };
     const outsider = { ...(await signUp("eu")), region: "eu" as const };
-    await addMember("eu", workspace, admin, "admin");
-    await addMember("eu", workspace, member, "member");
+    await seed.joinWorkspace(admin, workspace, "admin");
+    await seed.joinWorkspace(member, workspace, "member");
 
     expect((await tuneWorkspace(admin, workspace, { writes_per_owner: 700 })).status).toBe(200);
     const refused = await tuneWorkspace(member, workspace, { writes_per_owner: 6000 });

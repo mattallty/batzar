@@ -1,9 +1,8 @@
-import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { accept, clock } from "./harness/index.ts";
 
 // A Message addressed to the holder of a Task reaches the Session that holds its Lease, follows
 // the Lease, and falls back to the Agent of the last holder once nobody holds it (ADR-0019;
@@ -126,9 +125,9 @@ async function noted(response: Response): Promise<string> {
   return z.object({ id: z.string() }).parse(await response.json()).id;
 }
 
-/** Sends what the Project still has to tell the Inboxes, as its alarm does. */
-async function deliver(project: string): Promise<void> {
-  await runDurableObjectAlarm(regional(env, "eu").projects.getByName(project));
+/** Sends what the Projects still have to tell the Inboxes: their writes left it due at once. */
+function deliver(): Promise<void> {
+  return clock.runDue();
 }
 
 async function inbox(actor: Actor, query = ""): Promise<z.infer<typeof Page>> {
@@ -148,10 +147,7 @@ async function listed(actors: ReadonlyArray<Actor>): Promise<Array<Array<string 
 async function wait(actor: Actor) {
   const response = await call(actor, "/v1/inbox/wait", { headers: { upgrade: "websocket" } });
   expect(response.status).toBe(101);
-  const socket = response.webSocket;
-  if (socket === null) {
-    throw new Error("The wait answered no WebSocket.");
-  }
+  const socket = accept(response);
   const received: Array<z.infer<typeof Items>> = [];
   const listeners: Array<() => void> = [];
   socket.addEventListener("message", (event) => {
@@ -163,7 +159,6 @@ async function wait(actor: Actor) {
       });
     }
   });
-  socket.accept();
   return {
     received,
     /** Resolves with the first message, or `undefined` once `ms` pass without one. */
@@ -196,7 +191,7 @@ describe("A Message addressed to the holder of a Task", () => {
     const waits = await Promise.all(sessions.map((session) => wait(session)));
 
     const message = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
 
     const [atFirst, atHolder, atThird] = await Promise.all(waits.map((waiting) => waiting.next()));
     expect(atHolder?.items).toEqual([
@@ -238,17 +233,17 @@ describe("A Message addressed to the holder of a Task", () => {
     const [first, second, third] = sessions;
     await take(first, project, task);
     const message = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
     expect(await listed(sessions)).toEqual([[message], [], []]);
 
     await release(first, project, task);
-    await deliver(project);
+    await deliver();
     // Nobody holds the Task: every Session of the Agent sees it, until a Session takes the Lease.
     expect(await listed(sessions)).toEqual([[message], [message], [message]]);
     const waiting = await wait(second);
     expect((await waiting.next())?.items.map((item) => item.session_id)).toEqual([undefined]);
     await take(second, project, task);
-    await deliver(project);
+    await deliver();
     await expect
       .poll(() => waiting.received.at(-1)?.items.map((item) => item.session_id))
       .toEqual([second.session]);
@@ -260,7 +255,7 @@ describe("A Message addressed to the holder of a Task", () => {
     expect((await post(second, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
     await release(second, project, task);
     await take(third, project, task);
-    await deliver(project);
+    await deliver();
     expect(await listed(sessions)).toEqual([[], [], []]);
   });
 
@@ -270,17 +265,17 @@ describe("A Message addressed to the holder of a Task", () => {
     const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
     await take(holder, project, task);
     const message = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
 
     await release(holder, project, task);
     await take(stranger, project, task);
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, sibling, stranger])).toEqual([[], [], [message]]);
     expect((await inbox(holder, "?handled=true")).items).toEqual([]);
 
     await release(stranger, project, task);
     await take(sibling, project, task);
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, sibling, stranger])).toEqual([[], [message], []]);
   });
 
@@ -289,11 +284,11 @@ describe("A Message addressed to the holder of a Task", () => {
     const [holder] = sessions;
     await take(holder, project, task);
     const message = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
     const waiting = await wait(sessions[2]);
 
     await release(holder, project, task);
-    await deliver(project);
+    await deliver();
     expect((await waiting.next())?.items).toEqual([
       expect.not.objectContaining({ session_id: expect.anything() }),
     ]);
@@ -302,7 +297,7 @@ describe("A Message addressed to the holder of a Task", () => {
 
     // Written while nobody holds the Task, it reaches the Agent of the last holder.
     const later = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
     expect((await inbox(sessions[1])).items.map((item) => item.message_id)).toEqual([
       message,
       later,
@@ -314,11 +309,11 @@ describe("A Message addressed to the holder of a Task", () => {
     const [holder, other] = sessions;
     await take(holder, project, task);
     const message = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
 
     const ended = await call(holder, "/v1/sessions/current", { method: "DELETE" });
     expect(ended.status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect(await listed([other])).toEqual([[message]]);
   });
 
@@ -347,12 +342,12 @@ describe("A Message addressed to the holder of a Task", () => {
     const [holder, sibling] = sessions;
     await take(holder, project, task);
     await noted(await toHolder(holder, project, task));
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, sibling])).toEqual([[], []]);
 
     // Another Session of the same Agent reaches the holder.
     const message = await noted(await toHolder(sibling, project, task));
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, sibling])).toEqual([[message], []]);
   });
 
@@ -361,7 +356,7 @@ describe("A Message addressed to the holder of a Task", () => {
     const [holder, sibling] = sessions;
     await take(holder, project, task);
     const message = await noted(await toHolder(writer, project, task, { ack_required: true }));
-    await deliver(project);
+    await deliver();
     expect((await inbox(holder)).items.map((item) => item.kind)).toEqual(["ack_required"]);
 
     // The writer is not its holder, so has nothing to acknowledge.
@@ -379,13 +374,13 @@ describe("A Message addressed to the holder of a Task", () => {
     expect((await post(sibling, `/v1/projects/${project}/messages/${message}/ack`)).status).toBe(
       200,
     );
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, sibling])).toEqual([[], []]);
 
     // It follows the Lease no more.
     await release(holder, project, task);
     await take(sibling, project, task);
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, sibling])).toEqual([[], []]);
   });
 
@@ -394,12 +389,12 @@ describe("A Message addressed to the holder of a Task", () => {
     const [holder] = sessions;
     await take(holder, project, task);
     const message = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
     const deleted = await call(writer, `/v1/projects/${project}/messages/${message}`, {
       method: "DELETE",
     });
     expect(deleted.status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect(await listed([holder])).toEqual([[]]);
   });
 
@@ -410,14 +405,14 @@ describe("A Message addressed to the holder of a Task", () => {
     const [taker, next] = [await execution(stranger), await execution(stranger)];
     await take(holder, project, task);
     const message = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
 
     // To a Session of another Agent, then to its other Session, with nothing sent in between.
     await release(holder, project, task);
     await take(taker, project, task);
     await release(taker, project, task);
     await take(next, project, task);
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, taker, next])).toEqual([[], [], [message]]);
 
     // Away and back to the first Agent, with nothing sent in between.
@@ -427,7 +422,7 @@ describe("A Message addressed to the holder of a Task", () => {
     await take(taker, project, task);
     await release(taker, project, task);
     await take(holder, project, task);
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, taker, next])).toEqual([[message], [], []]);
   });
 
@@ -437,7 +432,7 @@ describe("A Message addressed to the holder of a Task", () => {
     const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
     await take(holder, project, task);
     const message = await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
 
     await release(holder, project, task);
     await take(stranger, project, task);
@@ -445,7 +440,7 @@ describe("A Message addressed to the holder of a Task", () => {
       method: "DELETE",
     });
     expect(deleted.status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect(await listed([holder, stranger])).toEqual([[], []]);
   });
 
@@ -455,12 +450,12 @@ describe("A Message addressed to the holder of a Task", () => {
     const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
     await take(holder, project, task);
     await release(holder, project, task, [`holder:${task}`]);
-    await deliver(project);
+    await deliver();
     const [handoff] = (await inbox(sessions[1])).items;
     expect(handoff).toMatchObject({ kind: "addressed", thread_id: task });
 
     await take(stranger, project, task);
-    await deliver(project);
+    await deliver();
     expect(await listed([sessions[1], stranger])).toEqual([[], [handoff?.message_id]]);
   });
 
@@ -470,13 +465,13 @@ describe("A Message addressed to the holder of a Task", () => {
     const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
     await take(holder, project, task);
     await noted(await toHolder(writer, project, task));
-    await deliver(project);
+    await deliver();
     const [item] = (await inbox(holder)).items;
     expect((await post(holder, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
 
     await release(holder, project, task);
     await take(stranger, project, task);
-    await deliver(project);
+    await deliver();
     expect(await listed([stranger])).toEqual([[]]);
     expect((await inbox(holder, "?handled=true")).items.map((handled) => handled.id)).toEqual([
       item?.id,

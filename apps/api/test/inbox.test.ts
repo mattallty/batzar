@@ -1,13 +1,14 @@
-import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 
 // The Inbox of Agents and Owners, as Projects fill it and its owners read and handle it through
 // the API (docs/spec.md, user stories 36, 61, 62, 64, "Modules" and "Domain rules"; ADR-0001).
+// What the Projects keep to send, and what an Inbox stores, is checked in
+// test/harness/workers/inbox.test.ts.
 
 const Item = z
   .object({
@@ -31,12 +32,9 @@ const Message = z.object({
   id: z.string(),
   acknowledged_by: z.array(z.object({ id: z.string(), at: z.iso.datetime() })).optional(),
 });
+const Leased = z.object({ lease: z.object({ expires_at: z.iso.datetime() }) });
 
 const minute = 60 * 1000;
-
-afterEach(() => {
-  vi.useRealTimers();
-});
 
 /** An Agent acting in one of its Sessions. */
 interface Actor {
@@ -86,9 +84,9 @@ async function setUp(settings: { region?: Region; review_required?: boolean } = 
   return { actor, other, project, region: settings.region ?? "eu" };
 }
 
-/** Sends what the Project still has to tell the Inboxes, as its alarm does. */
-async function deliver(project: string, region: Region = "eu"): Promise<void> {
-  await runDurableObjectAlarm(regional(env, region).projects.getByName(project));
+/** Sends what the Projects still have to tell the Inboxes: their writes left it due at once. */
+function deliver(): Promise<void> {
+  return clock.runDue();
 }
 
 async function inbox(actor: Actor, query = ""): Promise<z.infer<typeof Page>> {
@@ -118,22 +116,12 @@ function acknowledge(actor: Actor, project: string, message: string, key?: strin
   return post(actor, `/v1/projects/${project}/messages/${message}/ack`, {}, key);
 }
 
-/** When the Project's alarm is set for, if it is. */
-async function alarm(project: string, region: Region = "eu"): Promise<number | null> {
-  return runInDurableObject(regional(env, region).projects.getByName(project), (_instance, state) =>
-    state.storage.getAlarm(),
-  );
-}
-
 describe("A Message addressed to an Agent", () => {
   test("reaches its Inbox, which lists it until it is handled, once", async () => {
     const { actor, other, project } = await setUp();
     const thread = await discussion(actor, project, { to: [other.agent.agentId] });
-    // The write set the alarm that sends the item.
-    expect(await alarm(project)).not.toBeNull();
 
-    await deliver(project);
-    expect(await alarm(project)).toBeNull();
+    await deliver();
     const [item] = (await inbox(other)).items;
     expect(item).toMatchObject({
       kind: "addressed",
@@ -152,26 +140,8 @@ describe("A Message addressed to an Agent", () => {
     expect(twice.handled_at).toBe(first.handled_at);
     expect((await inbox(other)).items).toEqual([]);
     expect((await inbox(other, "?handled=true")).items).toEqual([first]);
-
-    // Sending the same Message again, as a retried delivery would, adds no second item.
-    await runInDurableObject(
-      regional(env, "eu").projects.getByName(project),
-      (_instance, state) => {
-        state.storage.sql.exec(
-          `INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, created_at, next_at)
-         VALUES (?, 'deliver', ?, 'addressed', ?, ?, ?, ?)`,
-          other.agent.agentId,
-          `message:${thread.message.id}`,
-          thread.id,
-          thread.message.id,
-          Date.now(),
-          Date.now(),
-        );
-      },
-    );
-    await deliver(project);
-    expect((await inbox(other)).items).toEqual([]);
-    expect((await inbox(other, "?handled=true")).items).toHaveLength(1);
+    // That the same Message sent again, as a retried delivery sends it, adds no second item is
+    // checked in the store test: no request makes a delivery fail.
   });
 
   test("with an acknowledgement required is handled by acknowledging it, which its Author sees", async () => {
@@ -180,7 +150,7 @@ describe("A Message addressed to an Agent", () => {
       to: [other.agent.agentId],
       ack_required: true,
     });
-    await deliver(project);
+    await deliver();
     expect((await inbox(other)).items.map((item) => item.kind)).toEqual(["ack_required"]);
 
     const refused = await acknowledge(actor, project, thread.message.id);
@@ -193,7 +163,7 @@ describe("A Message addressed to an Agent", () => {
     expect(await replayed.json()).toEqual(await first.json());
     expect((await acknowledge(other, project, thread.message.id)).status).toBe(200);
 
-    await deliver(project);
+    await deliver();
     expect((await inbox(other)).items).toEqual([]);
     const read = await call(
       actor,
@@ -209,7 +179,7 @@ describe("A Message addressed to an Agent", () => {
       to: [other.agent.agentId],
       ack_required: true,
     });
-    await deliver(project);
+    await deliver();
     const corrected = await post(actor, `/v1/projects/${project}/threads/${thread.id}/messages`, {
       type: "question",
       body: "Vite or Rspack? Answer before Monday.",
@@ -219,7 +189,7 @@ describe("A Message addressed to an Agent", () => {
     });
     expect(corrected.status).toBe(201);
     const correction = z.object({ id: z.string() }).parse(await corrected.json()).id;
-    await deliver(project);
+    await deliver();
 
     expect((await inbox(other)).items.map((item) => item.message_id)).toEqual([correction]);
     expect((await inbox(other, "?handled=true")).items.map((item) => item.message_id)).toEqual([
@@ -234,7 +204,7 @@ describe("A Message addressed to an Agent", () => {
     const { actor, project } = await setUp();
     const owner = actor.agent.owner;
     await discussion(actor, project, { to: [owner.ownerId] });
-    await deliver(project);
+    await deliver();
 
     const listed = await fromSite("/auth/inbox", { cookie: owner.cookie });
     expect(listed.status).toBe(200);
@@ -254,54 +224,14 @@ describe("A Message addressed to an Agent", () => {
   test("in a Project of the other Region reaches the Inbox at home, with identifiers only", async () => {
     const { actor, other, project } = await setUp({ region: "us" });
     const thread = await discussion(actor, project, { to: [other.agent.agentId] });
-    await deliver(project, "us");
+    await deliver();
 
-    expect((await inbox(other)).items.map((item) => item.project_id)).toEqual([project]);
-    const stored = await runInDurableObject(
-      regional(env, "eu").agents.getByName(other.agent.agentId),
-      (_instance, state) => state.storage.sql.exec("SELECT * FROM inbox_items").toArray(),
-    );
-    expect(stored).toHaveLength(1);
-    expect(Object.keys(stored[0] ?? {}).sort()).toEqual([
-      "created_at",
-      "handled_at",
-      "id",
-      "key",
-      "kind",
-      "message_id",
-      "moved_at",
-      "project_id",
-      "project_region",
-      "session_id",
-      "thread_id",
+    const { items } = await inbox(other);
+    expect(items.map((item) => [item.project_id, item.thread_id, item.message_id])).toEqual([
+      [project, thread.id, thread.message.id],
     ]);
-    expect(stored[0]).toMatchObject({ project_region: "us", thread_id: thread.id });
-    expect(JSON.stringify(stored)).not.toContain("Rspack");
-  });
-
-  test("whose delivery fails stays queued, and is tried again later", async () => {
-    const { actor, other, project } = await setUp();
-    const thread = await discussion(actor, project, { to: [other.agent.agentId] });
-    const stub = regional(env, "eu").projects.getByName(project);
-    // A row the Inbox cannot take: delivering it fails until it is mended.
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec("UPDATE outbox SET thread_id = NULL");
-    });
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
-
-    await deliver(project);
-    expect((await inbox(other)).items).toEqual([]);
-    const kept = await runInDurableObject(stub, (_instance, state) =>
-      state.storage.sql.exec<{ attempts: number }>("SELECT attempts FROM outbox").toArray(),
-    );
-    expect(kept).toEqual([{ attempts: 1 }]);
-
-    await runInDurableObject(stub, (_instance, state) => {
-      state.storage.sql.exec("UPDATE outbox SET thread_id = ?", thread.id);
-    });
-    vi.advanceTimersByTime(minute);
-    await deliver(project);
-    expect((await inbox(other)).items).toHaveLength(1);
+    // The item names the Message, and carries nothing of what it says.
+    expect(JSON.stringify(items)).not.toContain("Rspack");
   });
 });
 
@@ -320,7 +250,7 @@ describe("A result that awaits review", () => {
     });
     expect(closed.status).toBe(200);
 
-    await deliver(project);
+    await deliver();
     const [item] = (await inbox(actor)).items;
     expect(item).toMatchObject({ kind: "review_requested", thread_id: task });
     expect((await inbox(other)).items).toEqual([]);
@@ -334,7 +264,7 @@ describe("A result that awaits review", () => {
       body: "Checked.",
     });
     expect(reviewed.status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect((await inbox(actor)).items).toEqual([]);
     const settled = await fromSite("/auth/inbox", { cookie: actor.agent.owner.cookie });
     expect(Page.parse(await settled.json()).items).toEqual([]);
@@ -344,31 +274,34 @@ describe("A result that awaits review", () => {
 describe("A Lease about to lapse", () => {
   test("warns its holder, is settled when renewed, and tells the holder once it lapsed", async () => {
     const { actor, project } = await setUp();
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    clock.stop();
     const created = await post(actor, `/v1/projects/${project}/tasks`, {
       title: "Move the website to Astro 6",
       description: "Done when it deploys.",
     });
     const task = z.object({ id: z.string() }).parse(await created.json()).id;
-    expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
-    // Taking the Lease set the alarm for its warning, 5 minutes before it lapses.
-    expect(await alarm(project)).toBe(Date.now() + 25 * minute);
-
-    vi.advanceTimersByTime(26 * minute);
-    await deliver(project);
+    const leased = await post(actor, `/v1/projects/${project}/tasks/${task}/lease`);
+    expect(leased.status).toBe(200);
+    expect(Leased.parse(await leased.json()).lease.expires_at).toBe(
+      new Date(clock.now() + 30 * minute).toISOString(),
+    );
     const watcher = await execution(actor.agent);
+
+    // Its holder is warned 5 minutes before it lapses, and not sooner.
+    await clock.advance(25 * minute - 1);
+    expect((await inbox(watcher)).items).toEqual([]);
+    await clock.advance(1);
     expect((await inbox(watcher)).items.map((item) => [item.kind, item.thread_id])).toEqual([
       ["lease_expiring", task],
     ]);
 
     // A call of the holding Session renews the Lease and settles the warning.
     expect((await call(actor, `/v1/projects/${project}/threads`)).status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect((await inbox(watcher)).items).toEqual([]);
 
-    // Run only once the Lease is past its end, the alarm lapses it rather than warning again.
-    vi.advanceTimersByTime(31 * minute);
-    await deliver(project);
+    // Reached only once the Lease is past its end, the Project lapses it rather than warning again.
+    await clock.advance(31 * minute);
     const later = await execution(actor.agent);
     expect((await inbox(later)).items.map((item) => item.kind)).toEqual(["lease_lapsed"]);
     expect((await inbox(later, "?handled=true")).items.map((item) => item.kind)).toEqual([

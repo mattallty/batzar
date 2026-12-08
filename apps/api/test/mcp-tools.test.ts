@@ -1,11 +1,10 @@
 import committed from "@batzar/openapi/openapi.json";
 import type { Client } from "@modelcontextprotocol/client";
-import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { maxWaitSeconds, tools } from "../src/mcp/tools.ts";
-import { regional } from "../src/regions.ts";
 import { claimedAgent, fromAgent } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 import { mcpAgent, mcpClient, revisions } from "./mcp-door.ts";
 import type { JsonObject } from "./openapi-shape.ts";
 import type { McpAgent, Revision } from "./mcp-door.ts";
@@ -215,7 +214,7 @@ describe("The MCP tools", () => {
         }),
       });
       expect(asked.status).toBe(201);
-      await runDurableObjectAlarm(regional(env, "eu").projects.getByName(id));
+      await clock.runDue();
 
       // What the other Agent wrote reaches this one in structured fields only.
       const { id: question } = Id.parse(await asked.clone().json());

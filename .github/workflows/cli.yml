@@ -89,6 +89,8 @@ jobs:
         with:
           workspaces: apps/cli
 
+      # CI runs the CLI's tests here only: the Ready check runs vp run ready:ci, which leaves them out.
+      # vp run ready runs the same command through scripts/cargo-test.ts: keep the two the same.
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked --bin batzar
 

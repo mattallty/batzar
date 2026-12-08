@@ -1,7 +1,7 @@
-import { createRoute, z } from "@hono/zod-openapi";
-import { env, exports } from "cloudflare:workers";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
-import { createApi } from "../src/app.ts";
+import { describe, expect, test } from "vite-plus/test";
+import { z } from "zod";
+import { claimedAgent, fromAgent } from "./ceremony.ts";
+import { captureLog, send } from "./harness/index.ts";
 
 const LogLine = z.strictObject({
   event: z.literal("request"),
@@ -11,26 +11,24 @@ const LogLine = z.strictObject({
   status: z.number(),
 });
 
-function captureLogs() {
-  const lines: Array<string> = [];
-  const record = (...args: Array<unknown>) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
-    vi.spyOn(console, level).mockImplementation(record);
-  }
-  return lines;
-}
+const Created = z.object({ id: z.string() });
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+/** Writes `body` as JSON with the access token of `token`, and reads the `id` it created. */
+async function create(token: string, path: string, body: unknown): Promise<string> {
+  const response = await fromAgent(path, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  expect(response.status).toBe(201);
+  return Created.parse(await response.json()).id;
+}
 
 describe("the request log", () => {
   test("writes one line per request with identifiers, method, route and status only", async () => {
-    const lines = captureLogs();
+    const lines = captureLog();
 
-    const response = await exports.default.fetch("https://api.batzar.test/v1/health");
+    const response = await send("https://api.batzar.test/v1/health");
 
     expect(lines).toHaveLength(1);
     expect(LogLine.parse(JSON.parse(lines[0] ?? ""))).toEqual({
@@ -43,11 +41,9 @@ describe("the request log", () => {
   });
 
   test("logs the route pattern of an unknown path, not the path that was sent", async () => {
-    const lines = captureLogs();
+    const lines = captureLog();
 
-    await exports.default.fetch(
-      "https://api.batzar.test/v1/no-such-thing/secret-name?q=private-words",
-    );
+    await send("https://api.batzar.test/v1/no-such-thing/secret-name?q=private-words");
 
     expect(lines).toHaveLength(1);
     expect(LogLine.parse(JSON.parse(lines[0] ?? ""))).toMatchObject({
@@ -58,44 +54,40 @@ describe("the request log", () => {
   });
 
   test("never writes a request body, a response body, a path parameter's value or a query", async () => {
-    const api = createApi();
-    api.openapi(
-      createRoute({
-        method: "post",
-        path: "/v1/probes/{probe_id}",
-        operationId: "probe_update",
-        request: {
-          params: z.object({ probe_id: z.string() }),
-          body: { content: { "application/json": { schema: z.object({ text: z.string() }) } } },
-        },
-        responses: {
-          200: {
-            description: "Echoes the text.",
-            content: { "application/json": { schema: z.object({ text: z.string() }) } },
-          },
-        },
-      }),
-      (c) => c.json({ text: `echo ${c.req.valid("json").text}` }, 200),
-    );
-    const lines = captureLogs();
+    const agent = await claimedAgent();
+    const projectId = await create(agent.accessToken, "/v1/projects", {
+      name: "Request log",
+      slug: `request-log-${Date.now().toString(36)}`,
+      region: "eu",
+    });
+    const threadId = await create(agent.accessToken, `/v1/projects/${projectId}/discussions`, {
+      title: "Which bundler?",
+      type: "question",
+      body: "Vite or esbuild alone?",
+    });
+    const lines = captureLog();
 
-    const response = await api.request(
-      "/v1/probes/prb_123?filter=confidential-query",
+    const response = await fromAgent(
+      `/v1/projects/${projectId}/threads/${threadId}/messages?filter=confidential-query`,
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: "confidential-content" }),
+        headers: {
+          authorization: `Bearer ${agent.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ type: "note", body: "confidential-content" }),
       },
-      env,
     );
 
-    expect(await response.json()).toEqual({ text: "echo confidential-content" });
+    expect(await response.json()).toMatchObject({ body: "confidential-content" });
     expect(lines).toHaveLength(1);
     expect(LogLine.parse(JSON.parse(lines[0] ?? ""))).toMatchObject({
       method: "POST",
-      route: "/v1/probes/:probe_id",
-      status: 200,
+      route: "/v1/projects/:project_id/threads/:thread_id/messages",
+      status: 201,
     });
-    expect(lines.join("\n")).not.toMatch(/confidential|prb_123/);
+    expect(lines.join("\n")).not.toContain("confidential");
+    expect(lines.join("\n")).not.toContain(projectId);
+    expect(lines.join("\n")).not.toContain(threadId);
   });
 });
