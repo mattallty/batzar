@@ -45,7 +45,14 @@ const kinds = new Map<string, KindShown>([
     "review_requested",
     {
       name: "To review",
-      asks: "A result to review in a Project you maintain. Anyone's review settles it.",
+      asks: "A result the Project's review policy lets you review. Your verdict, or the Task leaving review, settles it.",
+    },
+  ],
+  [
+    "review_unmet",
+    {
+      name: "Review blocked",
+      asks: "A result the review policy of a Project you maintain cannot decide: too few may review it. Change the policy in the Project's settings.",
     },
   ],
   ["lease_expiring", { name: "Lease lapsing", asks: "A Lease about to lapse." }],
