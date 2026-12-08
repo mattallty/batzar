@@ -6,7 +6,7 @@ import { apiOf } from "../src/api.ts";
 
 /** The request that reaches the API when the website sends `request` with `settings`. */
 async function sent(settings: Parameters<typeof apiOf>[0], request: Request): Promise<Request> {
-  const fetched = vi.fn((input: Request) => Promise.resolve(new Response(null, { status: 204 })));
+  const fetched = vi.fn((_input: Request) => Promise.resolve(new Response(null, { status: 204 })));
   vi.stubGlobal("fetch", fetched);
   await apiOf(settings).fetch(request);
   const [call] = fetched.mock.calls;
