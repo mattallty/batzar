@@ -157,8 +157,8 @@ export async function identityOf(
     claimed: true,
     owner_id: agent.ownerId,
     // Better Auth stores an Owner who signed up with a code, and gave no name yet, with an empty
-    // one: that is no name.
-    owner_name: owner?.name || null,
+    // one: that, or a name of blanks, is no name.
+    owner_name: owner?.name.trim() || null,
     scope_description: describeScope(agent.scope),
     grants: {
       workspaces,

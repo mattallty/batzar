@@ -87,7 +87,7 @@ fn readable(value: &Value, you: Option<&str>) -> String {
     match value {
         Value::Object(fields) if is_catch_up(fields) => catch_up(fields, you),
         Value::Object(fields) if is_written(fields) => quoted(fields, you),
-        Value::Object(fields) => lines(fields, &unnamed_owner(fields), you),
+        Value::Object(fields) => lines(fields, unnamed_owner(fields), you),
         Value::String(text) => format!("{}\n", visible(text)),
         other => format!("{other}\n"),
     }
@@ -95,11 +95,11 @@ fn readable(value: &Value, you: Option<&str>) -> String {
 
 /// An identity whose Owner has given no name leaves out the line of the name,
 /// rather than print `owner_name: null`.
-fn unnamed_owner(fields: &Map<String, Value>) -> Vec<&'static str> {
+fn unnamed_owner(fields: &Map<String, Value>) -> &'static [&'static str] {
     if fields.contains_key("registration_id") && fields.get("owner_name") == Some(&Value::Null) {
-        vec!["owner_name"]
+        &["owner_name"]
     } else {
-        vec![]
+        &[]
     }
 }
 

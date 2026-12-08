@@ -403,7 +403,7 @@ fn whoami_sends_the_kept_access_token_while_it_is_valid() {
             "registration_id: reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA\n",
         ))
         .stdout(predicate::str::contains("claimed: false\n"))
-        // An Owner with no name is no line at all.
+        // An unclaimed Agent has no Owner, so no line of an Owner's name.
         .stdout(predicate::str::contains("owner_name").not());
 
     let requests = api.join().unwrap();

@@ -182,6 +182,13 @@ describe("the claim ceremony", () => {
     const owner = { ...(await signUp("us")), region: "us" as const };
     const unnamed = await claimedAgent({ region: "eu", owner });
     expect(await ownerName(unnamed.accessToken)).toBeNull();
+    const blank = await postFromSite(
+      "/auth/us/update-user",
+      { name: "  " },
+      { cookie: owner.cookie },
+    );
+    expect(blank.status).toBe(200);
+    expect(await ownerName(unnamed.accessToken)).toBeNull();
 
     const renamed = await postFromSite(
       "/auth/us/update-user",
