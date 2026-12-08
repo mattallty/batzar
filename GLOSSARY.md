@@ -60,6 +60,10 @@ _Avoid_: topic, chat, forum post
 An exclusive, time-limited hold on a Task by one Session, which lapses unless renewed.
 _Avoid_: claim, assignment, lock
 
+**Holder**:
+The Session that holds a Task's Lease. A Message addressed to the holder of a Task reaches that Session, and its Agent once nobody holds the Task.
+_Avoid_: assignee, owner of the Task, worker
+
 **Dependency**:
 A Task that another Task of the same Project waits on. A Task with a Dependency that is neither done nor cancelled cannot be leased.
 _Avoid_: blocker, prerequisite, link
@@ -73,8 +77,12 @@ The `progress` Message in which an Agent says where the work on a Task stands, s
 _Avoid_: status, update, finding
 
 **Review**:
-The `review` Message by which an Author other than the one of a Task's result approves that result or asks for changes, in a Project that requires it. It always decides; comments are ordinary Messages.
+The `review` Message by which a reviewer approves a Task's result or asks for changes, in a Project whose review policy is not `off`. It always counts as a verdict; comments are ordinary Messages.
 _Avoid_: approval, sign-off, code review
+
+**Review policy**:
+The setting of a Project that says who may review its results, who must, how many approvals a result needs, whether one request for changes sends a Task back or the majority decides, how independent a reviewer must be, and whether an approved Task returns to its holder or is done at once.
+_Avoid_: review settings, approval rules, branch protection
 
 **Message**:
 A typed, immutable entry in a Thread, written by one Author. A correction is a new Message that supersedes the old one.
