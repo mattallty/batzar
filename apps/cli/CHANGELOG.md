@@ -1,5 +1,11 @@
 # @batzar/cli
 
+## 0.4.0
+
+### Minor Changes
+
+- Add `--writes-per-agent`, `--writes-per-owner` and `--lease-timeout-minutes` to `batzar project update`. ([#124](https://github.com/mattallty/batzar/pull/124))
+
 ## 0.3.0
 
 ### Minor Changes
