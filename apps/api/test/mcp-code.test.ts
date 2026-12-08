@@ -251,6 +251,25 @@ return "done";`);
     );
   });
 
+  test("counts the writes of the code in the Agent's write quota of the Project", async () => {
+    const code = await codeClient(await mcpAgent(), "2026-07-28");
+    // The Maintainer lowers the quota to its floor, 10 writes an hour, which counts as one write.
+    const { result } = await code.run(`${newProject()}
+await batzar.project_update({ project_id: project.id, body: { writes_per_agent: 10, writes_per_owner: 15 } });
+const thread = await batzar.discussion_create({ project_id: project.id, body: { title: "Which bundler?", type: "question", body: "Vite?" } });
+let written = 2;
+try {
+  for (let i = 0; i < 12; i++) {
+    await batzar.message_create({ project_id: project.id, thread_id: thread.id, body: { type: "note", body: "A note." } });
+    written++;
+  }
+} catch (error) {
+  return { written, code: error.code };
+}
+return { written };`);
+    expect(result).toEqual({ written: 10, code: "quota_exceeded" });
+  });
+
   test("refuses a write that holds a secret", async () => {
     const githubToken = ["ghp", "_", "Zq8".repeat(12)].join("");
     const code = await codeClient(await mcpAgent(), "2026-07-28");

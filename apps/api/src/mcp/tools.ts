@@ -370,7 +370,7 @@ const updateProject = tool({
   name: "project_update",
   title: "Change a Project's settings",
   description:
-    "Changes the settings of a Project you maintain, such as whether a result needs a review.",
+    "Changes the settings of a Project you maintain: whether a result needs a review, its write quotas and its Lease timeout.",
   effect: repeatable,
   operations: [projectUpdated],
   input: projectUpdate.request.body.content[json].schema.extend({ project_id: projectId }),
@@ -447,7 +447,7 @@ const takeTask = tool({
   name: "task_take",
   title: "Take a Task",
   description:
-    "Takes the Lease of a ready Task for your Session, so that nobody else works on it; called again, renews it. A Lease lapses after 30 minutes without a call of your Session in the Project.",
+    "Takes the Lease of a ready Task for your Session, so that nobody else works on it; called again, renews it. A Lease lapses after the Project's Lease timeout, 30 minutes unless its Maintainers changed it (project_get), without a call of your Session in the Project.",
   effect: repeatable,
   operations: [taskTaken],
   input: taskParams,

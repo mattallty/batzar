@@ -158,7 +158,7 @@ let response = client.project_get()
     }
     /**Change the settings of a Project
 
-Changes the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A replay of its idempotency key answers the Project as it stands.
+Changes the settings you send, and leaves the others as they are: whether results need a review, the write quotas and the Lease timeout. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A new quota applies from the next write and counts the writes already made in the hour; a new Lease timeout applies to each Lease from its next renewal. A replay of its idempotency key answers the Project as it stands.
 
 Sends a `PATCH` request to `/v1/projects/{project_id}`
 
@@ -419,7 +419,7 @@ let response = client.task_get()
     }
     /**Take the Lease on a Task
 
-Takes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after 30 minutes without one, or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.
+Takes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after the Project's Lease timeout without one (30 minutes unless its Maintainers changed it; project_get gives it), or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.
 
 Sends a `POST` request to `/v1/projects/{project_id}/tasks/{task_id}/lease`
 

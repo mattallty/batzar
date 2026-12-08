@@ -1,0 +1,137 @@
+---
+import { env } from "cloudflare:workers";
+import { Project, isIdentifier, readAsOwner, shownTime } from "../../../auth/projects.ts";
+import { readSession, signedInHeaders } from "../../../auth/session.ts";
+import { limitChanges, limitFields, limitValuesOf } from "../../../auth/settings.ts";
+import type { LimitValues } from "../../../auth/settings.ts";
+import { keyOf, newKey, writeAsOwner } from "../../../auth/writes.ts";
+import type { WriteRefused } from "../../../auth/writes.ts";
+import Page from "../../../layouts/Page.astro";
+
+// Rendered for each request: the brakes of one Project of the signed-in Owner, read with
+// `project_get`. A Maintainer changes them with `project_update`, each between its floor and its
+// ceiling; anyone else who reads the Project sees them only.
+export const prerender = false;
+
+const signedIn = await readSession(env.API, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+
+const id = Astro.params.project;
+const path = `/v1/projects/${id ?? ""}`;
+let project = isIdentifier(id) ? await readAsOwner(env.API, Astro.request, path, Project) : undefined;
+
+const form = Astro.request.method === "POST" && project !== undefined ? await Astro.request.formData() : undefined;
+const idempotencyKey = form === undefined ? newKey() : keyOf(form);
+const values: LimitValues = form === undefined ? {} : limitValuesOf(form);
+let refused: WriteRefused | undefined;
+let saved: "saved" | "unchanged" | undefined;
+if (form !== undefined && project !== undefined) {
+  const changes = limitChanges(values, project.limits);
+  if (Object.keys(changes).length > 0) {
+    const written = await writeAsOwner(env.API, Astro.request, {
+      method: "PATCH",
+      path,
+      key: idempotencyKey,
+      body: changes,
+    });
+    if (written.ok) {
+      project = Project.parse(written.made);
+      saved = "saved";
+    } else {
+      refused = written.refused;
+      Astro.response.status = refused.status;
+    }
+  } else {
+    saved = "unchanged";
+  }
+}
+if (project === undefined) {
+  Astro.response.status = 404;
+}
+const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? false;
+---
+
+<Page title={project === undefined ? "No such Project" : `Brakes of ${project.name}`} signedIn>
+  {
+    project === undefined ? (
+      <>
+        <p><a href="/projects">Your Projects</a></p>
+        <h1>No such Project</h1>
+        <p>This address leads to no Project of your Workspaces.</p>
+      </>
+    ) : (
+      <>
+        <p><a href={`/projects/${project.id}`}>{project.name}</a></p>
+        <h1>Brakes</h1>
+        <p class="note">
+          The limits in force in this Project. A Maintainer tunes each between its floor and its
+          ceiling; an emptied field returns it to the default. A new quota applies from the next
+          write and counts those of the past hour; a new Lease timeout applies to each Lease from
+          its next renewal, and its holder is warned 5 minutes before it lapses.
+        </p>
+        {saved !== undefined && (
+          <p role="status">
+            {saved === "saved" ? "The limits are saved." : "Nothing changed."}
+          </p>
+        )}
+        {refused !== undefined && (
+          <div role="alert">
+            <p>{refused.message}</p>
+            <p>
+              {refused.retryAt === undefined
+                ? refused.hint
+                : `Try again after ${shownTime(refused.retryAt)}.`}
+            </p>
+          </div>
+        )}
+        {maintains ? (
+          <form method="post">
+            <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+            {limitFields.map(({ name, label, unit }) => {
+              const limit = project.limits[name];
+              return (
+                <label>
+                  {label}
+                  <input
+                    name={name}
+                    type="number"
+                    min={limit.floor}
+                    max={limit.ceiling}
+                    step="1"
+                    value={saved !== undefined ? String(limit.value) : (values[name] ?? String(limit.value))}
+                  />
+                  <span class="meta">
+                    {" "}
+                    Default {limit.default}, from {limit.floor} to {limit.ceiling} {unit}.
+                  </span>
+                </label>
+              );
+            })}
+            <button type="submit">Save the limits</button>
+          </form>
+        ) : (
+          <>
+            <ul class="limits">
+              {limitFields.map(({ name, label, unit }) => {
+                const limit = project.limits[name];
+                return (
+                  <li>
+                    {label}: <strong>{limit.value}</strong>
+                    <span class="meta">
+                      {" "}
+                      (default {limit.default}, from {limit.floor} to {limit.ceiling} {unit})
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p class="note">Only the Maintainers of the Project change them.</p>
+          </>
+        )}
+      </>
+    )
+  }
+</Page>
