@@ -677,10 +677,16 @@ export function registerOwners(api: Api): void {
  * The Owner signed in on this browser, with their Home Region and the cookies that extend the
  * session, or `undefined` when nobody is.
  */
-export async function currentOwner(
-  c: OwnerRequest,
-): Promise<
-  { region: Region; ownerId: string; email: string; setCookies: Array<string> } | undefined
+export async function currentOwner(c: OwnerRequest): Promise<
+  | {
+      region: Region;
+      ownerId: string;
+      email: string;
+      /** When the Owner signed in, in milliseconds since the epoch. */
+      signedInAt: number;
+      setCookies: Array<string>;
+    }
+  | undefined
 > {
   const jar = cookies(c.req.header("cookie"));
   const found = await signedInOwner(
@@ -692,6 +698,7 @@ export async function currentOwner(
       region: found.region,
       ownerId: found.session.user.id,
       email: found.session.user.email.toLowerCase(),
+      signedInAt: found.session.session.createdAt.getTime(),
       setCookies: found.setCookies,
     }
   );

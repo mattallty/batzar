@@ -50,7 +50,8 @@ export const requestLog = createMiddleware<{ Variables: RequestLogVariables }>(a
 
 /**
  * What a Project did outside any request that someone must be able to see: a row of its outbox
- * given up after its last attempt, or an alarm that could not be set. Identifiers only, as in
+ * given up after its last attempt, an alarm that could not be set, its deletion, restoration or
+ * erasure (ADR-0017). Identifiers only, as in
  * RequestLog: the key of a row is made of identifiers.
  */
 export type ProjectEvent =
@@ -58,10 +59,13 @@ export type ProjectEvent =
       event: "outbox_row_given_up";
       project_id: string;
       recipient: string;
-      action: "deliver" | "settle";
+      action: "deliver" | "settle" | "settle_project";
       key: string;
     }
-  | { event: "alarm_not_set"; project_id: string };
+  | {
+      event: "alarm_not_set" | "project_deleted" | "project_restored" | "project_erased";
+      project_id: string;
+    };
 
 export function logProjectEvent(entry: ProjectEvent): void {
   // Fields are copied one by one so that nothing outside ProjectEvent slips in.

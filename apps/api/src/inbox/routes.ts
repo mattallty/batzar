@@ -10,9 +10,11 @@ import {
 } from "../errors.ts";
 import { failure, ownerOfChange } from "../identity/claim-page.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { currentOwner } from "../owners/routes.ts";
-import { afterOf, pageToken, projectId } from "../project/routes.ts";
+import { projectForAgent } from "../project/projects.ts";
+import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import { regional } from "../regions.ts";
 import { agentObject, sessionHolder, withSession } from "../sessions/sessions.ts";
 import { ShownItem, renderItem } from "./inbox.ts";
@@ -106,6 +108,26 @@ export function inboxPageOf(page: { items: ReadonlyArray<ItemRecord>; more: bool
   };
 }
 
+/**
+ * Whether the calling Agent may wait on the Project `id`: it reaches it, and the Project stands,
+ * which records the Agent as one whose wait a deletion closes (ADR-0017).
+ */
+async function reachable(env: Cloudflare.Env, caller: Caller, id: string): Promise<boolean> {
+  if (!projectId.safeParse(id).success) {
+    return false;
+  }
+  const claimed = await claimedCaller(env, caller);
+  const reached =
+    claimed === undefined ? undefined : await projectForAgent(env, claimed.home, claimed.agent, id);
+  return (
+    reached !== undefined &&
+    claimed !== undefined &&
+    (await regional(env, reached.project)
+      .projects.getByName(reached.project.id)
+      .listen(claimed.agent.id))
+  );
+}
+
 export function registerInbox(api: Api): void {
   // The wait is a WebSocket, which OpenAPI does not describe: `batzar wait` is written by hand
   // (ADR-0003, ADR-0009). The Agent object behind it hibernates while the wait is idle.
@@ -114,7 +136,8 @@ export function registerInbox(api: Api): void {
       return c.json(websocketRequired(), 426);
     }
     const project = c.req.query("project_id");
-    if (project !== undefined && !projectId.safeParse(project).success) {
+    if (project !== undefined && !(await reachable(c.env, c.get("caller"), project))) {
+      // A Project deleted while a wait was open on it closes that wait; opened again, it ends here.
       return c.json(projectNotFound(), 404);
     }
     const target = new URL("https://agent/wait");

@@ -382,6 +382,24 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     new Inbox(this.ctx.storage.sql).settle(key, now);
   }
 
+  /**
+   * Marks handled every item of the Agent's Inbox about the Project `projectId`, which was
+   * deleted, and closes the waits on that Project: opened again, each is refused as the Project
+   * is no longer found (ADR-0017).
+   */
+  settleProject(projectId: string, now: number): void {
+    new Inbox(this.ctx.storage.sql).settleProject(projectId, now);
+    for (const socket of this.ctx.getWebSockets()) {
+      if (waitingOn(socket)?.projectId === projectId) {
+        try {
+          socket.close(4404, "project_not_found");
+        } catch {
+          // A wait that is closing already ends anyway.
+        }
+      }
+    }
+  }
+
   /** One page of the Agent's Inbox. */
   inbox(page: InboxQuery): InboxPage {
     return new Inbox(this.ctx.storage.sql).list(page);

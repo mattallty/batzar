@@ -192,6 +192,18 @@ export class Inbox {
     );
   }
 
+  /**
+   * Marks handled every item about the Project `projectId`, which was deleted: none awaits
+   * anything there any more (ADR-0017).
+   */
+  settleProject(projectId: string, now: number): void {
+    this.#sql.exec(
+      "UPDATE inbox_items SET handled_at = ? WHERE project_id = ? AND handled_at IS NULL",
+      now,
+      projectId,
+    );
+  }
+
   /** The items, oldest first, after the item `after`: those not handled, or those handled. */
   list(page: InboxQuery): InboxPage {
     const rows = this.#sql

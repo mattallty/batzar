@@ -26,6 +26,10 @@ export class OwnerObject extends DurableObject<Cloudflare.Env> {
     new Inbox(this.ctx.storage.sql).settle(key, now);
   }
 
+  settleProject(projectId: string, now: number): void {
+    new Inbox(this.ctx.storage.sql).settleProject(projectId, now);
+  }
+
   inbox(page: InboxQuery): InboxPage {
     return new Inbox(this.ctx.storage.sql).list(page);
   }

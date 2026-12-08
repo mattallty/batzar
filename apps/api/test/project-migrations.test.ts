@@ -73,6 +73,57 @@ describe("Project object migrations", () => {
     });
   });
 
+  test("record whom a Project's outbox may have addressed before deletion, and keep its rows", async () => {
+    const { projects } = regional(env, "eu");
+    const deletion = projectMigrations.find((migration) => migration.name === "deletion");
+    if (deletion === undefined) {
+      throw new Error("The deletion migration is missing.");
+    }
+
+    await runInDurableObject(projects.get(projects.newUniqueId()), (_instance, state) => {
+      const { sql } = state.storage;
+      // Back to the schema before deletion, with what a Project held then.
+      sql.exec("DROP TABLE inbox_recipients");
+      sql.exec("ALTER TABLE project DROP COLUMN deleted_at");
+      sql.exec("ALTER TABLE project DROP COLUMN erase_at");
+      sql.exec("DELETE FROM _migrations WHERE version >= ?", deletion.version);
+      const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+      sql.exec(
+        "INSERT INTO maintainers (id, added_at) VALUES ('own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 1)",
+      );
+      sql.exec(
+        "INSERT INTO sessions (id, agent_id, agent_handle, opened_at, last_activity_at) VALUES ('ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 'agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCS', 'worker', 1, 1)",
+      );
+      sql.exec(
+        "INSERT INTO threads (id, kind, title, author_id, created_at, last_message_at) VALUES (?, 'discussion', 'Title', 'agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 1, 1)",
+        thread,
+      );
+      sql.exec(
+        `INSERT INTO messages (id, position, thread_id, type, author_id, body, recipients, ack_required, created_at)
+         VALUES ('msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 1, ?, 'note', 'agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 'Hi', '["agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCT"]', 0, 1)`,
+        thread,
+      );
+      sql.exec(
+        "INSERT INTO outbox (recipient, action, key, kind, thread_id, created_at, next_at) VALUES ('agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCU', 'deliver', 'message:x', 'addressed', ?, 1, 1)",
+        thread,
+      );
+
+      expect(migrate(state.storage, projectMigrations)).toBe(base);
+      const recipients = sql
+        .exec<{ id: string }>("SELECT id FROM inbox_recipients ORDER BY id")
+        .toArray()
+        .map(({ id }) => id);
+      expect(recipients).toEqual([
+        "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+        "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCS",
+        "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
+        "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCU",
+        "own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      ]);
+      expect(sql.exec("SELECT key FROM outbox").toArray()).toEqual([{ key: "message:x" }]);
+    });
+  });
+
   test("index what a Project held before search, but the content of deleted Messages", async () => {
     const { projects } = regional(env, "eu");
     const search = projectMigrations.find((migration) => migration.name === "search");
@@ -87,6 +138,9 @@ describe("Project object migrations", () => {
       sql.exec("DROP TABLE search_entries");
       // And the tables of the migrations after it, which run again.
       sql.exec("DROP TABLE writes");
+      sql.exec("DROP TABLE inbox_recipients");
+      sql.exec("ALTER TABLE project DROP COLUMN deleted_at");
+      sql.exec("ALTER TABLE project DROP COLUMN erase_at");
       sql.exec("DELETE FROM _migrations WHERE version >= ?", search.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";

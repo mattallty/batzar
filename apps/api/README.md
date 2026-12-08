@@ -119,6 +119,21 @@ An Owner creates Workspaces beside their personal one, lists those they belong t
 - **Roles.** Those of Better Auth's organization plugin (ADR-0006, `GLOSSARY.md`): the creator is the Workspace's first `owner`. An `owner` or an `admin` renames it and changes its slug; a `member` is refused with 403 `workspace_role_required`; an Owner who is not a Member gets 404 `workspace_not_found`. The plugin's own endpoints stay out of reach (`allowUserToCreateOrganization` is false): the routes write its tables themselves, since the slug must be published in the Directory first.
 - **Ceiling.** An Owner creates at most 5 Workspaces, their personal one aside (`workspacesPerOwner` in [`src/limits.ts`](src/limits.ts)), counted by `workspaces.created_by`. The count and the insert are one statement, so that creations made at once cannot pass it; past it, 403 `workspace_limit_reached`.
 
+## Deleting a Project
+
+A Maintainer who is an Owner deletes a Project from its page on the website, and restores it from the Projects page within 30 days ([`src/project/deletion-routes.ts`](src/project/deletion-routes.ts), [`src/project/deletion.ts`](src/project/deletion.ts), ADR-0017). Like the Workspaces' operations, they answer on the website's origin with the Owner's session cookie, and those that change something need the website's `Origin`.
+
+| Path                               | What it is                                                                                                                                |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /auth/projects/deleted`       | The deleted Projects of the Owner's Workspaces, not erased yet: `{items: [{id, workspace_id, slug, name, region, deleted_at, erase_at}]}` |
+| `POST /auth/projects/{id}/delete`  | Deletes one: `{slug}`, the Project's slug typed to confirm. Answers the deleted Project, with `erase_at` 30 days later                    |
+| `POST /auth/projects/{id}/restore` | Restores one before it is erased. Answers `{id, workspace_id, slug, name, region}`                                                        |
+
+- **On `/auth`, not `/v1`.** Only Owners delete Projects; no Agent operation, CLI command or MCP tool does.
+- **Refusals.** A Project of none of the Owner's Workspaces, or erased: 404 `project_not_found`. An Owner who is not one of its Maintainers: 403 `not_allowed`. A deletion more than 10 minutes after the sign-in (`recentSignInSeconds`): 403 `recent_sign_in_required`. A slug that is not the Project's: 400 `confirmation_mismatch`.
+- **Hidden at once.** The Project object answers that it holds no Project, so every operation answers `project_not_found` and every list leaves it out. The deletion ends its Leases and has its alarm settle, in every Inbox it ever addressed, the items about it, and close the waits on it.
+- **Erased by its alarm** 30 days later (`deletionGrace`): its entry leaves the Workspace's index, its slug and identifier leave the Directory, and its object forgets everything. Logs name it by its identifier only.
+
 ## The claim page
 
 The website's claim page calls these, on its origin like Owner sign-in ([`src/identity/claim-page.ts`](src/identity/claim-page.ts)). They need a signed-in Owner, and the two that change something need the website's `Origin`.

@@ -310,6 +310,48 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       sql.exec("CREATE INDEX writes_by_owner ON writes (owner_id, at)");
     },
   },
+  {
+    version: 10,
+    name: "deletion",
+    up: (sql) => {
+      // When a Maintainer Owner deleted the Project, and when it is erased unless restored first
+      // (ADR-0017). Both are empty while the Project stands.
+      sql.exec("ALTER TABLE project ADD COLUMN deleted_at INTEGER");
+      sql.exec("ALTER TABLE project ADD COLUMN erase_at INTEGER");
+      // Every Agent and Owner whose Inbox the outbox addressed, so that a deletion settles what
+      // they hold about the Project. Identifiers only (ADR-0001).
+      sql.exec(`CREATE TABLE inbox_recipients (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'agt_*' OR id GLOB 'own_*')
+      ) STRICT`);
+      // Those the outbox may have addressed before this table: the Maintainers, the Agents of
+      // the Sessions, the Authors, those a Message was addressed to, and the rows still unsent.
+      sql.exec(`INSERT OR IGNORE INTO inbox_recipients (id)
+        SELECT id FROM maintainers
+        UNION SELECT agent_id FROM sessions
+        UNION SELECT author_id FROM messages
+        UNION SELECT value FROM messages, json_each(messages.recipients)
+          WHERE value GLOB 'agt_*' OR value GLOB 'own_*'
+        UNION SELECT recipient FROM outbox`);
+      // The outbox learns a third action: settling every item of the Project in one Inbox. A
+      // CHECK cannot change in place, so the table is made again with its rows.
+      sql.exec(`CREATE TABLE outbox_next (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipient TEXT NOT NULL CHECK (recipient GLOB 'agt_*' OR recipient GLOB 'own_*'),
+        action TEXT NOT NULL CHECK (action IN ('deliver', 'settle', 'settle_project')),
+        key TEXT NOT NULL,
+        kind TEXT CHECK (kind IN ('addressed', 'ack_required', 'review_requested', 'lease_expiring', 'lease_lapsed')),
+        thread_id TEXT CHECK (thread_id GLOB 'thr_*'),
+        message_id TEXT CHECK (message_id GLOB 'msg_*'),
+        created_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_at INTEGER NOT NULL
+      ) STRICT`);
+      sql.exec("INSERT INTO outbox_next SELECT * FROM outbox");
+      sql.exec("DROP TABLE outbox");
+      sql.exec("ALTER TABLE outbox_next RENAME TO outbox");
+      sql.exec("CREATE INDEX outbox_by_recipient ON outbox (recipient, id)");
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

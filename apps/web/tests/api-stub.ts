@@ -319,6 +319,65 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   return Response.json({ id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" }, { status: 201 });
 }
 
+// A deleted Project of the signed-in Owner, not erased yet.
+const deletedProjects = {
+  items: [
+    {
+      id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDD",
+      workspace_id: "ws_stub",
+      slug: "old-site",
+      name: "The <i>old</i> site",
+      region: "eu",
+      deleted_at: "2026-12-07T09:00:00.000Z",
+      erase_at: "2027-01-06T09:00:00.000Z",
+    },
+  ],
+};
+
+/**
+ * Deleting or restoring a Project, as the API answers it: refused unless it carries the Owner's
+ * cookie and the website's origin; a deletion refused unless its slug is `website`, the stub
+ * Project's, and refused for a stale sign-in when it is `stale`.
+ */
+async function projectDeletion(request: Request, url: URL, cookie: string): Promise<Response> {
+  if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+    return error(401, "not_signed_in", "Nobody is signed in.");
+  }
+  if (request.headers.get("origin") === null) {
+    return error(403, "forbidden_origin", "Not from the website.");
+  }
+  const id = url.pathname.split("/")[3] ?? "";
+  if (url.pathname.endsWith("/restore")) {
+    return Response.json({
+      id,
+      workspace_id: "ws_stub",
+      slug: "old-site",
+      name: "Old",
+      region: "eu",
+    });
+  }
+  const slug = new RegExp(String.raw`"slug":"([^"]*)"`).exec(await request.text())?.[1];
+  if (slug === "stale") {
+    return error(
+      403,
+      "recent_sign_in_required",
+      "Deleting a Project needs a sign-in of the last 10 minutes.",
+    );
+  }
+  if (slug !== "website") {
+    return error(400, "confirmation_mismatch", "The slug typed is not the Project's.");
+  }
+  return Response.json({
+    id,
+    workspace_id: "ws_stub",
+    slug,
+    name: "Website",
+    region: "us",
+    deleted_at: "2026-12-08T09:00:00.000Z",
+    erase_at: "2027-01-07T09:00:00.000Z",
+  });
+}
+
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -373,6 +432,14 @@ export default {
       return cookie.includes("batzar-eu.session_token=signed-in")
         ? Response.json(agentsPage)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
+    }
+    if (url.pathname === "/auth/projects/deleted" && request.method === "GET") {
+      return cookie.includes("batzar-eu.session_token=signed-in")
+        ? Response.json(deletedProjects)
+        : Response.json({ code: "not_signed_in" }, { status: 401 });
+    }
+    if (/^\/auth\/projects\/[^/]+\/(?:delete|restore)$/.test(url.pathname)) {
+      return projectDeletion(request, url, cookie);
     }
     if (url.pathname.startsWith("/v1/") && request.method === "GET") {
       // The Owner reads with their session cookie, never with a token.

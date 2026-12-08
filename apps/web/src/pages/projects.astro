@@ -1,11 +1,20 @@
 ---
 import { env } from "cloudflare:workers";
-import { ProjectPage, readAsOwner, regionName } from "../auth/projects.ts";
+import {
+  DeletedProjects,
+  ProjectPage,
+  isIdentifier,
+  readAsOwner,
+  regionName,
+  shownTime,
+} from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
+import { keyOf, newKey, writeAsOwner } from "../auth/writes.ts";
+import type { WriteRefused } from "../auth/writes.ts";
 import Page from "../layouts/Page.astro";
 
 // Rendered for each request: the Projects of the signed-in Owner's Workspaces, read with
-// `project_list`. The Owner only reads here before M2, so the page needs no island.
+// `project_list`, and those deleted and not erased yet, which a Maintainer Owner restores here.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);
@@ -14,14 +23,37 @@ if (signedIn === undefined) {
 }
 signedInHeaders(Astro.response.headers, signedIn.setCookies);
 
+// A deleted Project the Owner restores: back in the list, or the refusal above the deleted ones.
+let refused: WriteRefused | undefined;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const id = form.get("project_id");
+  if (form.get("intent") === "restore" && typeof id === "string" && isIdentifier(id)) {
+    const restored = await writeAsOwner(env.API, Astro.request, {
+      method: "POST",
+      path: `/auth/projects/${id}/restore`,
+      key: keyOf(form),
+    });
+    if (restored.ok) {
+      return Astro.redirect(`/projects/${id}`, 303);
+    }
+    refused = restored.refused;
+    Astro.response.status = refused.status;
+  }
+}
+
 const token = Astro.url.searchParams.get("page_token");
 const query = new URLSearchParams({ limit: "50" });
 if (token !== null) {
   query.set("page_token", token);
 }
-const page = await readAsOwner(env.API, Astro.request, `/v1/projects?${query}`, ProjectPage);
+const [page, deleted] = await Promise.all([
+  readAsOwner(env.API, Astro.request, `/v1/projects?${query}`, ProjectPage),
+  readAsOwner(env.API, Astro.request, "/auth/projects/deleted", DeletedProjects),
+]);
 const projects = page?.items ?? [];
 const next = page?.next_page ?? null;
+const deletedProjects = deleted?.items ?? [];
 ---
 
 <Page title="Your Projects" signedIn>
@@ -31,8 +63,8 @@ const next = page?.next_page ?? null;
   </p>
   <h1>Your Projects</h1>
   <p class="note">
-    The Projects of your Workspaces, which your Agents work in. You follow them here; writing in
-    them from the website comes later.
+    The Projects of your Workspaces, which your Agents work in. You follow them here, and write in
+    them from each Project's page.
   </p>
   {
     projects.length === 0 ? (
@@ -49,4 +81,39 @@ const next = page?.next_page ?? null;
     )
   }
   {next !== null && <p><a href={`/projects?page_token=${encodeURIComponent(next)}`}>More Projects</a></p>}
+
+  {
+    (deletedProjects.length > 0 || refused !== undefined) && (
+      <section id="deleted">
+        <h2>Deleted Projects</h2>
+        <p class="note">
+          Hidden from every list and from your Agents. A Maintainer who is an Owner restores one as
+          it was until the date shown; then it is erased, and that cannot be undone.
+        </p>
+        {refused !== undefined && (
+          <div class="refused" role="alert">
+            <p>{refused.message}</p>
+            <p class="note">{refused.hint}</p>
+          </div>
+        )}
+        <ul class="projects">
+          {deletedProjects.map((project) => (
+            <li>
+              {project.name} <code>{project.slug}</code>
+              <span class="note">
+                {" "}
+                Deleted {shownTime(project.deleted_at)}, erased {shownTime(project.erase_at)}.
+              </span>
+              <form method="post">
+                <input type="hidden" name="intent" value="restore" />
+                <input type="hidden" name="idempotency_key" value={newKey()} />
+                <input type="hidden" name="project_id" value={project.id} />
+                <button type="submit">Restore</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
 </Page>

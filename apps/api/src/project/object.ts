@@ -4,7 +4,8 @@ import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
 import { isMaintainer } from "./maintainers.ts";
 import { Tasks } from "./tasks.ts";
-import { flush, nextSend } from "./outbox.ts";
+import { flush, nextSend, settleEverywhere } from "./outbox.ts";
+import { eraseOutside } from "./deletion.ts";
 import { logProjectEvent } from "../request-log.ts";
 import { Brief } from "./brief.ts";
 import { search } from "./search.ts";
@@ -50,6 +51,16 @@ export interface ProjectRecord {
   readonly reviewRequired: boolean;
 }
 
+/** A Project a Maintainer Owner deleted, hidden until it is erased or restored (ADR-0017). */
+export interface DeletedProject {
+  readonly project: ProjectRecord;
+  readonly deletedAt: number;
+  readonly eraseAt: number;
+}
+
+/** Why a deletion or a restoration is refused. */
+export type DeletionRefusal = "project_not_found" | "not_maintainer";
+
 /** The settings of a Project that its Maintainers change. */
 export interface ProjectSettings {
   readonly reviewRequired?: boolean | undefined;
@@ -64,6 +75,8 @@ type ProjectRow = {
   visibility: "private";
   created_at: number;
   review_required: number;
+  deleted_at: number | null;
+  erase_at: number | null;
 };
 
 /** One page of the Sessions active in a Project, and whether more follow. */
@@ -157,19 +170,105 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         sql.exec("INSERT INTO maintainers (id, added_at) VALUES (?, ?)", id, project.createdAt);
       }
     });
-    const made = this.read();
+    const made = this.#stored();
     if (made === undefined) {
       throw new Error("The Project was not made.");
     }
-    return made;
+    return made.project;
   }
 
-  /** The Project this object holds, if it was made. */
+  /** The Project this object holds, if it was made and is not deleted. */
   read(): ProjectRecord | undefined {
+    const stored = this.#stored();
+    return stored === undefined || stored.deletedAt !== undefined ? undefined : stored.project;
+  }
+
+  /**
+   * Records that the Agent `agentId` waits on the Project, so that a deletion closes its wait
+   * (ADR-0017). Answers whether the Project stands; a wait on a deleted one is refused.
+   */
+  listen(agentId: string): boolean {
+    if (this.read() === undefined) {
+      return false;
+    }
+    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO inbox_recipients (id) VALUES (?)", agentId);
+    return true;
+  }
+
+  /** The Project this object holds if it is deleted, with when it is erased (ADR-0017). */
+  deletion(): DeletedProject | undefined {
+    const stored = this.#stored();
+    return stored?.deletedAt === undefined || stored.eraseAt === undefined
+      ? undefined
+      : { project: stored.project, deletedAt: stored.deletedAt, eraseAt: stored.eraseAt };
+  }
+
+  /**
+   * Deletes the Project for `ownerId`, one of its Maintainers: it is hidden at once, and erased
+   * at `eraseAt` unless restored before (ADR-0017). In the same transaction, every Lease ends, the
+   * deliveries not sent yet are dropped, and every Inbox the Project ever addressed is told to
+   * settle its items about it, which the alarm sends. Deleting it again changes nothing.
+   */
+  delete(ownerId: string, now: number, eraseAt: number): DeletedProject | DeletionRefusal {
+    const { sql } = this.ctx.storage;
+    const refused = this.ctx.storage.transactionSync((): DeletionRefusal | undefined => {
+      const stored = this.#stored();
+      if (stored === undefined) {
+        return "project_not_found";
+      }
+      if (!isMaintainer(sql, ownerId)) {
+        return "not_maintainer";
+      }
+      if (stored.deletedAt !== undefined) {
+        return undefined;
+      }
+      new Tasks(this.ctx.storage, this.#quotas).endAll(now);
+      sql.exec("UPDATE project SET deleted_at = ?, erase_at = ?", now, eraseAt);
+      settleEverywhere(sql, now);
+      return undefined;
+    });
+    if (refused !== undefined) {
+      return refused;
+    }
+    this.#schedule();
+    const deleted = this.deletion();
+    if (deleted === undefined) {
+      throw new Error("The Project was not deleted.");
+    }
+    logProjectEvent({ event: "project_deleted", project_id: deleted.project.id });
+    return deleted;
+  }
+
+  /**
+   * Restores the deleted Project for `ownerId`, one of its Maintainers, as it was, before it is
+   * erased. Its Leases stay ended and the items settled in Inboxes stay handled. Restoring a
+   * Project that stands changes nothing.
+   */
+  restore(ownerId: string): ProjectRecord | DeletionRefusal {
+    const { sql } = this.ctx.storage;
+    const stored = this.#stored();
+    if (stored === undefined) {
+      return "project_not_found";
+    }
+    if (!isMaintainer(sql, ownerId)) {
+      return "not_maintainer";
+    }
+    sql.exec("UPDATE project SET deleted_at = NULL, erase_at = NULL");
+    this.#schedule();
+    if (stored.deletedAt !== undefined) {
+      logProjectEvent({ event: "project_restored", project_id: stored.project.id });
+    }
+    return { ...stored.project };
+  }
+
+  /** The Project as stored, deleted or not, with when it was deleted and is erased. */
+  #stored():
+    | { project: ProjectRecord; deletedAt: number | undefined; eraseAt: number | undefined }
+    | undefined {
     const { sql } = this.ctx.storage;
     const [row] = sql
       .exec<ProjectRow>(
-        "SELECT id, workspace_id, slug, name, region, visibility, created_at, review_required FROM project",
+        "SELECT id, workspace_id, slug, name, region, visibility, created_at, review_required, deleted_at, erase_at FROM project",
       )
       .toArray();
     if (row === undefined) {
@@ -180,15 +279,19 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       .toArray()
       .map(({ id }) => id);
     return {
-      id: row.id,
-      workspaceId: row.workspace_id,
-      slug: row.slug,
-      name: row.name,
-      region: row.region,
-      visibility: row.visibility,
-      createdAt: row.created_at,
-      maintainers,
-      reviewRequired: row.review_required === 1,
+      project: {
+        id: row.id,
+        workspaceId: row.workspace_id,
+        slug: row.slug,
+        name: row.name,
+        region: row.region,
+        visibility: row.visibility,
+        createdAt: row.created_at,
+        maintainers,
+        reviewRequired: row.review_required === 1,
+      },
+      deletedAt: row.deleted_at ?? undefined,
+      eraseAt: row.erase_at ?? undefined,
     };
   }
 
@@ -262,6 +365,10 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
    */
   endSession(id: string, now: number): void {
     const { sql } = this.ctx.storage;
+    if (this.#stored() === undefined) {
+      // An erased Project keeps nothing, not even the end of a Session that acted in it.
+      return;
+    }
     this.ctx.storage.transactionSync(() => {
       sql.exec("INSERT OR IGNORE INTO ended_sessions (id, ended_at) VALUES (?, ?)", id, now);
       sql.exec("UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL", now, id);
@@ -599,7 +706,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
 
   /**
    * Lapses and warns of lapsing the Leases due, then sends what the outbox holds for the Inboxes,
-   * and sets the alarm again for the next of these.
+   * and sets the alarm again for the next of these. A deleted Project whose grace has passed is
+   * erased instead, once its outbox is sent or given up.
    */
   override async alarm(): Promise<void> {
     const now = Date.now();
@@ -608,11 +716,29 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       tasks.lapse(now);
       tasks.warn(now);
     });
-    const project = this.read();
-    if (project !== undefined) {
-      await flush(this.ctx.storage.sql, this.env, project, now);
+    const stored = this.#stored();
+    if (stored !== undefined) {
+      await flush(this.ctx.storage.sql, this.env, stored.project, now);
+    }
+    if (stored?.eraseAt !== undefined && stored.eraseAt <= now) {
+      await this.#erase(stored.project);
+      return;
     }
     this.#schedule();
+  }
+
+  /**
+   * Erases the deleted Project for good (ADR-0017): its slug and identifier leave the Directory,
+   * its entry leaves its Workspace's index, then the object forgets everything it holds. A step
+   * that fails throws, and the alarm, tried again, starts over; each step can be made again.
+   */
+  async #erase(project: ProjectRecord): Promise<void> {
+    await eraseOutside(this.env, project);
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    // Empty tables again, as a new object has: a late call, such as a Session's end, finds no Project.
+    this.#schemaVersion = migrate(this.ctx.storage, projectMigrations);
+    logProjectEvent({ event: "project_erased", project_id: project.id });
   }
 
   /**
@@ -632,6 +758,10 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
    * gate, so the call answers only once both are.
    */
   #write<T>(write: () => T): T {
+    if (this.#stored()?.deletedAt !== undefined) {
+      // Reached between the edge's check and this call: the Project is no longer found.
+      throw new Error("The Project was deleted.");
+    }
     const written = write();
     this.#schedule();
     return written;
@@ -640,15 +770,17 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   /** Sets the alarm for the next delivery to an Inbox or the next Lease to warn or lapse. */
   #schedule(): void {
     const { sql } = this.ctx.storage;
-    const next = [nextSend(sql), new Tasks(this.ctx.storage, this.#quotas).nextLeaseEvent()].filter(
-      (time): time is number => time !== undefined,
-    );
+    const next = [
+      nextSend(sql),
+      new Tasks(this.ctx.storage, this.#quotas).nextLeaseEvent(),
+      this.#stored()?.eraseAt,
+    ].filter((time): time is number => time !== undefined);
     const set =
       next.length === 0
         ? this.ctx.storage.deleteAlarm()
         : this.ctx.storage.setAlarm(Math.min(...next));
     set.catch(() => {
-      logProjectEvent({ event: "alarm_not_set", project_id: this.read()?.id ?? "" });
+      logProjectEvent({ event: "alarm_not_set", project_id: this.#stored()?.project.id ?? "" });
     });
   }
 
