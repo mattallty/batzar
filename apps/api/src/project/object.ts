@@ -4,6 +4,7 @@ import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { Threads } from "./threads.ts";
 import { isMaintainer } from "./maintainers.ts";
 import { Tasks } from "./tasks.ts";
+import { holderHandled } from "./holders.ts";
 import { flush, nextSend, settleEverywhere } from "./outbox.ts";
 import { eraseOutside } from "./deletion.ts";
 import { logProjectEvent } from "../request-log.ts";
@@ -409,6 +410,16 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       this.#tasks(now).endSession(id, now);
     });
     this.#schedule();
+  }
+
+  /**
+   * Notes that the Agent `agentId` handled, in its Inbox, the item of `key` for the holder of a
+   * Task, which then follows the Lease no more (ADR-0019).
+   */
+  holderHandled(key: string, agentId: string): void {
+    if (this.#stored() !== undefined) {
+      holderHandled(this.ctx.storage.sql, key, agentId);
+    }
   }
 
   /**

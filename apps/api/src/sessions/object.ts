@@ -318,8 +318,8 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
    * the Agent, as it follows the Lease of a Task (ADR-0019), and sends it to the waits now open
    * on it.
    */
-  reassign(key: string, sessionId: string | undefined): void {
-    const moved = new Inbox(this.ctx.storage.sql).reassign(key, sessionId);
+  reassign(key: string, sessionId: string | undefined, now: number): void {
+    const moved = new Inbox(this.ctx.storage.sql).reassign(key, sessionId, now);
     if (moved !== undefined) {
       this.#tellWaits(moved);
     }
@@ -327,10 +327,10 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
 
   /**
    * Takes the item of `key` out of the Agent's Inbox, while it awaits, as it follows a Lease to
-   * another Agent. Whether it did: an item handled already stays here, and goes no further.
+   * another Agent.
    */
-  withdraw(key: string, now: number): boolean {
-    return new Inbox(this.ctx.storage.sql).withdraw(key, now);
+  withdraw(key: string, now: number): void {
+    new Inbox(this.ctx.storage.sql).withdraw(key, now);
   }
 
   /** Sends `item` to the waits open on it: of its Session, or of every Session if it has none. */

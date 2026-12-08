@@ -13,6 +13,7 @@ import { authenticate } from "../identity/authenticate.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { currentOwner } from "../owners/routes.ts";
+import { holderPrefix } from "../project/holders.ts";
 import { projectForAgent } from "../project/projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import { regional } from "../regions.ts";
@@ -190,6 +191,13 @@ export function registerInbox(api: Api): void {
     if (handled === undefined) {
       return c.json(inboxItemNotFound(), 404);
     }
+    const agent = c.get("caller").agent;
+    if (handled.key.startsWith(holderPrefix) && agent !== undefined) {
+      // An item for the holder of a Task, once handled, follows the Lease no more (ADR-0019).
+      await regional(c.env, handled.projectRegion)
+        .projects.getByName(handled.projectId)
+        .holderHandled(handled.key, agent.id);
+    }
     return c.json(renderItem(handled), 200);
   });
 
@@ -225,6 +233,7 @@ export function registerInbox(api: Api): void {
         after,
         limit: query.data.limit,
         projectId: query.data.project_id,
+        sessionId: undefined,
       });
     c.header("Cache-Control", "no-store");
     return c.json(inboxPageOf(page));

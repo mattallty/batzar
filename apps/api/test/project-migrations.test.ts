@@ -26,7 +26,6 @@ function undoHolders(sql: SqlStorage): void {
   sql.exec("DROP TABLE holder_items");
   sql.exec("ALTER TABLE tasks DROP COLUMN holder_agent_id");
   sql.exec("ALTER TABLE outbox DROP COLUMN session_id");
-  sql.exec("ALTER TABLE outbox DROP COLUMN target");
 }
 
 describe("Project object migrations", () => {

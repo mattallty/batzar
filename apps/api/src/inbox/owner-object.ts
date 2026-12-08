@@ -35,6 +35,6 @@ export class OwnerObject extends DurableObject<Cloudflare.Env> {
   }
 
   handle(id: string, now: number): InboxItem | undefined {
-    return new Inbox(this.ctx.storage.sql).handle(id, now);
+    return new Inbox(this.ctx.storage.sql).handle(id, now, undefined);
   }
 }

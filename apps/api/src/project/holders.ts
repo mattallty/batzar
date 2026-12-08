@@ -9,6 +9,7 @@
 
 import type { ItemKind } from "../inbox/inbox.ts";
 import { send } from "./outbox.ts";
+import type { Notice } from "./outbox.ts";
 
 /** The prefix of an addressee that names the holder of a Task, as in `holder:thr_…`. */
 export const holderPrefix = "holder:";
@@ -81,9 +82,9 @@ export function holderOf(sql: SqlStorage, taskId: string): Holder | undefined {
 /**
  * Puts the items of the Message `messageId`, in the Thread `threadId`, in the Inboxes of the
  * holders it is addressed to, each for the Session that holds the Task, and records where they
- * are. Throws `NoHolder` for a Task never leased, which refuses the write. The Author's own Session
- * gets no item, nor its Agent when nobody holds the Task. Call it inside the transaction of the
- * write.
+ * are. Throws `NoHolder` for a Task never leased, which refuses the write. An item its Author holds
+ * the Task for, as its Session or, when nobody holds it, as its Agent, waits for the next holder,
+ * such as a handoff for whoever takes the Task next. Call it inside the transaction of the write.
  */
 export function addressHolders(
   sql: SqlStorage,
@@ -105,35 +106,42 @@ export function addressHolders(
       holder.sessionId === undefined
         ? holder.agentId === author.id
         : holder.sessionId === author.sessionId;
-    if (toSelf) {
-      continue;
-    }
     sql.exec(
-      `INSERT INTO holder_items (message_id, task_id, thread_id, kind, agent_id, session_id)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO holder_items (message_id, task_id, thread_id, kind, agent_id, session_id, delivered)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       made.messageId,
       taskId,
       made.threadId,
       made.kind,
       holder.agentId,
       holder.sessionId ?? null,
+      toSelf ? 0 : 1,
     );
-    send(
-      sql,
-      [
-        {
-          recipient: holder.agentId,
-          action: "deliver",
-          key: holderKey(made.messageId, taskId),
-          kind: made.kind,
-          threadId: made.threadId,
-          messageId: made.messageId,
-          sessionId: holder.sessionId,
-        },
-      ],
-      now,
-    );
+    if (!toSelf) {
+      send(sql, [delivery({ ...made, taskId }, holder)], now);
+    }
   }
+}
+
+/** The delivery of the item of `item` to `holder`. */
+function delivery(
+  item: {
+    readonly messageId: string;
+    readonly taskId: string;
+    readonly threadId: string;
+    readonly kind: ItemKind;
+  },
+  holder: Holder,
+): Notice {
+  return {
+    recipient: holder.agentId,
+    action: "deliver",
+    key: holderKey(item.messageId, item.taskId),
+    kind: item.kind,
+    threadId: item.threadId,
+    messageId: item.messageId,
+    sessionId: holder.sessionId,
+  };
 }
 
 type HolderItemRow = {
@@ -143,12 +151,15 @@ type HolderItemRow = {
   kind: ItemKind;
   agent_id: string;
   session_id: string | null;
+  delivered: number;
 };
 
 /**
  * Moves the items for the holder of the Task `taskId` to whoever holds it now, after its Lease was
- * taken or ended: to the Session that took it, or to the Agent of the last holder. Call it inside
- * the transaction of that change.
+ * taken or ended: to the Session that took it, or to the Agent of the last holder. Within one
+ * Agent the item changes Session; to another Agent, it leaves the first Inbox and reaches the
+ * other, both queued here, so that every later change of the item follows them in each Inbox.
+ * Call it inside the transaction of that change.
  */
 export function followLease(sql: SqlStorage, taskId: string, now: number): void {
   const holder = holderOf(sql, taskId);
@@ -157,8 +168,8 @@ export function followLease(sql: SqlStorage, taskId: string, now: number): void 
   }
   const items = sql
     .exec<HolderItemRow>(
-      `SELECT message_id, task_id, thread_id, kind, agent_id, session_id FROM holder_items
-       WHERE task_id = ? ORDER BY message_id`,
+      `SELECT message_id, task_id, thread_id, kind, agent_id, session_id, delivered
+       FROM holder_items WHERE task_id = ? ORDER BY message_id`,
       taskId,
     )
     .toArray();
@@ -166,27 +177,44 @@ export function followLease(sql: SqlStorage, taskId: string, now: number): void 
     if (row.agent_id === holder.agentId && (row.session_id ?? undefined) === holder.sessionId) {
       continue;
     }
-    send(
-      sql,
-      [
-        {
-          recipient: row.agent_id,
-          action: "move",
-          key: holderKey(row.message_id, row.task_id),
-          kind: row.kind,
-          threadId: row.thread_id,
-          messageId: row.message_id,
-          to: holder,
-        },
-      ],
-      now,
-    );
+    const item = {
+      messageId: row.message_id,
+      taskId: row.task_id,
+      threadId: row.thread_id,
+      kind: row.kind,
+    };
+    const key = holderKey(row.message_id, row.task_id);
+    const notices: Array<Notice> =
+      row.delivered === 0
+        ? [delivery(item, holder)]
+        : row.agent_id === holder.agentId
+          ? [{ recipient: row.agent_id, action: "reassign", key, sessionId: holder.sessionId }]
+          : [{ recipient: row.agent_id, action: "withdraw", key }, delivery(item, holder)];
+    send(sql, notices, now);
     sql.exec(
-      "UPDATE holder_items SET agent_id = ?, session_id = ? WHERE message_id = ? AND task_id = ?",
+      `UPDATE holder_items SET agent_id = ?, session_id = ?, delivered = 1
+       WHERE message_id = ? AND task_id = ?`,
       holder.agentId,
       holder.sessionId ?? null,
       row.message_id,
       row.task_id,
+    );
+  }
+}
+
+/**
+ * Stops the item of `key` from following the Lease, once the Agent `agentId`, whose Inbox holds
+ * it, handled it: it goes to no next holder. Another key, or an item that moved on, changes
+ * nothing.
+ */
+export function holderHandled(sql: SqlStorage, key: string, agentId: string): void {
+  const [, messageId, taskId] = key.split(":");
+  if (key.startsWith(holderPrefix) && messageId !== undefined && taskId !== undefined) {
+    sql.exec(
+      "DELETE FROM holder_items WHERE message_id = ? AND task_id = ? AND agent_id = ?",
+      messageId,
+      taskId,
+      agentId,
     );
   }
 }

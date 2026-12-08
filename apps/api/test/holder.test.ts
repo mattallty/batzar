@@ -93,9 +93,15 @@ async function take(actor: Actor, project: string, task: string): Promise<void> 
   expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
 }
 
-async function release(actor: Actor, project: string, task: string): Promise<void> {
+async function release(
+  actor: Actor,
+  project: string,
+  task: string,
+  to: Array<string> = [],
+): Promise<void> {
   const response = await post(actor, `/v1/projects/${project}/tasks/${task}/lease/release`, {
     body: "Stopped after the build; the deploy is next.",
+    to,
   });
   expect(response.status).toBe(200);
 }
@@ -395,5 +401,85 @@ describe("A Message addressed to the holder of a Task", () => {
     expect(deleted.status).toBe(200);
     await deliver(project);
     expect(await listed([holder])).toEqual([[]]);
+  });
+
+  test("lands with the right holder when the Lease changes hands twice before it is sent", async () => {
+    const { sessions, writer, project, task } = await setUp();
+    const [holder] = sessions;
+    const stranger = await claimedAgent({ owner: holder.agent.owner });
+    const [taker, next] = [await execution(stranger), await execution(stranger)];
+    await take(holder, project, task);
+    const message = await noted(await toHolder(writer, project, task));
+    await deliver(project);
+
+    // To a Session of another Agent, then to its other Session, with nothing sent in between.
+    await release(holder, project, task);
+    await take(taker, project, task);
+    await release(taker, project, task);
+    await take(next, project, task);
+    await deliver(project);
+    expect(await listed([holder, taker, next])).toEqual([[], [], [message]]);
+
+    // Away and back to the first Agent, with nothing sent in between.
+    await release(next, project, task);
+    await take(holder, project, task);
+    await release(holder, project, task);
+    await take(taker, project, task);
+    await release(taker, project, task);
+    await take(holder, project, task);
+    await deliver(project);
+    expect(await listed([holder, taker, next])).toEqual([[message], [], []]);
+  });
+
+  test("deleted before its move to another Agent is sent, reaches nobody", async () => {
+    const { sessions, writer, project, task } = await setUp();
+    const [holder] = sessions;
+    const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
+    await take(holder, project, task);
+    const message = await noted(await toHolder(writer, project, task));
+    await deliver(project);
+
+    await release(holder, project, task);
+    await take(stranger, project, task);
+    const deleted = await call(writer, `/v1/projects/${project}/messages/${message}`, {
+      method: "DELETE",
+    });
+    expect(deleted.status).toBe(200);
+    await deliver(project);
+    expect(await listed([holder, stranger])).toEqual([[], []]);
+  });
+
+  test("written by its holder, waits for the next holder", async () => {
+    const { sessions, project, task } = await setUp();
+    const [holder] = sessions;
+    const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
+    await take(holder, project, task);
+    await release(holder, project, task, [`holder:${task}`]);
+    await deliver(project);
+    const [handoff] = (await inbox(sessions[1])).items;
+    expect(handoff).toMatchObject({ kind: "addressed", thread_id: task });
+
+    await take(stranger, project, task);
+    await deliver(project);
+    expect(await listed([sessions[1], stranger])).toEqual([[], [handoff?.message_id]]);
+  });
+
+  test("once handled by its holder, stays with that Agent when the Lease goes to another", async () => {
+    const { sessions, writer, project, task } = await setUp();
+    const [holder] = sessions;
+    const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
+    await take(holder, project, task);
+    await noted(await toHolder(writer, project, task));
+    await deliver(project);
+    const [item] = (await inbox(holder)).items;
+    expect((await post(holder, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
+
+    await release(holder, project, task);
+    await take(stranger, project, task);
+    await deliver(project);
+    expect(await listed([stranger])).toEqual([[]]);
+    expect((await inbox(holder, "?handled=true")).items.map((handled) => handled.id)).toEqual([
+      item?.id,
+    ]);
   });
 });
