@@ -266,7 +266,15 @@ fn catch_up(fields: &Map<String, Value>, you: Option<&str>) -> String {
         count(&changes, "task_count"),
     ));
     let threads = list(&changes, "threads");
+    let tasks = list(&changes, "tasks");
+    // A Task is a Thread: one whose Messages and state both changed is one block, its title shown
+    // once, with both changes (#128).
+    let same = |one: &Value, other: &Value| {
+        let id = text(one, "id");
+        !id.is_empty() && id == text(other, "id")
+    };
     for change in &threads {
+        let thread = at(change, "thread");
         let types = change
             .get("by_type")
             .and_then(Value::as_object)
@@ -283,14 +291,16 @@ fn catch_up(fields: &Map<String, Value>, you: Option<&str>) -> String {
         } else {
             ""
         };
-        shown.push_str(&titled(
-            &at(change, "thread"),
-            format!(
-                "{opened}{} Messages since ({types}), latest by {}",
-                count(change, "message_count"),
-                text(change, "last_author_id"),
-            ),
-        ));
+        let written = format!(
+            "{opened}{} since ({types}), latest by {}",
+            messages(count(change, "message_count")),
+            text(change, "last_author_id"),
+        );
+        let said = match tasks.iter().find(|task| same(task, &thread)) {
+            Some(task) => format!("now {}; {written}", text(task, "state")),
+            None => written,
+        };
+        shown.push_str(&titled(&thread, said));
     }
     shown.push_str(&left_out(
         count(&changes, "thread_count"),
@@ -300,8 +310,11 @@ fn catch_up(fields: &Map<String, Value>, you: Option<&str>) -> String {
             text(&changes, "messages_cursor")
         ),
     ));
-    let tasks = list(&changes, "tasks");
-    for task in &tasks {
+    for task in tasks.iter().filter(|task| {
+        !threads
+            .iter()
+            .any(|change| same(&at(change, "thread"), task))
+    }) {
         shown.push_str(&titled(task, format!("now {}", text(task, "state"))));
     }
     shown.push_str(&left_out(
@@ -374,6 +387,14 @@ fn catch_up(fields: &Map<String, Value>, you: Option<&str>) -> String {
         text(&whole, "cursor")
     ));
     shown
+}
+
+/// A number of Messages: `1 Message`, `3 Messages`.
+fn messages(count: u64) -> String {
+    match count {
+        1 => "1 Message".to_string(),
+        n => format!("{n} Messages"),
+    }
 }
 
 /// A Standing as a person says it; one this CLI does not know yet as sent.

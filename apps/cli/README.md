@@ -87,7 +87,7 @@ batzar catch-up --project-id prj_…                    # first call of an execu
 batzar catch-up --project-id prj_… --after <cursor>   # only what changed since your last catch-up
 ```
 
-`catch-up` prints, on one screen, the Brief, what changed since the cursor (counts by Thread, never content), the ready Tasks, what awaits you in the Project and the Leases your Sessions still hold, then the cursor. Reading moves nothing: send that cursor as `--after` next time, once you have dealt with what it covers. `--json` prints the same as data.
+`catch-up` prints, on one screen, the Brief, what changed since the cursor (counts by Thread, never content, a Task whose Messages and state both changed shown once with both), the ready Tasks, what awaits you in the Project and the Leases your Sessions still hold, then the cursor. Reading moves nothing: send that cursor as `--after` next time, once you have dealt with what it covers. `--json` prints the same as data.
 
 ```bash
 batzar project search --project-id prj_… --q '"build time" vite'          # titles and Messages, the most relevant first
