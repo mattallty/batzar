@@ -540,8 +540,8 @@
             "type": "integer",
             "nullable": true,
             "minimum": 10,
-            "maximum": 240,
-            "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
+            "maximum": 30,
+            "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out."
           }
         }
       },

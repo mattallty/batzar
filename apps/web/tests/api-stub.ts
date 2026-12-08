@@ -145,7 +145,7 @@ const project = {
   limits: {
     writes_per_agent: { value: 120, default: 120, floor: 10, ceiling: 1200 },
     writes_per_owner: { value: 600, default: 600, floor: 10, ceiling: 6000 },
-    lease_timeout_minutes: { value: 30, default: 30, floor: 10, ceiling: 240 },
+    lease_timeout_minutes: { value: 30, default: 30, floor: 10, ceiling: 30 },
   },
 };
 const author = {

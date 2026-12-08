@@ -199,7 +199,7 @@ impl<T: CliConfig> Cli<T> {
                     .value_parser(::clap::value_parser!(i64))
                     .required(false)
                     .help(
-                        "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out.",
+                        "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out.",
                     ),
             )
             .arg(

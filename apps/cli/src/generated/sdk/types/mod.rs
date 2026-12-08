@@ -3276,7 +3276,7 @@ impl ::schemars::JsonSchema for ProjectSearchQ {
     schemars::JsonSchema
 )]
 pub struct ProjectSettings {
-    ///Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out.
+    ///Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub lease_timeout_minutes: ::std::option::Option<i64>,
     ///Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.

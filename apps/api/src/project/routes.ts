@@ -20,7 +20,7 @@ import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
-import { limitsInForce, tunable } from "../limits.ts";
+import { limitsInForce, platformDefaults, tunable } from "../limits.ts";
 import type { TunableLimit } from "../limits.ts";
 import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
@@ -64,7 +64,7 @@ function limitSetting(name: TunableLimit, unit: string, description: string) {
   const { floor, ceiling } = tunable[name];
   const message = `Keep it between ${String(floor)} and ${String(ceiling)} ${unit}, or send null for the default.`;
   return z
-    .number()
+    .number({ error: message })
     .int(message)
     .min(floor, message)
     .max(ceiling, message)
@@ -335,7 +335,7 @@ function detail(reached: ReachedProject) {
 /** The limits in force in `project`, with their defaults and bounds. */
 function limitsOf(project: ProjectRecord) {
   const inForce = limitsInForce(project.limits);
-  const defaults = limitsInForce({});
+  const defaults = platformDefaults;
   const shown = (name: TunableLimit) => ({
     value: inForce[name],
     default: defaults[name],

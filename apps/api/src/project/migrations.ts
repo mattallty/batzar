@@ -321,6 +321,8 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       // The timeout in force when a Lease was taken or last renewed, in milliseconds, so that a
       // new timeout applies from each Lease's next renewal. The Leases held keep the default.
       sql.exec("ALTER TABLE leases ADD COLUMN timeout INTEGER NOT NULL DEFAULT 1800000");
+      // When each Lease lapses, which the lapse, the warning and the alarm look up.
+      sql.exec("CREATE INDEX leases_by_expiry ON leases (renewed_at + timeout)");
     },
   },
 ];

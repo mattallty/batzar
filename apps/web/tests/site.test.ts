@@ -594,7 +594,7 @@ describe("the sign-in area", () => {
     expect(html).toMatch(
       /name="writes_per_agent" type="number" min="10" max="1200"[^>]*value="120"/,
     );
-    expect(html).toContain("Default 30, from 10 to 240 minutes.");
+    expect(html).toContain("Default 30, from 10 to 30 minutes.");
 
     const saved = await send(settings, {
       idempotency_key: "limits-1",
@@ -607,6 +607,12 @@ describe("the sign-in area", () => {
     expect(after).toContain("The limits are saved.");
     expect(after).toMatch(/name="writes_per_agent"[^>]*value="200"/);
     expect(after).toMatch(/name="lease_timeout_minutes"[^>]*value="30"/);
+
+    const unchanged = await send(settings, {
+      idempotency_key: "limits-3",
+      writes_per_agent: "120",
+    });
+    expect(await unchanged.text()).toContain("Nothing changed.");
 
     const refused = await send(settings, { idempotency_key: "limits-2", writes_per_agent: "5000" });
     expect(refused.status).toBe(400);

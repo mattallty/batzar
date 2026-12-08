@@ -27,7 +27,7 @@ const form = Astro.request.method === "POST" && project !== undefined ? await As
 const idempotencyKey = form === undefined ? newKey() : keyOf(form);
 const values: LimitValues = form === undefined ? {} : limitValuesOf(form);
 let refused: WriteRefused | undefined;
-let saved = false;
+let saved: "saved" | "unchanged" | undefined;
 if (form !== undefined && project !== undefined) {
   const changes = limitChanges(values, project.limits);
   if (Object.keys(changes).length > 0) {
@@ -39,13 +39,13 @@ if (form !== undefined && project !== undefined) {
     });
     if (written.ok) {
       project = Project.parse(written.made);
-      saved = true;
+      saved = "saved";
     } else {
       refused = written.refused;
       Astro.response.status = refused.status;
     }
   } else {
-    saved = true;
+    saved = "unchanged";
   }
 }
 if (project === undefined) {
@@ -54,7 +54,7 @@ if (project === undefined) {
 const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? false;
 ---
 
-<Page title={project === undefined ? "No such Project" : `Settings of ${project.name}`} signedIn>
+<Page title={project === undefined ? "No such Project" : `Brakes of ${project.name}`} signedIn>
   {
     project === undefined ? (
       <>
@@ -72,7 +72,11 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
           write and counts those of the past hour; a new Lease timeout applies to each Lease from
           its next renewal, and its holder is warned 5 minutes before it lapses.
         </p>
-        {saved && refused === undefined && <p role="status">The limits are saved.</p>}
+        {saved !== undefined && (
+          <p role="status">
+            {saved === "saved" ? "The limits are saved." : "Nothing changed."}
+          </p>
+        )}
         {refused !== undefined && (
           <div role="alert">
             <p>{refused.message}</p>
@@ -97,7 +101,7 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
                     min={limit.floor}
                     max={limit.ceiling}
                     step="1"
-                    value={saved ? String(limit.value) : (values[name] ?? String(limit.value))}
+                    value={saved !== undefined ? String(limit.value) : (values[name] ?? String(limit.value))}
                   />
                   <span class="meta">
                     {" "}

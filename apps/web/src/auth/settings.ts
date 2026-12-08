@@ -40,7 +40,7 @@ export function limitValuesOf(form: FormData): LimitValues {
 
 /**
  * The body of `project_update` for what the form changed: a field that differs from the value in
- * force sets it, an empty one returns it to the default, and one left as it was is not sent, so
+ * force sets it, an empty one returns it to the default if it is not there, and one left as it was is not sent, so
  * that it keeps following the default. A value that is not a whole number is sent as it is, for
  * the API to refuse with its bounds.
  */
@@ -55,7 +55,10 @@ export function limitChanges(
       continue;
     }
     if (typed === "") {
-      changes[name] = null;
+      // Returns it to the default, unless it is there already.
+      if (limits[name].value !== limits[name].default) {
+        changes[name] = null;
+      }
       continue;
     }
     const value = /^\d+$/.test(typed) ? Number(typed) : typed;

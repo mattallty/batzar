@@ -419,7 +419,8 @@ function overQuota(sql: SqlStorage, writer: Writer, now: number): QuotaExceeded 
  * same request hands `write` what the first write made, as a pointer of its `kind`, and one used
  * for another request is refused. A write that is refused records no key, so that it can be
  * corrected and sent again. A write that is not a replay counts against the quotas of `writer`
- * and is refused over them; a replay neither counts nor is refused.
+ * and is refused over them, but for a change of the Project's settings, which is never refused;
+ * a replay neither counts nor is refused.
  */
 export function keyed<T, K extends MadeKind>(
   storage: DurableObjectStorage,
@@ -432,7 +433,9 @@ export function keyed<T, K extends MadeKind>(
   const { sql } = storage;
   // A first write: refused over quota, and counted once it succeeds.
   const first = (): { ok: T; made: MadeOf<K> } | { error: WriteRefusal } => {
-    const exceeded = overQuota(sql, writer, now);
+    // A change of the Project's settings counts, but is never refused: a Maintainer whose quota
+    // is spent may still raise it.
+    const exceeded = kind === "project" ? undefined : overQuota(sql, writer, now);
     if (exceeded !== undefined) {
       return { error: exceeded };
     }

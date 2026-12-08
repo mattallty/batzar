@@ -90,6 +90,7 @@ describe("Project object migrations", () => {
       for (const column of ["writes_per_agent", "writes_per_owner", "lease_timeout_minutes"]) {
         sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
       }
+      sql.exec("DROP INDEX leases_by_expiry");
       sql.exec("ALTER TABLE leases DROP COLUMN timeout");
       sql.exec("DELETE FROM _migrations WHERE version >= ?", search.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";

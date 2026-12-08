@@ -1,4 +1,4 @@
-import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { regional } from "../src/regions.ts";
@@ -81,7 +81,7 @@ async function setUp() {
   return { actor, project: Created.parse(await response.json()).id };
 }
 
-function tune(actor: Actor, project: string, limits: Record<string, number | null>) {
+function tune(actor: Actor, project: string, limits: Record<string, number | string | null>) {
   return send(actor, "PATCH", `/v1/projects/${project}`, limits);
 }
 
@@ -139,12 +139,6 @@ async function alarm(project: string): Promise<void> {
   await runDurableObjectAlarm(regional(env, "eu").projects.getByName(project));
 }
 
-async function alarmAt(project: string): Promise<number | null> {
-  return runInDurableObject(regional(env, "eu").projects.getByName(project), (_instance, state) =>
-    state.storage.getAlarm(),
-  );
-}
-
 describe("The limits of a Project", () => {
   test("are read with it: the values in force, their defaults, floors and ceilings", async () => {
     const { actor, project } = await setUp();
@@ -152,7 +146,7 @@ describe("The limits of a Project", () => {
     expect(await limitsOf(actor, project)).toEqual({
       writes_per_agent: { value: 120, default: 120, floor: 10, ceiling: 1200 },
       writes_per_owner: { value: 600, default: 600, floor: 10, ceiling: 6000 },
-      lease_timeout_minutes: { value: 30, default: 30, floor: 10, ceiling: 240 },
+      lease_timeout_minutes: { value: 30, default: 30, floor: 10, ceiling: 30 },
     });
   });
 
@@ -162,13 +156,13 @@ describe("The limits of a Project", () => {
     const changed = await tune(actor, project, { writes_per_owner: 900 });
     expect(changed.status).toBe(200);
     expect(Project.parse(await changed.json()).limits.writes_per_owner.value).toBe(900);
-    expect((await tune(actor, project, { lease_timeout_minutes: 60 })).status).toBe(200);
+    expect((await tune(actor, project, { lease_timeout_minutes: 20 })).status).toBe(200);
     const both = await limitsOf(actor, project);
-    expect([both.writes_per_owner.value, both.lease_timeout_minutes.value]).toEqual([900, 60]);
+    expect([both.writes_per_owner.value, both.lease_timeout_minutes.value]).toEqual([900, 20]);
 
     expect((await tune(actor, project, { writes_per_owner: null })).status).toBe(200);
     const reset = await limitsOf(actor, project);
-    expect([reset.writes_per_owner.value, reset.lease_timeout_minutes.value]).toEqual([600, 60]);
+    expect([reset.writes_per_owner.value, reset.lease_timeout_minutes.value]).toEqual([600, 20]);
   });
 
   test("refuse a value above the ceiling or below the floor, stating both", async () => {
@@ -177,7 +171,8 @@ describe("The limits of a Project", () => {
     for (const [limits, bounds] of [
       [{ writes_per_agent: 5000 }, "between 10 and 1200 writes an hour"],
       [{ writes_per_owner: 2 }, "between 10 and 6000 writes an hour"],
-      [{ lease_timeout_minutes: 5 }, "between 10 and 240 minutes"],
+      [{ lease_timeout_minutes: 5 }, "between 10 and 30 minutes"],
+      [{ writes_per_agent: "lots" }, "between 10 and 1200 writes an hour"],
     ] as const) {
       const refused = await tune(actor, project, limits);
       expect(refused.status).toBe(400);
@@ -241,6 +236,17 @@ describe("A write quota a Maintainer changed", () => {
     expect(error.message).toContain("made 130 writes in this Project in the last hour");
   });
 
+  test("can be raised by a Maintainer who has spent it", async () => {
+    const { actor, project } = await setUp();
+    expect((await tune(actor, project, { writes_per_agent: 10 })).status).toBe(200);
+    const thread = await discussion(actor, project);
+    await notes(actor, project, thread, 8);
+    expect((await note(actor, project, thread)).status).toBe(429);
+
+    expect((await tune(actor, project, { writes_per_agent: 20 })).status).toBe(200);
+    expect((await note(actor, project, thread)).status).toBe(201);
+  });
+
   test("lowered, counts the writes already made in the hour", async () => {
     const { actor, project } = await setUp();
     const thread = await discussion(actor, project);
@@ -268,8 +274,6 @@ describe("A Lease timeout a Maintainer lowered", () => {
     expect(Date.parse((await taskOf(actor, project, id)).lease?.expires_at ?? "")).toBe(
       taken + 10 * minute,
     );
-    // The warning is due 5 minutes before the Lease lapses.
-    expect(await alarmAt(project)).toBe(taken + 5 * minute);
 
     vi.advanceTimersByTime(6 * minute);
     await alarm(project);

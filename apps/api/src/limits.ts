@@ -46,8 +46,12 @@ export const limits = {
 export const tunable = {
   writesPerAgent: { ...limits.writesPerAgent, floor: 10 },
   writesPerOwner: { ...limits.writesPerOwner, floor: 10 },
-  /** Minutes a Lease lasts without a call of its Session in the Project. */
-  leaseTimeoutMinutes: { default: 30, floor: 10, ceiling: 240 },
+  /**
+   * Minutes a Lease lasts without a call of its Session in the Project. Its ceiling is the
+   * Session inactivity timeout: an expired Session does not end its Leases yet, so a longer
+   * Lease would keep a Task held by a Session that is gone.
+   */
+  leaseTimeoutMinutes: { default: 30, floor: 10, ceiling: 30 },
 } as const satisfies Record<string, Limit & { readonly floor: number }>;
 
 export type TunableLimit = keyof typeof tunable;
