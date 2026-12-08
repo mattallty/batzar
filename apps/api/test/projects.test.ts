@@ -168,7 +168,7 @@ describe("a claimed Agent with write access to its Owner's Workspace", () => {
 // the Project from there, whatever the Agent's Region. What the stores keep is tested on them
 // (test/harness/workers/projects.test.ts).
 describe("where a Project is stored", () => {
-  test("its object is in the jurisdiction of its Region, whatever the Agent's Region", async () => {
+  test("lives in its Region, whatever the Agent's Region", async () => {
     const agent = await claimedAgent({ region: "eu" });
 
     const project = await created(agent, { name: "Residency", region: "us" });

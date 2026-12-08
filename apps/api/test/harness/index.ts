@@ -69,18 +69,23 @@ export const answerFromTheInternet = answer;
 export const turnstile = turnstileKeys;
 
 /**
- * The time the API reads. Every test starts on the real clock, and the test moves it forward:
- * what comes due as it moves runs before `advance` returns, today the alarms of the Project
- * objects and the cron trigger, on the server its jobs.
+ * The time the API reads. It runs as the real clock does, and only a test moves it, forward: it
+ * never goes back, so each test starts where the last test of its file left it. What comes due
+ * runs once the clock has moved, at its new time, as after a pause of the server: today the
+ * alarms of the Project objects and the cron trigger, on the server its jobs. A Lease past its
+ * end when its job runs lapses without the warning it was due first.
  */
 export const clock = {
   /** The time the API reads now, in milliseconds since the epoch. */
   now,
 
-  /** Holds the clock still, so that times can be checked to the millisecond, until the test ends. */
+  /**
+   * Holds the clock still, so that times can be checked to the millisecond, until the test ends;
+   * `advance` moves it and keeps it still.
+   */
   stop,
 
-  /** Moves the clock `ms` forward and runs what comes due. */
+  /** Moves the clock `ms` forward, then runs what came due on the way, at the new time. */
   async advance(ms: number): Promise<void> {
     shiftBy(ms);
     await runDue();

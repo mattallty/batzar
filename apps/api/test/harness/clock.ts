@@ -1,10 +1,11 @@
-// The clock that the API reads in the tests: the real clock, shifted or stopped by the test. The
-// API reads the time from `Date`, in the same isolate as the tests, so the clock is the `Date` of
-// the isolate: the real `Date`, but for the current time.
+// The clock that the API reads in the tests: the real clock, shifted or stopped by the tests. The
+// API, Better Auth and jose read the time from `Date`, in the same isolate as the tests, so the
+// clock is the `Date` of the isolate: the real `Date`, but for the current time. Elsewhere the
+// real clock runs. A server in a process of its own reads a clock that its backend sets (#167).
 
 const RealDate = Date;
 
-/** What the test adds to the real clock, while the clock runs. */
+/** What the tests added to the real clock, while the clock runs. */
 let shift = 0;
 /** Where the clock stands, while the test holds it still. */
 let stoppedAt: number | undefined;
@@ -50,7 +51,7 @@ export function now(): number {
   return current();
 }
 
-/** Holds the clock still where it stands, until the test moves it or ends. */
+/** Holds the clock still where it stands until the test ends: moving it keeps it still. */
 export function stop(): void {
   stoppedAt = current();
   install();
@@ -66,9 +67,13 @@ export function shiftBy(ms: number): void {
   install();
 }
 
-/** Puts the real clock back, as every test starts with. */
-export function restore(): void {
-  shift = 0;
-  stoppedAt = undefined;
-  globalThis.Date = RealDate;
+/**
+ * Lets a stopped clock run again from where it stands. The clock never goes back: what a test
+ * left in storage is never ahead of the next test's time, as on a server.
+ */
+export function resume(): void {
+  if (stoppedAt !== undefined) {
+    shift = stoppedAt - RealDate.now();
+    stoppedAt = undefined;
+  }
 }

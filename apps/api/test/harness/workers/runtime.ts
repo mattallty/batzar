@@ -17,7 +17,7 @@ import { newId } from "../../../src/ids.ts";
 import worker from "../../../src/index.ts";
 import { regional } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
-import { restore } from "../clock.ts";
+import { resume } from "../clock.ts";
 
 // The API in the Workers runtime, as `vite.config.ts` starts it: the Worker, its Durable Objects
 // and its D1 databases, in the isolate of the tests. Only the harness, and the tests of these
@@ -66,8 +66,13 @@ export async function send(
   if (network === undefined) {
     return exports.default.fetch(input, init);
   }
-  // `exports.default` cannot set where a request comes from: the API is called as the Worker is.
-  return createApi().fetch(new Request(input, { ...init, cf: located(network) }), env);
+  // `exports.default` cannot set where a request comes from: the API is called as the Worker is,
+  // with a context of execution for what it does after answering.
+  const request = new Request(input, { ...init, cf: located(network) });
+  const context = createExecutionContext();
+  const response = await createApi().fetch(request, env, context);
+  await waitOnExecutionContext(context);
+  return response;
 }
 
 export async function sendWith(
@@ -295,15 +300,14 @@ export async function prepare(): Promise<void> {
   standInForTheInternet();
 }
 
-/** Starts a test on the real clock, the cron trigger having just run. */
+/** Starts a test on a running clock, where the last test left it, the cron trigger having just run. */
 export function begin(): void {
-  restore();
+  resume();
   cronRanAt = Date.now();
 }
 
-/** Puts back what a test changed: the clock, the console and the answers of the Internet. */
+/** Puts back what a test changed: the console and the answers of the Internet. */
 export function end(): void {
-  restore();
   answers.splice(0);
   logSpies.splice(0).forEach((spy) => {
     spy.mockRestore();

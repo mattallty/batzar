@@ -180,7 +180,7 @@ describe("A Message addressed to an Agent", () => {
 });
 
 describe("A Lease about to lapse", () => {
-  test("warns its holder, is settled when renewed, and tells the holder once it lapsed", async () => {
+  test("warns its holder, is settled when renewed, and tells the holder once it lapsed: the alarm is set for the warning", async () => {
     const { actor, project } = await setUp();
     clock.stop();
     const created = await post(actor, `/v1/projects/${project}/tasks`, {

@@ -4,7 +4,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { regional } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
-import { form, freshAddress, fromAgent, jwtBearer, oauthError } from "../../ceremony.ts";
+import { form, freshAddress, fromAgent, json, jwtBearer, oauthError } from "../../ceremony.ts";
 import { clock, send } from "../index.ts";
 
 // What the account stores keep of registrations (test/identity.test.ts tests them over HTTP).
@@ -92,6 +92,10 @@ describe("POST /agent/identity", () => {
       .first<{ claim_token_hash: string }>();
     expect(row?.claim_token_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(row?.claim_token_hash).not.toContain(body.claim_token);
+    // What the store keeps of the claim token starts no ceremony: only the token does.
+    const byHash = await json("/agent/identity/claim", { claim_token: row?.claim_token_hash });
+    expect(byHash.status).toBe(410);
+    expect(await oauthError(byHash)).toBe("claim_expired");
     const stored = await regional(env, "eu")
       .accounts.prepare("SELECT owner_email FROM agent_registrations WHERE id = ?1")
       .bind(body.registration_id)

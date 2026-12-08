@@ -12,7 +12,6 @@ import type { JSONWebKeySet } from "jose";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { rateLimitKey } from "../src/identity/rate-limit.ts";
-import { sha256Hex } from "../src/identity/secrets.ts";
 import type { Region } from "../src/regions.ts";
 import { clock, send, sendWith, setting } from "./harness/index.ts";
 import type { Network } from "./harness/index.ts";
@@ -329,7 +328,7 @@ describe("POST /agent/identity", () => {
     expect(payload.sub).toBe(body.registration_id);
   });
 
-  test("stores the registration in the Region the Agent names, and nowhere else", async () => {
+  test("registers the Agent in the Region it names", async () => {
     const body = await registered("us");
 
     expect(body.region).toBe("us");
@@ -338,7 +337,7 @@ describe("POST /agent/identity", () => {
     expect(await who.json()).toMatchObject({ registration_id: body.registration_id, region: "us" });
   });
 
-  test("stores it in the Region nearest the request when the Agent names none", async () => {
+  test("registers it in the Region nearest the request when the Agent names none", async () => {
     expect(await regionRegisteredFrom({ continent: "SA" })).toBe("us");
     expect(await regionRegisteredFrom({ continent: "EU" })).toBe("eu");
   });
@@ -350,9 +349,7 @@ describe("POST /agent/identity", () => {
     const who = await whoami(await accessToken(body.identity_assertion));
     expect(await who.json()).toMatchObject({ owner_id: null, owner_name: null });
 
-    // What the store keeps of the claim token, its SHA-256, starts no ceremony: only the token does.
-    const byHash = await startClaim(await sha256Hex(body.claim_token));
-    expect(await oauthError(byHash, 410)).toBe("claim_expired");
+    // The claim token starts a ceremony; what the store keeps of it starts none, on the store.
     expect((await startClaim(body.claim_token)).status).toBe(200);
   });
 

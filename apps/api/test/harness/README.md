@@ -13,10 +13,12 @@ What it gives a test:
   one; **`sendWith`** sends it to the API run with other settings, such as a lower daily cap of
   emails or an email service that refuses every message; **`setting`** reads a setting the API
   runs with, such as the site key of Turnstile.
-- **`clock`**, the time the API reads. `clock.advance(ms)` moves it forward and runs what comes
-  due, `clock.runDue()` runs what is due without moving it, such as what a write left for the
-  Inboxes, and `clock.stop()` holds it still so that a test can check times to the millisecond.
-  Every test starts on the real clock.
+- **`clock`**, the time the API reads. `clock.advance(ms)` moves it forward and runs what came
+  due on the way, once, at the new time, as after a pause of the server; `clock.runDue()` runs
+  what is due without moving it, such as what a write left for the Inboxes; `clock.stop()` holds
+  it still so that a test can check times to the millisecond. The clock never goes back: each
+  test starts where the last one of its file left it, so that nothing a test left in storage is
+  ahead of the next.
 - **`emailsTo`**, the emails the API sent to an address; **`captureLog`**, the lines it writes to
   its log.
 - **`answerFromTheInternet`**, to answer the requests the API sends out, such as a DNS query or
@@ -28,7 +30,10 @@ What it gives a test:
 
 What comes due when the clock moves: today the alarm of each Project object (the warning and the
 lapse of Leases, the delivery of Inbox items, the erasure of a deleted Project) and the cron
-trigger; on the server, its jobs.
+trigger; on the server, its jobs. Today the clock is the `Date` of the isolate the API runs in,
+which the API, Better Auth and jose all read; the server reads a clock that its backend sets.
+Cloudflare's rate limiters do not follow it: a test that needs a fresh limit sends from a fresh
+network address.
 
 ## The tests of the stores
 

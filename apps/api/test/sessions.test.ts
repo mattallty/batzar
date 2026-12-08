@@ -220,13 +220,13 @@ describe("a Session", () => {
   });
 
   test.each(["eu", "us"] as const)(
-    "of an Agent of the %s Region is kept in that Region's Agent object",
+    "of an Agent of the %s Region names the calls of that Agent, in its Region",
     async (region) => {
       const agent = await claimedAgent({ region });
       const session = await open(agent.accessToken);
 
-      // The API does not show which Region's object holds the Session: it shows the Session
-      // naming the calls of the Agent of that Region.
+      // Which Region's store keeps the Session is not tested: the target has one Region
+      // (ADR-0022). The Session names the calls of the Agent, which answer in its Region.
       const answer = await whoami(agent.accessToken, session.id);
       expect(answer.status).toBe(200);
       expect(z.object({ region: z.string() }).parse(await answer.json()).region).toBe(region);
