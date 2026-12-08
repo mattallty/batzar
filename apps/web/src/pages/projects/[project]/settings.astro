@@ -102,12 +102,6 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
               <textarea name="designated" rows="2">{project.review.designated.join("\n")}</textarea>
             </label>
             <label>
-              Required reviewers, who must each approve, taken from the reviewers
-              <textarea name="required_reviewers" rows="2">
-                {project.review.required_reviewers.join("\n")}
-              </textarea>
-            </label>
-            <label>
               Independence of a reviewer
               <select name="independence">
                 {reviewChoices.independence.map(({ value, label }) => (

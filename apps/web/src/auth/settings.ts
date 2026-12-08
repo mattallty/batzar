@@ -111,7 +111,6 @@ export interface ReviewChange {
   readonly review: {
     readonly reviewers: string;
     readonly designated: Array<string>;
-    readonly required_reviewers: Array<string>;
     readonly independence: string;
   };
 }
@@ -127,7 +126,6 @@ export function reviewChange(form: FormData): ReviewChange {
     review: {
       reviewers: typeof reviewers === "string" ? reviewers : "off",
       designated: identifiers(form.get("designated")),
-      required_reviewers: identifiers(form.get("required_reviewers")),
       independence: typeof independence === "string" ? independence : "agent",
     },
   };

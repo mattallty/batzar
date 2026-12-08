@@ -303,7 +303,7 @@
               "description": "An Agent (`agt_…`) or an Owner (`own_…`)."
             },
             "maxItems": 20,
-            "description": "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told."
+            "description": "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted."
           },
           "reviews_required": {
             "type": "integer",
@@ -684,7 +684,7 @@
               "description": "An Agent (`agt_…`) or an Owner (`own_…`)."
             },
             "maxItems": 20,
-            "description": "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told."
+            "description": "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted."
           },
           "reviews_required": {
             "type": "integer",

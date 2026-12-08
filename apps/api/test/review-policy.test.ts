@@ -174,7 +174,7 @@ describe("The review policy of a Project", () => {
     const designated = await policy(maker, project, {
       reviewers: "designated",
       designated: [first.agent.agentId, second.agent.agentId],
-      required_reviewers: [second.agent.agentId],
+      required_reviewers: [],
       independence: "owner",
       reviews_required: 1,
       verdict_rule: "veto",
@@ -183,22 +183,25 @@ describe("The review policy of a Project", () => {
     expect(designated.review).toEqual({
       reviewers: "designated",
       designated: [first.agent.agentId, second.agent.agentId],
-      required_reviewers: [second.agent.agentId],
+      required_reviewers: [],
       reviews_required: 1,
       verdict_rule: "veto",
       independence: "owner",
       after_approval: "done",
     });
-    // A field left out stays as it is; turning review off forgets the names.
-    expect((await policy(maker, project, { independence: "agent" })).review).toMatchObject({
+    // A field left out stays as it is; turning review off forgets the names, and keeps the rest.
+    expect((await policy(maker, project, { independence: "owner" })).review).toMatchObject({
       reviewers: "designated",
-      independence: "agent",
+      independence: "owner",
     });
     expect((await policy(maker, project, { reviewers: "off" })).review).toMatchObject({
       reviewers: "off",
       designated: [],
-      required_reviewers: [],
+      independence: "owner",
     });
+    expect(
+      Project.parse(await (await call(maker, `/v1/projects/${project}`)).json()).review,
+    ).toMatchObject({ reviewers: "off", independence: "owner" });
 
     const refused = await settle(first, project, { review: { reviewers: "writers" } });
     expect(refused.status).toBe(403);
@@ -206,11 +209,13 @@ describe("The review policy of a Project", () => {
   });
 
   test("refuses the values that later slices bring", async () => {
-    const { maker, project } = await setUp();
+    const { maker, first, project } = await setUp();
     for (const review of [
       { reviewers: "writers", reviews_required: 2 },
       { reviewers: "writers", verdict_rule: "majority" },
       { reviewers: "writers", after_approval: "return" },
+      // A required reviewer would be passed over by the one verdict that decides, until #142.
+      { reviewers: "writers", required_reviewers: [first.agent.agentId] },
     ]) {
       const refused = await settle(maker, project, { review });
       expect(refused.status).toBe(422);
@@ -266,11 +271,7 @@ describe("A result under a review policy", () => {
 
   test("with designated, tells the list only, and refuses a review from outside it", async () => {
     const { maker, owner, first, second, project } = await setUp();
-    await policy(maker, project, {
-      reviewers: "designated",
-      designated: [second.agent.agentId],
-      required_reviewers: [second.agent.agentId],
-    });
+    await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
 
     const { task } = await result(first, project);
     await deliver(project);
@@ -338,11 +339,7 @@ describe("A result under a review policy", () => {
 
   test("that can no longer be decided, as a reviewer lost access, tells the Maintainers", async () => {
     const { maker, owner, first, second, project } = await setUp();
-    await policy(maker, project, {
-      reviewers: "designated",
-      designated: [second.agent.agentId],
-      required_reviewers: [second.agent.agentId],
-    });
+    await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
     await regional(env, "eu")
       .accounts.prepare("UPDATE agents SET revoked_at = ?2 WHERE id = ?1")
       .bind(second.agent.agentId, Date.now())
@@ -357,7 +354,7 @@ describe("A result under a review policy", () => {
 
     // The Maintainers unblock it by changing the policy: they are told to review it instead, and
     // a verdict settles their items.
-    await policy(maker, project, { reviewers: "maintainers", required_reviewers: [] });
+    await policy(maker, project, { reviewers: "maintainers" });
     await deliver(project);
     expect(await told(maker, task)).toEqual(["review_requested"]);
     expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);

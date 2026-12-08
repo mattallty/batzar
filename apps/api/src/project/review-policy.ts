@@ -141,6 +141,15 @@ export function refusal(
       };
     }
   }
+  // A required reviewer's approval is counted with the others' once several verdicts are (#142):
+  // until then one verdict decides, which could pass a Task without its required reviewers.
+  if (policy.required.length > 0) {
+    return {
+      code: "review_policy_unsupported",
+      field: "required_reviewers",
+      value: policy.required.join(", "),
+    };
+  }
   return undefined;
 }
 
@@ -257,9 +266,12 @@ export async function writersOf(
   return results.map((row) => ({ id: row.id, ownerId: row.owner_id }));
 }
 
-/** The review policy as the `project` row stores it: JSON, or NULL for no review. */
-export function storedPolicy(policy: ReviewPolicy): string | null {
-  return policy.reviewers === "off" ? null : JSON.stringify(policy);
+/**
+ * The review policy as the `project` row stores it: JSON, even when off, so that what its
+ * Maintainers set while it was off stays. NULL stands for no review set yet.
+ */
+export function storedPolicy(policy: ReviewPolicy): string {
+  return JSON.stringify(policy);
 }
 
 /** The review policy as the `project` row stores it. */

@@ -655,7 +655,6 @@ describe("the sign-in area", () => {
       form: "review",
       reviewers: "designated",
       designated: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD\nown_01KBX4ZJ3W8R5Q7N2M6P9T0VCG",
-      required_reviewers: "",
       independence: "owner",
     });
     expect(saved.status).toBe(200);

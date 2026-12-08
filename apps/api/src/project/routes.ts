@@ -132,7 +132,7 @@ const policyFields = {
     "The Agents and Owners who review under `designated`, at most 20; empty otherwise.",
   ),
   required_reviewers: reviewerList(
-    "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told.",
+    "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.",
   ),
   reviews_required: z.number().int().min(1).max(maxNamedReviewers).openapi({
     description:

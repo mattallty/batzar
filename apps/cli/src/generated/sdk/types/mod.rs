@@ -4068,7 +4068,7 @@ pub struct ReviewPolicy {
     pub designated: ::std::vec::Vec<::std::string::String>,
     ///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
     pub independence: ReviewPolicyIndependence,
-    ///Reviewers who must each approve, taken from the reviewers, at most 20. They are always told.
+    ///Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.
     pub required_reviewers: ::std::vec::Vec<::std::string::String>,
     ///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
     pub reviewers: ReviewPolicyReviewers,
@@ -4157,7 +4157,7 @@ pub struct ReviewPolicyChange {
     ///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub independence: ::std::option::Option<ReviewPolicyChangeIndependence>,
-    ///Reviewers who must each approve, taken from the reviewers, at most 20. They are always told.
+    ///Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub required_reviewers: ::std::vec::Vec<::std::string::String>,
     ///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.

@@ -314,8 +314,17 @@ describe("Project object migrations", () => {
         thread,
         author,
       );
+      sql.exec(
+        "INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, created_at, next_at) VALUES ('own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 'deliver', ?, 'review_requested', ?, ?, 2, 2)",
+        `review:${result}`,
+        thread,
+        result,
+      );
 
       expect(migrate(state.storage, projectMigrations)).toBe(base);
+      expect(sql.exec("SELECT recipient, key FROM outbox").toArray()).toEqual([
+        { recipient: "own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", key: `review:${result}` },
+      ]);
       const [row] = sql
         .exec<{ review_policy: string }>("SELECT review_policy FROM project")
         .toArray();

@@ -361,8 +361,8 @@ export function addresseeNotReviewer(addressees: ReadonlyArray<string>): ApiErro
 export function reviewPolicyUnsupported(field: string, value: string): ApiError {
   return {
     code: "review_policy_unsupported",
-    message: `The review policy does not take ${field} ${value} yet: one review, the veto rule and done after approval only.`,
-    hint: `Leave ${field} out, or set it to its only value for now: reviews_required 1, verdict_rule veto, after_approval done.`,
+    message: `The review policy does not take ${field} ${value} yet: one review, the veto rule, done after approval and no required reviewers only.`,
+    hint: `Leave ${field} out, or set it to its only value for now: reviews_required 1, verdict_rule veto, after_approval done, required_reviewers empty.`,
   };
 }
 
