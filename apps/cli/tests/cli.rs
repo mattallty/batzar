@@ -2301,6 +2301,33 @@ fn json_body_schema_prints_the_schema_whatever_else_is_given_and_calls_nothing()
 }
 
 #[test]
+fn json_body_schema_prints_the_schema_even_beside_a_value_of_the_environment_clap_refuses() {
+    for session in ["", "not/a/slot"] {
+        let printed = batzar()
+            .env("BATZAR_SESSION", session)
+            .args(["task", "close", "--json-body-schema"])
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        let schema: serde_json::Value = serde_json::from_slice(&printed).unwrap();
+        assert_eq!(schema["title"], "TaskResult", "{session:?}");
+    }
+}
+
+#[test]
+fn an_argument_given_twice_is_told_so() {
+    batzar()
+        .args(["auth", "claim", "--resume", "--resume"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains(
+            "The argument '--resume' cannot be used multiple times.",
+        ));
+}
+
+#[test]
 fn a_command_that_takes_no_json_body_refuses_its_schema_flag() {
     batzar()
         .args(["task", "get", "--json-body-schema"])

@@ -419,7 +419,8 @@ fn leniently(command: Command, args: &[OsString]) -> Option<ArgMatches> {
 /// required option. A command line that asks for the schema is therefore read leniently first,
 /// and kept as read once the flag reached its command.
 fn parse(args: &[OsString]) -> Result<ArgMatches, clap::Error> {
-    if typed(args).any(|arg| arg == "--json-body-schema")
+    if typed(args)
+        .any(|arg| arg.to_str().and_then(|arg| arg.strip_prefix("--")) == Some(JSON_BODY_SCHEMA))
         && let Some(matches) = leniently(command(), args)
         && asks_for_schema(&matches).is_some()
     {
@@ -460,6 +461,8 @@ fn conflict(error: &clap::Error, command: Command, args: &[OsString]) -> Option<
     }
     let source = |arg: &Arg| matches.value_source(arg.get_id().as_str());
     let others: Vec<String> = match error.get(ContextKind::PriorArg) {
+        // An argument given twice, which clap tells as it is.
+        Some(ContextValue::String(other)) if other == refused => return None,
         Some(ContextValue::String(other)) => vec![other.clone()],
         Some(ContextValue::Strings(others)) => others.clone(),
         // An exclusive argument: every other one that the command line or the environment gave.
@@ -600,6 +603,15 @@ fn main() -> ExitCode {
             return ExitCode::from(exit::USAGE);
         }
     };
+    // Like `--help`, the schema of a body asks nothing of the API, the credentials or the Session
+    // kept, nor of any other argument, which a lenient read may leave without its default.
+    if let Some((operation, operation_matches)) = asks_for_schema(&matches) {
+        return print_schema(
+            operation,
+            operation_matches,
+            typed(&args).any(|arg| arg == "--json"),
+        );
+    }
     let output = Output {
         json: matches.get_flag("json"),
         token_refused: None,
@@ -609,27 +621,6 @@ fn main() -> ExitCode {
     let api_url = matches
         .get_one::<String>("api-url")
         .expect("the API address has a default");
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("the async runtime starts");
-
-    // Like `--help`, the schema of a body asks nothing of the API, nor of the credentials and the
-    // Session kept: the generated command prints it and returns before any call.
-    if let Some((operation, operation_matches)) = asks_for_schema(&matches) {
-        let http = match http_client(None, None) {
-            Ok(http) => http,
-            Err(failure) => {
-                output.print_failure(&failure);
-                return ExitCode::from(exit::FAILED);
-            }
-        };
-        let cli = Cli::new(Client::new_with_client(api_url, http), output);
-        return match runtime.block_on(cli.execute(operation, operation_matches)) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(_) => ExitCode::from(exit::FAILED),
-        };
-    }
 
     let api_url = match api_base(api_url) {
         Ok(api_url) => api_url,
@@ -642,6 +633,10 @@ fn main() -> ExitCode {
             return ExitCode::from(exit::FAILED);
         }
     };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the async runtime starts");
     match runtime.block_on(run(&matches, &api_url, &output)) {
         Ok(()) if TIMED_OUT.load(Ordering::Relaxed) => ExitCode::from(exit::TIMED_OUT),
         Ok(()) => ExitCode::SUCCESS,
@@ -654,6 +649,33 @@ fn main() -> ExitCode {
                 exit::of(&failure, raw_body::last_status())
             }))
         }
+    }
+}
+
+/// Prints the schema of the body of `operation` through its generated command, which prints it
+/// and returns before it calls anything: the address its client is given is never reached.
+fn print_schema(operation: CliCommand, matches: &ArgMatches, json: bool) -> ExitCode {
+    let output = Output {
+        json,
+        token_refused: None,
+        session_refused: None,
+        you: None,
+    };
+    let http = match http_client(None, None) {
+        Ok(http) => http,
+        Err(failure) => {
+            output.print_failure(&failure);
+            return ExitCode::from(exit::FAILED);
+        }
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the async runtime starts");
+    let cli = Cli::new(Client::new_with_client(DEFAULT_API_URL, http), output);
+    match runtime.block_on(cli.execute(operation, matches)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::from(exit::FAILED),
     }
 }
 
@@ -1233,7 +1255,7 @@ mod tests {
     }
 
     #[test]
-    fn every_command_that_takes_a_json_body_prints_its_schema_whatever_else_is_given() {
+    fn every_command_that_takes_a_json_body_reads_its_schema_flag_whatever_else_is_given() {
         let mut checked = 0;
         for operation in CliCommand::iter() {
             let (resource, verb) = command_path(operation.operation_id());
