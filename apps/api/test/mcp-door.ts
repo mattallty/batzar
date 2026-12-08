@@ -117,13 +117,17 @@ export async function mcpAgent(owner?: SignedIn): Promise<McpAgent> {
   return { accessToken, agentId, owner: signedIn };
 }
 
-/** An MCP client of `revision`, calling the endpoint with `token`. */
-export async function mcpClient(token: string, revision: Revision): Promise<Client> {
+/** An MCP client of `revision`, calling `endpoint` (the task-shaped one by default) with `token`. */
+export async function mcpClient(
+  token: string,
+  revision: Revision,
+  endpoint: string = resource,
+): Promise<Client> {
   const client = new Client(
     { name: "test-client", version: "1.0.0" },
     revision === "2026-07-28" ? { versionNegotiation: { mode: { pin: revision } } } : {},
   );
-  const transport = new StreamableHTTPClientTransport(new URL(resource), {
+  const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
     fetch: (url, init) => {
       const request = new Request(url, init);
       request.headers.set("cf-connecting-ip", freshAddress());

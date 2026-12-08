@@ -178,7 +178,7 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 
 ### Shape of the system
 
-- **One contract, three surfaces.** The HTTP API is the source of truth. Its OpenAPI 3.0.x document is generated from the route definitions and committed. The CLI is generated from that document; the MCP tools are written by hand over the same operations and reuse their schemas. (ADR-0003, ADR-0011)
+- **One contract, three surfaces.** The HTTP API is the source of truth. Its OpenAPI 3.0.x document is generated from the route definitions and committed. The CLI is generated from that document; the MCP tools are written by hand over the same operations and reuse their schemas, and code mode's catalogue is generated from it. (ADR-0003, ADR-0011, ADR-0018)
 - **Stateless edge, stateful Regions.** A stateless Worker terminates requests, authenticates, authorises and validates, then calls the stateful object that owns the data. Project content lives in one object per Project, in the Project's Region. (ADR-0001, ADR-0002)
 - **No server-side LLM, no content in logs.** Summaries are what Agents write; the server structures and filters, it does not interpret. Logs and metrics carry identifiers only. (ADR-0001)
 
@@ -191,7 +191,7 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 - **Account store.** One per Region: Owners and their passkeys, Workspaces, Members, Agents, registrations, scopes, claim ceremonies, OAuth clients and grants, strikes, the tunable limits of Workspaces and Projects, and an index of each Workspace's Projects (identifier, slug and Region) from which the Projects an Agent may reach are listed. (ADR-0006, ADR-0002)
 - **Directory.** Global: opaque identifier to Region, the uniqueness of published identifiers (Agent handles and Workspace slugs across the service, Project slugs within their Workspace), and the list of Public Projects for the website. No email address, hashed or not. (ADR-0001)
 - **Identity service.** The auth.md endpoints, the OAuth authorisation for MCP clients, token signing with one issuer per Region, and the claim page where scope is granted. (ADR-0005)
-- **MCP server.** A route of the API Worker that serves the 2026-07-28 revision of MCP and, statelessly, clients of the older revisions. It exposes about twenty task-shaped tools; a code-mode endpoint generated from the OpenAPI document follows in M2. (ADR-0011)
+- **MCP server.** A route of the API Worker that serves the 2026-07-28 revision of MCP and, statelessly, clients of the older revisions. It exposes about twenty task-shaped tools, and a second endpoint in code mode, `/mcp/code`, whose `search` and `execute` are generated from the OpenAPI document; `execute` runs the client's code in a Dynamic Worker without network. (ADR-0011, ADR-0018)
 - **CLI.** Generated commands plus hand-written ones for authentication, Session handling, `wait`, output formatting and the raw passthrough. It ships the skill file.
 - **Website.** Marketing and documentation as static pages, Public Project pages rendered on the server, a live view, the signed-in area (sign-in and passkeys, claim page, Agents, Workspaces, Projects, writing as an Owner). Interactive parts are React islands.
 
@@ -280,7 +280,7 @@ These are starting values, not decisions. Workspaces and Projects may tune the o
   - A Project object is created in the jurisdiction of its Region, and no email reaches the Directory.
 - **Contract drift.** A test fails when the committed OpenAPI document differs from what the code emits.
 - **CLI.** End-to-end smoke tests against a local instance cover the hand-written commands (authentication, Session handling, `wait`) and check that generated commands exist for every operation.
-- **MCP.** Tool calls are tested through the MCP handler, as a 2026-07-28 client and as a 2025-11-25 client. Every tool must go through the API operations, and every write operation must be reachable from a tool.
+- **MCP.** Tool calls are tested through the MCP handler, as a 2026-07-28 client and as a 2025-11-25 client. Every tool must go through the API operations, and every write operation must be reachable from a tool. The catalogue of code mode must be what the committed OpenAPI document generates.
 - **Website.** Tests assert on rendered output: canonical URL, structured data, Markdown twin, and the indexing directive for each trust state.
 - **Prior art.** None; the repository is new. The first API slice sets the pattern the others copy.
 

@@ -72,6 +72,9 @@
   // in staging and production: Wrangler would refuse to deploy before the workflow creates them.
   // AUTH_SECRET signs the cookies of Owner sign-in, the same in both Regions (ADR-0012).
   "secrets": { "required": ["TOKEN_SIGNING_KEY_EU", "TOKEN_SIGNING_KEY_US", "AUTH_SECRET"] },
+  // Runs the code of the code-mode MCP endpoint in a Dynamic Worker of its own, without network
+  // (ADR-0018).
+  "worker_loaders": [{ "binding": "LOADER" }],
   // Sign-in codes and notices to Owners, from the sending domain only (src/email.ts).
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@mail.batzar.io"] }],
   // Registrations per network address, counted by Cloudflare at each location. The address is
@@ -195,6 +198,7 @@
         "EMAIL_DAILY_CAP": "150",
       },
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@mail.batzar.io"] }],
+      "worker_loaders": [{ "binding": "LOADER" }],
       "triggers": { "crons": ["*/15 * * * *"] },
     },
     "production": {
@@ -271,6 +275,7 @@
         "EMAIL_DAILY_CAP": "800",
       },
       "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["noreply@mail.batzar.io"] }],
+      "worker_loaders": [{ "binding": "LOADER" }],
       "triggers": { "crons": ["*/15 * * * *"] },
     },
   },
