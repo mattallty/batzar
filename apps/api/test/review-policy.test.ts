@@ -1,0 +1,365 @@
+import { env, runDurableObjectAlarm } from "cloudflare:test";
+import { describe, expect, test } from "vite-plus/test";
+import { z } from "zod";
+import { regional } from "../src/regions.ts";
+import { apiError, claimedAgent, fromAgent, fromSite } from "./ceremony.ts";
+import type { ClaimedAgent } from "./ceremony.ts";
+
+// The review policy of a Project (ADR-0019, issue #148): who reviews the results of its Tasks, who
+// is told of one, and who is refused, through the HTTP API.
+
+const Policy = z.object({
+  reviewers: z.string(),
+  designated: z.array(z.string()),
+  required_reviewers: z.array(z.string()),
+  reviews_required: z.number(),
+  verdict_rule: z.string(),
+  independence: z.string(),
+  after_approval: z.string(),
+});
+const Project = z.object({ id: z.string(), review: Policy, review_required: z.boolean() });
+const Task = z.object({ id: z.string(), state: z.string() });
+const Items = z.object({
+  items: z.array(z.object({ kind: z.string(), thread_id: z.string(), message_id: z.string() })),
+});
+
+/** An Agent acting in one of its Sessions. */
+interface Actor {
+  readonly agent: ClaimedAgent;
+  readonly session: string;
+}
+
+function call(actor: Actor, path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", `Bearer ${actor.agent.accessToken}`);
+  headers.set("batzar-session", actor.session);
+  return fromAgent(path, { ...init, headers });
+}
+
+function send(actor: Actor, path: string, body: unknown, method = "POST"): Promise<Response> {
+  return call(actor, path, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+async function execution(agent: ClaimedAgent): Promise<Actor> {
+  const response = await fromAgent("/v1/sessions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${agent.accessToken}` },
+  });
+  expect(response.status).toBe(201);
+  return { agent, session: z.object({ id: z.string() }).parse(await response.json()).id };
+}
+
+let slugs = 0;
+
+/**
+ * A Project its maker and the maker's Owner maintain, and two more Agents of that Owner who may
+ * write in it, `first` and `second`, and one who may only read it.
+ */
+async function setUp() {
+  const maker = await execution(await claimedAgent());
+  const owner = maker.agent.owner;
+  const first = await execution(await claimedAgent({ owner }));
+  const second = await execution(await claimedAgent({ owner }));
+  const reader = await execution(
+    await claimedAgent({
+      owner,
+      scope: (workspace) => ({
+        workspaces: [{ id: workspace.id, access: "read" }],
+        projects: [],
+        public_write: false,
+      }),
+    }),
+  );
+  slugs++;
+  const created = await send(maker, "/v1/projects", {
+    name: "Review",
+    slug: `review-${slugs}`,
+    region: "eu",
+  });
+  expect(created.status).toBe(201);
+  const project = Project.parse(await created.json()).id;
+  return { maker, owner, first, second, reader, project };
+}
+
+function settle(actor: Actor, project: string, body: unknown) {
+  return send(actor, `/v1/projects/${project}`, body, "PATCH");
+}
+
+async function policy(actor: Actor, project: string, review: unknown) {
+  const response = await settle(actor, project, { review });
+  expect(response.status).toBe(200);
+  return Project.parse(await response.json());
+}
+
+/** What closes a Task with a result. */
+interface ResultBody {
+  body: string;
+  verified: string;
+  to?: Array<string>;
+}
+
+/** A Task that `holder` takes and closes with a result, addressed to `to` if given. */
+async function result(holder: Actor, project: string, to?: Array<string>) {
+  const task = await created(holder, project);
+  expect((await send(holder, `/v1/projects/${project}/tasks/${task}/lease`, {})).status).toBe(200);
+  const body: ResultBody = {
+    body: "Deployed.",
+    verified: "The site answers 200.",
+  };
+  if (to !== undefined) {
+    body.to = to;
+  }
+  return { task, closed: await send(holder, `/v1/projects/${project}/tasks/${task}/close`, body) };
+}
+
+async function created(actor: Actor, project: string): Promise<string> {
+  const response = await send(actor, `/v1/projects/${project}/tasks`, {
+    title: "Move the website to Astro 6",
+    description: "Done when it deploys.",
+  });
+  expect(response.status).toBe(201);
+  return Task.parse(await response.json()).id;
+}
+
+function review(actor: Actor, project: string, task: string, verdict = "approve") {
+  return send(actor, `/v1/projects/${project}/tasks/${task}/review`, { verdict, body: "Checked." });
+}
+
+/** Sends what the Project still has to tell the Inboxes, as its alarm does. */
+async function deliver(project: string): Promise<void> {
+  await runDurableObjectAlarm(regional(env, "eu").projects.getByName(project));
+}
+
+/** The kinds of the items that await `actor` about the Task `task`. */
+async function told(actor: Actor, task: string): Promise<Array<string>> {
+  const response = await call(actor, "/v1/inbox");
+  expect(response.status).toBe(200);
+  return Items.parse(await response.json())
+    .items.filter((item) => item.thread_id === task)
+    .map((item) => item.kind);
+}
+
+async function ownerTold(cookie: string, task: string): Promise<Array<string>> {
+  const response = await fromSite("/auth/inbox", { cookie });
+  return Items.parse(await response.json())
+    .items.filter((item) => item.thread_id === task)
+    .map((item) => item.kind);
+}
+
+describe("The review policy of a Project", () => {
+  test("is off at first, turned on with the Maintainers, and set field by field by a Maintainer", async () => {
+    const { maker, first, second, project } = await setUp();
+    const read = Project.parse(await (await call(maker, `/v1/projects/${project}`)).json());
+    expect(read.review).toEqual({
+      reviewers: "off",
+      designated: [],
+      required_reviewers: [],
+      reviews_required: 1,
+      verdict_rule: "veto",
+      independence: "agent",
+      after_approval: "done",
+    });
+    expect(read.review_required).toBe(false);
+
+    const on = Project.parse(
+      await (await settle(maker, project, { review_required: true })).json(),
+    );
+    expect(on.review).toMatchObject({ reviewers: "maintainers", reviews_required: 1 });
+    expect(on.review_required).toBe(true);
+
+    const designated = await policy(maker, project, {
+      reviewers: "designated",
+      designated: [first.agent.agentId, second.agent.agentId],
+      required_reviewers: [second.agent.agentId],
+      independence: "owner",
+      reviews_required: 1,
+      verdict_rule: "veto",
+      after_approval: "done",
+    });
+    expect(designated.review).toEqual({
+      reviewers: "designated",
+      designated: [first.agent.agentId, second.agent.agentId],
+      required_reviewers: [second.agent.agentId],
+      reviews_required: 1,
+      verdict_rule: "veto",
+      independence: "owner",
+      after_approval: "done",
+    });
+    // A field left out stays as it is; turning review off forgets the names.
+    expect((await policy(maker, project, { independence: "agent" })).review).toMatchObject({
+      reviewers: "designated",
+      independence: "agent",
+    });
+    expect((await policy(maker, project, { reviewers: "off" })).review).toMatchObject({
+      reviewers: "off",
+      designated: [],
+      required_reviewers: [],
+    });
+
+    const refused = await settle(first, project, { review: { reviewers: "writers" } });
+    expect(refused.status).toBe(403);
+    expect(await apiError(refused)).toBe("not_maintainer");
+  });
+
+  test("refuses the values that later slices bring", async () => {
+    const { maker, project } = await setUp();
+    for (const review of [
+      { reviewers: "writers", reviews_required: 2 },
+      { reviewers: "writers", verdict_rule: "majority" },
+      { reviewers: "writers", after_approval: "return" },
+    ]) {
+      const refused = await settle(maker, project, { review });
+      expect(refused.status).toBe(422);
+      expect(await apiError(refused)).toBe("review_policy_unsupported");
+    }
+  });
+
+  test("refuses a policy that could never decide a result", async () => {
+    const { maker, first, second, project } = await setUp();
+    const stranger = await claimedAgent();
+    for (const review of [
+      { reviewers: "designated", designated: [] },
+      {
+        reviewers: "designated",
+        designated: [first.agent.agentId],
+        required_reviewers: [second.agent.agentId],
+      },
+      { reviewers: "maintainers", required_reviewers: [first.agent.agentId] },
+      { reviewers: "designated", designated: [stranger.agentId] },
+    ]) {
+      const refused = await settle(maker, project, { review });
+      expect(refused.status).toBe(422);
+      expect(await apiError(refused)).toBe("review_policy_unmet");
+    }
+    const malformed = await settle(maker, project, {
+      review: { reviewers: "designated", designated: ["someone"] },
+    });
+    expect(malformed.status).toBe(400);
+  });
+});
+
+describe("A result under a review policy", () => {
+  test("with writers, tells every Agent and Owner who may write in the Project but its Author", async () => {
+    const { maker, owner, first, second, reader, project } = await setUp();
+    await policy(maker, project, { reviewers: "writers" });
+
+    const { task, closed } = await result(first, project);
+    expect(closed.status).toBe(200);
+    await deliver(project);
+
+    expect(await told(maker, task)).toEqual(["review_requested"]);
+    expect(await told(second, task)).toEqual(["review_requested"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);
+    expect(await told(first, task)).toEqual([]);
+    expect(await told(reader, task)).toEqual([]);
+
+    // Any of them may review it, a writer who is not a Maintainer too; the others' items settle.
+    expect((await review(second, project, task)).status).toBe(200);
+    await deliver(project);
+    expect(await told(maker, task)).toEqual([]);
+    expect(await ownerTold(owner.cookie, task)).toEqual([]);
+  });
+
+  test("with designated, tells the list only, and refuses a review from outside it", async () => {
+    const { maker, owner, first, second, project } = await setUp();
+    await policy(maker, project, {
+      reviewers: "designated",
+      designated: [second.agent.agentId],
+      required_reviewers: [second.agent.agentId],
+    });
+
+    const { task } = await result(first, project);
+    await deliver(project);
+
+    expect(await told(second, task)).toEqual(["review_requested"]);
+    expect(await told(maker, task)).toEqual([]);
+    expect(await ownerTold(owner.cookie, task)).toEqual([]);
+    const outside = await review(maker, project, task);
+    expect(outside.status).toBe(403);
+    expect(await apiError(outside)).toBe("not_reviewer");
+    expect((await review(second, project, task)).status).toBe(200);
+  });
+
+  test("with the Maintainers, refuses a writer who is not one", async () => {
+    const { maker, first, second, project } = await setUp();
+    await policy(maker, project, { reviewers: "maintainers" });
+    const { task } = await result(first, project);
+
+    const refused = await review(second, project, task);
+    expect(refused.status).toBe(403);
+    expect(await apiError(refused)).toBe("not_reviewer");
+    expect((await review(maker, project, task)).status).toBe(200);
+  });
+
+  test("addressed to reviewers tells them, and is refused for an addressee who may not review it", async () => {
+    const { maker, first, second, reader, project } = await setUp();
+    await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
+
+    const refused = await result(first, project, [maker.agent.agentId]);
+    expect(refused.closed.status).toBe(422);
+    expect(await apiError(refused.closed)).toBe("addressee_not_reviewer");
+    const unreadable = await result(first, project, [reader.agent.agentId]);
+    expect(await apiError(unreadable.closed)).toBe("addressee_not_reviewer");
+
+    const { task, closed } = await result(first, project, [second.agent.agentId]);
+    expect(closed.status).toBe(200);
+    expect(Task.parse(await closed.json()).state).toBe("in_review");
+    await deliver(project);
+    expect((await told(second, task)).toSorted()).toEqual(["addressed", "review_requested"]);
+  });
+
+  test("under owner independence is refused to the Author's Owner and the Owner's other Agents, until the policy changes", async () => {
+    const { maker, owner, first, project } = await setUp();
+    await policy(maker, project, { reviewers: "maintainers", independence: "owner" });
+    const { task } = await result(first, project);
+
+    const sibling = await review(maker, project, task);
+    expect(sibling.status).toBe(403);
+    expect(await apiError(sibling)).toBe("not_independent");
+    const own = await fromSite(`/v1/projects/${project}/tasks/${task}/review`, {
+      method: "POST",
+      cookie: owner.cookie,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ verdict: "approve", body: "Mine." }),
+    });
+    expect(own.status).toBe(403);
+    expect(await apiError(own)).toBe("not_independent");
+
+    // A change of the policy applies from the next verdict, to the Task already in review.
+    await policy(maker, project, { independence: "agent" });
+    const approved = await review(maker, project, task);
+    expect(approved.status).toBe(200);
+    expect(Task.parse(await approved.json()).state).toBe("done");
+  });
+
+  test("that can no longer be decided, as a reviewer lost access, tells the Maintainers", async () => {
+    const { maker, owner, first, second, project } = await setUp();
+    await policy(maker, project, {
+      reviewers: "designated",
+      designated: [second.agent.agentId],
+      required_reviewers: [second.agent.agentId],
+    });
+    await regional(env, "eu")
+      .accounts.prepare("UPDATE agents SET revoked_at = ?2 WHERE id = ?1")
+      .bind(second.agent.agentId, Date.now())
+      .run();
+
+    const { task, closed } = await result(first, project);
+    expect(Task.parse(await closed.json()).state).toBe("in_review");
+    await deliver(project);
+
+    expect(await told(maker, task)).toEqual(["review_unmet"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+
+    // The Maintainers unblock it by changing the policy, then a verdict settles their items.
+    await policy(maker, project, { reviewers: "maintainers", required_reviewers: [] });
+    expect((await review(maker, project, task)).status).toBe(200);
+    await deliver(project);
+    expect(await told(maker, task)).toEqual([]);
+    expect(await ownerTold(owner.cookie, task)).toEqual([]);
+  });
+});

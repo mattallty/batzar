@@ -370,7 +370,7 @@ const updateProject = tool({
   name: "project_update",
   title: "Change a Project's settings",
   description:
-    "Changes the settings of a Project you maintain: whether a result needs a review, its write quotas and its Lease timeout.",
+    "Changes the settings of a Project you maintain: its review policy (who reviews results, how independent of their Author), its write quotas and its Lease timeout.",
   effect: repeatable,
   operations: [projectUpdated],
   input: projectUpdate.request.body.content[json].schema.extend({ project_id: projectId }),

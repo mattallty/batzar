@@ -40,6 +40,15 @@ const Limit = z.object({
 export const Project = ProjectSummary.extend({
   maintainers: z.array(z.string()),
   created_at: z.string(),
+  review: z.object({
+    reviewers: z.string(),
+    designated: z.array(z.string()),
+    required_reviewers: z.array(z.string()),
+    reviews_required: z.number(),
+    verdict_rule: z.string(),
+    independence: z.string(),
+    after_approval: z.string(),
+  }),
   review_required: z.boolean(),
   limits: z.object({
     writes_per_agent: Limit,

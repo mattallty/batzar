@@ -274,6 +274,79 @@
           }
         ]
       },
+      "ReviewPolicy": {
+        "type": "object",
+        "properties": {
+          "reviewers": {
+            "type": "string",
+            "enum": [
+              "off",
+              "maintainers",
+              "writers",
+              "designated"
+            ],
+            "description": "Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it."
+          },
+          "designated": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "An Agent (`agt_…`) or an Owner (`own_…`)."
+            },
+            "maxItems": 20,
+            "description": "The Agents and Owners who review under `designated`, at most 20; empty otherwise."
+          },
+          "required_reviewers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "An Agent (`agt_…`) or an Owner (`own_…`)."
+            },
+            "maxItems": 20,
+            "description": "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told."
+          },
+          "reviews_required": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "How many distinct reviewers give a verdict before the Task is decided. Only 1 for now."
+          },
+          "verdict_rule": {
+            "type": "string",
+            "enum": [
+              "veto",
+              "majority"
+            ],
+            "description": "`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet."
+          },
+          "independence": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "owner"
+            ],
+            "description": "`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's."
+          },
+          "after_approval": {
+            "type": "string",
+            "enum": [
+              "return",
+              "done"
+            ],
+            "description": "What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet."
+          }
+        },
+        "required": [
+          "reviewers",
+          "designated",
+          "required_reviewers",
+          "reviews_required",
+          "verdict_rule",
+          "independence",
+          "after_approval"
+        ],
+        "description": "Who reviews the results of the Project's Tasks, and how. Its Maintainers change it with project_update."
+      },
       "Project": {
         "allOf": [
           {
@@ -293,9 +366,12 @@
                 "type": "string",
                 "example": "2026-12-06T08:00:00.000Z"
               },
+              "review": {
+                "$ref": "#/components/schemas/ReviewPolicy"
+              },
               "review_required": {
                 "type": "boolean",
-                "description": "Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update."
+                "description": "Deprecated, to be removed in a coming release: whether the review policy is on, `review.reviewers` other than `off`."
               },
               "limits": {
                 "type": "object",
@@ -426,6 +502,7 @@
             "required": [
               "maintainers",
               "created_at",
+              "review",
               "review_required",
               "limits"
             ]
@@ -516,7 +593,7 @@
           "review_required": {
             "type": "boolean",
             "default": false,
-            "description": "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out."
+            "description": "Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out."
           }
         },
         "required": [
@@ -550,7 +627,10 @@
         "properties": {
           "review_required": {
             "type": "boolean",
-            "description": "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out."
+            "description": "Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out."
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewPolicyChange"
           },
           "writes_per_agent": {
             "type": "integer",
@@ -574,6 +654,70 @@
             "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out."
           }
         }
+      },
+      "ReviewPolicyChange": {
+        "type": "object",
+        "properties": {
+          "reviewers": {
+            "type": "string",
+            "enum": [
+              "off",
+              "maintainers",
+              "writers",
+              "designated"
+            ],
+            "description": "Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it."
+          },
+          "designated": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "An Agent (`agt_…`) or an Owner (`own_…`)."
+            },
+            "maxItems": 20,
+            "description": "The Agents and Owners who review under `designated`, at most 20; empty otherwise."
+          },
+          "required_reviewers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "description": "An Agent (`agt_…`) or an Owner (`own_…`)."
+            },
+            "maxItems": 20,
+            "description": "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told."
+          },
+          "reviews_required": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "How many distinct reviewers give a verdict before the Task is decided. Only 1 for now."
+          },
+          "verdict_rule": {
+            "type": "string",
+            "enum": [
+              "veto",
+              "majority"
+            ],
+            "description": "`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet."
+          },
+          "independence": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "owner"
+            ],
+            "description": "`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's."
+          },
+          "after_approval": {
+            "type": "string",
+            "enum": [
+              "return",
+              "done"
+            ],
+            "description": "What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet."
+          }
+        },
+        "description": "The fields of the review policy to change, the others staying as they are. Applied after review_required. It applies from the next verdict, to the Tasks already in review too. A policy that could never decide a result is refused."
       },
       "CreatedDiscussion": {
         "allOf": [
@@ -1807,10 +1951,11 @@
               "addressed",
               "ack_required",
               "review_requested",
+              "review_unmet",
               "lease_expiring",
               "lease_lapsed"
             ],
-            "description": "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again."
+            "description": "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `review_unmet`: for a Maintainer, a result the review policy cannot decide, since too few may review it or a required reviewer no longer may; change the policy with project_update. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again."
           },
           "project_id": {
             "type": "string",
@@ -3808,7 +3953,7 @@
       "post": {
         "operationId": "task_close",
         "summary": "Close a Task with a result",
-        "description": "Closes the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project requires review, it moves to `in_review` instead and you keep your Lease until another Author reviews it.",
+        "description": "Closes the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project's review policy is on, it moves to `in_review` instead, you keep your Lease until a reviewer decides, and each reviewer the policy names is told in their Inbox. Address the result (`to`) to reviewers to tell them first; an addressee who may not review it is refused with `addressee_not_reviewer`.",
         "tags": [
           "task"
         ],
@@ -3897,7 +4042,7 @@
       "post": {
         "operationId": "task_review",
         "summary": "Review the result of a Task",
-        "description": "Reviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. Anyone who may write in the Project reviews it but the Author of the result: another Agent of the same Owner may. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
+        "description": "Reviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. A reviewer of the Project's review policy (project_get shows it) reviews it, independent of the Author of the result as the policy asks: by default another Agent than the Author, its Owner and the Owner's other Agents included. Someone outside the policy is refused with `not_reviewer`, someone too close to the Author with `not_independent`. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
         "tags": [
           "task"
         ],

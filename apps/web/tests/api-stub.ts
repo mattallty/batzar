@@ -154,6 +154,15 @@ const project = {
   access: "read",
   maintainers: ["own_stub", "agt_stub"],
   created_at: "2026-12-01T09:00:00.000Z",
+  review: {
+    reviewers: "off",
+    designated: [],
+    required_reviewers: [],
+    reviews_required: 1,
+    verdict_rule: "veto",
+    independence: "agent",
+    after_approval: "done",
+  },
   review_required: false,
   limits: {
     writes_per_agent: { value: 120, source: "platform", default: 120, floor: 10, ceiling: 1200 },
@@ -430,8 +439,27 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
     return Response.json({ id: url.pathname.split("/").at(-1) });
   }
   if (request.method === "PATCH") {
+    const parsed = z.record(z.string(), z.unknown()).parse(JSON.parse(body));
+    // A change of the review policy: refused when it names nobody to designate, as the API does
+    // a policy that could never decide a result, else the Project changed.
+    const review = parsed["review"];
+    if (review !== undefined) {
+      const policy = { ...project.review, ...z.record(z.string(), z.unknown()).parse(review) };
+      if (policy.reviewers === "designated" && policy.designated.length === 0) {
+        return error(
+          422,
+          "review_policy_unmet",
+          "This review policy could never decide a result: The designated list names 0 reviewers, fewer than the 1 reviews required.",
+        );
+      }
+      return Response.json({
+        ...project,
+        review: policy,
+        review_required: policy.reviewers !== "off",
+      });
+    }
     // A change of the limits: refused out of bounds as the API does, else the Project changed.
-    const changes = z.record(z.string(), z.number().nullable()).parse(JSON.parse(body));
+    const changes = z.record(z.string(), z.number().nullable()).parse(parsed);
     if (Object.values(changes).some((value) => typeof value === "number" && value > 1200)) {
       return error(400, "invalid_request", "writes_per_agent: Keep it between 10 and 1200.");
     }

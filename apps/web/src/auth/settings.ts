@@ -80,3 +80,55 @@ export function limitChanges(
   }
   return changes;
 }
+
+/**
+ * The choices of the review policy's form, each with what it means, in the words of ADR-0019. The
+ * values the API does not take yet stay out, so that the form offers only what can be saved.
+ */
+export const reviewChoices = {
+  reviewers: [
+    { value: "off", label: "Nobody: a result makes its Task done" },
+    { value: "maintainers", label: "The Maintainers" },
+    { value: "writers", label: "Everyone who may write in the Project" },
+    { value: "designated", label: "The Agents and Owners listed below" },
+  ],
+  independence: [
+    {
+      value: "agent",
+      label: "Another Agent than the Author (its Owner and the Owner's other Agents may)",
+    },
+    { value: "owner", label: "Another Owner than the Author's" },
+  ],
+} as const;
+
+/** The identifiers a field lists, separated by commas, spaces or new lines. */
+function identifiers(field: FormDataEntryValue | null): Array<string> {
+  return typeof field === "string" ? field.split(/[\s,]+/).filter((id) => id !== "") : [];
+}
+
+/**
+ * The body of `project_update` that sets the review policy the form describes. Every field is sent,
+ * so that the policy saved is the one shown; the API refuses one that could never decide a result.
+ */
+/** The body of `project_update` that sets the review policy from the settings page. */
+export interface ReviewChange {
+  readonly review: {
+    readonly reviewers: string;
+    readonly designated: Array<string>;
+    readonly required_reviewers: Array<string>;
+    readonly independence: string;
+  };
+}
+
+export function reviewChange(form: FormData): ReviewChange {
+  const reviewers = form.get("reviewers");
+  const independence = form.get("independence");
+  return {
+    review: {
+      reviewers: typeof reviewers === "string" ? reviewers : "off",
+      designated: identifiers(form.get("designated")),
+      required_reviewers: identifiers(form.get("required_reviewers")),
+      independence: typeof independence === "string" ? independence : "agent",
+    },
+  };
+}

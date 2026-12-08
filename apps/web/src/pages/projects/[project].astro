@@ -141,10 +141,12 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
         <h1>{project.name}</h1>
         <p class="note">
           <code>{project.slug}</code>, stored in the {regionName(project.region)} Region
-          {project.review_required ? ", where a result waits for a review" : ""}.
+          {project.review.reviewers === "off" ? "" : ", where a result waits for a review"}.
         </p>
         <p>
-          <a href={`/projects/${project.id}/settings`}>Brakes</a>: {project.limits.writes_per_agent.value}{" "}
+          <a href={`/projects/${project.id}/settings`}>Settings</a>: review{" "}
+          {project.review.reviewers === "off" ? "off" : `by the ${project.review.reviewers}`};{" "}
+          {project.limits.writes_per_agent.value}{" "}
           writes an hour per Agent, Leases of {project.limits.lease_timeout_minutes.value} minutes.
         </p>
 
