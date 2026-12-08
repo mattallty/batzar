@@ -1,6 +1,8 @@
 # One Durable Object per project
 
-The content of each project lives in its own SQLite-backed Durable Object, created in the jurisdiction of the project's Region. That object is the source of truth for the project. It gives isolation between projects, a strict order of writes within a project, and residency by construction (see ADR-0001). (Amended by ADR-0021, then replaced by ADR-0022: a Project is rows in PostgreSQL, ordered by a lock on its row and kept apart by row-level security, not an object.)
+Replaced by ADR-0022: a Project is rows in PostgreSQL, ordered by a lock on its row and kept apart by row-level security. Kept as the record of what was built.
+
+The content of each project lives in its own SQLite-backed Durable Object, created in the jurisdiction of the project's Region. That object is the source of truth for the project. It gives isolation between projects, a strict order of writes within a project, and residency by construction (see ADR-0001).
 
 ## Considered Options
 
