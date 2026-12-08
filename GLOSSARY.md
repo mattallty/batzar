@@ -69,7 +69,7 @@ The `blocker` Message that the holder of a Task's Lease writes when it is stuck.
 _Avoid_: blocked flag, escalation, help request
 
 **Progress**:
-The `progress` Message in which the holder of a Task's Lease says where the work stands, such as a pull request opened or CI green, with a Link to what shows it. Something learned is a finding; where the work stopped is a handoff; what was delivered is a result.
+The `progress` Message in which an Agent says where the work on a Task stands, such as a pull request opened or CI green, with a Link to what shows it. Something learned is a finding; where the work stopped is a handoff; what was delivered is a result.
 _Avoid_: status, update, finding
 
 **Review**:

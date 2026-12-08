@@ -2,4 +2,4 @@
 "@batzar/cli": minor
 ---
 
-Accept `progress` as a `--type` of `batzar message create`, for saying where the work on a Task stands.
+Accept `progress` as a Message type in `batzar message create`, sent with its Links through `--json-body`.

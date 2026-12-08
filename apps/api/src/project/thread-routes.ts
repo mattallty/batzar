@@ -10,6 +10,7 @@ import {
   dependencyCycle,
   errorResponses,
   evidenceRequired,
+  progressLinkRequired,
   taskNotInReview,
   idempotencyKeyReused,
   quotaExceeded,
@@ -619,7 +620,7 @@ export function refusal(refused: WriteRefusal): Refused {
     case "task_closed":
       return { error: taskClosed(refused.state), status: 409 };
     case "evidence_required":
-      return { error: evidenceRequired("result"), status: 422 };
+      return { error: evidenceRequired(), status: 422 };
     case "task_not_in_review":
       return { error: taskNotInReview(refused.state), status: 409 };
     case "message_type_reserved":
@@ -791,7 +792,7 @@ function typeRefused(
     return typeNotForOwners(content.type);
   }
   return content.type === "progress" && content.links.length === 0
-    ? evidenceRequired("progress")
+    ? progressLinkRequired()
     : undefined;
 }
 
