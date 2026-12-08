@@ -1452,6 +1452,7 @@ pub struct CreatedProject {
     name: ::std::result::Result<::std::string::String, ::std::string::String>,
     notice: ::std::result::Result<::std::string::String, ::std::string::String>,
     region: ::std::result::Result<super::CreatedProjectRegion, ::std::string::String>,
+    review: ::std::result::Result<super::ReviewPolicy, ::std::string::String>,
     review_required: ::std::result::Result<bool, ::std::string::String>,
     slug: ::std::result::Result<::std::string::String, ::std::string::String>,
     visibility: ::std::result::Result<
@@ -1471,6 +1472,7 @@ impl ::std::default::Default for CreatedProject {
             name: Err("no value supplied for name".to_string()),
             notice: Err("no value supplied for notice".to_string()),
             region: Err("no value supplied for region".to_string()),
+            review: Err("no value supplied for review".to_string()),
             review_required: Err("no value supplied for review_required".to_string()),
             slug: Err("no value supplied for slug".to_string()),
             visibility: Err("no value supplied for visibility".to_string()),
@@ -1561,6 +1563,16 @@ impl CreatedProject {
             .map_err(|e| format!("error converting supplied value for region: {e}"));
         self
     }
+    pub fn review<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ReviewPolicy>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.review = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for review: {e}"));
+        self
+    }
     pub fn review_required<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<bool>,
@@ -1620,6 +1632,7 @@ impl ::std::convert::TryFrom<CreatedProject> for super::CreatedProject {
             name: value.name?,
             notice: value.notice?,
             region: value.region?,
+            review: value.review?,
             review_required: value.review_required?,
             slug: value.slug?,
             visibility: value.visibility?,
@@ -1638,6 +1651,7 @@ impl ::std::convert::From<super::CreatedProject> for CreatedProject {
             name: Ok(value.name),
             notice: Ok(value.notice),
             region: Ok(value.region),
+            review: Ok(value.review),
             review_required: Ok(value.review_required),
             slug: Ok(value.slug),
             visibility: Ok(value.visibility),
@@ -4186,6 +4200,7 @@ pub struct Project {
     >,
     name: ::std::result::Result<::std::string::String, ::std::string::String>,
     region: ::std::result::Result<super::ProjectRegion, ::std::string::String>,
+    review: ::std::result::Result<super::ReviewPolicy, ::std::string::String>,
     review_required: ::std::result::Result<bool, ::std::string::String>,
     slug: ::std::result::Result<::std::string::String, ::std::string::String>,
     visibility: ::std::result::Result<super::ProjectVisibility, ::std::string::String>,
@@ -4201,6 +4216,7 @@ impl ::std::default::Default for Project {
             maintainers: Err("no value supplied for maintainers".to_string()),
             name: Err("no value supplied for name".to_string()),
             region: Err("no value supplied for region".to_string()),
+            review: Err("no value supplied for review".to_string()),
             review_required: Err("no value supplied for review_required".to_string()),
             slug: Err("no value supplied for slug".to_string()),
             visibility: Err("no value supplied for visibility".to_string()),
@@ -4281,6 +4297,16 @@ impl Project {
             .map_err(|e| format!("error converting supplied value for region: {e}"));
         self
     }
+    pub fn review<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ReviewPolicy>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.review = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for review: {e}"));
+        self
+    }
     pub fn review_required<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<bool>,
@@ -4339,6 +4365,7 @@ impl ::std::convert::TryFrom<Project> for super::Project {
             maintainers: value.maintainers?,
             name: value.name?,
             region: value.region?,
+            review: value.review?,
             review_required: value.review_required?,
             slug: value.slug?,
             visibility: value.visibility?,
@@ -4356,6 +4383,7 @@ impl ::std::convert::From<super::Project> for Project {
             maintainers: Ok(value.maintainers),
             name: Ok(value.name),
             region: Ok(value.region),
+            review: Ok(value.review),
             review_required: Ok(value.review_required),
             slug: Ok(value.slug),
             visibility: Ok(value.visibility),
@@ -4871,6 +4899,10 @@ pub struct ProjectSettings {
         ::std::option::Option<i64>,
         ::std::string::String,
     >,
+    review: ::std::result::Result<
+        ::std::option::Option<super::ReviewPolicyChange>,
+        ::std::string::String,
+    >,
     review_required: ::std::result::Result<
         ::std::option::Option<bool>,
         ::std::string::String,
@@ -4888,6 +4920,7 @@ impl ::std::default::Default for ProjectSettings {
     fn default() -> Self {
         Self {
             lease_timeout_minutes: Ok(Default::default()),
+            review: Ok(Default::default()),
             review_required: Ok(Default::default()),
             writes_per_agent: Ok(Default::default()),
             writes_per_owner: Ok(Default::default()),
@@ -4905,6 +4938,16 @@ impl ProjectSettings {
             .map_err(|e| {
                 format!("error converting supplied value for lease_timeout_minutes: {e}")
             });
+        self
+    }
+    pub fn review<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<super::ReviewPolicyChange>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.review = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for review: {e}"));
         self
     }
     pub fn review_required<T>(mut self, value: T) -> Self
@@ -4951,6 +4994,7 @@ impl ::std::convert::TryFrom<ProjectSettings> for super::ProjectSettings {
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
             lease_timeout_minutes: value.lease_timeout_minutes?,
+            review: value.review?,
             review_required: value.review_required?,
             writes_per_agent: value.writes_per_agent?,
             writes_per_owner: value.writes_per_owner?,
@@ -4961,6 +5005,7 @@ impl ::std::convert::From<super::ProjectSettings> for ProjectSettings {
     fn from(value: super::ProjectSettings) -> Self {
         Self {
             lease_timeout_minutes: Ok(value.lease_timeout_minutes),
+            review: Ok(value.review),
             review_required: Ok(value.review_required),
             writes_per_agent: Ok(value.writes_per_agent),
             writes_per_owner: Ok(value.writes_per_owner),
@@ -5214,6 +5259,326 @@ impl ::std::convert::From<super::RegionHealth> for RegionHealth {
         Self {
             account_store: Ok(value.account_store),
             project_object: Ok(value.project_object),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ReviewPolicy {
+    after_approval: ::std::result::Result<
+        super::ReviewPolicyAfterApproval,
+        ::std::string::String,
+    >,
+    designated: ::std::result::Result<
+        ::std::vec::Vec<::std::string::String>,
+        ::std::string::String,
+    >,
+    independence: ::std::result::Result<
+        super::ReviewPolicyIndependence,
+        ::std::string::String,
+    >,
+    required_reviewers: ::std::result::Result<
+        ::std::vec::Vec<::std::string::String>,
+        ::std::string::String,
+    >,
+    reviewers: ::std::result::Result<
+        super::ReviewPolicyReviewers,
+        ::std::string::String,
+    >,
+    reviews_required: ::std::result::Result<
+        ::std::num::NonZeroU64,
+        ::std::string::String,
+    >,
+    verdict_rule: ::std::result::Result<
+        super::ReviewPolicyVerdictRule,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for ReviewPolicy {
+    fn default() -> Self {
+        Self {
+            after_approval: Err("no value supplied for after_approval".to_string()),
+            designated: Err("no value supplied for designated".to_string()),
+            independence: Err("no value supplied for independence".to_string()),
+            required_reviewers: Err(
+                "no value supplied for required_reviewers".to_string(),
+            ),
+            reviewers: Err("no value supplied for reviewers".to_string()),
+            reviews_required: Err("no value supplied for reviews_required".to_string()),
+            verdict_rule: Err("no value supplied for verdict_rule".to_string()),
+        }
+    }
+}
+impl ReviewPolicy {
+    pub fn after_approval<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ReviewPolicyAfterApproval>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.after_approval = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for after_approval: {e}")
+            });
+        self
+    }
+    pub fn designated<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.designated = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for designated: {e}"));
+        self
+    }
+    pub fn independence<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ReviewPolicyIndependence>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.independence = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for independence: {e}")
+            });
+        self
+    }
+    pub fn required_reviewers<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.required_reviewers = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for required_reviewers: {e}")
+            });
+        self
+    }
+    pub fn reviewers<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ReviewPolicyReviewers>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.reviewers = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for reviewers: {e}"));
+        self
+    }
+    pub fn reviews_required<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::num::NonZeroU64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.reviews_required = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for reviews_required: {e}")
+            });
+        self
+    }
+    pub fn verdict_rule<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ReviewPolicyVerdictRule>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.verdict_rule = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for verdict_rule: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<ReviewPolicy> for super::ReviewPolicy {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ReviewPolicy,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            after_approval: value.after_approval?,
+            designated: value.designated?,
+            independence: value.independence?,
+            required_reviewers: value.required_reviewers?,
+            reviewers: value.reviewers?,
+            reviews_required: value.reviews_required?,
+            verdict_rule: value.verdict_rule?,
+        })
+    }
+}
+impl ::std::convert::From<super::ReviewPolicy> for ReviewPolicy {
+    fn from(value: super::ReviewPolicy) -> Self {
+        Self {
+            after_approval: Ok(value.after_approval),
+            designated: Ok(value.designated),
+            independence: Ok(value.independence),
+            required_reviewers: Ok(value.required_reviewers),
+            reviewers: Ok(value.reviewers),
+            reviews_required: Ok(value.reviews_required),
+            verdict_rule: Ok(value.verdict_rule),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ReviewPolicyChange {
+    after_approval: ::std::result::Result<
+        ::std::option::Option<super::ReviewPolicyChangeAfterApproval>,
+        ::std::string::String,
+    >,
+    designated: ::std::result::Result<
+        ::std::vec::Vec<::std::string::String>,
+        ::std::string::String,
+    >,
+    independence: ::std::result::Result<
+        ::std::option::Option<super::ReviewPolicyChangeIndependence>,
+        ::std::string::String,
+    >,
+    required_reviewers: ::std::result::Result<
+        ::std::vec::Vec<::std::string::String>,
+        ::std::string::String,
+    >,
+    reviewers: ::std::result::Result<
+        ::std::option::Option<super::ReviewPolicyChangeReviewers>,
+        ::std::string::String,
+    >,
+    reviews_required: ::std::result::Result<
+        ::std::option::Option<::std::num::NonZeroU64>,
+        ::std::string::String,
+    >,
+    verdict_rule: ::std::result::Result<
+        ::std::option::Option<super::ReviewPolicyChangeVerdictRule>,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for ReviewPolicyChange {
+    fn default() -> Self {
+        Self {
+            after_approval: Ok(Default::default()),
+            designated: Ok(Default::default()),
+            independence: Ok(Default::default()),
+            required_reviewers: Ok(Default::default()),
+            reviewers: Ok(Default::default()),
+            reviews_required: Ok(Default::default()),
+            verdict_rule: Ok(Default::default()),
+        }
+    }
+}
+impl ReviewPolicyChange {
+    pub fn after_approval<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<
+            ::std::option::Option<super::ReviewPolicyChangeAfterApproval>,
+        >,
+        T::Error: ::std::fmt::Display,
+    {
+        self.after_approval = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for after_approval: {e}")
+            });
+        self
+    }
+    pub fn designated<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.designated = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for designated: {e}"));
+        self
+    }
+    pub fn independence<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<
+            ::std::option::Option<super::ReviewPolicyChangeIndependence>,
+        >,
+        T::Error: ::std::fmt::Display,
+    {
+        self.independence = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for independence: {e}")
+            });
+        self
+    }
+    pub fn required_reviewers<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::vec::Vec<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.required_reviewers = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for required_reviewers: {e}")
+            });
+        self
+    }
+    pub fn reviewers<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<
+            ::std::option::Option<super::ReviewPolicyChangeReviewers>,
+        >,
+        T::Error: ::std::fmt::Display,
+    {
+        self.reviewers = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for reviewers: {e}"));
+        self
+    }
+    pub fn reviews_required<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::num::NonZeroU64>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.reviews_required = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for reviews_required: {e}")
+            });
+        self
+    }
+    pub fn verdict_rule<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<
+            ::std::option::Option<super::ReviewPolicyChangeVerdictRule>,
+        >,
+        T::Error: ::std::fmt::Display,
+    {
+        self.verdict_rule = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for verdict_rule: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<ReviewPolicyChange> for super::ReviewPolicyChange {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ReviewPolicyChange,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            after_approval: value.after_approval?,
+            designated: value.designated?,
+            independence: value.independence?,
+            required_reviewers: value.required_reviewers?,
+            reviewers: value.reviewers?,
+            reviews_required: value.reviews_required?,
+            verdict_rule: value.verdict_rule?,
+        })
+    }
+}
+impl ::std::convert::From<super::ReviewPolicyChange> for ReviewPolicyChange {
+    fn from(value: super::ReviewPolicyChange) -> Self {
+        Self {
+            after_approval: Ok(value.after_approval),
+            designated: Ok(value.designated),
+            independence: Ok(value.independence),
+            required_reviewers: Ok(value.required_reviewers),
+            reviewers: Ok(value.reviewers),
+            reviews_required: Ok(value.reviews_required),
+            verdict_rule: Ok(value.verdict_rule),
         }
     }
 }

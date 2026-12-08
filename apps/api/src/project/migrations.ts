@@ -427,6 +427,64 @@ export const projectMigrations: ReadonlyArray<Migration> = [
   },
   {
     version: 14,
+    name: "review policy",
+    up: (sql) => {
+      // The review policy replaces the switch (ADR-0019): a Project that required review keeps
+      // its reviewers and outcome, every writer but the Author, one review, done at once.
+      sql.exec(
+        "ALTER TABLE project ADD COLUMN review_policy TEXT CHECK (review_policy IS NULL OR json_valid(review_policy))",
+      );
+      sql.exec(
+        `UPDATE project SET review_policy = json_object('reviewers', 'writers', 'designated',
+           json_array(), 'required', json_array(), 'reviewsRequired', 1, 'verdictRule', 'veto',
+           'independence', 'agent', 'afterApproval', 'done')
+         WHERE review_required = 1`,
+      );
+      sql.exec("ALTER TABLE project DROP COLUMN review_required");
+      // The result each Task in review waits on: its Author and the Author's Owner, which the
+      // independence of a reviewer is checked against, and who was told of it, so that the same
+      // Inboxes are settled when the Task leaves review. `unmet` records that its Maintainers were
+      // told the policy cannot decide it.
+      sql.exec(`CREATE TABLE reviews (
+        task_id TEXT PRIMARY KEY NOT NULL REFERENCES tasks (thread_id),
+        result_id TEXT NOT NULL CHECK (result_id GLOB 'msg_*'),
+        author_id TEXT NOT NULL CHECK (author_id GLOB 'agt_*' OR author_id GLOB 'own_*'),
+        author_owner_id TEXT CHECK (author_owner_id GLOB 'own_*'),
+        told TEXT NOT NULL CHECK (json_valid(told)),
+        unmet TEXT CHECK (unmet IS NULL OR json_valid(unmet))
+      ) STRICT`);
+      // The Tasks in review now were told to the Maintainers but the Author.
+      sql.exec(
+        `INSERT INTO reviews (task_id, result_id, author_id, author_owner_id, told)
+         SELECT t.thread_id, m.id, m.author_id, NULL,
+           (SELECT json_group_array(id) FROM maintainers WHERE id != m.author_id)
+         FROM tasks AS t JOIN messages AS m ON m.id = (
+           SELECT id FROM messages WHERE thread_id = t.thread_id AND type = 'result'
+           ORDER BY position DESC LIMIT 1)
+         WHERE t.state = 'in_review'`,
+      );
+      // The outbox takes kinds it does not list, as the Inboxes do: each kind a later slice
+      // brings would otherwise make it again. The code checks the kind it queues.
+      sql.exec(`CREATE TABLE outbox_next (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipient TEXT NOT NULL CHECK (recipient GLOB 'agt_*' OR recipient GLOB 'own_*'),
+        action TEXT NOT NULL CHECK (action IN ('deliver', 'settle', 'settle_project')),
+        key TEXT NOT NULL,
+        kind TEXT CHECK (kind GLOB '[a-z]*' AND kind NOT GLOB '*[^a-z_]*'),
+        thread_id TEXT CHECK (thread_id GLOB 'thr_*'),
+        message_id TEXT CHECK (message_id GLOB 'msg_*'),
+        created_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_at INTEGER NOT NULL
+      ) STRICT`);
+      sql.exec("INSERT INTO outbox_next SELECT * FROM outbox");
+      sql.exec("DROP TABLE outbox");
+      sql.exec("ALTER TABLE outbox_next RENAME TO outbox");
+      sql.exec("CREATE INDEX outbox_by_recipient ON outbox (recipient, id)");
+    },
+  },
+  {
+    version: 15,
     name: "holders",
     up: (sql) => {
       // The Agent of the Session that last held each Task's Lease, which a Message addressed to
@@ -456,15 +514,14 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       ) STRICT`);
       sql.exec("CREATE INDEX holder_items_by_task ON holder_items (task_id)");
       // The outbox learns to deliver an item to one Session, to give one to another Session of the
-      // same Agent, and to take one out of an Inbox as it follows a Lease to another Agent. Its
-      // kinds are left to the Inbox to check, so that a new kind needs no new outbox. A CHECK cannot change in place: the table is made
+      // same Agent, and to take one out of an Inbox as it follows a Lease to another Agent. A CHECK cannot change in place: the table is made
       // again with its rows.
       sql.exec(`CREATE TABLE outbox_next (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         recipient TEXT NOT NULL CHECK (recipient GLOB 'agt_*' OR recipient GLOB 'own_*'),
         action TEXT NOT NULL CHECK (action IN ('deliver', 'settle', 'settle_project', 'reassign', 'withdraw')),
         key TEXT NOT NULL,
-        kind TEXT,
+        kind TEXT CHECK (kind GLOB '[a-z]*' AND kind NOT GLOB '*[^a-z_]*'),
         thread_id TEXT CHECK (thread_id GLOB 'thr_*'),
         message_id TEXT CHECK (message_id GLOB 'msg_*'),
         created_at INTEGER NOT NULL,

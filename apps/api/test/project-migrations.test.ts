@@ -8,6 +8,15 @@ import { regional } from "../src/regions.ts";
 // A Project object runs the real migrations when it starts, so these come after them.
 const base = projectMigrations.length;
 
+/** Back to the schema before the review policy, whose migration runs again. */
+function beforeReviewPolicy(sql: SqlStorage): void {
+  sql.exec("DROP TABLE reviews");
+  sql.exec("ALTER TABLE project DROP COLUMN review_policy");
+  sql.exec(
+    "ALTER TABLE project ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0 CHECK (review_required IN (0, 1))",
+  );
+}
+
 const migrations: ReadonlyArray<Migration> = [
   {
     version: base + 1,
@@ -103,6 +112,7 @@ describe("Project object migrations", () => {
         sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
       }
       undoHolders(sql);
+      beforeReviewPolicy(sql);
       sql.exec("DELETE FROM _migrations WHERE version >= ?", deletion.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       sql.exec(
@@ -172,6 +182,7 @@ describe("Project object migrations", () => {
         sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
       }
       undoHolders(sql);
+      beforeReviewPolicy(sql);
       sql.exec("DELETE FROM _migrations WHERE version >= ?", search.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
@@ -228,6 +239,7 @@ describe("Project object migrations", () => {
         sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
       }
       undoHolders(sql);
+      beforeReviewPolicy(sql);
       sql.exec("DELETE FROM _migrations WHERE version >= ?", progress.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
@@ -271,6 +283,85 @@ describe("Project object migrations", () => {
          VALUES ('msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCC', 3, ?, 'progress', ?, 'PR open', '[]', 0, 5)`,
         thread,
         author,
+      );
+    });
+  });
+
+  test("turn the review a Project required into the policy of every writer, and keep its Task in review", async () => {
+    const { projects } = regional(env, "eu");
+    const policy = projectMigrations.find((migration) => migration.name === "review policy");
+    if (policy === undefined) {
+      throw new Error("The review policy migration is missing.");
+    }
+
+    await runInDurableObject(projects.get(projects.newUniqueId()), (_instance, state) => {
+      const { sql } = state.storage;
+      undoHolders(sql);
+      beforeReviewPolicy(sql);
+      sql.exec("DELETE FROM _migrations WHERE version >= ?", policy.version);
+      const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+      const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+      const result = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
+      sql.exec(
+        `INSERT INTO project (singleton, id, workspace_id, slug, name, region, visibility, created_at, review_required)
+         VALUES (1, 'prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 'ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 'p', 'P', 'eu', 'private', 1, 1)`,
+      );
+      for (const maintainer of ["own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", author]) {
+        sql.exec("INSERT INTO maintainers (id, added_at) VALUES (?, 1)", maintainer);
+      }
+      sql.exec(
+        "INSERT INTO threads (id, kind, title, author_id, created_at, last_message_at) VALUES (?, 'task', 'Title', ?, 1, 1)",
+        thread,
+        author,
+      );
+      sql.exec(
+        "INSERT INTO tasks (thread_id, state, author_owner_id, position, changed_at) VALUES (?, 'in_review', 'own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 9, 1)",
+        thread,
+      );
+      sql.exec(
+        `INSERT INTO messages (id, position, thread_id, type, author_id, body, links, recipients, ack_required, created_at, verified)
+         VALUES (?, 1, ?, 'result', ?, 'Done', '[]', '[]', 0, 2, 'Checked')`,
+        result,
+        thread,
+        author,
+      );
+      sql.exec(
+        "INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, created_at, next_at) VALUES ('own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 'deliver', ?, 'review_requested', ?, ?, 2, 2)",
+        `review:${result}`,
+        thread,
+        result,
+      );
+
+      expect(migrate(state.storage, projectMigrations)).toBe(base);
+      expect(sql.exec("SELECT recipient, key FROM outbox").toArray()).toEqual([
+        { recipient: "own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", key: `review:${result}` },
+      ]);
+      const [row] = sql
+        .exec<{ review_policy: string }>("SELECT review_policy FROM project")
+        .toArray();
+      expect(JSON.parse(row?.review_policy ?? "null")).toEqual({
+        reviewers: "writers",
+        designated: [],
+        required: [],
+        reviewsRequired: 1,
+        verdictRule: "veto",
+        independence: "agent",
+        afterApproval: "done",
+      });
+      expect(sql.exec("SELECT task_id, result_id, author_id, told FROM reviews").toArray()).toEqual(
+        [
+          {
+            task_id: thread,
+            result_id: result,
+            author_id: author,
+            told: '["own_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"]',
+          },
+        ],
+      );
+      sql.exec(
+        "INSERT INTO outbox (recipient, action, key, kind, thread_id, created_at, next_at) VALUES (?, 'deliver', 'unmet:x', 'review_unmet', ?, 1, 1)",
+        author,
+        thread,
       );
     });
   });

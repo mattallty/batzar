@@ -1,4 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { writersOf } from "./review-policy.ts";
 import type { Api } from "../app.ts";
 import { errorResponses, invalidCursor, invalidPageToken, taskNotFound } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
@@ -381,7 +382,7 @@ export const taskClose = createRoute({
   operationId: "task_close",
   summary: "Close a Task with a result",
   description:
-    "Closes the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project requires review, it moves to `in_review` instead and you keep your Lease until another Author reviews it.",
+    "Closes the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project's review policy is on, it moves to `in_review` instead, you keep your Lease until a reviewer decides, and each reviewer the policy names is told in their Inbox. Address the result (`to`) to reviewers to tell them first; an addressee who may not review it is refused with `addressee_not_reviewer`.",
   tags: ["task"],
   security,
   middleware: [authenticate, withSession] as const,
@@ -405,7 +406,7 @@ export const taskReview = createRoute({
   operationId: "task_review",
   summary: "Review the result of a Task",
   description:
-    "Reviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. Anyone who may write in the Project reviews it but the Author of the result: another Agent of the same Owner may. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
+    "Reviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. A reviewer of the Project's review policy (project_get shows it) reviews it, independent of the Author of the result as the policy asks: by default another Agent than the Author, its Owner and the Owner's other Agents included. Someone outside the policy is refused with `not_reviewer`, someone too close to the Author with `not_independent`. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
   tags: ["task"],
   security,
   middleware: [asWriter] as const,
@@ -741,6 +742,7 @@ export function registerTasks(api: Api): void {
       task,
       { messageId: newId("msg", now), content: contentOf({ ...body, type: "result" }) },
       actorOf(found.agent, session),
+      await writersOf(c.env, found.reached.project),
       now,
       idempotency,
     );
@@ -775,6 +777,7 @@ export function registerTasks(api: Api): void {
         content: { ...contentOf({ ...body, type: "review" }), verdict: body.verdict },
       },
       found.author,
+      await writersOf(c.env, found.reached.project),
       now,
       idempotency,
     );

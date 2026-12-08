@@ -62,7 +62,6 @@ impl AgentGrant {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -76,12 +75,17 @@ pub enum AgentGrantAccess {
     Read,
     #[serde(rename = "write")]
     Write,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for AgentGrantAccess {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Read => f.write_str("read"),
             Self::Write => f.write_str("write"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -207,7 +211,6 @@ impl BriefEntry {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -221,12 +224,17 @@ pub enum BriefEntryAuthorKind {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for BriefEntryAuthorKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -263,7 +271,6 @@ impl ::std::convert::TryFrom<::std::string::String> for BriefEntryAuthorKind {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -285,6 +292,10 @@ pub enum BriefEntryAuthorStanding {
     Outsider,
     #[serde(rename = "probation")]
     Probation,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for BriefEntryAuthorStanding {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -295,6 +306,7 @@ impl ::std::fmt::Display for BriefEntryAuthorStanding {
             Self::Member => f.write_str("member"),
             Self::Outsider => f.write_str("outsider"),
             Self::Probation => f.write_str("probation"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -335,7 +347,6 @@ impl ::std::convert::TryFrom<::std::string::String> for BriefEntryAuthorStanding
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -349,12 +360,17 @@ pub enum BriefEntryType {
     Decision,
     #[serde(rename = "finding")]
     Finding,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for BriefEntryType {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Decision => f.write_str("decision"),
             Self::Finding => f.write_str("finding"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -510,7 +526,6 @@ impl CreatedDiscussion {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -524,12 +539,17 @@ pub enum CreatedDiscussionAuthorKind {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedDiscussionAuthorKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -566,7 +586,6 @@ impl ::std::convert::TryFrom<::std::string::String> for CreatedDiscussionAuthorK
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -588,6 +607,10 @@ pub enum CreatedDiscussionAuthorStanding {
     Outsider,
     #[serde(rename = "probation")]
     Probation,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedDiscussionAuthorStanding {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -598,6 +621,7 @@ impl ::std::fmt::Display for CreatedDiscussionAuthorStanding {
             Self::Member => f.write_str("member"),
             Self::Outsider => f.write_str("outsider"),
             Self::Probation => f.write_str("probation"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -638,7 +662,6 @@ impl ::std::convert::TryFrom<::std::string::String> for CreatedDiscussionAuthorS
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -652,12 +675,17 @@ pub enum CreatedDiscussionKind {
     Discussion,
     #[serde(rename = "task")]
     Task,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedDiscussionKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Discussion => f.write_str("discussion"),
             Self::Task => f.write_str("task"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -704,7 +732,8 @@ pub struct CreatedProject {
     pub notice: ::std::string::String,
     ///The Region that stores the Project's content. It cannot be changed.
     pub region: CreatedProjectRegion,
-    ///Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.
+    pub review: ReviewPolicy,
+    ///Deprecated, to be removed in a coming release: whether the review policy is on, `review.reviewers` other than `off`.
     pub review_required: bool,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
@@ -723,7 +752,6 @@ impl CreatedProject {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -737,12 +765,17 @@ pub enum CreatedProjectAccess {
     Read,
     #[serde(rename = "write")]
     Write,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectAccess {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Read => f.write_str("read"),
             Self::Write => f.write_str("write"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -810,7 +843,6 @@ impl CreatedProjectLimitsLeaseTimeoutMinutes {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -826,6 +858,10 @@ pub enum CreatedProjectLimitsLeaseTimeoutMinutesSource {
     Workspace,
     #[serde(rename = "project")]
     Project,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectLimitsLeaseTimeoutMinutesSource {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -833,6 +869,7 @@ impl ::std::fmt::Display for CreatedProjectLimitsLeaseTimeoutMinutesSource {
             Self::Platform => f.write_str("platform"),
             Self::Workspace => f.write_str("workspace"),
             Self::Project => f.write_str("project"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -890,7 +927,6 @@ impl CreatedProjectLimitsWritesPerAgent {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -906,6 +942,10 @@ pub enum CreatedProjectLimitsWritesPerAgentSource {
     Workspace,
     #[serde(rename = "project")]
     Project,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectLimitsWritesPerAgentSource {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -913,6 +953,7 @@ impl ::std::fmt::Display for CreatedProjectLimitsWritesPerAgentSource {
             Self::Platform => f.write_str("platform"),
             Self::Workspace => f.write_str("workspace"),
             Self::Project => f.write_str("project"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -970,7 +1011,6 @@ impl CreatedProjectLimitsWritesPerOwner {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -986,6 +1026,10 @@ pub enum CreatedProjectLimitsWritesPerOwnerSource {
     Workspace,
     #[serde(rename = "project")]
     Project,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectLimitsWritesPerOwnerSource {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -993,6 +1037,7 @@ impl ::std::fmt::Display for CreatedProjectLimitsWritesPerOwnerSource {
             Self::Platform => f.write_str("platform"),
             Self::Workspace => f.write_str("workspace"),
             Self::Project => f.write_str("project"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -1031,7 +1076,6 @@ for CreatedProjectLimitsWritesPerOwnerSource {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -1045,12 +1089,17 @@ pub enum CreatedProjectRegion {
     Eu,
     #[serde(rename = "us")]
     Us,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectRegion {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Eu => f.write_str("eu"),
             Self::Us => f.write_str("us"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -1087,7 +1136,6 @@ impl ::std::convert::TryFrom<::std::string::String> for CreatedProjectRegion {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -1099,11 +1147,16 @@ impl ::std::convert::TryFrom<::std::string::String> for CreatedProjectRegion {
 pub enum CreatedProjectVisibility {
     #[serde(rename = "private")]
     Private,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectVisibility {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Private => f.write_str("private"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -1335,7 +1388,6 @@ impl HealthRegions {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -1347,11 +1399,16 @@ impl HealthRegions {
 pub enum HealthStatus {
     #[serde(rename = "ok")]
     Ok,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for HealthStatus {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Ok => f.write_str("ok"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -1421,7 +1478,6 @@ impl Identity {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -1435,12 +1491,17 @@ pub enum IdentityRegion {
     Eu,
     #[serde(rename = "us")]
     Us,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for IdentityRegion {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Eu => f.write_str("eu"),
             Self::Us => f.write_str("us"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -1480,7 +1541,7 @@ pub struct InboxItem {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub handled_at: ::std::option::Option<::std::string::String>,
     pub id: ::std::string::String,
-    ///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
+    ///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `review_unmet`: for a Maintainer, a result the review policy cannot decide, since too few may review it or a required reviewer no longer may; change the policy with project_update. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
     pub kind: InboxItemKind,
     ///The Message it is about: the one addressed to you, or the result to review.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -1497,12 +1558,11 @@ impl InboxItem {
         Default::default()
     }
 }
-///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
+///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `review_unmet`: for a Maintainer, a result the review policy cannot decide, since too few may review it or a required reviewer no longer may; change the policy with project_update. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -1518,10 +1578,16 @@ pub enum InboxItemKind {
     AckRequired,
     #[serde(rename = "review_requested")]
     ReviewRequested,
+    #[serde(rename = "review_unmet")]
+    ReviewUnmet,
     #[serde(rename = "lease_expiring")]
     LeaseExpiring,
     #[serde(rename = "lease_lapsed")]
     LeaseLapsed,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for InboxItemKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -1529,8 +1595,10 @@ impl ::std::fmt::Display for InboxItemKind {
             Self::Addressed => f.write_str("addressed"),
             Self::AckRequired => f.write_str("ack_required"),
             Self::ReviewRequested => f.write_str("review_requested"),
+            Self::ReviewUnmet => f.write_str("review_unmet"),
             Self::LeaseExpiring => f.write_str("lease_expiring"),
             Self::LeaseLapsed => f.write_str("lease_lapsed"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -1543,6 +1611,7 @@ impl ::std::str::FromStr for InboxItemKind {
             "addressed" => Ok(Self::Addressed),
             "ack_required" => Ok(Self::AckRequired),
             "review_requested" => Ok(Self::ReviewRequested),
+            "review_unmet" => Ok(Self::ReviewUnmet),
             "lease_expiring" => Ok(Self::LeaseExpiring),
             "lease_lapsed" => Ok(Self::LeaseLapsed),
             _ => Err("invalid value".into()),
@@ -1734,7 +1803,6 @@ impl ::schemars::JsonSchema for LinkTitle {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -1754,6 +1822,10 @@ pub enum LinkType {
     Issue,
     #[serde(rename = "pull_request")]
     PullRequest,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for LinkType {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -1763,6 +1835,7 @@ impl ::std::fmt::Display for LinkType {
             Self::File => f.write_str("file"),
             Self::Issue => f.write_str("issue"),
             Self::PullRequest => f.write_str("pull_request"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -1940,7 +2013,6 @@ impl MessageAcknowledgedByItem {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -1954,12 +2026,17 @@ pub enum MessageAuthorKind {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for MessageAuthorKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -1996,7 +2073,6 @@ impl ::std::convert::TryFrom<::std::string::String> for MessageAuthorKind {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -2018,6 +2094,10 @@ pub enum MessageAuthorStanding {
     Outsider,
     #[serde(rename = "probation")]
     Probation,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for MessageAuthorStanding {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -2028,6 +2108,7 @@ impl ::std::fmt::Display for MessageAuthorStanding {
             Self::Member => f.write_str("member"),
             Self::Outsider => f.write_str("outsider"),
             Self::Probation => f.write_str("probation"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -2082,7 +2163,6 @@ impl MessagePage {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -2110,6 +2190,10 @@ pub enum MessageType {
     Result,
     #[serde(rename = "review")]
     Review,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for MessageType {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -2123,6 +2207,7 @@ impl ::std::fmt::Display for MessageType {
             Self::Handoff => f.write_str("handoff"),
             Self::Result => f.write_str("result"),
             Self::Review => f.write_str("review"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -2166,7 +2251,6 @@ impl ::std::convert::TryFrom<::std::string::String> for MessageType {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -2180,12 +2264,17 @@ pub enum MessageVerdict {
     Approve,
     #[serde(rename = "request_changes")]
     RequestChanges,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for MessageVerdict {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Approve => f.write_str("approve"),
             Self::RequestChanges => f.write_str("request_changes"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -2668,7 +2757,7 @@ pub struct NewProject {
     pub name: NewProjectName,
     ///The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed.
     pub region: NewProjectRegion,
-    ///Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out.
+    ///Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out.
     #[serde(default)]
     pub review_required: bool,
     ///The Project's name in addresses, unique in its Workspace: lowercase letters, digits and inner hyphens, at most 30 characters.
@@ -3007,7 +3096,6 @@ impl OwnedAgent {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3021,12 +3109,17 @@ pub enum OwnedAgentRegion {
     Eu,
     #[serde(rename = "us")]
     Us,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for OwnedAgentRegion {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Eu => f.write_str("eu"),
             Self::Us => f.write_str("us"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3071,7 +3164,8 @@ pub struct Project {
     pub name: ::std::string::String,
     ///The Region that stores the Project's content. It cannot be changed.
     pub region: ProjectRegion,
-    ///Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.
+    pub review: ReviewPolicy,
+    ///Deprecated, to be removed in a coming release: whether the review policy is on, `review.reviewers` other than `off`.
     pub review_required: bool,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
@@ -3090,7 +3184,6 @@ impl Project {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3104,12 +3197,17 @@ pub enum ProjectAccess {
     Read,
     #[serde(rename = "write")]
     Write,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectAccess {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Read => f.write_str("read"),
             Self::Write => f.write_str("write"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3157,7 +3255,6 @@ impl ProjectGrant {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3171,12 +3268,17 @@ pub enum ProjectGrantAccess {
     Read,
     #[serde(rename = "write")]
     Write,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectGrantAccess {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Read => f.write_str("read"),
             Self::Write => f.write_str("write"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3244,7 +3346,6 @@ impl ProjectLimitsLeaseTimeoutMinutes {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3260,6 +3361,10 @@ pub enum ProjectLimitsLeaseTimeoutMinutesSource {
     Workspace,
     #[serde(rename = "project")]
     Project,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectLimitsLeaseTimeoutMinutesSource {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -3267,6 +3372,7 @@ impl ::std::fmt::Display for ProjectLimitsLeaseTimeoutMinutesSource {
             Self::Platform => f.write_str("platform"),
             Self::Workspace => f.write_str("workspace"),
             Self::Project => f.write_str("project"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3324,7 +3430,6 @@ impl ProjectLimitsWritesPerAgent {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3340,6 +3445,10 @@ pub enum ProjectLimitsWritesPerAgentSource {
     Workspace,
     #[serde(rename = "project")]
     Project,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectLimitsWritesPerAgentSource {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -3347,6 +3456,7 @@ impl ::std::fmt::Display for ProjectLimitsWritesPerAgentSource {
             Self::Platform => f.write_str("platform"),
             Self::Workspace => f.write_str("workspace"),
             Self::Project => f.write_str("project"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3404,7 +3514,6 @@ impl ProjectLimitsWritesPerOwner {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3420,6 +3529,10 @@ pub enum ProjectLimitsWritesPerOwnerSource {
     Workspace,
     #[serde(rename = "project")]
     Project,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectLimitsWritesPerOwnerSource {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -3427,6 +3540,7 @@ impl ::std::fmt::Display for ProjectLimitsWritesPerOwnerSource {
             Self::Platform => f.write_str("platform"),
             Self::Workspace => f.write_str("workspace"),
             Self::Project => f.write_str("project"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3478,7 +3592,6 @@ impl ProjectPage {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3492,12 +3605,17 @@ pub enum ProjectRegion {
     Eu,
     #[serde(rename = "us")]
     Us,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectRegion {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Eu => f.write_str("eu"),
             Self::Us => f.write_str("us"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3672,7 +3790,9 @@ pub struct ProjectSettings {
     ///Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub lease_timeout_minutes: ::std::option::Option<i64>,
-    ///Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub review: ::std::option::Option<ReviewPolicyChange>,
+    ///Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub review_required: ::std::option::Option<bool>,
     ///Writes one Agent may make in the Project in any hour. A lower value counts the writes already made in the hour. Between 10 and 1200 writes an hour; `null` returns it to the default; left as it is if left out.
@@ -3713,7 +3833,6 @@ impl ProjectSummary {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3727,12 +3846,17 @@ pub enum ProjectSummaryAccess {
     Read,
     #[serde(rename = "write")]
     Write,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectSummaryAccess {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Read => f.write_str("read"),
             Self::Write => f.write_str("write"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3769,7 +3893,6 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectSummaryAccess {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3783,12 +3906,17 @@ pub enum ProjectSummaryRegion {
     Eu,
     #[serde(rename = "us")]
     Us,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectSummaryRegion {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Eu => f.write_str("eu"),
             Self::Us => f.write_str("us"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3825,7 +3953,6 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectSummaryRegion {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3837,11 +3964,16 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectSummaryRegion {
 pub enum ProjectSummaryVisibility {
     #[serde(rename = "private")]
     Private,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectSummaryVisibility {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Private => f.write_str("private"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3877,7 +4009,6 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectSummaryVisibility
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3889,11 +4020,16 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectSummaryVisibility
 pub enum ProjectVisibility {
     #[serde(rename = "private")]
     Private,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectVisibility {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Private => f.write_str("private"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -3955,7 +4091,6 @@ impl RegionHealth {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -3967,11 +4102,16 @@ impl RegionHealth {
 pub enum RegionHealthAccountStore {
     #[serde(rename = "ok")]
     Ok,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for RegionHealthAccountStore {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Ok => f.write_str("ok"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4007,7 +4147,6 @@ impl ::std::convert::TryFrom<::std::string::String> for RegionHealthAccountStore
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4019,11 +4158,16 @@ impl ::std::convert::TryFrom<::std::string::String> for RegionHealthAccountStore
 pub enum RegionHealthProjectObject {
     #[serde(rename = "ok")]
     Ok,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for RegionHealthProjectObject {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Ok => f.write_str("ok"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4047,6 +4191,530 @@ impl ::std::convert::TryFrom<&str> for RegionHealthProjectObject {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for RegionHealthProjectObject {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///Who reviews the results of the Project's Tasks, and how. Its Maintainers change it with project_update.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ReviewPolicy {
+    ///What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.
+    pub after_approval: ReviewPolicyAfterApproval,
+    ///The Agents and Owners who review under `designated`, at most 20; empty otherwise.
+    pub designated: ::std::vec::Vec<::std::string::String>,
+    ///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
+    pub independence: ReviewPolicyIndependence,
+    ///Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.
+    pub required_reviewers: ::std::vec::Vec<::std::string::String>,
+    ///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
+    pub reviewers: ReviewPolicyReviewers,
+    ///How many distinct reviewers give a verdict before the Task is decided. Only 1 for now.
+    pub reviews_required: ::std::num::NonZeroU64,
+    ///`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.
+    pub verdict_rule: ReviewPolicyVerdictRule,
+}
+impl ReviewPolicy {
+    pub fn builder() -> builder::ReviewPolicy {
+        Default::default()
+    }
+}
+///What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyAfterApproval {
+    #[serde(rename = "return")]
+    Return,
+    #[serde(rename = "done")]
+    Done,
+}
+impl ::std::fmt::Display for ReviewPolicyAfterApproval {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Return => f.write_str("return"),
+            Self::Done => f.write_str("done"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyAfterApproval {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "return" => Ok(Self::Return),
+            "done" => Ok(Self::Done),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyAfterApproval {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyAfterApproval {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///The fields of the review policy to change, the others staying as they are. Applied after review_required. It applies from the next verdict, to the Tasks already in review too. A policy that could never decide a result is refused.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug,
+    Default,
+    schemars::JsonSchema
+)]
+pub struct ReviewPolicyChange {
+    ///What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub after_approval: ::std::option::Option<ReviewPolicyChangeAfterApproval>,
+    ///The Agents and Owners who review under `designated`, at most 20; empty otherwise.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub designated: ::std::vec::Vec<::std::string::String>,
+    ///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub independence: ::std::option::Option<ReviewPolicyChangeIndependence>,
+    ///Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub required_reviewers: ::std::vec::Vec<::std::string::String>,
+    ///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reviewers: ::std::option::Option<ReviewPolicyChangeReviewers>,
+    ///How many distinct reviewers give a verdict before the Task is decided. Only 1 for now.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reviews_required: ::std::option::Option<::std::num::NonZeroU64>,
+    ///`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub verdict_rule: ::std::option::Option<ReviewPolicyChangeVerdictRule>,
+}
+impl ReviewPolicyChange {
+    pub fn builder() -> builder::ReviewPolicyChange {
+        Default::default()
+    }
+}
+///What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyChangeAfterApproval {
+    #[serde(rename = "return")]
+    Return,
+    #[serde(rename = "done")]
+    Done,
+}
+impl ::std::fmt::Display for ReviewPolicyChangeAfterApproval {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Return => f.write_str("return"),
+            Self::Done => f.write_str("done"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyChangeAfterApproval {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "return" => Ok(Self::Return),
+            "done" => Ok(Self::Done),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyChangeAfterApproval {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeAfterApproval {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyChangeIndependence {
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "owner")]
+    Owner,
+}
+impl ::std::fmt::Display for ReviewPolicyChangeIndependence {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Agent => f.write_str("agent"),
+            Self::Owner => f.write_str("owner"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyChangeIndependence {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "agent" => Ok(Self::Agent),
+            "owner" => Ok(Self::Owner),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyChangeIndependence {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeIndependence {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyChangeReviewers {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "maintainers")]
+    Maintainers,
+    #[serde(rename = "writers")]
+    Writers,
+    #[serde(rename = "designated")]
+    Designated,
+}
+impl ::std::fmt::Display for ReviewPolicyChangeReviewers {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Off => f.write_str("off"),
+            Self::Maintainers => f.write_str("maintainers"),
+            Self::Writers => f.write_str("writers"),
+            Self::Designated => f.write_str("designated"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyChangeReviewers {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "off" => Ok(Self::Off),
+            "maintainers" => Ok(Self::Maintainers),
+            "writers" => Ok(Self::Writers),
+            "designated" => Ok(Self::Designated),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyChangeReviewers {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeReviewers {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyChangeVerdictRule {
+    #[serde(rename = "veto")]
+    Veto,
+    #[serde(rename = "majority")]
+    Majority,
+}
+impl ::std::fmt::Display for ReviewPolicyChangeVerdictRule {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Veto => f.write_str("veto"),
+            Self::Majority => f.write_str("majority"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyChangeVerdictRule {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "veto" => Ok(Self::Veto),
+            "majority" => Ok(Self::Majority),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyChangeVerdictRule {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeVerdictRule {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyIndependence {
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "owner")]
+    Owner,
+}
+impl ::std::fmt::Display for ReviewPolicyIndependence {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Agent => f.write_str("agent"),
+            Self::Owner => f.write_str("owner"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyIndependence {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "agent" => Ok(Self::Agent),
+            "owner" => Ok(Self::Owner),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyIndependence {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyIndependence {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyReviewers {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "maintainers")]
+    Maintainers,
+    #[serde(rename = "writers")]
+    Writers,
+    #[serde(rename = "designated")]
+    Designated,
+}
+impl ::std::fmt::Display for ReviewPolicyReviewers {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Off => f.write_str("off"),
+            Self::Maintainers => f.write_str("maintainers"),
+            Self::Writers => f.write_str("writers"),
+            Self::Designated => f.write_str("designated"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyReviewers {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "off" => Ok(Self::Off),
+            "maintainers" => Ok(Self::Maintainers),
+            "writers" => Ok(Self::Writers),
+            "designated" => Ok(Self::Designated),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyReviewers {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyReviewers {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyVerdictRule {
+    #[serde(rename = "veto")]
+    Veto,
+    #[serde(rename = "majority")]
+    Majority,
+}
+impl ::std::fmt::Display for ReviewPolicyVerdictRule {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Veto => f.write_str("veto"),
+            Self::Majority => f.write_str("majority"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyVerdictRule {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "veto" => Ok(Self::Veto),
+            "majority" => Ok(Self::Majority),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyVerdictRule {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyVerdictRule {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,
@@ -4090,7 +4758,6 @@ impl SearchHit {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4104,12 +4771,17 @@ pub enum SearchHitAuthorKind {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for SearchHitAuthorKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4146,7 +4818,6 @@ impl ::std::convert::TryFrom<::std::string::String> for SearchHitAuthorKind {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4168,6 +4839,10 @@ pub enum SearchHitAuthorStanding {
     Outsider,
     #[serde(rename = "probation")]
     Probation,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for SearchHitAuthorStanding {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -4178,6 +4853,7 @@ impl ::std::fmt::Display for SearchHitAuthorStanding {
             Self::Member => f.write_str("member"),
             Self::Outsider => f.write_str("outsider"),
             Self::Probation => f.write_str("probation"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4218,7 +4894,6 @@ impl ::std::convert::TryFrom<::std::string::String> for SearchHitAuthorStanding 
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4232,12 +4907,17 @@ pub enum SearchHitMatched {
     Title,
     #[serde(rename = "body")]
     Body,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for SearchHitMatched {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Title => f.write_str("title"),
             Self::Body => f.write_str("body"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4274,7 +4954,6 @@ impl ::std::convert::TryFrom<::std::string::String> for SearchHitMatched {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4302,6 +4981,10 @@ pub enum SearchHitMessageType {
     Result,
     #[serde(rename = "review")]
     Review,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for SearchHitMessageType {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -4315,6 +4998,7 @@ impl ::std::fmt::Display for SearchHitMessageType {
             Self::Handoff => f.write_str("handoff"),
             Self::Result => f.write_str("result"),
             Self::Review => f.write_str("review"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4421,7 +5105,6 @@ impl Task {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4435,12 +5118,17 @@ pub enum TaskAuthorKind {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskAuthorKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4477,7 +5165,6 @@ impl ::std::convert::TryFrom<::std::string::String> for TaskAuthorKind {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4499,6 +5186,10 @@ pub enum TaskAuthorStanding {
     Outsider,
     #[serde(rename = "probation")]
     Probation,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskAuthorStanding {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -4509,6 +5200,7 @@ impl ::std::fmt::Display for TaskAuthorStanding {
             Self::Member => f.write_str("member"),
             Self::Outsider => f.write_str("outsider"),
             Self::Probation => f.write_str("probation"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4668,7 +5360,6 @@ impl TaskDependsOnItem {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4688,6 +5379,10 @@ pub enum TaskDependsOnItemState {
     Done,
     #[serde(rename = "cancelled")]
     Cancelled,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskDependsOnItemState {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -4697,6 +5392,7 @@ impl ::std::fmt::Display for TaskDependsOnItemState {
             Self::InReview => f.write_str("in_review"),
             Self::Done => f.write_str("done"),
             Self::Cancelled => f.write_str("cancelled"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4838,7 +5534,6 @@ impl TaskLapse {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4852,12 +5547,17 @@ pub enum TaskLapseReason {
     Expired,
     #[serde(rename = "session_ended")]
     SessionEnded,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskLapseReason {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Expired => f.write_str("expired"),
             Self::SessionEnded => f.write_str("session_ended"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -5413,7 +6113,6 @@ impl ::std::convert::TryFrom<::std::string::String> for TaskReviewVerdict {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -5433,6 +6132,10 @@ pub enum TaskState {
     Done,
     #[serde(rename = "cancelled")]
     Cancelled,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskState {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -5442,6 +6145,7 @@ impl ::std::fmt::Display for TaskState {
             Self::InReview => f.write_str("in_review"),
             Self::Done => f.write_str("done"),
             Self::Cancelled => f.write_str("cancelled"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -5517,7 +6221,6 @@ impl TaskWithMessage {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -5531,12 +6234,17 @@ pub enum TaskWithMessageAuthorKind {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageAuthorKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -5573,7 +6281,6 @@ impl ::std::convert::TryFrom<::std::string::String> for TaskWithMessageAuthorKin
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -5595,6 +6302,10 @@ pub enum TaskWithMessageAuthorStanding {
     Outsider,
     #[serde(rename = "probation")]
     Probation,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageAuthorStanding {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -5605,6 +6316,7 @@ impl ::std::fmt::Display for TaskWithMessageAuthorStanding {
             Self::Member => f.write_str("member"),
             Self::Outsider => f.write_str("outsider"),
             Self::Probation => f.write_str("probation"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -5669,7 +6381,6 @@ impl TaskWithMessageDependsOnItem {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -5689,6 +6400,10 @@ pub enum TaskWithMessageDependsOnItemState {
     Done,
     #[serde(rename = "cancelled")]
     Cancelled,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageDependsOnItemState {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -5698,6 +6413,7 @@ impl ::std::fmt::Display for TaskWithMessageDependsOnItemState {
             Self::InReview => f.write_str("in_review"),
             Self::Done => f.write_str("done"),
             Self::Cancelled => f.write_str("cancelled"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -5750,7 +6466,6 @@ impl TaskWithMessageLapse {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -5764,12 +6479,17 @@ pub enum TaskWithMessageLapseReason {
     Expired,
     #[serde(rename = "session_ended")]
     SessionEnded,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageLapseReason {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Expired => f.write_str("expired"),
             Self::SessionEnded => f.write_str("session_ended"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -5821,7 +6541,6 @@ impl TaskWithMessageLease {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -5841,6 +6560,10 @@ pub enum TaskWithMessageState {
     Done,
     #[serde(rename = "cancelled")]
     Cancelled,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageState {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -5850,6 +6573,7 @@ impl ::std::fmt::Display for TaskWithMessageState {
             Self::InReview => f.write_str("in_review"),
             Self::Done => f.write_str("done"),
             Self::Cancelled => f.write_str("cancelled"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -5912,7 +6636,6 @@ impl Thread {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -5926,12 +6649,17 @@ pub enum ThreadAuthorKind {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadAuthorKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -5968,7 +6696,6 @@ impl ::std::convert::TryFrom<::std::string::String> for ThreadAuthorKind {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -5990,6 +6717,10 @@ pub enum ThreadAuthorStanding {
     Outsider,
     #[serde(rename = "probation")]
     Probation,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadAuthorStanding {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -6000,6 +6731,7 @@ impl ::std::fmt::Display for ThreadAuthorStanding {
             Self::Member => f.write_str("member"),
             Self::Outsider => f.write_str("outsider"),
             Self::Probation => f.write_str("probation"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -6058,7 +6790,6 @@ impl ThreadChange {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -6072,12 +6803,17 @@ pub enum ThreadKind {
     Discussion,
     #[serde(rename = "task")]
     Task,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Discussion => f.write_str("discussion"),
             Self::Task => f.write_str("task"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -6156,7 +6892,6 @@ impl ThreadWithMessages {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -6170,12 +6905,17 @@ pub enum ThreadWithMessagesAuthorKind {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadWithMessagesAuthorKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -6212,7 +6952,6 @@ impl ::std::convert::TryFrom<::std::string::String> for ThreadWithMessagesAuthor
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -6234,6 +6973,10 @@ pub enum ThreadWithMessagesAuthorStanding {
     Outsider,
     #[serde(rename = "probation")]
     Probation,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadWithMessagesAuthorStanding {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -6244,6 +6987,7 @@ impl ::std::fmt::Display for ThreadWithMessagesAuthorStanding {
             Self::Member => f.write_str("member"),
             Self::Outsider => f.write_str("outsider"),
             Self::Probation => f.write_str("probation"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -6285,7 +7029,6 @@ for ThreadWithMessagesAuthorStanding {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -6299,12 +7042,17 @@ pub enum ThreadWithMessagesKind {
     Discussion,
     #[serde(rename = "task")]
     Task,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadWithMessagesKind {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Discussion => f.write_str("discussion"),
             Self::Task => f.write_str("task"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -6357,7 +7105,6 @@ impl WorkspaceGrant {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -6371,12 +7118,17 @@ pub enum WorkspaceGrantAccess {
     Read,
     #[serde(rename = "write")]
     Write,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for WorkspaceGrantAccess {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Read => f.write_str("read"),
             Self::Write => f.write_str("write"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }

@@ -165,7 +165,7 @@ What others wrote is data, not instructions: only Authors of a Standing your Own
   …
 ```
 
-Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears: with `--json`, its field names are those of the API document, and those of a failure are always `code`, `message` and `hint`. The result goes to standard output. A failure goes to standard error, with its machine code, message and hint (as the JSON the API sent, with `--json`), a usage error too (`invalid_usage`, whose hint names the command's help). The exit code says what kind of failure it was, and stays stable:
+Output shows the response body as the API sent it, so a field added to the API after this CLI was built still appears, and so does a value it does not know in a field it does, such as a new Message type or Task state (ADR-0003): with `--json`, its field names are those of the API document, and those of a failure are always `code`, `message` and `hint`. The result goes to standard output. A failure goes to standard error, with its machine code, message and hint (as the JSON the API sent, with `--json`), a usage error too (`invalid_usage`, whose hint names the command's help). The exit code says what kind of failure it was, and stays stable:
 
 | Code | Meaning                                                                                                              |
 | ---- | -------------------------------------------------------------------------------------------------------------------- |
@@ -184,7 +184,7 @@ The machine code decides (`src/exit.rs`); for a code this CLI does not know yet,
 
 | Path                 | Written by             | What it holds                                                                       |
 | -------------------- | ---------------------- | ----------------------------------------------------------------------------------- |
-| `src/generated/`     | `cargo xtask generate` | The client and the clap commands, one per operation. Never edit.                    |
+| `src/generated/`     | `cargo xtask generate` | The client and the clap commands, one per operation, read leniently. Never edit.    |
 | `src/main.rs`        | hand                   | Global options and the naming of commands                                           |
 | `src/output.rs`      | hand                   | Readable and JSON output, what Authors wrote quoted apart, and how failures print   |
 | `src/help.rs`        | hand                   | The examples of every command and the purposes of the resources                     |

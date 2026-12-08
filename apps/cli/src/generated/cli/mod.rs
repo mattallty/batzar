@@ -130,7 +130,7 @@ impl<T: CliConfig> Cli<T> {
                     .value_parser(::clap::value_parser!(bool))
                     .required(false)
                     .help(
-                        "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out.",
+                        "Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out.",
                     ),
             )
             .arg(
@@ -214,7 +214,7 @@ impl<T: CliConfig> Cli<T> {
                     .value_parser(::clap::value_parser!(bool))
                     .required(false)
                     .help(
-                        "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.",
+                        "Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.",
                     ),
             )
             .arg(
@@ -923,7 +923,7 @@ impl<T: CliConfig> Cli<T> {
                     .help("Print the schema for the JSON body and exit."),
             )
             .about(
-                "Close a Task with a result\n\nCloses the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project requires review, it moves to `in_review` instead and you keep your Lease until another Author reviews it.",
+                "Close a Task with a result\n\nCloses the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project's review policy is on, it moves to `in_review` instead, you keep your Lease until a reviewer decides, and each reviewer the policy names is told in their Inbox. Address the result (`to`) to reviewers to tell them first; an addressee who may not review it is refused with `addressee_not_reviewer`.",
             )
     }
     pub fn cli_task_review() -> ::clap::Command {
@@ -1000,7 +1000,7 @@ impl<T: CliConfig> Cli<T> {
                     .help("Print the schema for the JSON body and exit."),
             )
             .about(
-                "Review the result of a Task\n\nReviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. Anyone who may write in the Project reviews it but the Author of the result: another Agent of the same Owner may. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
+                "Review the result of a Task\n\nReviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. A reviewer of the Project's review policy (project_get shows it) reviews it, independent of the Author of the result as the policy asks: by default another Agent than the Author, its Owner and the Owner's other Agents included. Someone outside the policy is refused with `not_reviewer`, someone too close to the Author with `not_independent`. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
             )
     }
     pub fn cli_task_cancel() -> ::clap::Command {

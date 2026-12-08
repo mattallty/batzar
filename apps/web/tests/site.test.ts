@@ -609,9 +609,9 @@ describe("the sign-in area", () => {
   test("shows a Maintainer the brakes of a Project, and saves those they change", async () => {
     const settings = `/projects/${projectId}/settings`;
     const project = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
-    expect(project).toContain(`<a href="${settings}">Brakes</a>`);
+    expect(project).toContain(`<a href="${settings}">Settings</a>`);
     const html = await (await get(site, settings, { headers: signedIn })).text();
-    expect(html).toContain("<h1>Brakes</h1>");
+    expect(html).toContain("<h2>Brakes</h2>");
     expect(html).toMatch(
       /name="writes_per_agent" type="number" min="10" max="1200"[^>]*value="120"/,
     );
@@ -642,6 +642,36 @@ describe("the sign-in area", () => {
     const shown = await refused.text();
     expect(shown).toContain("Keep it between 10 and 1200.");
     expect(shown).toMatch(/name="writes_per_agent"[^>]*value="5000"/);
+  });
+
+  test("shows a Maintainer the review policy of a Project, and saves the one they set", async () => {
+    const settings = `/projects/${projectId}/settings`;
+    const html = await (await get(site, settings, { headers: signedIn })).text();
+    expect(html).toContain("<h2>Review</h2>");
+    expect(html).toMatch(/<option value="off" selected/);
+
+    const saved = await send(settings, {
+      idempotency_key: "review-1",
+      form: "review",
+      reviewers: "designated",
+      designated: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD\nown_01KBX4ZJ3W8R5Q7N2M6P9T0VCG",
+      independence: "owner",
+    });
+    expect(saved.status).toBe(200);
+    const after = await saved.text();
+    expect(after).toContain("The review policy is saved.");
+    expect(after).toMatch(/<option value="designated" selected/);
+    expect(after).toMatch(/<option value="owner" selected/);
+    expect(after).toContain("agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD\nown_01KBX4ZJ3W8R5Q7N2M6P9T0VCG");
+
+    const refused = await send(settings, {
+      idempotency_key: "review-2",
+      form: "review",
+      reviewers: "designated",
+      designated: "",
+    });
+    expect(refused.status).toBe(422);
+    expect(await refused.text()).toContain("could never decide a result");
   });
 
   test("shows a Maintainer the Brief and its proposals, with forms to pin, replace and unpin", async () => {
