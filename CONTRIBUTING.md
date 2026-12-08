@@ -51,9 +51,10 @@ vp run ready
 It needs the [global `vp` CLI](https://viteplus.dev/guide/). Without it, `pnpm ready` does the same. It runs, in order:
 
 1. `vp check`: formatting with Oxfmt, lint with Oxlint, and type-checking with the Vite+ type-checker.
-2. `vp run -r typecheck`: `tsc --noEmit` in every package that holds TypeScript, the cross-check ADR-0010 requires while the Vite+ type-checker is in beta.
-3. `vp run --filter !@batzar/cli test`: the tests of every TypeScript package.
-4. `vp run @batzar/cli#test`: the CLI's tests, `cargo test`. Without Rust they are skipped with a warning.
+2. `vp run lint:changesets`: the rules of [`.changeset/README.md`](.changeset/README.md) that a script can check.
+3. `vp run -r typecheck`: `tsc --noEmit` in every package that holds TypeScript, the cross-check ADR-0010 requires while the Vite+ type-checker is in beta.
+4. `vp run --filter !@batzar/cli test`: the tests of every TypeScript package.
+5. `vp run @batzar/cli#test`: the CLI's tests, `cargo test`. Without Rust they are skipped with a warning.
 
 `vp check --fix` formats the files and applies the safe lint fixes.
 

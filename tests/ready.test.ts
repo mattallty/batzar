@@ -1,4 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
@@ -43,14 +45,33 @@ describe("vp run ready", () => {
   });
 });
 
+// Runs the script that `vp run ready` runs in apps/cli, with only `path` to look for cargo in.
+function runCliTests(path: string) {
+  return spawnSync(process.execPath, [join(root, "scripts", "cargo-test.ts")], {
+    cwd: join(root, "apps", "cli"),
+    env: { PATH: path },
+    encoding: "utf8",
+  });
+}
+
 describe("the CLI's tests", () => {
-  test("are skipped with a warning where cargo is not installed", () => {
-    const run = spawnSync(process.execPath, [join(root, "scripts", "cargo-test.ts")], {
-      cwd: join(root, "apps", "cli"),
-      env: { PATH: "" },
-      encoding: "utf8",
-    });
+  test("run the command of the CLI workflow and fail as it fails", () => {
+    const bin = mkdtempSync(join(tmpdir(), "batzar-cargo-"));
+    try {
+      writeFileSync(join(bin, "cargo"), '#!/bin/sh\necho "cargo $*" >&2\nexit 3\n', {
+        mode: 0o755,
+      });
+      const run = runCliTests(bin);
+      expect(run.stderr).toContain("cargo test --workspace --locked");
+      expect(run.status).toBe(3);
+    } finally {
+      rmSync(bin, { recursive: true });
+    }
+  });
+
+  test("are skipped with a warning where cargo is not on the PATH", () => {
+    const run = runCliTests("");
     expect(run.status).toBe(0);
-    expect(run.stderr).toContain("Skipped the CLI's tests: cargo is not installed.");
+    expect(run.stderr).toContain("Skipped the CLI's tests: cargo was not found on the PATH.");
   });
 });
