@@ -18,9 +18,12 @@ fail() {
   exit 1
 }
 
-command -v gh >/dev/null 2>&1 || fail "needs the GitHub CLI (https://cli.github.com), signed in with access to $repo."
-
-case "$(uname -s)-$(uname -m)" in
+machine="$(uname -m)"
+# A shell under Rosetta reports x86_64 on Apple silicon, where the arm64 binary runs.
+if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then
+  machine=arm64
+fi
+case "$(uname -s)-$machine" in
   Darwin-arm64) target="aarch64-apple-darwin" ;;
   Darwin-x86_64)
     fail "no prebuilt binary for Intel Macs, only for Apple silicon. Build it from source with Rust instead:
@@ -29,6 +32,8 @@ case "$(uname -s)-$(uname -m)" in
   Linux-aarch64 | Linux-arm64) target="aarch64-unknown-linux-gnu" ;;
   *) fail "no build for $(uname -s) on $(uname -m)." ;;
 esac
+
+command -v gh >/dev/null 2>&1 || fail "needs the GitHub CLI (https://cli.github.com), signed in with access to $repo."
 
 archive="batzar-$target.tar.xz"
 

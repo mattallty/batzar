@@ -165,6 +165,24 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(() => readFileSync(join(work, "gh.log"))).toThrow();
   });
 
+  test("installs the Apple silicon binary from a shell that runs under Rosetta", () => {
+    writeFileSync(
+      join(bin, "uname"),
+      `#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo x86_64 ;; esac\n`,
+    );
+    writeFileSync(join(bin, "sysctl"), `#!/bin/sh\necho 1\n`);
+    chmodSync(join(bin, "uname"), 0o755);
+    chmodSync(join(bin, "sysctl"), 0o755);
+    fakeGh([{ tag: "batzar-v0.3.0" }]);
+
+    const result = install();
+
+    expect(result.stderr).not.toContain("Intel Macs");
+    expect(readFileSync(join(work, "gh.log"), "utf8")).toContain(
+      "--pattern batzar-aarch64-apple-darwin.tar.xz",
+    );
+  });
+
   test("says what is missing when there is no CLI release yet", () => {
     fakeGh([{ tag: "@batzar/api@0.5.0" }]);
 
