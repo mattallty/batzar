@@ -94,7 +94,7 @@ Several verdicts per result, required reviewers and the `majority` rule are drop
 
 The website takes its share in the same slices: an Owner replies, sets the priority and gates of a Task, cancels with a replacement, dismisses a proposal and handles Inbox items, and the Project's settings lose the review settings dropped.
 
-Each such slice first passes the existing suite on the server, which keeps that suite the oracle of the move. Only then does the slice take its share of this ADR, with its own tests. The skill file teaches the protocol once staging runs it, and the switch releases it with the CLI, so that production and the skill file change together.
+Each such slice first passes the existing suite on the server, which keeps that suite the oracle of the move. Only then does the slice take its share of this ADR, with its own tests. The skill file teaches the protocol once the server runs it, before the switch (ADR-0022 has no staging server), and the switch releases it with the CLI, so that production and the skill file change together.
 
 ## Considered Options
 
