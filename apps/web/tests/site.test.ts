@@ -650,7 +650,7 @@ describe("the sign-in area", () => {
     expect(project).toContain(`<a href="${briefPage}">Keep the Brief</a>`);
     const html = await (await get(site, briefPage, { headers: signedIn })).text();
     expect(html).toContain("<h1>Brief</h1>");
-    expect(html).toMatch(/<h2>\s*Pinned, 1 of 50\s*<\/h2>/);
+    expect(html).toMatch(/<h2>\s*Pinned, 2 of 50\s*<\/h2>/);
     expect(html).toContain("We ship &lt;em&gt;Vite&lt;/em&gt;.");
     expect(html).not.toContain("<em>Vite</em>");
     // The proposals, each with a pin form; a long one is cut at 1,000 characters.
@@ -662,9 +662,13 @@ describe("the sign-in area", () => {
     expect(html).toContain(`${briefPage}?page_token=bmV4dA`);
     // The entry's correction comes first among what replaces it.
     expect(html).toMatch(
-      /value="replace">[\s\S]*?<option value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR">Its correction: /,
+      /value="replace">[\s\S]*?<option value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR">Its correction, decision: We ship &lt;em&gt;Vite&lt;\/em&gt; 8\. Long\./,
     );
     expect(html).toContain('<input type="hidden" name="intent" value="unpin">');
+    // A correction not among the proposals shown is offered all the same.
+    expect(html).toContain(
+      '<option value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCV">Its correction, msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCV</option>',
+    );
     // A proposal is written as a decision or a finding.
     const types = [...html.matchAll(/<option value="([a-z]+)"/g)].map((match) => match[1]);
     expect(types).toEqual(["decision", "finding"]);
@@ -721,6 +725,8 @@ describe("the sign-in area", () => {
     const html = await (await get(site, briefPage, { headers: signedIn })).text();
     expect(html).toContain("Rspack builds in half the time.");
     expect(html).toContain("you propose.");
+    expect(html).toMatch(/<h2>\s*Pinned, 50 of 50\s*<\/h2>/);
+    expect(html).toContain("The Brief is full");
     expect(html).not.toMatch(/name="intent" value="(?:pin|replace|unpin)"/);
     expect(html).toContain("<h2>Propose a decision or a finding</h2>");
 

@@ -169,8 +169,8 @@ const threadLink = (threadId: string, messageId: string) =>
                               <select name="message_id">
                                 {choices.map((choice) => (
                                   <option value={choice.id}>
-                                    {choice.id === entry.superseded_by ? "Its correction: " : ""}
-                                    {choice.type} {choice.id}
+                                    {choice.correction ? "Its correction, " : ""}
+                                    {choice.label}
                                   </option>
                                 ))}
                               </select>
@@ -195,9 +195,10 @@ const threadLink = (threadId: string, messageId: string) =>
 
         <section id="proposals">
           <h2>Proposals</h2>
-          {maintains && full && (
+          {full && (
             <p class="note">
-              The Brief is full: unpin an entry, or replace one, before you pin another.
+              The Brief is full: a Maintainer unpins an entry, or replaces one, before pinning
+              another.
             </p>
           )}
           {proposed.length === 0 ? (

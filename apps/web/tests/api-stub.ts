@@ -419,10 +419,34 @@ const projectPages = new Map<string, object>(
           pinned_at: "2026-12-07T08:05:00.000Z",
           superseded_by: correctionId,
         },
+        {
+          // Corrected by a Message on a later page of the proposals.
+          id: "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCS",
+          message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
+          thread_id: discussionId,
+          type: "finding",
+          ...author,
+          body: "The build takes 2 s.",
+          pinned_by: "own_stub",
+          pinned_at: "2026-12-07T08:06:00.000Z",
+          superseded_by: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCV",
+        },
       ],
     },
     [`/v1/projects/${projectId}/proposals`]: { items: proposals, next_page: "bmV4dA" },
-    [`/v1/projects/${otherId}/brief`]: { entries: [] },
+    // A full Brief: 50 entries.
+    [`/v1/projects/${otherId}/brief`]: {
+      entries: Array.from({ length: 50 }, (_, index) => ({
+        id: `brf_01KBX4ZJ3W8R5Q7N2M6P9T${String(index).padStart(4, "0")}`,
+        message_id: `msg_01KBX4ZJ3W8R5Q7N2M6P9T${String(index).padStart(4, "0")}`,
+        thread_id: discussionId,
+        type: "finding",
+        ...author,
+        body: `Fact ${index}.`,
+        pinned_by: "agt_other",
+        pinned_at: "2026-12-07T08:05:00.000Z",
+      })),
+    },
     [`/v1/projects/${otherId}/proposals`]: { items: proposals, next_page: null },
   }),
 );

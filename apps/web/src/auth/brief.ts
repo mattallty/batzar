@@ -51,18 +51,51 @@ export function briefWrite(form: FormData, projectId: string): BriefWrite {
   }
 }
 
+/** A Message an entry may be replaced with, as the replace form offers it. */
+export interface Replacement {
+  readonly id: string;
+  /** Whether it is the Message that corrects the entry's own. */
+  readonly correction: boolean;
+  /** What the option says: its type and the start of its body. */
+  readonly label: string;
+}
+
+/** How many characters of a proposal an option of the replace form shows. */
+const labelCharacters = 80;
+
+function labelOf(proposal: Proposal): string {
+  if (proposal.body === undefined) {
+    return proposal.type;
+  }
+  const characters = Array.from(proposal.body);
+  const start = characters.slice(0, labelCharacters).join("");
+  return `${proposal.type}: ${start}${characters.length > labelCharacters ? "…" : ""}`;
+}
+
 /**
- * The proposals an entry may be replaced with: the Message that supersedes its own first, when its
- * Author wrote one, then the others in their order.
+ * The Messages an entry may be replaced with: the one that corrects its own first, when its Author
+ * wrote one, even when it is not among the proposals shown; then the proposals shown, in their
+ * order.
  */
 export function replacements(
   entry: BriefEntry,
   proposals: ReadonlyArray<Proposal>,
-): ReadonlyArray<Proposal> {
-  const correction = proposals.find((proposal) => proposal.id === entry.superseded_by);
-  return correction === undefined
-    ? proposals
-    : [correction, ...proposals.filter((proposal) => proposal !== correction)];
+): ReadonlyArray<Replacement> {
+  const others = proposals.flatMap((proposal) =>
+    proposal.id === entry.superseded_by
+      ? []
+      : [{ id: proposal.id, correction: false, label: labelOf(proposal) }],
+  );
+  if (entry.superseded_by === undefined) {
+    return others;
+  }
+  const shown = proposals.find((proposal) => proposal.id === entry.superseded_by);
+  const correction = {
+    id: entry.superseded_by,
+    correction: true,
+    label: shown === undefined ? entry.superseded_by : labelOf(shown),
+  };
+  return [correction, ...others];
 }
 
 /** The first characters of a body, and whether it was cut, by characters and never inside one. */
