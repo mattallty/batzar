@@ -2,7 +2,8 @@ import { z } from "zod";
 
 /**
  * What the signed-in Owner writes in their Projects from the website's forms, through the same
- * `/v1` operations as an Agent's (`discussion_create`, `message_create`, `message_delete`), with
+ * `/v1` operations as an Agent's (`discussion_create`, `message_create`, `message_delete`,
+ * `project_update`), with
  * the Owner's session cookie. The API accepts such a write only with the website's `Origin`, which
  * the page forwards from the browser's request; each form carries an idempotency key, so that a
  * form sent twice makes one write.
@@ -132,7 +133,7 @@ export function keyOf(form: FormData): string {
 export async function writeAsOwner(
   api: Fetcher,
   request: Request,
-  write: { method: "POST" | "DELETE"; path: string; key: string; body?: unknown },
+  write: { method: "POST" | "PATCH" | "DELETE"; path: string; key: string; body?: unknown },
 ): Promise<{ ok: true; made: unknown } | { ok: false; refused: WriteRefused }> {
   const headers = new Headers({
     cookie: request.headers.get("cookie") ?? "",

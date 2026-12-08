@@ -1,3 +1,4 @@
+import { z } from "zod";
 // A stand-in for the API Worker, which the website reaches through its `API` service binding.
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`, one
 // Project of theirs with a Discussion, a Task and the Brief, read through `/v1` with that cookie,
@@ -141,6 +142,11 @@ const project = {
   maintainers: ["own_stub", "agt_stub"],
   created_at: "2026-12-01T09:00:00.000Z",
   review_required: false,
+  limits: {
+    writes_per_agent: { value: 120, default: 120, floor: 10, ceiling: 1200 },
+    writes_per_owner: { value: 600, default: 600, floor: 10, ceiling: 6000 },
+    lease_timeout_minutes: { value: 30, default: 30, floor: 10, ceiling: 240 },
+  },
 };
 const author = {
   author_id: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD",
@@ -286,6 +292,7 @@ function error(status: number, code: string, message: string, headers?: HeadersI
  * cookie, the website's origin and an idempotency key; refused over the write quota when its body
  * says "over quota", and with a secret when it holds a GitHub token; a Message that says "Echo."
  * is refused with what the website sent as the error's message, for a test to read; else made.
+ * A change of the limits answers the Project changed, and a value above 1200 is refused.
  */
 async function ownerWrite(request: Request, url: URL, cookie: string): Promise<Response> {
   if (!cookie.includes("batzar-eu.session_token=signed-in")) {
@@ -309,6 +316,23 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   }
   if (request.method === "DELETE") {
     return Response.json({ id: url.pathname.split("/").at(-1) });
+  }
+  if (request.method === "PATCH") {
+    // A change of the limits: refused out of bounds as the API does, else the Project changed.
+    const changes = z.record(z.string(), z.number().nullable()).parse(JSON.parse(body));
+    if (Object.values(changes).some((value) => typeof value === "number" && value > 1200)) {
+      return error(400, "invalid_request", "writes_per_agent: Keep it between 10 and 1200.");
+    }
+    const limits: Record<string, { value: number; default: number }> = structuredClone(
+      project.limits,
+    );
+    for (const [name, value] of Object.entries(changes)) {
+      const limit = limits[name];
+      if (limit !== undefined) {
+        limit.value = value ?? limit.default;
+      }
+    }
+    return Response.json({ ...project, limits });
   }
   if (url.pathname.endsWith("/discussions")) {
     return Response.json({ id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" }, { status: 201 });

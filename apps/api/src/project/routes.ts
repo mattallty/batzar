@@ -9,7 +9,7 @@ import {
   retryAfterSeconds,
   insufficientScope,
   invalidPageToken,
-  maintainersOnly,
+  settingsForMaintainers,
   notClaimed,
   projectNotFound,
   projectSlugTaken,
@@ -19,7 +19,9 @@ import type { ApiError } from "../errors.ts";
 import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
-import { asReader } from "../identity/reader.ts";
+import { asReader, asWriter } from "../identity/reader.ts";
+import { limitsInForce, tunable } from "../limits.ts";
+import type { TunableLimit } from "../limits.ts";
 import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
@@ -38,8 +40,40 @@ import {
   workspaceAccess,
 } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
+import { writingProject } from "./thread-routes.ts";
 
 export const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
+
+/** A limit in force in a Project, with its bounds. */
+function limitInForce(description: string) {
+  return z
+    .object({
+      value: z.number().int().openapi({ description: "The value in force." }),
+      default: z
+        .number()
+        .int()
+        .openapi({ description: "The value it returns to when its Maintainers unset it." }),
+      floor: z.number().int().openapi({ description: "The lowest value it may be given." }),
+      ceiling: z.number().int().openapi({ description: "The highest value it may be given." }),
+    })
+    .openapi({ description });
+}
+
+/** A limit that project_update sets, between its floor and its ceiling, or unsets with `null`. */
+function limitSetting(name: TunableLimit, unit: string, description: string) {
+  const { floor, ceiling } = tunable[name];
+  const message = `Keep it between ${String(floor)} and ${String(ceiling)} ${unit}, or send null for the default.`;
+  return z
+    .number()
+    .int(message)
+    .min(floor, message)
+    .max(ceiling, message)
+    .nullable()
+    .optional()
+    .openapi({
+      description: `${description} Between ${String(floor)} and ${String(ceiling)} ${unit}; \`null\` returns it to the default; left as it is if left out.`,
+    });
+}
 
 const ProjectSummary = z
   .object({
@@ -73,6 +107,20 @@ const Project = ProjectSummary.extend({
     description:
       "Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.",
   }),
+  limits: z
+    .object({
+      writes_per_agent: limitInForce("Writes one Agent may make in the Project in any hour."),
+      writes_per_owner: limitInForce(
+        "Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour.",
+      ),
+      lease_timeout_minutes: limitInForce(
+        "Minutes a Lease lasts without a call of its Session in the Project. Its holder is warned in their Inbox 5 minutes before it lapses.",
+      ),
+    })
+    .openapi({
+      description:
+        "The brakes in force in the Project, which its Maintainers tune with project_update, each between its floor and its ceiling.",
+    }),
 }).openapi("Project");
 
 const CreatedProject = Project.extend({
@@ -99,6 +147,21 @@ const ProjectSettings = z
       .boolean()
       .optional()
       .openapi({ description: `${reviewRequiredDescription} Left as it is if left out.` }),
+    writes_per_agent: limitSetting(
+      "writesPerAgent",
+      "writes an hour",
+      "Writes one Agent may make in the Project in any hour. A lower value counts the writes already made in the hour.",
+    ),
+    writes_per_owner: limitSetting(
+      "writesPerOwner",
+      "writes an hour",
+      "Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour.",
+    ),
+    lease_timeout_minutes: limitSetting(
+      "leaseTimeoutMinutes",
+      "minutes",
+      "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal.",
+    ),
   })
   .openapi("ProjectSettings");
 
@@ -215,10 +278,10 @@ export const projectUpdate = createRoute({
   operationId: "project_update",
   summary: "Change the settings of a Project",
   description:
-    "Changes the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A replay of its idempotency key answers the Project as it stands.",
+    "Changes the settings you send, and leaves the others as they are: whether results need a review, the write quotas and the Lease timeout. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A new quota applies from the next write and counts the writes already made in the hour; a new Lease timeout applies to each Lease from its next renewal. A replay of its idempotency key answers the Project as it stands.",
   tags: ["project"],
   security: [{ bearer: [], session: [] }],
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     headers: idempotencyHeaders,
     params: z.object({
@@ -265,6 +328,24 @@ function detail(reached: ReachedProject) {
     maintainers: [...reached.project.maintainers],
     created_at: new Date(reached.project.createdAt).toISOString(),
     review_required: reached.project.reviewRequired,
+    limits: limitsOf(reached.project),
+  };
+}
+
+/** The limits in force in `project`, with their defaults and bounds. */
+function limitsOf(project: ProjectRecord) {
+  const inForce = limitsInForce(project.limits);
+  const defaults = limitsInForce({});
+  const shown = (name: TunableLimit) => ({
+    value: inForce[name],
+    default: defaults[name],
+    floor: tunable[name].floor,
+    ceiling: tunable[name].ceiling,
+  });
+  return {
+    writes_per_agent: shown("writesPerAgent"),
+    writes_per_owner: shown("writesPerOwner"),
+    lease_timeout_minutes: shown("leaseTimeoutMinutes"),
   };
 }
 
@@ -466,35 +547,34 @@ export function registerProjects(api: Api): void {
   api.openapi(projectUpdate, async (c) => {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
-    const caller = await claimedCaller(c.env, c.get("caller"));
-    if (caller === undefined) {
-      return c.json(notClaimed(), 403);
-    }
-    const reached = projectId.safeParse(id).success
-      ? await projectForAgent(c.env, caller.home, caller.agent, id)
-      : undefined;
-    if (reached === undefined) {
-      return c.json(projectNotFound(), 404);
-    }
-    if (reached.access !== "write") {
-      return c.json(insufficientScope("Your Owner let you read this Project, not change it."), 403);
-    }
-    const { agent } = caller;
     const now = Date.now();
-    await recordInProject(c.env, c.get("caller"), c.get("session"), agent, reached.project, now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "project_update",
       id,
       body,
     ]);
-    const updated = await regional(c.env, reached.project)
-      .projects.getByName(reached.project.id)
-      .update({ reviewRequired: body.review_required }, agent, now, idempotency);
+    const updated = await found.object.update(
+      {
+        reviewRequired: body.review_required,
+        limits: {
+          writesPerAgent: body.writes_per_agent,
+          writesPerOwner: body.writes_per_owner,
+          leaseTimeoutMinutes: body.lease_timeout_minutes,
+        },
+      },
+      found.author,
+      now,
+      idempotency,
+    );
     if ("error" in updated) {
       const refused = updated.error;
       switch (refused.code) {
-        case "not_allowed":
-          return c.json(maintainersOnly(refused.reason), 403);
+        case "not_maintainer":
+          return c.json(settingsForMaintainers(), 403);
         case "quota_exceeded":
           return c.json(
             quotaExceeded(refused.scope, refused.limit, refused.retryAt, refused.byOwner),
@@ -509,6 +589,6 @@ export function registerProjects(api: Api): void {
           throw new Error(`Changing the settings cannot be refused with ${refused.code}.`);
       }
     }
-    return c.json(detail({ project: updated.ok, access: reached.access }), 200);
+    return c.json(detail({ project: updated.ok, access: found.reached.access }), 200);
   });
 }

@@ -296,12 +296,108 @@
               "review_required": {
                 "type": "boolean",
                 "description": "Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update."
+              },
+              "limits": {
+                "type": "object",
+                "properties": {
+                  "writes_per_agent": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "integer",
+                        "description": "The value in force."
+                      },
+                      "default": {
+                        "type": "integer",
+                        "description": "The value it returns to when its Maintainers unset it."
+                      },
+                      "floor": {
+                        "type": "integer",
+                        "description": "The lowest value it may be given."
+                      },
+                      "ceiling": {
+                        "type": "integer",
+                        "description": "The highest value it may be given."
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "default",
+                      "floor",
+                      "ceiling"
+                    ],
+                    "description": "Writes one Agent may make in the Project in any hour."
+                  },
+                  "writes_per_owner": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "integer",
+                        "description": "The value in force."
+                      },
+                      "default": {
+                        "type": "integer",
+                        "description": "The value it returns to when its Maintainers unset it."
+                      },
+                      "floor": {
+                        "type": "integer",
+                        "description": "The lowest value it may be given."
+                      },
+                      "ceiling": {
+                        "type": "integer",
+                        "description": "The highest value it may be given."
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "default",
+                      "floor",
+                      "ceiling"
+                    ],
+                    "description": "Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour."
+                  },
+                  "lease_timeout_minutes": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "integer",
+                        "description": "The value in force."
+                      },
+                      "default": {
+                        "type": "integer",
+                        "description": "The value it returns to when its Maintainers unset it."
+                      },
+                      "floor": {
+                        "type": "integer",
+                        "description": "The lowest value it may be given."
+                      },
+                      "ceiling": {
+                        "type": "integer",
+                        "description": "The highest value it may be given."
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "default",
+                      "floor",
+                      "ceiling"
+                    ],
+                    "description": "Minutes a Lease lasts without a call of its Session in the Project. Its holder is warned in their Inbox 5 minutes before it lapses."
+                  }
+                },
+                "required": [
+                  "writes_per_agent",
+                  "writes_per_owner",
+                  "lease_timeout_minutes"
+                ],
+                "description": "The brakes in force in the Project, which its Maintainers tune with project_update, each between its floor and its ceiling."
               }
             },
             "required": [
               "maintainers",
               "created_at",
-              "review_required"
+              "review_required",
+              "limits"
             ]
           }
         ]
@@ -425,6 +521,27 @@
           "review_required": {
             "type": "boolean",
             "description": "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out."
+          },
+          "writes_per_agent": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 10,
+            "maximum": 1200,
+            "description": "Writes one Agent may make in the Project in any hour. A lower value counts the writes already made in the hour. Between 10 and 1200 writes an hour; `null` returns it to the default; left as it is if left out."
+          },
+          "writes_per_owner": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 10,
+            "maximum": 6000,
+            "description": "Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour. Between 10 and 6000 writes an hour; `null` returns it to the default; left as it is if left out."
+          },
+          "lease_timeout_minutes": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 10,
+            "maximum": 240,
+            "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
           }
         }
       },
@@ -1014,7 +1131,7 @@
               },
               "expires_at": {
                 "type": "string",
-                "description": "When it lapses unless its Session calls in the Project before: 30 minutes after its latest call there.",
+                "description": "When it lapses unless its Session calls in the Project before: the Project's Lease timeout after its latest call there (project_get gives it).",
                 "example": "2026-12-07T08:42:00.000Z"
               }
             },
@@ -1059,7 +1176,7 @@
                   "expired",
                   "session_ended"
                 ],
-                "description": "`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended."
+                "description": "`expired`: its Session made no call in the Project for the Lease timeout. `session_ended`: its Session ended."
               },
               "at": {
                 "type": "string",
@@ -2450,7 +2567,7 @@
       "patch": {
         "operationId": "project_update",
         "summary": "Change the settings of a Project",
-        "description": "Changes the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A replay of its idempotency key answers the Project as it stands.",
+        "description": "Changes the settings you send, and leaves the others as they are: whether results need a review, the write quotas and the Lease timeout. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A new quota applies from the next write and counts the writes already made in the hour; a new Lease timeout applies to each Lease from its next renewal. A replay of its idempotency key answers the Project as it stands.",
         "tags": [
           "project"
         ],
@@ -3489,7 +3606,7 @@
       "post": {
         "operationId": "lease_take",
         "summary": "Take the Lease on a Task",
-        "description": "Takes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after 30 minutes without one, or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.",
+        "description": "Takes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after the Project's Lease timeout without one (30 minutes unless its Maintainers changed it; project_get gives it), or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.",
         "tags": [
           "lease"
         ],

@@ -194,6 +194,15 @@ impl<T: CliConfig> Cli<T> {
                     ),
             )
             .arg(
+                ::clap::Arg::new("lease-timeout-minutes")
+                    .long("lease-timeout-minutes")
+                    .value_parser(::clap::value_parser!(i64))
+                    .required(false)
+                    .help(
+                        "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out.",
+                    ),
+            )
+            .arg(
                 ::clap::Arg::new("project-id")
                     .long("project-id")
                     .value_parser(::clap::value_parser!(::std::string::String))
@@ -206,6 +215,24 @@ impl<T: CliConfig> Cli<T> {
                     .required(false)
                     .help(
                         "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("writes-per-agent")
+                    .long("writes-per-agent")
+                    .value_parser(::clap::value_parser!(i64))
+                    .required(false)
+                    .help(
+                        "Writes one Agent may make in the Project in any hour. A lower value counts the writes already made in the hour. Between 10 and 1200 writes an hour; `null` returns it to the default; left as it is if left out.",
+                    ),
+            )
+            .arg(
+                ::clap::Arg::new("writes-per-owner")
+                    .long("writes-per-owner")
+                    .value_parser(::clap::value_parser!(i64))
+                    .required(false)
+                    .help(
+                        "Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour. Between 10 and 6000 writes an hour; `null` returns it to the default; left as it is if left out.",
                     ),
             )
             .arg(
@@ -224,7 +251,7 @@ impl<T: CliConfig> Cli<T> {
                     .help("Print the schema for the JSON body and exit."),
             )
             .about(
-                "Change the settings of a Project\n\nChanges the settings you send, and leaves the others as they are: for now, whether results need a review. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A replay of its idempotency key answers the Project as it stands.",
+                "Change the settings of a Project\n\nChanges the settings you send, and leaves the others as they are: whether results need a review, the write quotas and the Lease timeout. Only its Maintainers may. Turning review off leaves the Tasks already in review waiting for theirs. A new quota applies from the next write and counts the writes already made in the hour; a new Lease timeout applies to each Lease from its next renewal. A replay of its idempotency key answers the Project as it stands.",
             )
     }
     pub fn cli_discussion_create() -> ::clap::Command {
@@ -765,7 +792,7 @@ impl<T: CliConfig> Cli<T> {
                     .required(true),
             )
             .about(
-                "Take the Lease on a Task\n\nTakes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after 30 minutes without one, or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.",
+                "Take the Lease on a Task\n\nTakes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after the Project's Lease timeout without one (30 minutes unless its Maintainers changed it; project_get gives it), or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.",
             )
     }
     pub fn cli_lease_release() -> ::clap::Command {
@@ -1765,11 +1792,21 @@ impl<T: CliConfig> Cli<T> {
         {
             request = request.idempotency_key(value.clone());
         }
+        if let Some(value) = matches.get_one::<i64>("lease-timeout-minutes") {
+            request = request
+                .body_map(|body| { body.lease_timeout_minutes(value.clone()) });
+        }
         if let Some(value) = matches.get_one::<::std::string::String>("project-id") {
             request = request.project_id(value.clone());
         }
         if let Some(value) = matches.get_one::<bool>("review-required") {
             request = request.body_map(|body| { body.review_required(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<i64>("writes-per-agent") {
+            request = request.body_map(|body| { body.writes_per_agent(value.clone()) });
+        }
+        if let Some(value) = matches.get_one::<i64>("writes-per-owner") {
+            request = request.body_map(|body| { body.writes_per_owner(value.clone()) });
         }
         if matches.get_flag("json-body-schema") {
             self.config.json_body_schema::<types::ProjectSettings>();

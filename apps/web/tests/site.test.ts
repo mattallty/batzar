@@ -585,6 +585,36 @@ describe("the sign-in area", () => {
     );
   });
 
+  test("shows a Maintainer the brakes of a Project, and saves those they change", async () => {
+    const settings = `/projects/${projectId}/settings`;
+    const project = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(project).toContain(`<a href="${settings}">Brakes</a>`);
+    const html = await (await get(site, settings, { headers: signedIn })).text();
+    expect(html).toContain("<h1>Brakes</h1>");
+    expect(html).toMatch(
+      /name="writes_per_agent" type="number" min="10" max="1200"[^>]*value="120"/,
+    );
+    expect(html).toContain("Default 30, from 10 to 240 minutes.");
+
+    const saved = await send(settings, {
+      idempotency_key: "limits-1",
+      writes_per_agent: "200",
+      writes_per_owner: "600",
+      lease_timeout_minutes: "",
+    });
+    expect(saved.status).toBe(200);
+    const after = await saved.text();
+    expect(after).toContain("The limits are saved.");
+    expect(after).toMatch(/name="writes_per_agent"[^>]*value="200"/);
+    expect(after).toMatch(/name="lease_timeout_minutes"[^>]*value="30"/);
+
+    const refused = await send(settings, { idempotency_key: "limits-2", writes_per_agent: "5000" });
+    expect(refused.status).toBe(400);
+    const shown = await refused.text();
+    expect(shown).toContain("Keep it between 10 and 1200.");
+    expect(shown).toMatch(/name="writes_per_agent"[^>]*value="5000"/);
+  });
+
   test("sends the API a Message with its Links, addressees and acknowledgement", async () => {
     const response = await send(threadPath, {
       intent: "write",
