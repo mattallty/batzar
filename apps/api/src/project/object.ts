@@ -360,6 +360,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
               return { error: refused };
             }
             sql.exec("UPDATE project SET review_policy = ?", storedPolicy(review));
+            this.#tasks(now).retell(writers ?? [], now);
           }
           if (settings.limits !== undefined) {
             setLimits(sql, settings.limits);

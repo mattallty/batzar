@@ -17,6 +17,7 @@ import { isMaintainer } from "./maintainers.ts";
 import { projectLimits } from "./limits.ts";
 import { keyed, nextPosition, Threads } from "./threads.ts";
 import { send } from "./outbox.ts";
+import type { Notice } from "./outbox.ts";
 import { independent, readPolicy, reviewersOf, unmet } from "./review-policy.ts";
 import type { Reviewer, ReviewPolicy } from "./review-policy.ts";
 import type {
@@ -1006,28 +1007,94 @@ export class Tasks {
     reviewers: ReadonlyArray<Reviewer>,
     now: number,
   ): void {
+    const row: ReviewRow = {
+      result_id: resultId,
+      author_id: actor.id,
+      author_owner_id: actor.ownerId,
+      told: "[]",
+      unmet: null,
+    };
+    this.#tell(id, row, policy, reviewers, now);
+  }
+
+  /**
+   * Tells the reviewers of the Tasks in review under `policy`, which their Maintainers just set:
+   * those it adds get an item, those it drops have theirs settled, and the Maintainers learn
+   * whether it can decide each result (ADR-0019: a change applies to the Tasks already in review).
+   * `writers` are who may write in the Project now.
+   */
+  retell(writers: ReadonlyArray<Reviewer>, now: number): void {
+    const policy = this.#policy();
+    const rows = this.#sql
+      .exec<ReviewRow & { task_id: string }>(
+        `SELECT task_id, ${reviewColumns} FROM reviews ORDER BY task_id`,
+      )
+      .toArray();
+    for (const row of rows) {
+      const author = authorOf(row, writers);
+      const reviewers =
+        policy.reviewers === "off"
+          ? []
+          : reviewersOf(
+              policy,
+              { id: author.id, ownerId: author.ownerId ?? author.id },
+              this.#maintainers(),
+              writers,
+            );
+      this.#tell(row.task_id, row, policy, reviewers, now);
+    }
+  }
+
+  /**
+   * Moves the items of the result `row` of the Task `id` to `reviewers`: delivers it to those not
+   * told yet, settles it for those no longer among them, and tells the Maintainers, or settles
+   * what they were told, as the policy can decide it or not. Records the result as told so.
+   */
+  #tell(
+    id: string,
+    row: ReviewRow,
+    policy: ReviewPolicy,
+    reviewers: ReadonlyArray<Reviewer>,
+    now: number,
+  ): void {
     const told = reviewers.map(({ id: reviewer }) => reviewer);
-    const why = unmet(policy, reviewers);
-    const maintainers = why === undefined ? undefined : this.#maintainers();
+    const before = storedIds.parse(JSON.parse(row.told));
+    // With the policy turned off, a Task already in review keeps its reviewers until a verdict.
+    const why = policy.reviewers === "off" ? undefined : unmet(policy, reviewers);
+    const warned = row.unmet === null ? [] : storedIds.parse(JSON.parse(row.unmet));
+    const maintainers = why === undefined ? [] : this.#maintainers();
+    const keep = policy.reviewers === "off" ? before : told;
     send(
       this.#sql,
       [
-        ...told.map((recipient) => ({
-          recipient,
-          action: "deliver" as const,
-          key: reviewKey(resultId),
-          kind: "review_requested" as const,
-          threadId: id,
-          messageId: resultId,
-        })),
-        ...(maintainers ?? []).map((recipient) => ({
-          recipient,
-          action: "deliver" as const,
-          key: unmetKey(resultId),
-          kind: "review_unmet" as const,
-          threadId: id,
-          messageId: resultId,
-        })),
+        ...notices(
+          "deliver",
+          keep.filter((r) => !before.includes(r)),
+          id,
+          row.result_id,
+          "review",
+        ),
+        ...notices(
+          "settle",
+          before.filter((r) => !keep.includes(r)),
+          id,
+          row.result_id,
+          "review",
+        ),
+        ...notices(
+          "deliver",
+          maintainers.filter((r) => !warned.includes(r)),
+          id,
+          row.result_id,
+          "unmet",
+        ),
+        ...notices(
+          "settle",
+          warned.filter((r) => !maintainers.includes(r)),
+          id,
+          row.result_id,
+          "unmet",
+        ),
       ],
       now,
     );
@@ -1038,72 +1105,72 @@ export class Tasks {
          author_id = excluded.author_id, author_owner_id = excluded.author_owner_id,
          told = excluded.told, unmet = excluded.unmet`,
       id,
-      resultId,
-      actor.id,
-      actor.ownerId,
-      JSON.stringify(told),
-      maintainers === undefined ? null : JSON.stringify(maintainers),
+      row.result_id,
+      row.author_id,
+      row.author_owner_id,
+      JSON.stringify(keep),
+      maintainers.length === 0 ? null : JSON.stringify(maintainers),
     );
   }
 
   /** Settles what the result of the Task `id`, which left review, put in Inboxes. */
   #reviewSettled(id: string, now: number): void {
-    const [row] = this.#sql
-      .exec<ReviewRow>(`SELECT ${reviewColumns} FROM reviews WHERE task_id = ?`, id)
-      .toArray();
+    const row = this.#reviewOf(id);
     if (row === undefined) {
       return;
     }
     const told = storedIds.parse(JSON.parse(row.told));
-    const maintainers = row.unmet === null ? [] : storedIds.parse(JSON.parse(row.unmet));
+    const warned = row.unmet === null ? [] : storedIds.parse(JSON.parse(row.unmet));
     send(
       this.#sql,
       [
-        ...told.map((recipient) => ({
-          recipient,
-          action: "settle" as const,
-          key: reviewKey(row.result_id),
-        })),
-        ...maintainers.map((recipient) => ({
-          recipient,
-          action: "settle" as const,
-          key: unmetKey(row.result_id),
-        })),
+        ...notices("settle", told, id, row.result_id, "review"),
+        ...notices("settle", warned, id, row.result_id, "unmet"),
       ],
       now,
     );
     this.#sql.exec("DELETE FROM reviews WHERE task_id = ?", id);
   }
 
+  /** The result the Task `id` waits in review on, if it does. */
+  #reviewOf(id: string): ReviewRow | undefined {
+    const [row] = this.#sql
+      .exec<ReviewRow>(`SELECT ${reviewColumns} FROM reviews WHERE task_id = ?`, id)
+      .toArray();
+    return row;
+  }
+
   /**
    * What refuses a review of the Task `id` by `actor`, under the policy in force: a reviewer
    * outside the policy, or one not independent enough of the Author of the result. With the
    * policy off, which a Task already in review may meet, anyone who may write reviews it but its
-   * Author.
+   * Author. Under `owner` independence, a result whose Author's Owner is unknown, as for some
+   * Tasks in review before the policy, is refused rather than risk its Owner reviewing it.
    */
   #mayReview(id: string, actor: Author, writers: ReadonlyArray<Reviewer>): TaskRefusal | undefined {
     const policy = this.#policy();
-    const [row] = this.#sql
-      .exec<ReviewRow>(`SELECT ${reviewColumns} FROM reviews WHERE task_id = ?`, id)
-      .toArray();
-    const authorId = row?.author_id ?? "";
-    const author: Reviewer = {
-      id: authorId,
-      ownerId:
-        row?.author_owner_id ??
-        writers.find((writer) => writer.id === authorId)?.ownerId ??
-        authorId,
-    };
-    const reviewer: Reviewer = { id: actor.id, ownerId: actor.ownerId };
+    const row = this.#reviewOf(id);
+    const author: ResultAuthor =
+      row === undefined ? { id: "", ownerId: undefined } : authorOf(row, writers);
     const independence = policy.reviewers === "off" ? "agent" : policy.independence;
-    if (!independent(independence, reviewer, author)) {
+    if (
+      (independence === "owner" && author.ownerId === undefined) ||
+      !independent(
+        independence,
+        { id: actor.id, ownerId: actor.ownerId },
+        { id: author.id, ownerId: author.ownerId ?? author.id },
+      )
+    ) {
       return { code: "not_independent", independence };
     }
     if (
       policy.reviewers !== "off" &&
-      !reviewersOf(policy, author, this.#maintainers(), writers).some(
-        (candidate) => candidate.id === actor.id,
-      )
+      !reviewersOf(
+        policy,
+        { id: author.id, ownerId: author.ownerId ?? author.id },
+        this.#maintainers(),
+        writers,
+      ).some((candidate) => candidate.id === actor.id)
     ) {
       return { code: "not_reviewer", reviewers: policy.reviewers };
     }
@@ -1255,6 +1322,49 @@ type ReviewRow = {
 const reviewColumns = "result_id, author_id, author_owner_id, told, unmet";
 
 const storedIds = z.array(z.string());
+
+/** The Author of a result, and its Owner when known. */
+interface ResultAuthor {
+  readonly id: string;
+  readonly ownerId: string | undefined;
+}
+
+/**
+ * The Author of the result `row`, with its Owner when known: recorded at the result, or found
+ * among `writers`. A result in review before the policy did not record it.
+ */
+function authorOf(row: ReviewRow, writers: ReadonlyArray<Reviewer>): ResultAuthor {
+  return {
+    id: row.author_id,
+    ownerId:
+      row.author_owner_id ??
+      (row.author_id.startsWith("own_") ? row.author_id : undefined) ??
+      writers.find((writer) => writer.id === row.author_id)?.ownerId,
+  };
+}
+
+/** What to tell `recipients` about the result `resultId` of the Task `threadId`. */
+function notices(
+  action: "deliver" | "settle",
+  recipients: ReadonlyArray<string>,
+  threadId: string,
+  resultId: string,
+  item: "review" | "unmet",
+): Array<Notice> {
+  const key = item === "review" ? reviewKey(resultId) : unmetKey(resultId);
+  return recipients.map((recipient) =>
+    action === "settle"
+      ? { recipient, action, key }
+      : {
+          recipient,
+          action,
+          key,
+          kind: item === "review" ? ("review_requested" as const) : ("review_unmet" as const),
+          threadId,
+          messageId: resultId,
+        },
+  );
+}
 
 /** Whether a Dependency in `state` still holds its Task back: it is neither done nor cancelled. */
 function holdsBack(state: TaskState): boolean {

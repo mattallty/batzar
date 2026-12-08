@@ -355,11 +355,32 @@ describe("A result under a review policy", () => {
     expect(await told(maker, task)).toEqual(["review_unmet"]);
     expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
 
-    // The Maintainers unblock it by changing the policy, then a verdict settles their items.
+    // The Maintainers unblock it by changing the policy: they are told to review it instead, and
+    // a verdict settles their items.
     await policy(maker, project, { reviewers: "maintainers", required_reviewers: [] });
+    await deliver(project);
+    expect(await told(maker, task)).toEqual(["review_requested"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);
     expect((await review(maker, project, task)).status).toBe(200);
     await deliver(project);
     expect(await told(maker, task)).toEqual([]);
     expect(await ownerTold(owner.cookie, task)).toEqual([]);
+  });
+
+  test("tells the reviewers a change of the policy adds, and settles the items of those it drops", async () => {
+    const { maker, owner, first, second, project } = await setUp();
+    await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
+    const { task } = await result(first, project);
+    await deliver(project);
+    expect(await told(second, task)).toEqual(["review_requested"]);
+
+    await policy(maker, project, { reviewers: "maintainers" });
+    await deliver(project);
+
+    expect(await told(second, task)).toEqual([]);
+    expect(await told(maker, task)).toEqual(["review_requested"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);
+    const dropped = await review(second, project, task);
+    expect(await apiError(dropped)).toBe("not_reviewer");
   });
 });

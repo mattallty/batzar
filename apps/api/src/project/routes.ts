@@ -123,7 +123,7 @@ const reviewerId = z
 const reviewerList = (description: string) =>
   z.array(reviewerId).max(maxNamedReviewers).openapi({ description });
 
-const reviewerFields = {
+const policyFields = {
   reviewers: z.enum(reviewerSets).openapi({
     description:
       "Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.",
@@ -152,22 +152,12 @@ const reviewerFields = {
   }),
 };
 
-const ReviewPolicySchema = z.object(reviewerFields).openapi("ReviewPolicy", {
+const ReviewPolicySchema = z.object(policyFields).openapi("ReviewPolicy", {
   description:
     "Who reviews the results of the Project's Tasks, and how. Its Maintainers change it with project_update.",
 });
 
-const ReviewPolicyChangeSchema = z
-  .object({
-    reviewers: reviewerFields.reviewers.optional(),
-    designated: reviewerFields.designated.optional(),
-    required_reviewers: reviewerFields.required_reviewers.optional(),
-    reviews_required: reviewerFields.reviews_required.optional(),
-    verdict_rule: reviewerFields.verdict_rule.optional(),
-    independence: reviewerFields.independence.optional(),
-    after_approval: reviewerFields.after_approval.optional(),
-  })
-  .openapi("ReviewPolicyChange");
+const ReviewPolicyChangeSchema = z.object(policyFields).partial().openapi("ReviewPolicyChange");
 
 /** The review policy as the API shows it. */
 function shownPolicy(policy: ReviewPolicy) {

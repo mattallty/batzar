@@ -106,10 +106,6 @@ function identifiers(field: FormDataEntryValue | null): Array<string> {
   return typeof field === "string" ? field.split(/[\s,]+/).filter((id) => id !== "") : [];
 }
 
-/**
- * The body of `project_update` that sets the review policy the form describes. Every field is sent,
- * so that the policy saved is the one shown; the API refuses one that could never decide a result.
- */
 /** The body of `project_update` that sets the review policy from the settings page. */
 export interface ReviewChange {
   readonly review: {
@@ -120,6 +116,10 @@ export interface ReviewChange {
   };
 }
 
+/**
+ * The body of `project_update` that sets the review policy the form describes. Every field is sent,
+ * so that the policy saved is the one shown; the API refuses one that could never decide a result.
+ */
 export function reviewChange(form: FormData): ReviewChange {
   const reviewers = form.get("reviewers");
   const independence = form.get("independence");

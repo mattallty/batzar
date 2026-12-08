@@ -45,7 +45,8 @@ export interface ReviewPolicy {
 /**
  * The policy of a Project without review. Turning review on without saying more keeps these values
  * and picks the Maintainers as reviewers. `afterApproval` is `done` until a Task can return to its
- * holder (#143), when the default becomes `return`.
+ * holder (#143), when the default becomes `return`, as ADR-0019 has it: this slice takes `done`
+ * only (issue #148).
  */
 export const noReview: ReviewPolicy = {
   reviewers: "off",
@@ -56,9 +57,6 @@ export const noReview: ReviewPolicy = {
   independence: "agent",
   afterApproval: "done",
 };
-
-/** What the Projects that required review before the policy became (ADR-0019, last bullet). */
-export const formerReview: ReviewPolicy = { ...noReview, reviewers: "writers" };
 
 /** A change of the policy: the fields given replace those in force. */
 export type ReviewPolicyChange = {
@@ -126,12 +124,8 @@ export function refusal(
       reason: `${outside.join(", ")} may not write in the Project, so cannot review in it.`,
     };
   }
-  const pool =
-    policy.reviewers === "designated"
-      ? policy.designated
-      : policy.reviewers === "maintainers"
-        ? maintainers
-        : undefined;
+  // Who writes is known only when the policy names someone, so `writers` is checked above instead.
+  const pool = policy.reviewers === "writers" ? undefined : poolOf(policy, maintainers, []);
   if (pool !== undefined) {
     const strays = policy.required.filter((id) => !pool.includes(id));
     if (strays.length > 0) {
@@ -148,6 +142,24 @@ export function refusal(
     }
   }
   return undefined;
+}
+
+/** Who the policy's `reviewers` name, before the required reviewers, access and independence. */
+function poolOf(
+  policy: ReviewPolicy,
+  maintainers: ReadonlyArray<string>,
+  writers: ReadonlyArray<Reviewer>,
+): ReadonlyArray<string> {
+  switch (policy.reviewers) {
+    case "off":
+      return [];
+    case "maintainers":
+      return maintainers;
+    case "writers":
+      return writers.map(({ id }) => id);
+    case "designated":
+      return policy.designated;
+  }
 }
 
 /** An Agent or an Owner who may write in the Project, with the Owner it belongs to. */
@@ -183,15 +195,7 @@ export function reviewersOf(
   first: ReadonlyArray<string> = [],
 ): Array<Reviewer> {
   const byId = new Map(writers.map((writer) => [writer.id, writer]));
-  const pool =
-    policy.reviewers === "off"
-      ? []
-      : policy.reviewers === "writers"
-        ? writers.map(({ id }) => id)
-        : policy.reviewers === "maintainers"
-          ? maintainers
-          : policy.designated;
-  const eligible = new Set(pool.concat(policy.required));
+  const eligible = new Set(poolOf(policy, maintainers, writers).concat(policy.required));
   const ids = [...new Set([...first.filter((id) => eligible.has(id)), ...eligible])];
   return ids.flatMap((id) => {
     const reviewer = byId.get(id);

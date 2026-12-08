@@ -1,7 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { writersOf } from "./review-policy.ts";
-import type { Reviewer } from "./review-policy.ts";
-import type { ProjectRecord } from "./object.ts";
 import type { Api } from "../app.ts";
 import { errorResponses, invalidCursor, invalidPageToken, taskNotFound } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
@@ -744,7 +742,7 @@ export function registerTasks(api: Api): void {
       task,
       { messageId: newId("msg", now), content: contentOf({ ...body, type: "result" }) },
       actorOf(found.agent, session),
-      await reviewersMayBe(c.env, found.reached.project),
+      await writersOf(c.env, found.reached.project),
       now,
       idempotency,
     );
@@ -884,15 +882,4 @@ export function registerTasks(api: Api): void {
     }
     return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
   });
-}
-
-/**
- * Who may write in `project`, from which a result's reviewers are taken, when its review policy is
- * on; nobody to look up otherwise.
- */
-async function reviewersMayBe(
-  env: Cloudflare.Env,
-  project: ProjectRecord,
-): Promise<Array<Reviewer>> {
-  return project.review.reviewers === "off" ? [] : writersOf(env, project);
 }
