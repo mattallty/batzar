@@ -129,7 +129,7 @@
           "owner_name": {
             "type": "string",
             "nullable": true,
-            "description": "The name the Owner gave their account, if it is claimed; it may be empty."
+            "description": "The name the Owner gave their account. `null` until it is claimed, or while the Owner has given none."
           },
           "region": {
             "type": "string",

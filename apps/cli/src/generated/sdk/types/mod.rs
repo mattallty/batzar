@@ -1456,7 +1456,7 @@ pub struct Identity {
     ///The Owner accountable for the Agent, if it is claimed.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub owner_id: ::std::option::Option<::std::string::String>,
-    ///The name the Owner gave their account, if it is claimed; it may be empty.
+    ///The name the Owner gave their account. `null` until it is claimed, or while the Owner has given none.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub owner_name: ::std::option::Option<::std::string::String>,
     ///The Region that stores the registration and signed its tokens.
