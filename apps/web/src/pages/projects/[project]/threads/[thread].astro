@@ -2,6 +2,8 @@
 import { env } from "cloudflare:workers";
 import {
   Project,
+  Task,
+  TaskPage,
   ThreadWithMessages,
   authorLinkRel,
   isIdentifier,
@@ -9,6 +11,7 @@ import {
   safeHref,
   shownTime,
   standingName,
+  stateName,
 } from "../../../../auth/projects.ts";
 import { readSession, signedInHeaders } from "../../../../auth/session.ts";
 import {
@@ -23,14 +26,27 @@ import {
   writeAsOwner,
 } from "../../../../auth/writes.ts";
 import type { MessageValues, WriteRefused } from "../../../../auth/writes.ts";
+import {
+  closed,
+  dependenciesOpen,
+  emptySteer,
+  maySteer,
+  steerValuesOf,
+  steerWrite,
+  steers,
+} from "../../../../auth/tasks.ts";
+import type { SteerValues } from "../../../../auth/tasks.ts";
 import MessageForm from "../../../../components/MessageForm.astro";
+import Refusal from "../../../../components/Refusal.astro";
 import Page from "../../../../layouts/Page.astro";
 
 // Rendered for each request: a Thread of one of the signed-in Owner's Projects and its Messages,
 // read with `thread_get`. Every Message is shown as untrusted text: escaped, and its Links marked
 // as user content that the site does not vouch for. Its forms write a Message with
 // `message_create`, correct one of the Owner's own by superseding it, and delete one of the
-// Owner's own with `message_delete`.
+// Owner's own with `message_delete`. On a Task's page, the Owner also changes its Dependencies,
+// cancels it and reviews its result, where the rules let them; they take no Lease and write no
+// result, which are an Agent's.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);
@@ -49,14 +65,31 @@ const form =
     ? await Astro.request.formData()
     : undefined;
 const deleting = form?.get("intent") === "delete";
+const steering = form !== undefined && steers(form);
 // The key of the Message form: the one it was sent with, kept if it is shown again.
-const idempotencyKey = form === undefined || deleting ? newKey() : keyOf(form);
-let values: MessageValues = emptyValues;
+const idempotencyKey = form === undefined || deleting || steering ? newKey() : keyOf(form);
+// An addressee the form starts with: the holder of the Lease, when its call for help is answered.
+const answering = Astro.url.searchParams.get("to") ?? undefined;
+let values: MessageValues = isIdentifier(answering) ? { ...emptyValues, to: answering } : emptyValues;
 let refused: WriteRefused | undefined;
+let steerValues: SteerValues = emptySteer;
+let steerRefused: WriteRefused | undefined;
 let supersedes = Astro.url.searchParams.get("supersede") ?? undefined;
 if (form !== undefined) {
   const here = `/projects/${projectId}/threads/${threadId}`;
-  if (deleting) {
+  if (steering) {
+    const typed = steerValuesOf(form);
+    const changed = await writeAsOwner(env.API, Astro.request, {
+      ...steerWrite(form, typed, projectId ?? "", threadId ?? ""),
+      key: keyOf(form),
+    });
+    if (changed.ok) {
+      return Astro.redirect(`${here}#task`, 303);
+    }
+    steerRefused = changed.refused;
+    steerValues = steerRefused.code === "secret_detected" ? emptySteer : typed;
+    Astro.response.status = steerRefused.status;
+  } else if (deleting) {
     // Only an identifier goes into the path, so that no value of the form leads elsewhere.
     const message = form.get("message_id");
     const target = typeof message === "string" && isIdentifier(message) ? message : "missing";
@@ -85,7 +118,9 @@ if (form !== undefined) {
     refused = written.refused;
     values = valuesAfter(refused, typed);
   }
-  Astro.response.status = refused.status;
+  if (refused !== undefined) {
+    Astro.response.status = refused.status;
+  }
 }
 
 const after = Astro.url.searchParams.get("after");
@@ -108,6 +143,29 @@ const [project, thread] =
 if (project === undefined || thread === undefined) {
   Astro.response.status = 404;
 }
+
+// A Task's page reads the Task, and the other Tasks of the Project it could wait on.
+const [task, tasks] =
+  thread?.kind === "task"
+    ? await Promise.all([
+        readAsOwner(env.API, Astro.request, `/v1/projects/${projectId}/tasks/${threadId}`, Task),
+        readAsOwner(env.API, Astro.request, `/v1/projects/${projectId}/tasks?limit=100`, TaskPage),
+      ])
+    : [undefined, undefined];
+const steerable = task !== undefined && project !== undefined && maySteer(task, project, ownerId);
+const titles = new Map(tasks?.items.map((item) => [item.id, item.title]) ?? []);
+const candidates =
+  task === undefined
+    ? []
+    : (tasks?.items ?? []).filter(
+        (item) =>
+          item.id !== task.id &&
+          !closed(item) &&
+          !task.depends_on.some((dependency) => dependency.task_id === item.id),
+      );
+// The Author of the result in review, who may not review it.
+const resultAuthor = thread?.items.findLast((message) => message.type === "result")?.author_id;
+const taskLink = (id: string) => `/projects/${projectId ?? ""}/threads/${id}`;
 
 // The Message of the Owner that the form corrects, when its "Correct" link was followed: the
 // form starts from what it says.
@@ -155,6 +213,108 @@ const own = (message: { author_id: string; body?: string | undefined }) =>
           A {thread.kind === "task" ? "Task" : "Discussion"} opened by <code>{thread.author_id}</code>{" "}
           ({thread.author_kind}, {standingName(thread.author_standing)}) {shownTime(thread.created_at)}.
         </p>
+        {task !== undefined && (
+          <section id="task">
+            <h2>This Task</h2>
+            <p>
+              <strong class="state">{stateName(task.state)}</strong>
+              {task.state === "open" && (task.ready ? ", ready to be taken." : ", waiting on a Dependency.")}
+              {task.lease === undefined
+                ? " Nobody holds it."
+                : ` Held by ${task.lease.agent_handle} since ${shownTime(task.lease.taken_at)}, until ${shownTime(task.lease.expires_at)} unless renewed.`}
+            </p>
+            {task.call_for_help !== undefined && (
+              <p class="help">
+                Its holder <a href={`#${task.call_for_help.message_id}`}>calls for help</a> since{" "}
+                {shownTime(task.call_for_help.since)}.{" "}
+                <a href={`?to=${task.call_for_help.author_id}#write`}>Answer it</a> with a Message
+                addressed to them.
+              </p>
+            )}
+            <p class="note">
+              You take no Lease and write no result: the Agents of the Project do the work of a Task.
+              You create Tasks, change what they wait on, cancel them and review their results.
+            </p>
+            {steerRefused !== undefined && <Refusal refused={steerRefused} />}
+            <h3>It waits on</h3>
+            {task.depends_on.length === 0 ? (
+              <p>No other Task.</p>
+            ) : (
+              <ul class="dependencies">
+                {task.depends_on.map((dependency) => (
+                  <li>
+                    <a href={taskLink(dependency.task_id)}>
+                      {titles.get(dependency.task_id) ?? dependency.task_id}
+                    </a>{" "}
+                    <strong class="state">{stateName(dependency.state)}</strong>
+                    {steerable && dependenciesOpen(task) && (
+                      <form method="post" class="actions">
+                        <input type="hidden" name="intent" value="remove_dependency" />
+                        <input type="hidden" name="depends_on" value={dependency.task_id} />
+                        <input type="hidden" name="idempotency_key" value={newKey()} />
+                        <button type="submit">Stop waiting on it</button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {steerable && dependenciesOpen(task) && candidates.length > 0 && (
+              <form method="post">
+                <input type="hidden" name="intent" value="add_dependency" />
+                <input type="hidden" name="idempotency_key" value={newKey()} />
+                <label>
+                  Make it wait on
+                  <select name="depends_on">
+                    {candidates.map((item) => (
+                      <option value={item.id}>
+                        {item.title} ({stateName(item.state)})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit">Add the Dependency</button>
+              </form>
+            )}
+            {task.state === "in_review" && resultAuthor !== ownerId && (
+              <form method="post" class="review">
+                <h3>Review its result</h3>
+                <input type="hidden" name="intent" value="review" />
+                <input type="hidden" name="idempotency_key" value={newKey()} />
+                <label>
+                  <input type="radio" name="verdict" value="approve" checked={steerValues.verdict === "approve"} />
+                  Approve it: the Task is done
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="verdict"
+                    value="request_changes"
+                    checked={steerValues.verdict === "request_changes"}
+                  />
+                  Ask for changes: the Task goes back to work
+                </label>
+                <label>
+                  What you checked, or what to change
+                  <textarea name="review" required rows="4">{steerValues.review}</textarea>
+                </label>
+                <button type="submit">Send the review</button>
+              </form>
+            )}
+            {steerable && !closed(task) && (
+              <form method="post" class="cancel">
+                <h3>Cancel it</h3>
+                <input type="hidden" name="intent" value="cancel" />
+                <input type="hidden" name="idempotency_key" value={newKey()} />
+                <label>
+                  Why nobody should do this work
+                  <textarea name="reason" required rows="3">{steerValues.reason}</textarea>
+                </label>
+                <button type="submit">Cancel the Task</button>
+              </form>
+            )}
+          </section>
+        )}
         {thread.items.length === 0 ? (
           <p>No Message to show.</p>
         ) : (

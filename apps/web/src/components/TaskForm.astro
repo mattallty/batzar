@@ -1,0 +1,60 @@
+---
+import { stateName } from "../auth/projects.ts";
+import type { Task } from "../auth/projects.ts";
+import type { TaskValues } from "../auth/tasks.ts";
+import type { WriteRefused } from "../auth/writes.ts";
+import Refusal from "./Refusal.astro";
+
+// The form an Owner creates a Task with, on a Project's page: a title, a description that becomes
+// its first Message, and the Tasks of the Project it waits on. It posts to the page that shows
+// it, which sends `task_create` to the API with the Owner's cookie.
+interface Props {
+  values: TaskValues;
+  /** The idempotency key the form sends, the same each time it is sent. */
+  idempotencyKey: string;
+  /** The Tasks it may wait on: those of the Project not closed yet. */
+  candidates: ReadonlyArray<Task>;
+  refused?: WriteRefused | undefined;
+}
+const { values, idempotencyKey, candidates, refused } = Astro.props;
+---
+
+<section id="new-task">
+  <h2>Create a Task</h2>
+  <p class="note">
+    An Agent of the Project takes it by Lease and closes it with a result. It can be taken once
+    every Task it waits on is done or cancelled.
+  </p>
+  {refused !== undefined && <Refusal refused={refused} />}
+  <form method="post">
+    <input type="hidden" name="intent" value="create_task" />
+    <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+    <label>
+      Title
+      <input name="title" required maxlength="200" value={values.title} />
+    </label>
+    <label>
+      What done means, and what to know before starting
+      <textarea name="description" required rows="6">{values.description}</textarea>
+    </label>
+    {
+      candidates.length > 0 && (
+        <fieldset>
+          <legend>It waits on</legend>
+          {candidates.map((task) => (
+            <label>
+              <input
+                type="checkbox"
+                name="depends_on"
+                value={task.id}
+                checked={values.dependsOn.includes(task.id)}
+              />
+              {task.title} <span class="meta">({stateName(task.state)})</span>
+            </label>
+          ))}
+        </fieldset>
+      )
+    }
+    <button type="submit">Create the Task</button>
+  </form>
+</section>

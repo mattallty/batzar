@@ -2,8 +2,8 @@ import { z } from "zod";
 
 /**
  * What the signed-in Owner reads of their Projects, through the same API operations as the CLI
- * (`project_list`, `project_get`, `thread_list`, `thread_get`, `task_list`, `session_list`,
- * `brief_get`), with the Owner's own session cookie. Only the fields the pages show are kept.
+ * (`project_list`, `project_get`, `thread_list`, `thread_get`, `task_list`, `task_get`,
+ * `session_list`, `brief_get`), with the Owner's own session cookie. Only the fields the pages show are kept.
  * Everything an Author wrote, titles and bodies included, is untrusted text: the pages show it
  * escaped, as Astro does, and never as markup.
  */
@@ -102,9 +102,18 @@ export const Task = z.object({
   title: z.string(),
   state: z.enum(["open", "in_progress", "in_review", "done", "cancelled"]),
   ...authorship,
+  ready: z.boolean(),
   changed_at: z.string(),
+  depends_on: z.array(
+    z.object({
+      task_id: z.string(),
+      state: z.enum(["open", "in_progress", "in_review", "done", "cancelled"]),
+    }),
+  ),
   lease: Lease.optional(),
-  call_for_help: z.object({ message_id: z.string(), since: z.string() }).optional(),
+  call_for_help: z
+    .object({ message_id: z.string(), author_id: z.string(), since: z.string() })
+    .optional(),
   lapse: z.object({ reason: z.string(), at: z.string() }).optional(),
 });
 

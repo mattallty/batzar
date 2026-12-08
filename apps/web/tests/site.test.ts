@@ -101,6 +101,22 @@ const projectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
 const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
 const signedIn = { cookie: "batzar-eu.session_token=signed-in" };
 
+/** A write the website sent the API: its method and path, and its JSON body if any. */
+interface Echoed {
+  request: string;
+  body: unknown;
+}
+
+/** What the website sent the API, as the stand-in for the API echoes it in its refusal. */
+function echoed(html: string): Echoed {
+  const [, request = "", body = ""] =
+    /<p>((?:POST|DELETE) \/v1\/[^ ]+) (\{.*?\}|)<\/p>/.exec(html) ?? [];
+  return {
+    request,
+    body: body === "" ? undefined : (JSON.parse(body.replaceAll("&quot;", '"')) as unknown),
+  };
+}
+
 /** The URL of the script that hydrates the first island of the home page. */
 async function islandScript(site: Site): Promise<string> {
   const html = await (await get(site, "/")).text();
@@ -743,6 +759,176 @@ describe("the sign-in area", () => {
     expect(response.headers.get("Location")).toBeNull();
     // Astro refuses it before the page runs: the API never sees it.
     expect(await response.text()).not.toContain("forbidden_origin");
+  });
+
+  const heldPath = `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC`;
+  const reviewedPath = `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCM`;
+  const readyId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCR";
+
+  test("offers the Owner a form to create a Task that waits on Tasks not closed, which leads to it once created", async () => {
+    const html = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(html).toContain("<h2>Create a Task</h2>");
+    expect(html).toContain('<input type="hidden" name="intent" value="create_task">');
+    const choices = [...html.matchAll(/name="depends_on" value="([^"]+)"/g)].map(
+      (match) => match[1],
+    );
+    expect(choices).toEqual([
+      "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC",
+      "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCM",
+      readyId,
+    ]);
+    // A title an Author wrote is shown as text.
+    expect(html).toContain("Pick a &lt;i&gt;host&lt;/i&gt;");
+
+    const refused = await get(site, `/projects/${projectId}`, {
+      method: "POST",
+      headers: {
+        ...signedIn,
+        origin: new URL(await site.url).origin,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body: new URLSearchParams([
+        ["intent", "create_task"],
+        ["idempotency_key", "task-1"],
+        ["title", "Ship it"],
+        ["description", "Echo."],
+        ["depends_on", readyId],
+        ["depends_on", "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCM"],
+        ["depends_on", "../brief"],
+      ]).toString(),
+    });
+    expect(refused.status).toBe(422);
+    const shown = await refused.text();
+    expect(echoed(shown)).toEqual({
+      request: `POST /v1/projects/${projectId}/tasks`,
+      body: {
+        title: "Ship it",
+        description: "Echo.",
+        depends_on: [readyId, "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCM"],
+      },
+    });
+    // The form is shown again with what was typed and ticked, and the same idempotency key.
+    expect(shown).toContain('value="task-1"');
+    expect(shown).toMatch(new RegExp(`value="${readyId}" checked`));
+
+    const created = await send(`/projects/${projectId}`, {
+      intent: "create_task",
+      idempotency_key: "task-2",
+      title: "Ship it",
+      description: "Once the host is picked.",
+    });
+    expect(created.status).toBe(303);
+    expect(created.headers.get("Location")).toBe(
+      `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNT`,
+    );
+  });
+
+  test("shows a Task: its state, its Lease, its Dependencies and its holder's call for help, which the Owner answers", async () => {
+    const html = await (await get(site, heldPath, { headers: signedIn })).text();
+    expect(html).toContain("<h2>This Task</h2>");
+    expect(html).toContain(
+      "Held by build-bot since 2026-12-07 08:01 UTC, until 2026-12-07 08:31 UTC unless renewed.",
+    );
+    expect(html).toContain("Write the &lt;b&gt;docs&lt;/b&gt;");
+    expect(html).toContain('<a href="?to=agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD#write">Answer it</a>');
+    // No Lease and no result for an Owner: the page says so instead of offering them.
+    expect(html).toContain("You take no Lease and write no result");
+    expect(html).not.toMatch(/value="(?:take|close|release|result)"/);
+
+    const answering = await (
+      await get(site, `${heldPath}?to=agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD`, { headers: signedIn })
+    ).text();
+    expect(answering).toContain('name="to" value="agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD"');
+  });
+
+  test("lets the Owner change the Dependencies of a Task and cancel it, with what they typed sent to the API", async () => {
+    const html = await (await get(site, heldPath, { headers: signedIn })).text();
+    expect(html).toContain("Stop waiting on it");
+    // Only a Task not closed, not itself and not waited on already is offered.
+    expect([...html.matchAll(/<option value="(thr_[^"]+)"/g)].map((match) => match[1])).toEqual([
+      readyId,
+    ]);
+    expect(html).toContain("<h3>Cancel it</h3>");
+    // The Task's result is not in review: nothing to review.
+    expect(html).not.toContain("Review its result");
+
+    const changes: Array<Record<string, string>> = [
+      { intent: "add_dependency", depends_on: readyId },
+      { intent: "cancel", reason: "Superseded." },
+    ];
+    for (const fields of changes) {
+      const changed = await send(heldPath, { idempotency_key: "steer-1", ...fields });
+      expect(changed.status, fields.intent).toBe(303);
+      expect(changed.headers.get("Location")).toBe(`${heldPath}#task`);
+    }
+
+    const cancel = await send(heldPath, {
+      intent: "cancel",
+      idempotency_key: "c",
+      reason: "Echo.",
+    });
+    expect(cancel.status).toBe(422);
+    const cancelled = await cancel.text();
+    expect(echoed(cancelled)).toEqual({
+      request: `POST /v1/projects/${projectId}/tasks/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC/cancel`,
+      body: { reason: "Echo." },
+    });
+    expect(cancelled).toContain(">Echo.</textarea>");
+
+    const removed = await send(heldPath, {
+      intent: "remove_dependency",
+      idempotency_key: "r",
+      depends_on: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0ECH",
+    });
+    expect(echoed(await removed.text())).toEqual({
+      request: `DELETE /v1/projects/${projectId}/tasks/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC/dependencies/thr_01KBX4ZJ3W8R5Q7N2M6P9T0ECH`,
+      body: undefined,
+    });
+  });
+
+  test("lets the Owner review a result in review, approving it or asking for changes", async () => {
+    const html = await (await get(site, reviewedPath, { headers: signedIn })).text();
+    expect(html).toContain("<h3>Review its result</h3>");
+    expect(html).toContain('value="approve" checked');
+    // In review, its Dependencies no longer change, but it may still be cancelled.
+    expect(html).not.toContain("Add the Dependency");
+    expect(html).toContain("<h3>Cancel it</h3>");
+
+    const approved = await send(reviewedPath, {
+      intent: "review",
+      idempotency_key: "review-1",
+      verdict: "approve",
+      review: "Read them all.",
+    });
+    expect(approved.status).toBe(303);
+    expect(approved.headers.get("Location")).toBe(`${reviewedPath}#task`);
+
+    const asked = await send(reviewedPath, {
+      intent: "review",
+      idempotency_key: "review-2",
+      verdict: "request_changes",
+      review: "Echo.",
+    });
+    const shown = await asked.text();
+    expect(echoed(shown)).toEqual({
+      request: `POST /v1/projects/${projectId}/tasks/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCM/review`,
+      body: { verdict: "request_changes", body: "Echo." },
+    });
+    expect(shown).toContain('value="request_changes" checked');
+  });
+
+  test("offers to steer a Task only where the Owner wrote it, one of their Agents did, or they are a Maintainer", async () => {
+    // A Project of which the signed-in Owner is no Maintainer.
+    const other = "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE/threads";
+    const theirs = await (await get(site, `${other}/${readyId}`, { headers: signedIn })).text();
+    expect(theirs).toContain("<h2>This Task</h2>");
+    expect(theirs).not.toContain("<h3>Cancel it</h3>");
+    expect(theirs).not.toContain("Add the Dependency");
+    const mine = await (
+      await get(site, `${other}/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC`, { headers: signedIn })
+    ).text();
+    expect(mine).toContain("<h3>Cancel it</h3>");
+    expect(mine).toContain("Stop waiting on it");
   });
 
   test("offers a Maintainer Owner to delete the Project by typing its slug, and says what follows", async () => {

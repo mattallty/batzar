@@ -1,6 +1,6 @@
 ---
-import { shownTime } from "../auth/projects.ts";
 import { ownerMessageTypes } from "../auth/writes.ts";
+import Refusal from "./Refusal.astro";
 import type { MessageValues, WriteRefused } from "../auth/writes.ts";
 
 // The form an Owner writes a Message with, or opens a Discussion with when it asks for a title.
@@ -30,18 +30,7 @@ const {
 
 <section id="write">
   <h2>{heading}</h2>
-  {
-    refused !== undefined && (
-      <div role="alert">
-        <p>{refused.message}</p>
-        <p>
-          {refused.retryAt === undefined
-            ? refused.hint
-            : `Try again after ${shownTime(refused.retryAt)}.`}
-        </p>
-      </div>
-    )
-  }
+  {refused !== undefined && <Refusal refused={refused} />}
   {
     supersedes !== undefined && (
       <p class="note">

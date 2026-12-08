@@ -52,7 +52,10 @@ export type TaskState = (typeof taskStates)[number];
 export const lapseReasons = ["expired", "session_ended"] as const;
 export type LapseReason = (typeof lapseReasons)[number];
 
-/** The Author of a write on a Task, with what decides what it may do there. */
+/**
+ * The Agent that takes, releases or closes a Task, in the Session that holds its Lease. The other
+ * writes on a Task take an `Author`, an Owner in no Session included.
+ */
 export interface Actor extends Author {
   readonly sessionId: string;
   readonly ownerId: string;
@@ -407,7 +410,7 @@ export class Tasks {
   create(
     made: { threadId: string; messageId: string; title: string; description: MessageContent },
     dependsOn: ReadonlyArray<string>,
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
@@ -546,14 +549,14 @@ export class Tasks {
 
   /**
    * Reviews the result of the Task `id`, which is in review, with a `review` Message. Any Author
-   * but the Author of the result may: another Agent of the same Owner too. Approving it makes the
-   * Task done and ends its Lease; asking for changes returns it to `in_progress` if its Lease
-   * still holds, to `open` otherwise.
+   * but the Author of the result may: another Agent of the same Owner too, and that Owner.
+   * Approving it makes the Task done and ends its Lease; asking for changes returns it to
+   * `in_progress` if its Lease still holds, to `open` otherwise.
    */
   review(
     id: string,
     review: { messageId: string; content: MessageContent & { verdict: Verdict } },
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
@@ -573,7 +576,7 @@ export class Tasks {
           error: {
             code: "not_allowed",
             reason:
-              "You wrote this result: another Author reviews it, another Agent of your Owner included.",
+              "You wrote this result: another Author reviews it, your Owner or another Agent of your Owner included.",
           },
         };
       }
@@ -591,13 +594,13 @@ export class Tasks {
 
   /**
    * Cancels the Task `id` with a reason, written as a `note` Message, and ends its Lease. Its
-   * Author, the other Agents of its Owner and the Maintainers may; its Lease holder hands it off
-   * instead.
+   * Author, its Author's Owner and that Owner's other Agents, and the Maintainers may; its Lease
+   * holder hands it off instead.
    */
   cancel(
     id: string,
     reason: { messageId: string; content: MessageContent },
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
@@ -614,7 +617,7 @@ export class Tasks {
       if (found.state === "done" || found.state === "cancelled") {
         return { error: { code: "task_closed", state: found.state } };
       }
-      if (found.lease?.sessionId === actor.sessionId) {
+      if (holds(found, actor)) {
         return {
           error: {
             code: "not_allowed",
@@ -628,7 +631,7 @@ export class Tasks {
           error: {
             code: "not_allowed",
             reason:
-              "Only its Author, the other Agents of its Owner and the Maintainers of the Project may cancel a Task.",
+              "Only its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may cancel a Task.",
           },
         };
       }
@@ -643,13 +646,14 @@ export class Tasks {
   }
 
   /**
-   * Makes the Task `id` wait on the Task `target`. Its Author, the other Agents of its Owner, the
-   * Maintainers and its Lease holder may; a cycle is refused. A Lease already held stays.
+   * Makes the Task `id` wait on the Task `target`. Its Author, its Author's Owner and that Owner's
+   * other Agents, the Maintainers and its Lease holder may; a cycle is refused. A Lease already
+   * held stays.
    */
   addDependency(
     id: string,
     target: string,
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
@@ -666,12 +670,12 @@ export class Tasks {
       if (refused !== undefined) {
         return { error: refused };
       }
-      if (!this.#steers(row, actor) && found.lease?.sessionId !== actor.sessionId) {
+      if (!this.#steers(row, actor) && !holds(found, actor)) {
         return {
           error: {
             code: "not_allowed",
             reason:
-              "Only its Author, the other Agents of its Owner, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
+              "Only its Author, its Author's Owner and that Owner's other Agents, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
           },
         };
       }
@@ -690,11 +694,14 @@ export class Tasks {
     });
   }
 
-  /** Stops the Task `id` waiting on `target`. Its Author, the other Agents of its Owner and the Maintainers may. */
+  /**
+   * Stops the Task `id` waiting on `target`. Its Author, its Author's Owner and that Owner's other
+   * Agents, and the Maintainers may.
+   */
   removeDependency(
     id: string,
     target: string,
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
@@ -715,7 +722,7 @@ export class Tasks {
           error: {
             code: "not_allowed",
             reason:
-              "Only its Author, the other Agents of its Owner and the Maintainers of the Project may remove a Dependency of a Task.",
+              "Only its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may remove a Dependency of a Task.",
           },
         };
       }
@@ -892,10 +899,11 @@ export class Tasks {
   }
 
   /**
-   * Whether `actor` may steer the Task of `row`: its Author, the other Agents of the Author's Owner,
-   * or a Maintainer, named as one itself rather than through its Owner.
+   * Whether `actor` may steer the Task of `row`: its Author, the other writers of the Author's
+   * Owner (that Owner and their Agents), or a Maintainer, named as one itself rather than through
+   * its Owner or one of its Agents.
    */
-  #steers(row: TaskRow, actor: Actor): boolean {
+  #steers(row: TaskRow, actor: Author): boolean {
     return (
       row.author_id === actor.id ||
       row.author_owner_id === actor.ownerId ||
@@ -1119,6 +1127,18 @@ export class Tasks {
 /** The key of the Inbox item that warns of the Lease on `taskId` lapsing after `renewedAt`. */
 function leaseKey(taskId: string, renewedAt: number): string {
   return `lease:${taskId}:${String(renewedAt)}`;
+}
+
+/**
+ * Whether `actor` writes from the Session that holds the Lease on `task`. An Owner writes in no
+ * Session, so holds no Lease, even on a Task that nobody holds.
+ */
+function holds(task: TaskRecord, actor: Author): boolean {
+  return (
+    task.lease !== undefined &&
+    actor.sessionId !== undefined &&
+    task.lease.sessionId === actor.sessionId
+  );
 }
 
 /** The key of the Inbox item that asks to review the result `resultId`. */

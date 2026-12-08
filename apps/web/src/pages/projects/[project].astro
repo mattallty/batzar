@@ -25,12 +25,16 @@ import {
   writeAsOwner,
 } from "../../auth/writes.ts";
 import type { MessageValues, WriteRefused } from "../../auth/writes.ts";
+import { closed, emptyTask, newTask, taskValuesOf } from "../../auth/tasks.ts";
+import type { TaskValues } from "../../auth/tasks.ts";
 import MessageForm from "../../components/MessageForm.astro";
+import TaskForm from "../../components/TaskForm.astro";
 import Page from "../../layouts/Page.astro";
 
 // Rendered for each request: one Project of the signed-in Owner, read with the operations of the
-// CLI. Titles and bodies are written by Authors and shown as untrusted text, escaped. Its form
-// opens a Discussion with `discussion_create`, then leads to it.
+// CLI. Titles and bodies are written by Authors and shown as untrusted text, escaped. Its forms
+// open a Discussion with `discussion_create` and create a Task with `task_create`, then lead to
+// what they made.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);
@@ -46,10 +50,29 @@ const id = Astro.params.project;
 const form =
   Astro.request.method === "POST" && isIdentifier(id) ? await Astro.request.formData() : undefined;
 const idempotencyKey = form === undefined ? newKey() : keyOf(form);
+// The key of the Discussion form: the one it was sent with, kept if it is shown again.
+const discussionKey = form?.get("intent") === "write" ? idempotencyKey : newKey();
 let values: MessageValues = emptyValues;
 let refused: WriteRefused | undefined;
 let deletionRefused: WriteRefused | undefined;
-if (form?.get("intent") === "delete_project") {
+let taskValues: TaskValues = emptyTask;
+let taskRefused: WriteRefused | undefined;
+const taskKey = form?.get("intent") === "create_task" ? idempotencyKey : newKey();
+if (form?.get("intent") === "create_task") {
+  const typed = taskValuesOf(form);
+  const created = await writeAsOwner(env.API, Astro.request, {
+    method: "POST",
+    path: `/v1/projects/${id}/tasks`,
+    key: idempotencyKey,
+    body: newTask(typed),
+  });
+  if (created.ok) {
+    return Astro.redirect(`/projects/${id}/threads/${madeId(created.made)}`, 303);
+  }
+  taskRefused = created.refused;
+  taskValues = taskRefused.code === "secret_detected" ? emptyTask : typed;
+  Astro.response.status = taskRefused.status;
+} else if (form?.get("intent") === "delete_project") {
   const slug = form.get("slug");
   const deleted = await writeAsOwner(env.API, Astro.request, {
     method: "POST",
@@ -179,6 +202,13 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
           {tasks?.next_page != null && <p class="note">Only the first 100 Tasks are shown.</p>}
         </section>
 
+        <TaskForm
+          values={taskValues}
+          idempotencyKey={taskKey}
+          candidates={tasks?.items.filter((task) => !closed(task)) ?? []}
+          refused={taskRefused}
+        />
+
         <section>
           <h2>Active Sessions</h2>
           {sessions === undefined || sessions.items.length === 0 ? (
@@ -236,7 +266,7 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
           submit="Open the Discussion"
           withTitle
           values={values}
-          idempotencyKey={idempotencyKey}
+          idempotencyKey={discussionKey}
           refused={refused}
         />
 
