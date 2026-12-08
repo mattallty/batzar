@@ -19,7 +19,7 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
 - **Review every pull request you open**: once it is open, dispatch a subagent that runs the `mattpocock-skills:code-review` skill on the diff since the pull request's base branch. Hand it only the pull request number and its spec: the issue it closes or, when it closes none, the request that led to it, with the instruction to work without asking the user and to post its findings as a GitHub review, each one on its line of the diff, as `docs/agents/pull-request-review.md` shows. Where the skill is missing or cannot run, the subagent reviews the same diff itself, against every rule in this file and that spec. Fix the findings you agree with on the same branch, push once `vp run ready` is green again, then answer every thread, fixed or set aside with the reason, and resolve those fixed, as the same document shows.
 - **Test through the HTTP API**, inside the Workers runtime, as the "Testing Decisions" of the specification describe.
 - **Keep the documents true**: when the work changes a decision or a term, update the ADR or the glossary in the same pull request.
-- **Nothing private in a commit**: no secret, account identifier or resource identifier. The history of this repository becomes public (ADR-0004).
+- **Nothing private in a commit**: no secret, account identifier or resource identifier. The history of this repository is public (ADR-0004).
 
 ## Coordinating on Batzar
 

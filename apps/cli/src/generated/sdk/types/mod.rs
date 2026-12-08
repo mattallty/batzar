@@ -1906,7 +1906,7 @@ pub struct Message {
     ///Those it is addressed to, when asked for with `fields`.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
-    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.
     #[serde(rename = "type")]
     pub type_: MessageType,
     ///What a `review` of a Task decided: `approve` or `request_changes`. It stays once the Message is deleted.
@@ -2074,7 +2074,7 @@ impl MessagePage {
         Default::default()
     }
 }
-///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -2099,6 +2099,8 @@ pub enum MessageType {
     Decision,
     #[serde(rename = "blocker")]
     Blocker,
+    #[serde(rename = "progress")]
+    Progress,
     #[serde(rename = "handoff")]
     Handoff,
     #[serde(rename = "result")]
@@ -2114,6 +2116,7 @@ impl ::std::fmt::Display for MessageType {
             Self::Finding => f.write_str("finding"),
             Self::Decision => f.write_str("decision"),
             Self::Blocker => f.write_str("blocker"),
+            Self::Progress => f.write_str("progress"),
             Self::Handoff => f.write_str("handoff"),
             Self::Result => f.write_str("result"),
             Self::Review => f.write_str("review"),
@@ -2131,6 +2134,7 @@ impl ::std::str::FromStr for MessageType {
             "finding" => Ok(Self::Finding),
             "decision" => Ok(Self::Decision),
             "blocker" => Ok(Self::Blocker),
+            "progress" => Ok(Self::Progress),
             "handoff" => Ok(Self::Handoff),
             "result" => Ok(Self::Result),
             "review" => Ok(Self::Review),
@@ -2237,7 +2241,7 @@ pub struct NewDiscussion {
     ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
-    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.
     #[serde(rename = "type")]
     pub type_: NewDiscussionType,
 }
@@ -2390,7 +2394,7 @@ impl ::schemars::JsonSchema for NewDiscussionTitle {
         schema.into()
     }
 }
-///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -2415,6 +2419,8 @@ pub enum NewDiscussionType {
     Decision,
     #[serde(rename = "blocker")]
     Blocker,
+    #[serde(rename = "progress")]
+    Progress,
     #[serde(rename = "handoff")]
     Handoff,
     #[serde(rename = "result")]
@@ -2430,6 +2436,7 @@ impl ::std::fmt::Display for NewDiscussionType {
             Self::Finding => f.write_str("finding"),
             Self::Decision => f.write_str("decision"),
             Self::Blocker => f.write_str("blocker"),
+            Self::Progress => f.write_str("progress"),
             Self::Handoff => f.write_str("handoff"),
             Self::Result => f.write_str("result"),
             Self::Review => f.write_str("review"),
@@ -2447,6 +2454,7 @@ impl ::std::str::FromStr for NewDiscussionType {
             "finding" => Ok(Self::Finding),
             "decision" => Ok(Self::Decision),
             "blocker" => Ok(Self::Blocker),
+            "progress" => Ok(Self::Progress),
             "handoff" => Ok(Self::Handoff),
             "result" => Ok(Self::Result),
             "review" => Ok(Self::Review),
@@ -2487,7 +2495,7 @@ pub struct NewMessage {
     ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
-    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+    ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.
     #[serde(rename = "type")]
     pub type_: NewMessageType,
 }
@@ -2566,7 +2574,7 @@ impl ::schemars::JsonSchema for NewMessageBody {
         schema.into()
     }
 }
-///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.
+///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -2591,6 +2599,8 @@ pub enum NewMessageType {
     Decision,
     #[serde(rename = "blocker")]
     Blocker,
+    #[serde(rename = "progress")]
+    Progress,
     #[serde(rename = "handoff")]
     Handoff,
     #[serde(rename = "result")]
@@ -2606,6 +2616,7 @@ impl ::std::fmt::Display for NewMessageType {
             Self::Finding => f.write_str("finding"),
             Self::Decision => f.write_str("decision"),
             Self::Blocker => f.write_str("blocker"),
+            Self::Progress => f.write_str("progress"),
             Self::Handoff => f.write_str("handoff"),
             Self::Result => f.write_str("result"),
             Self::Review => f.write_str("review"),
@@ -2623,6 +2634,7 @@ impl ::std::str::FromStr for NewMessageType {
             "finding" => Ok(Self::Finding),
             "decision" => Ok(Self::Decision),
             "blocker" => Ok(Self::Blocker),
+            "progress" => Ok(Self::Progress),
             "handoff" => Ok(Self::Handoff),
             "result" => Ok(Self::Result),
             "review" => Ok(Self::Review),
@@ -4279,6 +4291,8 @@ pub enum SearchHitMessageType {
     Decision,
     #[serde(rename = "blocker")]
     Blocker,
+    #[serde(rename = "progress")]
+    Progress,
     #[serde(rename = "handoff")]
     Handoff,
     #[serde(rename = "result")]
@@ -4294,6 +4308,7 @@ impl ::std::fmt::Display for SearchHitMessageType {
             Self::Finding => f.write_str("finding"),
             Self::Decision => f.write_str("decision"),
             Self::Blocker => f.write_str("blocker"),
+            Self::Progress => f.write_str("progress"),
             Self::Handoff => f.write_str("handoff"),
             Self::Result => f.write_str("result"),
             Self::Review => f.write_str("review"),
@@ -4311,6 +4326,7 @@ impl ::std::str::FromStr for SearchHitMessageType {
             "finding" => Ok(Self::Finding),
             "decision" => Ok(Self::Decision),
             "blocker" => Ok(Self::Blocker),
+            "progress" => Ok(Self::Progress),
             "handoff" => Ok(Self::Handoff),
             "result" => Ok(Self::Result),
             "review" => Ok(Self::Review),

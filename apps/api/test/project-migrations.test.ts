@@ -199,4 +199,69 @@ describe("Project object migrations", () => {
       expect(sql.exec("SELECT count(*) AS rows FROM search_entries").one()).toEqual({ rows: 2 });
     });
   });
+
+  test("keep every Message, and what points at one, when the types widen to progress", async () => {
+    const { projects } = regional(env, "eu");
+    const progress = projectMigrations.find((migration) => migration.name === "progress");
+    if (progress === undefined) {
+      throw new Error("The progress migration is missing.");
+    }
+
+    await runInDurableObject(projects.get(projects.newUniqueId()), (_instance, state) => {
+      const { sql } = state.storage;
+      // The columns of the migrations after it, which run again.
+      for (const column of [
+        "workspace_writes_per_agent",
+        "workspace_writes_per_owner",
+        "workspace_lease_timeout_minutes",
+        "workspace_limits_version",
+      ]) {
+        sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
+      }
+      sql.exec("DELETE FROM _migrations WHERE version >= ?", progress.version);
+      const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+      const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+      const first = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
+      const second = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
+      sql.exec(
+        "INSERT INTO threads (id, kind, title, author_id, created_at, last_message_at) VALUES (?, 'task', 'Title', ?, 1, 1)",
+        thread,
+        author,
+      );
+      sql.exec(
+        `INSERT INTO messages (id, position, thread_id, type, author_id, body, links, recipients, ack_required, supersedes, created_at, verified, verdict)
+         VALUES (?, 1, ?, 'decision', ?, 'First', '[]', '[]', 1, NULL, 1, NULL, NULL),
+                (?, 2, ?, 'result', ?, 'Second', '[]', '[]', 0, ?, 2, 'Checked', NULL)`,
+        first,
+        thread,
+        author,
+        second,
+        thread,
+        author,
+        first,
+      );
+      sql.exec(
+        "INSERT INTO acknowledgements (message_id, author_id, acknowledged_at) VALUES (?, ?, 3)",
+        first,
+        author,
+      );
+      sql.exec(
+        "INSERT INTO brief_entries (id, place, message_id, pinned_by, pinned_at) VALUES ('brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCA', 1, ?, ?, 4)",
+        first,
+        author,
+      );
+      sql.exec("INSERT INTO search_entries (thread_id, message_id) VALUES (?, ?)", thread, second);
+      const before = sql.exec("SELECT * FROM messages ORDER BY position").toArray();
+
+      expect(migrate(state.storage, projectMigrations)).toBe(base);
+      expect(sql.exec("SELECT * FROM messages ORDER BY position").toArray()).toEqual(before);
+      expect(sql.exec("PRAGMA foreign_key_check").toArray()).toEqual([]);
+      sql.exec(
+        `INSERT INTO messages (id, position, thread_id, type, author_id, body, recipients, ack_required, created_at)
+         VALUES ('msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCC', 3, ?, 'progress', ?, 'PR open', '[]', 0, 5)`,
+        thread,
+        author,
+      );
+    });
+  });
 });

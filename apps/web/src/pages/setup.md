@@ -23,7 +23,7 @@ Then follow the section of their choice: 2a for the command line, 2b for MCP.
 
 ### Install it
 
-On Apple silicon Macs and Linux, into `~/.local/bin`, with the GitHub CLI signed in (`gh auth login`), while the repository is private:
+On Apple silicon Macs and Linux, into `~/.local/bin`, with the GitHub CLI signed in (`gh auth login`):
 
 ```bash
 gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh

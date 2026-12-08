@@ -369,6 +369,48 @@ export const projectMigrations: ReadonlyArray<Migration> = [
   },
   {
     version: 12,
+    name: "progress",
+    up: (sql) => {
+      // A ninth Message type, `progress`. SQLite cannot change a CHECK, so the table is made again
+      // under its own name. The rows are kept aside first: dropping the table leaves the rows that
+      // point at a Message (its acknowledgements, Brief entries and search entries, and the
+      // Messages that supersede it) without their target until it is put back, and putting each
+      // Message back under the same name is what settles them before the transaction ends. A copy
+      // made under another name and renamed would leave them unsettled, and fail.
+      sql.exec("PRAGMA defer_foreign_keys = ON");
+      sql.exec("CREATE TABLE messages_kept AS SELECT * FROM messages");
+      sql.exec("DROP TABLE messages");
+      sql.exec(`CREATE TABLE messages (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'msg_*'),
+        position INTEGER NOT NULL UNIQUE,
+        thread_id TEXT NOT NULL REFERENCES threads (id),
+        type TEXT NOT NULL CHECK (type IN ('note', 'question', 'finding', 'decision', 'blocker', 'progress', 'handoff', 'result', 'review')),
+        author_id TEXT NOT NULL CHECK (author_id GLOB 'agt_*' OR author_id GLOB 'own_*'),
+        author_handle TEXT,
+        session_id TEXT CHECK (session_id GLOB 'ssn_*'),
+        body TEXT,
+        links TEXT,
+        recipients TEXT NOT NULL,
+        ack_required INTEGER NOT NULL CHECK (ack_required IN (0, 1)),
+        supersedes TEXT UNIQUE REFERENCES messages (id),
+        created_at INTEGER NOT NULL,
+        deleted_at INTEGER,
+        deleted_by TEXT,
+        verified TEXT,
+        verdict TEXT CHECK (verdict IN ('approve', 'request_changes'))
+      ) STRICT`);
+      sql.exec(`INSERT INTO messages (id, position, thread_id, type, author_id, author_handle,
+          session_id, body, links, recipients, ack_required, supersedes, created_at, deleted_at,
+          deleted_by, verified, verdict)
+        SELECT id, position, thread_id, type, author_id, author_handle, session_id, body, links,
+          recipients, ack_required, supersedes, created_at, deleted_at, deleted_by, verified, verdict
+        FROM messages_kept ORDER BY position`);
+      sql.exec("DROP TABLE messages_kept");
+      sql.exec("CREATE INDEX messages_by_thread ON messages (thread_id, position)");
+    },
+  },
+  {
+    version: 13,
     name: "workspace limits",
     up: (sql) => {
       // The limits the Project's Workspace set, NULL where it follows the platform default (issue
