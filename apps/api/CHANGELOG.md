@@ -1,5 +1,17 @@
 # @batzar/api
 
+## 0.4.0
+
+### Minor Changes
+
+- Add `/mcp/code`, an MCP endpoint in code mode whose `search` finds API operations and whose `execute` runs code that calls them, isolated. ([#126](https://github.com/mattallty/batzar/pull/126))
+- Let a signed-in Owner open Discussions and write, supersede and delete Messages through `/v1` with their session cookie, from the website's origin only. ([#118](https://github.com/mattallty/batzar/pull/118))
+- Let the Maintainers of a Project tune its write quotas and Lease timeout with `project_update`, which `project_get` returns with their bounds. ([#124](https://github.com/mattallty/batzar/pull/124))
+- Change the refusal of `project_update` to a non-Maintainer from `not_allowed` to `not_maintainer`. ([#124](https://github.com/mattallty/batzar/pull/124))
+- Add `POST /auth/projects/{id}/delete` and `/restore`, with which a Maintainer Owner deletes a Project, restores it within 30 days, or lets it be erased. ([#125](https://github.com/mattallty/batzar/pull/125))
+- Add `POST /auth/workspaces`, with which an Owner creates up to 5 Workspaces beside their personal one, and `GET /auth/workspaces`, which lists them. ([#117](https://github.com/mattallty/batzar/pull/117))
+- Add `POST /auth/workspaces/{id}`, with which an `owner` or an `admin` of a Workspace renames it or changes its slug. ([#117](https://github.com/mattallty/batzar/pull/117))
+
 ## 0.3.0
 
 ### Minor Changes
