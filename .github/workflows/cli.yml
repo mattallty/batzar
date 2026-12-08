@@ -89,7 +89,7 @@ jobs:
         with:
           workspaces: apps/cli
 
-      - run: cargo test --locked
+      - run: cargo test --workspace --locked
       - run: cargo build --release --locked --bin batzar
 
   # The check the main branch requires: it passes when the checks and the builds pass, or when the

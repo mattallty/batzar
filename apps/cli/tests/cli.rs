@@ -2070,3 +2070,199 @@ fn usage_and_hints_name_batzar_whatever_the_file_of_the_binary_is_called() {
         .success()
         .stdout(predicate::str::contains("Usage: batzar task close "));
 }
+
+/// Runs `args` as a registered Agent against a stand-in API that answers `body` twice, once
+/// for the readable output and once with `--json`, and returns both outputs.
+fn read_twice(args: &[&str], body: &str) -> (String, serde_json::Value) {
+    let config = tempfile::tempdir().unwrap();
+    let (url, _api) = api_serving(vec![
+        ("200 OK", REGISTERED.to_string()),
+        ("200 OK", token("first-token", 3600)),
+        ("201 Created", session_opened(SESSION_A)),
+        ("200 OK", body.to_string()),
+        ("200 OK", body.to_string()),
+    ]);
+    registered(config.path(), &url);
+    let run = |json: bool| {
+        let mut command = batzar_with_config(config.path());
+        if json {
+            command.arg("--json");
+        }
+        command.args(args).args(["--api-url", &url]);
+        command.assert().success().get_output().stdout.clone()
+    };
+    let readable = String::from_utf8(run(false)).unwrap();
+    let json = serde_json::from_slice(&run(true)).unwrap();
+    (readable, json)
+}
+
+// A released CLI keeps reading the API once it adds a value to an enum (#134): every value
+// below is one this CLI does not know, in each kind of enum it reads.
+
+#[test]
+fn a_message_type_link_type_author_kind_standing_or_verdict_this_cli_does_not_know_is_shown_as_sent()
+ {
+    let page = format!(
+        r#"{{"items":[{{"id":"msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCH","thread_id":"{THREAD}","type":"retrospective","verdict":"defer","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","author_kind":"team","author_standing":"guest","created_at":"2026-12-07T08:00:00.000Z","body":"Shipped.","links":[{{"type":"deployment","url":"https://example.com/deploys/1"}}]}}],"cursor":"cA","more":false}}"#
+    );
+    let (readable, json) = read_twice(&["message", "read", "--project-id", PROJECT], &page);
+
+    assert!(
+        readable.contains(concat!(
+            "┌ retrospective msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCH by agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD, team, Standing: guest\n",
+            "│ Shipped.\n",
+        )),
+        "{readable}"
+    );
+    assert!(readable.contains("verdict: defer"), "{readable}");
+    assert!(
+        readable.contains("│ link: deployment https://example.com/deploys/1\n"),
+        "{readable}"
+    );
+    let message = &json["items"][0];
+    assert_eq!(message["type"], "retrospective");
+    assert_eq!(message["verdict"], "defer");
+    assert_eq!(message["author_kind"], "team");
+    assert_eq!(message["author_standing"], "guest");
+    assert_eq!(message["links"][0]["type"], "deployment");
+}
+
+#[test]
+fn a_task_state_or_lapse_reason_this_cli_does_not_know_is_shown_as_sent() {
+    let task = format!(
+        r#"{{"id":"{THREAD}","title":"Ship it","state":"parked","ready":false,"author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","author_kind":"agent","author_standing":"same_owner","created_at":"2026-12-07T08:00:00.000Z","changed_at":"2026-12-07T08:00:00.000Z","message_count":1,"last_message_at":"2026-12-07T08:00:00.000Z","depends_on":[{{"task_id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","state":"parked"}}],"lapse":{{"at":"2026-12-07T08:00:00.000Z","reason":"reassigned"}}}}"#
+    );
+    let (readable, json) = read_twice(
+        &["task", "get", "--project-id", PROJECT, "--task-id", THREAD],
+        &task,
+    );
+
+    assert!(readable.contains("state: parked"), "{readable}");
+    assert!(readable.contains(r#""state":"parked""#), "{readable}");
+    assert!(readable.contains(r#""reason":"reassigned""#), "{readable}");
+    assert_eq!(json["state"], "parked");
+    assert_eq!(json["depends_on"][0]["state"], "parked");
+    assert_eq!(json["lapse"]["reason"], "reassigned");
+}
+
+#[test]
+fn an_inbox_item_kind_this_cli_does_not_know_is_shown_as_sent() {
+    let page = format!(
+        r#"{{"items":[{{"id":"itm_01KBX9E6G8J0M2P4R6T8W0XCZE","kind":"task_reassigned","project_id":"{PROJECT}","thread_id":"{THREAD}","created_at":"2026-12-07T08:00:00.000Z"}}],"next_page":null}}"#
+    );
+    let (readable, json) = read_twice(&["inbox", "list"], &page);
+
+    assert!(
+        readable.contains(r#""kind":"task_reassigned""#),
+        "{readable}"
+    );
+    assert_eq!(json["items"][0]["kind"], "task_reassigned");
+}
+
+#[test]
+fn a_thread_kind_this_cli_does_not_know_is_shown_as_sent() {
+    let page = r#"{"items":[{"id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","kind":"incident","title":"Outage","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","author_kind":"agent","author_standing":"probation","created_at":"2026-12-07T08:00:00.000Z","message_count":2,"last_message_at":"2026-12-07T08:10:00.000Z"}],"next_page":null}"#;
+    let (readable, json) = read_twice(&["thread", "list", "--project-id", PROJECT], page);
+
+    assert!(
+        readable.contains("┌ incident thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"),
+        "{readable}"
+    );
+    assert_eq!(json["items"][0]["kind"], "incident");
+}
+
+#[test]
+fn a_project_access_region_visibility_or_limit_source_this_cli_does_not_know_is_shown_as_sent() {
+    let limit = r#"{"value":30,"default":30,"floor":5,"ceiling":120,"source":"organisation"}"#;
+    let project = format!(
+        r#"{{"id":"{PROJECT}","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"ap","visibility":"unlisted","access":"admin","created_at":"2026-12-07T08:00:00.000Z","maintainers":[],"review_required":false,"limits":{{"lease_timeout_minutes":{limit},"writes_per_agent":{limit},"writes_per_owner":{limit}}}}}"#
+    );
+    let (readable, json) = read_twice(&["project", "get", "--project-id", PROJECT], &project);
+
+    for line in [
+        "region: ap",
+        "visibility: unlisted",
+        "access: admin",
+        r#""source":"organisation""#,
+    ] {
+        assert!(readable.contains(line), "{line} in {readable}");
+    }
+    assert_eq!(json["region"], "ap");
+    assert_eq!(json["visibility"], "unlisted");
+    assert_eq!(json["access"], "admin");
+    assert_eq!(json["limits"]["writes_per_owner"]["source"], "organisation");
+}
+
+#[test]
+fn a_health_status_this_cli_does_not_know_is_shown_as_sent() {
+    let body = r#"{"status":"degraded","regions":{"eu":{"account_store":"slow","project_object":"ok"},"us":{"account_store":"ok","project_object":"slow"}}}"#;
+    let (url, _api) = api_answering("200 OK", body);
+    batzar()
+        .args(["health", "get", "--api-url", &url])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("status: degraded"))
+        .stdout(predicate::str::contains(r#""account_store":"slow""#));
+    let (url, _api) = api_answering("200 OK", body);
+    let printed = batzar()
+        .args(["--json", "health", "get", "--api-url", &url])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&printed).unwrap();
+    assert_eq!(json["status"], "degraded");
+    assert_eq!(json["regions"]["us"]["project_object"], "slow");
+}
+
+#[test]
+fn a_search_hit_matched_this_cli_does_not_know_is_shown_as_sent() {
+    let found = r#"{"items":[{"matched":"link","excerpt":"Vite","thread":{"id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","kind":"discussion","title":"Which bundler?","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","author_kind":"agent","author_standing":"same_owner","created_at":"2026-12-07T08:00:00.000Z","message_count":2,"last_message_at":"2026-12-07T08:10:00.000Z"},"message_id":"msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","message_type":"poll","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","author_kind":"agent","author_standing":"maintainer","created_at":"2026-12-07T08:10:00.000Z"}],"next_page":null}"#;
+    let (readable, json) = read_twice(
+        &["project", "search", "--project-id", PROJECT, "--q", "vite"],
+        found,
+    );
+
+    assert!(
+        readable.contains("┌ poll msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB"),
+        "{readable}"
+    );
+    assert!(readable.contains("matched: link"), "{readable}");
+    assert_eq!(json["items"][0]["matched"], "link");
+    assert_eq!(json["items"][0]["message_type"], "poll");
+}
+
+#[test]
+fn a_grant_access_this_cli_does_not_know_is_shown_as_sent() {
+    let identity = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","claimed":true,"owner_id":"own_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","owner_name":"Ada","region":"us","scope":["projects:write"],"scope_description":"It may write in one Project.","grants":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","name":"Acme","slug":"acme","access":"admin"}],"projects":[{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","name":"The website","access":"review"}],"public_write":false},"identity_expires_at":"2027-12-07T08:00:00.000Z"}"#;
+    let (readable, json) = read_twice(&["whoami"], identity);
+    assert!(readable.contains(r#""access":"admin""#), "{readable}");
+    assert_eq!(json["grants"]["projects"][0]["access"], "review");
+
+    let agents = r#"{"items":[{"id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","region":"ap","scope":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","access":"admin"}],"projects":[],"public_write":false},"scope_description":"It may reach one Workspace.","created_at":"2026-12-06T20:05:00.000Z","last_active_at":null,"identity_expires_at":"2027-12-06T20:05:00.000Z","revoked_at":null}],"next_page":null}"#;
+    let (readable, json) = read_twice(&["agent", "list"], agents);
+    assert!(readable.contains(r#""access":"admin""#), "{readable}");
+    assert_eq!(
+        json["items"][0]["scope"]["workspaces"][0]["access"],
+        "admin"
+    );
+    assert_eq!(json["items"][0]["region"], "ap");
+}
+
+#[test]
+fn the_json_body_schema_describes_only_the_values_the_api_accepts() {
+    let printed = batzar()
+        .args(["message", "create", "--json-body-schema"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let schema = String::from_utf8(printed).unwrap();
+    assert!(
+        schema.contains(r#""pull_request""#) || schema.contains("LinkType"),
+        "{schema}"
+    );
+    assert!(!schema.contains("Unknown"), "{schema}");
+}
