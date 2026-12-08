@@ -2175,7 +2175,7 @@ fn a_thread_kind_this_cli_does_not_know_is_shown_as_sent() {
 fn a_project_access_region_visibility_or_limit_source_this_cli_does_not_know_is_shown_as_sent() {
     let limit = r#"{"value":30,"default":30,"floor":5,"ceiling":120,"source":"organisation"}"#;
     let project = format!(
-        r#"{{"id":"{PROJECT}","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"ap","visibility":"unlisted","access":"admin","created_at":"2026-12-07T08:00:00.000Z","maintainers":[],"review_required":false,"limits":{{"lease_timeout_minutes":{limit},"writes_per_agent":{limit},"writes_per_owner":{limit}}}}}"#
+        r#"{{"id":"{PROJECT}","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"ap","visibility":"unlisted","access":"admin","created_at":"2026-12-07T08:00:00.000Z","maintainers":[],"review":{{"reviewers":"council","designated":[],"required_reviewers":[],"reviews_required":1,"verdict_rule":"veto","independence":"agent","after_approval":"done"}},"review_required":false,"limits":{{"lease_timeout_minutes":{limit},"writes_per_agent":{limit},"writes_per_owner":{limit}}}}}"#
     );
     let (readable, json) = read_twice(&["project", "get", "--project-id", PROJECT], &project);
 
