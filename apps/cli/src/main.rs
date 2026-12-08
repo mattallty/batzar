@@ -19,11 +19,14 @@ mod session;
 mod skill;
 mod wait;
 
+use std::ffi::OsString;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use clap::error::{ContextKind, ContextValue, ErrorKind};
+use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use generated::cli::{Cli, CliCommand};
 use generated::sdk::Client;
@@ -41,6 +44,9 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// `batzar whoami` is `batzar whoami get`, `batzar catch-up --project-id …` is
 /// `batzar catch-up get --project-id …`.
 const BARE_GET_RESOURCES: &[&str] = &["whoami", "catch-up"];
+
+/// The flag of every command that takes `--json-body`, which prints the schema of that body.
+const JSON_BODY_SCHEMA: &str = "json-body-schema";
 
 /// Set when a wait ended on its delay, so that the command exits with [`exit::TIMED_OUT`].
 static TIMED_OUT: AtomicBool = AtomicBool::new(false);
@@ -394,9 +400,124 @@ fn find_operation(matches: &ArgMatches) -> Option<(CliCommand, &ArgMatches)> {
         .map(|operation| (operation, verb_matches))
 }
 
+/// The arguments typed on the command line, up to `--`.
+fn typed(args: &[OsString]) -> impl Iterator<Item = &OsString> {
+    args.iter().skip(1).take_while(|arg| *arg != "--")
+}
+
+/// What clap reads from `args` and the environment when it ignores every error it can: the
+/// command and the arguments it reached, with no check of what is missing or in conflict.
+fn leniently(command: Command, args: &[OsString]) -> Option<ArgMatches> {
+    command.ignore_errors(true).try_get_matches_from(args).ok()
+}
+
+/// Parses the command line.
+///
+/// `--json-body-schema` acts as `--help` does (#123): clap would first check the other
+/// arguments, and the generated flag is exclusive, so any other one refused it, even one that
+/// the environment fills, such as `--session` from `BATZAR_SESSION`, and so did the absence of a
+/// required option. A command line that asks for the schema is therefore read leniently first,
+/// and kept as read once the flag reached its command.
+fn parse(args: &[OsString]) -> Result<ArgMatches, clap::Error> {
+    if typed(args).any(|arg| arg == "--json-body-schema")
+        && let Some(matches) = leniently(command(), args)
+        && asks_for_schema(&matches).is_some()
+    {
+        return Ok(matches);
+    }
+    command().try_get_matches_from(args)
+}
+
+/// The operation whose body schema the command line asks for, if it asks for one.
+fn asks_for_schema(matches: &ArgMatches) -> Option<(CliCommand, &ArgMatches)> {
+    find_operation(matches).filter(|(_, operation_matches)| {
+        matches!(
+            operation_matches.try_get_one::<bool>(JSON_BODY_SCHEMA),
+            Ok(Some(true))
+        )
+    })
+}
+
+/// A conflict between arguments, told with each argument it involves and the variable of the
+/// environment that set one, if any: clap names no other argument when an exclusive one meets
+/// others, and never says that a value came from the environment (#123). Returns the message and
+/// the advice that goes first in the hint; `None` for any other error.
+fn conflict(error: &clap::Error, command: Command, args: &[OsString]) -> Option<(String, String)> {
+    if error.kind() != ErrorKind::ArgumentConflict {
+        return None;
+    }
+    let Some(ContextValue::String(refused)) = error.get(ContextKind::InvalidArg) else {
+        return None;
+    };
+    let matches = leniently(command.clone(), args)?;
+    let mut command = command;
+    command.build();
+    // The command whose arguments conflict: the last one the command line names.
+    let (mut command, mut matches) = (&command, &matches);
+    while let Some((name, sub_matches)) = matches.subcommand() {
+        command = command.find_subcommand(name)?;
+        matches = sub_matches;
+    }
+    let source = |arg: &Arg| matches.value_source(arg.get_id().as_str());
+    let others: Vec<String> = match error.get(ContextKind::PriorArg) {
+        Some(ContextValue::String(other)) => vec![other.clone()],
+        Some(ContextValue::Strings(others)) => others.clone(),
+        // An exclusive argument: every other one that the command line or the environment gave.
+        _ => command
+            .get_arguments()
+            .filter(|arg| {
+                matches!(
+                    source(arg),
+                    Some(ValueSource::CommandLine | ValueSource::EnvVariable)
+                ) && arg.to_string() != *refused
+            })
+            .map(ToString::to_string)
+            .collect(),
+    };
+    let mut variables = Vec::new();
+    let mut name = |shown: &str| {
+        let variable = command
+            .get_arguments()
+            .find(|arg| arg.to_string() == shown)
+            .filter(|arg| source(arg) == Some(ValueSource::EnvVariable))
+            .and_then(Arg::get_env)
+            .map(|variable| variable.to_string_lossy().into_owned());
+        match variable {
+            Some(variable) => {
+                let named = format!("'{shown}' (set by the environment variable {variable})");
+                variables.push(variable);
+                named
+            }
+            None => format!("'{shown}'"),
+        }
+    };
+    let refused = name(refused);
+    let others = if others.is_empty() {
+        "any other argument".to_string()
+    } else {
+        others
+            .iter()
+            .map(|other| name(other))
+            .collect::<Vec<_>>()
+            .join(" or ")
+    };
+    let advice = match variables.as_slice() {
+        [] => "Leave out one of them.".to_string(),
+        variables => format!(
+            "Unset {} for this command, or leave out the argument typed.",
+            variables.join(" and ")
+        ),
+    };
+    Some((
+        format!("The argument {refused} cannot be used with {others}"),
+        advice,
+    ))
+}
+
 /// A usage error of clap, in the error shape: its message, and a hint made of clap's tips and the
-/// usage of the command, which says where its help is.
-fn usage_failure(error: &clap::Error) -> Value {
+/// usage of the command, which says where its help is. `command` and `args` are what clap parsed,
+/// to name the arguments of a conflict.
+fn usage_failure(error: &clap::Error, command: Command, args: &[OsString]) -> Value {
     let rendered = error.render().to_string();
     let mut message = String::new();
     let mut tips = Vec::new();
@@ -416,6 +537,11 @@ fn usage_failure(error: &clap::Error) -> Value {
     }
     if !details.is_empty() {
         message = format!("{}: {}", message.trim_end_matches(':'), details.join(", "));
+    }
+    let conflict = conflict(error, command, args);
+    if let Some((told, advice)) = &conflict {
+        message.clone_from(told);
+        tips.insert(0, advice.clone());
     }
     let mut message = message.trim_end_matches('.').to_string();
     if let Some(first) = message.get(..1) {
@@ -453,28 +579,24 @@ fn usage_failure(error: &clap::Error) -> Value {
 }
 
 fn main() -> ExitCode {
-    let matches = match command().try_get_matches() {
+    // An argument that is not Unicode is a usage error too, so the arguments are read raw.
+    let args: Vec<OsString> = std::env::args_os().collect();
+    let matches = match parse(&args) {
         Ok(matches) => matches,
         Err(error)
             if !error.use_stderr()
-                || error.kind()
-                    == clap::error::ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand =>
+                || error.kind() == ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand =>
         {
             error.exit()
         }
         Err(error) => {
-            // An argument that is not Unicode is a usage error too, so the arguments are read raw.
-            let json = std::env::args_os()
-                .skip(1)
-                .take_while(|arg| arg != "--")
-                .any(|arg| arg == "--json");
             let output = Output {
-                json,
+                json: typed(&args).any(|arg| arg == "--json"),
                 token_refused: None,
                 session_refused: None,
                 you: None,
             };
-            output.print_failure(&usage_failure(&error));
+            output.print_failure(&usage_failure(&error, command(), &args));
             return ExitCode::from(exit::USAGE);
         }
     };
@@ -487,6 +609,27 @@ fn main() -> ExitCode {
     let api_url = matches
         .get_one::<String>("api-url")
         .expect("the API address has a default");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("the async runtime starts");
+
+    // Like `--help`, the schema of a body asks nothing of the API, nor of the credentials and the
+    // Session kept: the generated command prints it and returns before any call.
+    if let Some((operation, operation_matches)) = asks_for_schema(&matches) {
+        let http = match http_client(None, None) {
+            Ok(http) => http,
+            Err(failure) => {
+                output.print_failure(&failure);
+                return ExitCode::from(exit::FAILED);
+            }
+        };
+        let cli = Cli::new(Client::new_with_client(api_url, http), output);
+        return match runtime.block_on(cli.execute(operation, operation_matches)) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::from(exit::FAILED),
+        };
+    }
 
     let api_url = match api_base(api_url) {
         Ok(api_url) => api_url,
@@ -499,10 +642,6 @@ fn main() -> ExitCode {
             return ExitCode::from(exit::FAILED);
         }
     };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("the async runtime starts");
     match runtime.block_on(run(&matches, &api_url, &output)) {
         Ok(()) if TIMED_OUT.load(Ordering::Relaxed) => ExitCode::from(exit::TIMED_OUT),
         Ok(()) => ExitCode::SUCCESS,
@@ -1089,12 +1228,126 @@ mod tests {
         }
     }
 
+    fn os(args: &[&str]) -> Vec<OsString> {
+        args.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn every_command_that_takes_a_json_body_prints_its_schema_whatever_else_is_given() {
+        let mut checked = 0;
+        for operation in CliCommand::iter() {
+            let (resource, verb) = command_path(operation.operation_id());
+            let root = command();
+            let Some(command) = root
+                .find_subcommand(&resource)
+                .and_then(|group| group.find_subcommand(&verb))
+                .filter(|verb| {
+                    verb.get_arguments()
+                        .any(|arg| arg.get_id() == JSON_BODY_SCHEMA)
+                })
+            else {
+                continue;
+            };
+            // The options its usage line says are required, such as the identifiers of a path.
+            let required: Vec<String> = command
+                .get_arguments()
+                .filter(|arg| arg.is_required_set())
+                .flat_map(|arg| [format!("--{}", arg.get_long().unwrap()), "x".into()])
+                .collect();
+            for given in [
+                vec![],
+                required.iter().map(String::as_str).collect(),
+                vec!["--session", "worktree", "--api-url", "notaurl", "--json"],
+            ] {
+                let mut args = vec!["batzar", resource.as_str(), verb.as_str()];
+                args.extend(&given);
+                args.push("--json-body-schema");
+                let matches = parse(&os(&args)).unwrap_or_else(|error| panic!("{args:?}: {error}"));
+                let (asked, _) = asks_for_schema(&matches).expect("the schema is asked for");
+                assert_eq!(asked.operation_id(), operation.operation_id());
+            }
+            checked += 1;
+        }
+        assert!(checked > 1, "{checked} commands take a JSON body");
+    }
+
+    #[test]
+    fn a_command_without_a_json_body_refuses_the_schema_flag() {
+        let error = parse(&os(&["batzar", "task", "get", "--json-body-schema"])).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::UnknownArgument);
+    }
+
+    /// A command whose `--path` the environment always fills, and which conflicts with `--alone`
+    /// and with `--other`.
+    fn conflicting() -> Command {
+        Command::new("batzar").subcommand(
+            Command::new("thing")
+                .arg(Arg::new("path").long("path").env("PATH"))
+                .arg(Arg::new("name").long("name"))
+                .arg(
+                    Arg::new("alone")
+                        .long("alone")
+                        .action(ArgAction::SetTrue)
+                        .exclusive(true),
+                )
+                .arg(
+                    Arg::new("other")
+                        .long("other")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("name"),
+                ),
+        )
+    }
+
+    fn failure_of(args: &[&str]) -> Value {
+        let args = os(args);
+        let error = conflicting().try_get_matches_from(&args).unwrap_err();
+        usage_failure(&error, conflicting(), &args)
+    }
+
+    #[test]
+    fn a_conflict_names_the_arguments_and_the_variable_of_the_environment_that_set_one() {
+        let failure = failure_of(&["batzar", "thing", "--alone"]);
+        assert_eq!(
+            failure["message"],
+            "The argument '--alone' cannot be used with '--path <path>' (set by the environment variable PATH)."
+        );
+        assert!(
+            failure["hint"]
+                .as_str()
+                .unwrap()
+                .starts_with("Unset PATH for this command, or leave out the argument typed."),
+            "{failure}"
+        );
+
+        let failure = failure_of(&["batzar", "thing", "--name", "ada", "--alone"]);
+        assert_eq!(
+            failure["message"],
+            "The argument '--alone' cannot be used with '--path <path>' (set by the environment variable PATH) or '--name <name>'."
+        );
+    }
+
+    #[test]
+    fn a_conflict_between_typed_arguments_names_both() {
+        let failure = failure_of(&["batzar", "thing", "--name", "ada", "--other"]);
+        assert_eq!(
+            failure["message"],
+            "The argument '--name <name>' cannot be used with '--other'."
+        );
+        assert!(
+            failure["hint"]
+                .as_str()
+                .unwrap()
+                .starts_with("Leave out one of them."),
+            "{failure}"
+        );
+    }
+
     #[test]
     fn a_usage_error_has_the_error_shape_and_says_where_the_help_is() {
-        let error = command()
-            .try_get_matches_from(["batzar", "task", "close", "--project-id", "prj_1"])
-            .unwrap_err();
-        let failure = usage_failure(&error);
+        let args = os(&["batzar", "task", "close", "--project-id", "prj_1"]);
+        let error = command().try_get_matches_from(&args).unwrap_err();
+        let failure = usage_failure(&error, command(), &args);
         assert_eq!(failure["code"], "invalid_usage");
         assert!(
             failure["message"]
