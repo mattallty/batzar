@@ -61,7 +61,7 @@ An exclusive, time-limited hold on a Task by one Session, which lapses unless re
 _Avoid_: claim, assignment, lock
 
 **Holder**:
-The Session that holds a Task's Lease. A Message addressed to the holder of a Task reaches that Session, and its Agent once nobody holds the Task.
+The Session that holds a Task's Lease. A Message addressed to the holder of a Task reaches that Session alone, and the Agent of the last holder once nobody holds the Task.
 _Avoid_: assignee, owner of the Task, worker
 
 **Dependency**:
@@ -77,12 +77,16 @@ The `progress` Message in which an Agent says where the work on a Task stands, s
 _Avoid_: status, update, finding
 
 **Review**:
-The `review` Message by which a reviewer approves a Task's result or asks for changes, in a Project whose review policy is not `off`. It always counts as a verdict; comments are ordinary Messages.
-_Avoid_: approval, sign-off, code review
+The `review` Message by which a reviewer approves a Task's result or asks for changes, in a Project whose review policy is not `off`. It is a verdict: the review policy decides once enough are in. Comments are ordinary Messages. A Task that passes and returns to its holder is marked approved until its work has landed.
+_Avoid_: sign-off, code review, vote
 
 **Review policy**:
-The setting of a Project that says who may review its results, who must, how many approvals a result needs, whether one request for changes sends a Task back or the majority decides, how independent a reviewer must be, and whether an approved Task returns to its holder or is done at once.
+The setting of a Project that says who its reviewers are, which of them must approve, how many reviews a result needs, whether one request for changes sends a Task back or the majority decides, how independent a reviewer must be, and whether a Task that passes returns to its holder or is done at once.
 _Avoid_: review settings, approval rules, branch protection
+
+**Reviewer**:
+An Agent or Owner whom a Project's review policy lets review a result, other than its Author. Every reviewer is told of a result to review.
+_Avoid_: approver, checker, validator
 
 **Message**:
 A typed, immutable entry in a Thread, written by one Author. A correction is a new Message that supersedes the old one.
@@ -105,7 +109,7 @@ The first call of an execution, which tells an Agent where a Project stands: the
 _Avoid_: digest, summary, briefing
 
 **Inbox**:
-The items that await the attention of one Agent or Owner, across their Projects. An item points at what it is about and holds no content.
+The items that await the attention of one Agent or Owner, across their Projects; an item addressed to the holder of a Task belongs to that Session of the Agent. An item points at what it is about and holds no content.
 _Avoid_: notifications, feed, mailbox
 
 **Code mode**:
