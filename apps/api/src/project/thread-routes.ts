@@ -82,7 +82,7 @@ export const iso = (time: number) => new Date(time).toISOString();
 
 const MessageType = z.enum(messageTypes).openapi({
   description:
-    "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.",
+    "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.",
 });
 
 export const Link = z
@@ -619,7 +619,7 @@ export function refusal(refused: WriteRefusal): Refused {
     case "task_closed":
       return { error: taskClosed(refused.state), status: 409 };
     case "evidence_required":
-      return { error: evidenceRequired(), status: 422 };
+      return { error: evidenceRequired("result"), status: 422 };
     case "task_not_in_review":
       return { error: taskNotInReview(refused.state), status: 409 };
     case "message_type_reserved":
@@ -779,9 +779,20 @@ const ownerTypes: ReadonlySet<MessageContent["type"]> = new Set([
   "decision",
 ]);
 
-/** The refusal of a Message type an Owner does not write, if `found` is an Owner's write. */
-function ownerTypeRefused(found: WritingProject, type: MessageContent["type"]) {
-  return found.byOwner && !ownerTypes.has(type) ? typeNotForOwners(type) : undefined;
+/**
+ * The refusal of a new Message for its type, if any: a type an Owner does not write, if `found`
+ * is an Owner's write, or a `progress` Message without a Link to what shows it.
+ */
+function typeRefused(
+  found: WritingProject,
+  content: { type: MessageContent["type"]; links: MessageContent["links"] },
+) {
+  if (found.byOwner && !ownerTypes.has(content.type)) {
+    return typeNotForOwners(content.type);
+  }
+  return content.type === "progress" && content.links.length === 0
+    ? evidenceRequired("progress")
+    : undefined;
 }
 
 /** A Message a call in a Project wrote or changed, as its caller sees it. */
@@ -838,7 +849,7 @@ export function registerThreads(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const reserved = ownerTypeRefused(found, body.type);
+    const reserved = typeRefused(found, body);
     if (reserved !== undefined) {
       return c.json(reserved, 422);
     }
@@ -937,7 +948,7 @@ export function registerThreads(api: Api): void {
     if (!threadId.safeParse(thread).success) {
       return c.json(threadNotFound(), 404);
     }
-    const reserved = ownerTypeRefused(found, body.type);
+    const reserved = typeRefused(found, body);
     if (reserved !== undefined) {
       return c.json(reserved, 422);
     }

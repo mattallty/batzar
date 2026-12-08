@@ -216,14 +216,23 @@ describe("A catch-up", () => {
         })
       ).status,
     ).toBe(201);
+    expect(
+      (
+        await post(actor, `/v1/projects/${id}/threads/${first.id}/messages`, {
+          type: "progress",
+          body: "The Rspack pull request is open.",
+          links: [{ type: "pull_request", url: "https://github.com/example/website/pull/12" }],
+        })
+      ).status,
+    ).toBe(201);
     const opened = await discussion(actor, id, { title: "Hosting" });
     const later = await catchUp(actor, id, before.cursor);
-    expect(later.changes.message_count).toBe(2);
+    expect(later.changes.message_count).toBe(3);
     expect(
       later.changes.threads.map((change) => [change.thread.id, change.opened, change.by_type]),
     ).toEqual([
       [opened.id, true, { question: 1 }],
-      [first.id, false, { note: 1 }],
+      [first.id, false, { note: 1, progress: 1 }],
     ]);
     expect(later.cursor).not.toBe(before.cursor);
     expect((await catchUp(actor, id, later.cursor)).changes.message_count).toBe(0);

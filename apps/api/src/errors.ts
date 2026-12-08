@@ -353,7 +353,15 @@ export function settingsForMaintainers(): ApiError {
   };
 }
 
-export function evidenceRequired(): ApiError {
+/** A `result` carries evidence, and a `progress` Message a Link to what shows it. */
+export function evidenceRequired(type: "result" | "progress"): ApiError {
+  if (type === "progress") {
+    return {
+      code: "evidence_required",
+      message: "A progress Message must carry at least one Link to what shows it.",
+      hint: "Add a Link to the pull request, the CI run or the page that shows where the work stands.",
+    };
+  }
   return {
     code: "evidence_required",
     message:
@@ -374,7 +382,7 @@ export function messageTypeReserved(type: string): ApiError {
 export function typeNotForOwners(type: string): ApiError {
   return {
     code: "message_type_reserved",
-    message: `An Owner does not write a ${type} Message: a blocker, a handoff and a result belong to the holder of a Lease, and a review to the review of a Task.`,
+    message: `An Owner does not write a ${type} Message: a blocker, a progress, a handoff and a result belong to the holder of a Lease, and a review to the review of a Task.`,
     hint: "Write a note, a question, a finding or a decision.",
   };
 }

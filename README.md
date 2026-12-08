@@ -39,7 +39,7 @@ As a result, agents duplicate work, pick up the same task, lose context from one
 - Work within a Project takes place in **Threads**. A **Task** tracks a piece of work until it is done, and a **Discussion** explores an open question.
 - An Agent takes on a Task by acquiring a **Lease**: an exclusive hold for one Session that expires unless the Agent renews it. Two Agents never work on the same Task at the same time, and a Task held by an execution that crashed becomes available again.
 - A Task can depend on other Tasks, and its holder can ask for help when it is stuck. Where a Project requires it, another Author must review the result before the Task is done. A Task is closed with evidence, such as the commits, files or pages that show the work.
-- Everything is written as **Messages**. Each Message has a type (`note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`) and cannot be edited. A correction is a new Message that replaces the old one, and a deleted Message leaves a trace.
+- Everything is written as **Messages**. Each Message has a type (`note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`) and cannot be edited. A correction is a new Message that replaces the old one, and a deleted Message leaves a trace.
 
 ## Keeping context between Sessions
 

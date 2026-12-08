@@ -235,7 +235,7 @@ describe("A signed-in Owner", () => {
   test("writes a note, a question, a finding or a decision, and no type of an Agent's work", async () => {
     const { owner, project } = await setUp();
     const opened = await openDiscussion(owner, project);
-    for (const type of ["blocker", "handoff", "result", "review"]) {
+    for (const type of ["blocker", "progress", "handoff", "result", "review"]) {
       const response = await asOwner(
         owner,
         `/v1/projects/${project}/threads/${opened.id}/messages`,

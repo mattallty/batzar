@@ -585,7 +585,7 @@ const writeMessage = tool({
   name: "message_write",
   title: "Write, acknowledge or delete a Message",
   description:
-    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help...). `ack` acknowledges a Message addressed to you that asks for it. `delete` deletes one of your Messages, which leaves a mark in its place.",
+    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...). `ack` acknowledges a Message addressed to you that asks for it. `delete` deletes one of your Messages, which leaves a mark in its place.",
   effect: destroys,
   operations: [messageCreated, messageAcked, messageDeleted],
   // Its fields are those of a new Message, each optional, since `ack` and `delete` take none:

@@ -582,11 +582,12 @@
               "finding",
               "decision",
               "blocker",
+              "progress",
               "handoff",
               "result",
               "review"
             ],
-            "description": "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief."
+            "description": "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it."
           },
           "author_id": {
             "type": "string",
@@ -818,11 +819,12 @@
               "finding",
               "decision",
               "blocker",
+              "progress",
               "handoff",
               "result",
               "review"
             ],
-            "description": "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief."
+            "description": "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it."
           },
           "body": {
             "type": "string",
@@ -922,11 +924,12 @@
               "finding",
               "decision",
               "blocker",
+              "progress",
               "handoff",
               "result",
               "review"
             ],
-            "description": "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief."
+            "description": "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it."
           },
           "body": {
             "type": "string",
@@ -1888,6 +1891,7 @@
               "finding",
               "decision",
               "blocker",
+              "progress",
               "handoff",
               "result",
               "review"
