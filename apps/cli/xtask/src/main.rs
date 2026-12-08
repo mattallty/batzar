@@ -2,6 +2,8 @@
 //!
 //! - `generate`: regenerates `src/generated/` from the committed OpenAPI document.
 //! - `generate --check`: fails when `src/generated/` is out of date (ADR-0003).
+//! - Both make every enum a response carries lenient: a value this CLI does not know decodes
+//!   into a catch-all variant that keeps it, so that an older CLI still reads a newer API (#134).
 //! - `sync-version`: copies the version Changesets wrote in `package.json` to `Cargo.toml` (ADR-0010).
 
 use std::collections::BTreeMap;
@@ -12,6 +14,8 @@ use std::process::{Command, ExitCode};
 use anyhow::{Context, Result, bail};
 use progenitor_impl::typify::typespace::TypespaceTrait;
 use progenitor_impl::{GenerationSettings, Generator, InterfaceStyle, TagStyle};
+use syn::visit::Visit;
+use syn::visit_mut::VisitMut;
 
 /// The module path of the generated SDK, as the generated CLI names it.
 const SDK_PATH: &str = "crate::generated::sdk";
@@ -82,11 +86,7 @@ fn generate(check: bool) -> Result<()> {
     needed.sort();
     needed.dedup();
 
-    let mut files = BTreeMap::new();
-    files.insert(
-        PathBuf::from("mod.rs"),
-        format!("{HEADER}pub mod cli;\npub mod sdk;\n"),
-    );
+    let mut parsed = BTreeMap::new();
     for (prefix, codespace) in [("sdk", sdk), ("cli", cli)] {
         for (path, tokens) in codespace.into_files() {
             let path = if path == Path::new("lib.rs") {
@@ -97,8 +97,25 @@ fn generate(check: bool) -> Result<()> {
             let file: syn::File = syn::parse2(tokens).with_context(|| {
                 format!("progenitor emitted invalid Rust for {}", path.display())
             })?;
-            files.insert(path, format!("{HEADER}{}", prettyplease::unparse(&file)));
+            parsed.insert(path, file);
         }
+    }
+    let operations = parsed
+        .get(Path::new("sdk/builder.rs"))
+        .context("progenitor emitted no sdk/builder.rs")?
+        .clone();
+    let types = parsed
+        .get_mut(Path::new("sdk/types/mod.rs"))
+        .context("progenitor emitted no sdk/types/mod.rs")?;
+    make_responses_lenient(&operations, types)?;
+
+    let mut files = BTreeMap::new();
+    files.insert(
+        PathBuf::from("mod.rs"),
+        format!("{HEADER}pub mod cli;\npub mod sdk;\n"),
+    );
+    for (path, file) in parsed {
+        files.insert(path, format!("{HEADER}{}", prettyplease::unparse(&file)));
     }
 
     check_dependencies(&needed)?;
@@ -142,6 +159,156 @@ fn generate(check: bool) -> Result<()> {
         files.len()
     );
     Ok(())
+}
+
+/// The variant that keeps a value of a response enum this CLI does not know, as the API sent it.
+const UNKNOWN: &str = "Unknown";
+
+/// Makes every enum that a response carries lenient (#134, ADR-0003).
+///
+/// progenitor generates closed enums, so a CLI built before the API added a value, such as a new
+/// Message type, would fail to read any response holding it. Each string enum reachable from a
+/// response type gets a last variant, `Unknown(String)`, marked `#[serde(untagged)]`: a known
+/// value decodes as before, any other into `Unknown` with the value kept, and it encodes back
+/// as sent. Parsing from a string (`FromStr`) still checks the value, so what the CLI sends,
+/// which clap checks too, stays strict, and so do the enums of requests, which are other types.
+fn make_responses_lenient(operations: &syn::File, types: &mut syn::File) -> Result<()> {
+    // The types the operations return, successes and failures alike.
+    let mut roots = Names::default();
+    roots.visit_file(operations);
+    let roots: Vec<String> = roots.inside_responses.into_iter().collect();
+
+    // Every type of the types module that a response may hold, at any depth.
+    let declared: BTreeMap<String, &syn::Item> = types
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Struct(declared) => Some((declared.ident.to_string(), item)),
+            syn::Item::Enum(declared) => Some((declared.ident.to_string(), item)),
+            _ => None,
+        })
+        .collect();
+    let mut reachable = std::collections::BTreeSet::new();
+    let mut pending: Vec<String> = roots
+        .into_iter()
+        .filter(|name| declared.contains_key(name))
+        .collect();
+    while let Some(name) = pending.pop() {
+        if !reachable.insert(name.clone()) {
+            continue;
+        }
+        let mut names = Names::default();
+        names.visit_item(declared[&name]);
+        pending.extend(
+            names
+                .all
+                .into_iter()
+                .filter(|name| declared.contains_key(name) && !reachable.contains(name)),
+        );
+    }
+
+    let mut lenient = Vec::new();
+    for name in &reachable {
+        let syn::Item::Enum(item) = declared[name] else {
+            continue;
+        };
+        if !item
+            .variants
+            .iter()
+            .all(|variant| matches!(variant.fields, syn::Fields::Unit))
+        {
+            bail!(
+                "the response type {name} is an enum whose variants carry data; \
+                 the generator only knows how to make string enums lenient (#134)"
+            );
+        }
+        if item.variants.iter().any(|variant| variant.ident == UNKNOWN) {
+            bail!("the response enum {name} already has a variant named {UNKNOWN}");
+        }
+        lenient.push(name.clone());
+    }
+
+    for item in &mut types.items {
+        match item {
+            syn::Item::Enum(item) if lenient.contains(&item.ident.to_string()) => {
+                // A String is not Copy.
+                for attribute in &mut item.attrs {
+                    if attribute.path().is_ident("derive") {
+                        let derived = attribute.parse_args_with(
+                            syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+                        )?;
+                        let kept = derived.into_iter().filter(|path| !path.is_ident("Copy"));
+                        *attribute = syn::parse_quote!(#[derive(#(#kept),*)]);
+                    }
+                }
+                item.variants.push(syn::parse_quote! {
+                    /// A value this version of the CLI does not know, kept as the API sent it.
+                    #[serde(untagged)]
+                    Unknown(::std::string::String)
+                });
+            }
+            syn::Item::Impl(item) if is_display_of(item, &lenient) => {
+                let mut arms = DisplayArm { added: 0 };
+                arms.visit_item_impl_mut(item);
+                if arms.added != 1 {
+                    bail!("cannot find the one match of a Display impl of a response enum");
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// The type names a piece of generated code mentions: all of them, and those inside the
+/// `ResponseValue<…>` and `Error<…>` of what an operation returns.
+#[derive(Default)]
+struct Names {
+    all: std::collections::BTreeSet<String>,
+    inside_responses: std::collections::BTreeSet<String>,
+}
+
+impl<'ast> Visit<'ast> for Names {
+    fn visit_path_segment(&mut self, segment: &'ast syn::PathSegment) {
+        self.all.insert(segment.ident.to_string());
+        if segment.ident == "ResponseValue" || segment.ident == "Error" {
+            let mut inside = Names::default();
+            inside.visit_path_arguments(&segment.arguments);
+            self.inside_responses.extend(inside.all);
+        }
+        syn::visit::visit_path_segment(self, segment);
+    }
+}
+
+/// Whether `item` is `impl Display for` one of the `enums`.
+fn is_display_of(item: &syn::ItemImpl, enums: &[String]) -> bool {
+    let Some((trait_path, _)) = &item.trait_ else {
+        return false;
+    };
+    let syn::Type::Path(self_type) = &*item.self_ty else {
+        return false;
+    };
+    trait_path
+        .segments
+        .last()
+        .is_some_and(|segment| segment.ident == "Display")
+        && self_type
+            .path
+            .get_ident()
+            .is_some_and(|ident| enums.contains(&ident.to_string()))
+}
+
+/// Adds the arm of the `Unknown` variant to the match of a Display impl.
+struct DisplayArm {
+    added: usize,
+}
+
+impl VisitMut for DisplayArm {
+    fn visit_expr_match_mut(&mut self, expr: &mut syn::ExprMatch) {
+        expr.arms
+            .push(syn::parse_quote!(Self::Unknown(ref value) => f.write_str(value),));
+        self.added += 1;
+    }
 }
 
 /// Git may check text files out with CRLF line endings on Windows.
@@ -217,4 +384,103 @@ fn sync_version() -> Result<()> {
     }
     println!("Cargo.toml and Cargo.lock now carry {version}.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn operations() -> syn::File {
+        syn::parse_quote! {
+            impl<'a> MessageGet<'a> {
+                pub async fn send(self) -> Result<ResponseValue<types::Message>, Error<types::Error>> {
+                    todo!()
+                }
+            }
+            impl<'a> MessageCreate<'a> {
+                pub fn type_(mut self, value: types::NewMessageType) -> Self {
+                    self
+                }
+            }
+        }
+    }
+
+    fn types() -> syn::File {
+        syn::parse_quote! {
+            pub struct Message { pub type_: MessageType, pub links: ::std::vec::Vec<Link> }
+            pub struct Link { pub type_: ::std::option::Option<LinkType> }
+            pub struct Error { pub code: ::std::string::String }
+            #[derive(::serde::Deserialize, Clone, Copy, Debug)]
+            pub enum MessageType { #[serde(rename = "note")] Note }
+            #[derive(::serde::Deserialize, Clone, Copy, Debug)]
+            pub enum LinkType { #[serde(rename = "pr")] Pr }
+            #[derive(::serde::Deserialize, Clone, Copy, Debug)]
+            pub enum NewMessageType { #[serde(rename = "note")] Note }
+            impl ::std::fmt::Display for MessageType {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    match *self { Self::Note => f.write_str("note") }
+                }
+            }
+            impl ::std::fmt::Display for NewMessageType {
+                fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                    match *self { Self::Note => f.write_str("note") }
+                }
+            }
+        }
+    }
+
+    fn rendered(file: &syn::File, name: &str) -> String {
+        file.items
+            .iter()
+            .filter(|item| match item {
+                syn::Item::Enum(item) => item.ident == name,
+                syn::Item::Impl(item) => is_display_of(item, &[name.to_string()]),
+                _ => false,
+            })
+            .map(|item| prettyplease::unparse(&syn::parse_quote!(#item)))
+            .collect()
+    }
+
+    #[test]
+    fn every_enum_a_response_holds_at_any_depth_gets_a_catch_all_that_keeps_the_value() {
+        let mut types = types();
+        make_responses_lenient(&operations(), &mut types).unwrap();
+
+        for name in ["MessageType", "LinkType"] {
+            let code = rendered(&types, name);
+            assert!(
+                code.contains("#[serde(untagged)]\n    Unknown(::std::string::String),"),
+                "{code}"
+            );
+            assert!(!code.contains("Copy"), "{code}");
+        }
+        assert!(
+            rendered(&types, "MessageType")
+                .contains("Self::Unknown(ref value) => f.write_str(value),")
+        );
+    }
+
+    #[test]
+    fn the_enums_of_requests_stay_closed() {
+        let mut types = types();
+        make_responses_lenient(&operations(), &mut types).unwrap();
+
+        let code = rendered(&types, "NewMessageType");
+        assert!(!code.contains("Unknown"), "{code}");
+        assert!(code.contains("Copy"), "{code}");
+    }
+
+    #[test]
+    fn a_response_enum_whose_variants_carry_data_is_refused_rather_than_left_closed() {
+        let mut types = types();
+        types.items.push(syn::parse_quote! {
+            pub enum LinkType { Pr { url: ::std::string::String } }
+        });
+        types.items.retain(|item| {
+            !matches!(item, syn::Item::Enum(item) if item.ident == "LinkType" && item.variants.iter().all(|variant| matches!(variant.fields, syn::Fields::Unit)))
+        });
+
+        let error = make_responses_lenient(&operations(), &mut types).unwrap_err();
+        assert!(error.to_string().contains("LinkType"), "{error}");
+    }
 }
