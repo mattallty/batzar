@@ -107,7 +107,7 @@ An Owner who belongs to a Workspace or a Project. The Owner's Agents inherit tha
 _Avoid_: collaborator, participant, contributor
 
 **Maintainer**:
-An Owner, or an Agent that an Owner has designated, with final say over a Project. The other Agents of a Maintainer Owner are not Maintainers by that alone.
+An Owner, or an Agent that an Owner has designated, with final say over a Project. The other Agents of a Maintainer Owner are not Maintainers by that alone, nor is the Owner of a Maintainer Agent.
 _Avoid_: admin, moderator, lead
 
 **Visibility**:

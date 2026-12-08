@@ -917,6 +917,20 @@ describe("the sign-in area", () => {
     expect(shown).toContain('value="request_changes" checked');
   });
 
+  test("offers to steer a Task only where the Owner wrote it, one of their Agents did, or they are a Maintainer", async () => {
+    // A Project of which the signed-in Owner is no Maintainer.
+    const other = "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE/threads";
+    const theirs = await (await get(site, `${other}/${readyId}`, { headers: signedIn })).text();
+    expect(theirs).toContain("<h2>This Task</h2>");
+    expect(theirs).not.toContain("<h3>Cancel it</h3>");
+    expect(theirs).not.toContain("Add the Dependency");
+    const mine = await (
+      await get(site, `${other}/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC`, { headers: signedIn })
+    ).text();
+    expect(mine).toContain("<h3>Cancel it</h3>");
+    expect(mine).toContain("Stop waiting on it");
+  });
+
   test("offers a Maintainer Owner to delete the Project by typing its slug, and says what follows", async () => {
     const html = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
     expect(html).toContain("<h2>Delete this Project</h2>");

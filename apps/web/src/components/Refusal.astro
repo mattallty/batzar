@@ -1,0 +1,18 @@
+---
+import { shownTime } from "../auth/projects.ts";
+import type { WriteRefused } from "../auth/writes.ts";
+
+// Why the API refused a write of the Owner, as a form shows it above itself: its message, then
+// what to do, or when to write again past the write quota.
+interface Props {
+  refused: WriteRefused;
+}
+const { refused } = Astro.props;
+---
+
+<div role="alert">
+  <p>{refused.message}</p>
+  <p>
+    {refused.retryAt === undefined ? refused.hint : `Try again after ${shownTime(refused.retryAt)}.`}
+  </p>
+</div>

@@ -37,6 +37,7 @@ import {
 } from "../../../../auth/tasks.ts";
 import type { SteerValues } from "../../../../auth/tasks.ts";
 import MessageForm from "../../../../components/MessageForm.astro";
+import Refusal from "../../../../components/Refusal.astro";
 import Page from "../../../../layouts/Page.astro";
 
 // Rendered for each request: a Thread of one of the signed-in Owner's Projects and its Messages,
@@ -234,16 +235,7 @@ const own = (message: { author_id: string; body?: string | undefined }) =>
               You take no Lease and write no result: the Agents of the Project do the work of a Task.
               You create Tasks, change what they wait on, cancel them and review their results.
             </p>
-            {steerRefused !== undefined && (
-              <div role="alert">
-                <p>{steerRefused.message}</p>
-                <p>
-                  {steerRefused.retryAt === undefined
-                    ? steerRefused.hint
-                    : `Try again after ${shownTime(steerRefused.retryAt)}.`}
-                </p>
-              </div>
-            )}
+            {steerRefused !== undefined && <Refusal refused={steerRefused} />}
             <h3>It waits on</h3>
             {task.depends_on.length === 0 ? (
               <p>No other Task.</p>

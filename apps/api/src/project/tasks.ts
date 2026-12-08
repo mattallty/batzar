@@ -52,7 +52,10 @@ export type TaskState = (typeof taskStates)[number];
 export const lapseReasons = ["expired", "session_ended"] as const;
 export type LapseReason = (typeof lapseReasons)[number];
 
-/** The Author of a write on a Task, with what decides what it may do there. */
+/**
+ * The Agent that takes, releases or closes a Task, in the Session that holds its Lease. The other
+ * writes on a Task take an `Author`, an Owner in no Session included.
+ */
 export interface Actor extends Author {
   readonly sessionId: string;
   readonly ownerId: string;
@@ -546,9 +549,9 @@ export class Tasks {
 
   /**
    * Reviews the result of the Task `id`, which is in review, with a `review` Message. Any Author
-   * but the Author of the result may: another Agent of the same Owner too, and that Owner. Approving it makes the
-   * Task done and ends its Lease; asking for changes returns it to `in_progress` if its Lease
-   * still holds, to `open` otherwise.
+   * but the Author of the result may: another Agent of the same Owner too, and that Owner.
+   * Approving it makes the Task done and ends its Lease; asking for changes returns it to
+   * `in_progress` if its Lease still holds, to `open` otherwise.
    */
   review(
     id: string,
@@ -573,7 +576,7 @@ export class Tasks {
           error: {
             code: "not_allowed",
             reason:
-              "You wrote this result: another Author reviews it, another Agent of your Owner included.",
+              "You wrote this result: another Author reviews it, your Owner or another Agent of your Owner included.",
           },
         };
       }
@@ -591,8 +594,8 @@ export class Tasks {
 
   /**
    * Cancels the Task `id` with a reason, written as a `note` Message, and ends its Lease. Its
-   * Author, its Author's Owner and that Owner's other Agents, and the Maintainers may; its Lease holder hands it off
-   * instead.
+   * Author, its Author's Owner and that Owner's other Agents, and the Maintainers may; its Lease
+   * holder hands it off instead.
    */
   cancel(
     id: string,
@@ -643,8 +646,9 @@ export class Tasks {
   }
 
   /**
-   * Makes the Task `id` wait on the Task `target`. Its Author, its Author's Owner and that Owner's other Agents, the
-   * Maintainers and its Lease holder may; a cycle is refused. A Lease already held stays.
+   * Makes the Task `id` wait on the Task `target`. Its Author, its Author's Owner and that Owner's
+   * other Agents, the Maintainers and its Lease holder may; a cycle is refused. A Lease already
+   * held stays.
    */
   addDependency(
     id: string,

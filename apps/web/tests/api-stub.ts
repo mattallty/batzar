@@ -226,8 +226,28 @@ const taskThread = (
   cursor: "Y3Vyc29y",
   more: false,
 });
+// Another Project of the Workspace, of which the signed-in Owner is no Maintainer: a Task of
+// theirs, by build-bot, and one of an Agent of another Owner.
+const otherId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE";
+const otherPages = {
+  [`/v1/projects/${otherId}`]: {
+    ...project,
+    id: otherId,
+    slug: "docs",
+    maintainers: ["agt_other"],
+  },
+  [`/v1/projects/${otherId}/tasks`]: { items: [heldTask, readyTask], next_page: null },
+  [`/v1/projects/${otherId}/tasks/${taskId}`]: {
+    ...heldTask,
+    depends_on: [{ task_id: readyTask.id, state: "open" }],
+  },
+  [`/v1/projects/${otherId}/tasks/${readyTask.id}`]: readyTask,
+  [`/v1/projects/${otherId}/threads/${taskId}`]: taskThread(heldTask, []),
+  [`/v1/projects/${otherId}/threads/${readyTask.id}`]: taskThread(readyTask, []),
+};
 const projectPages = new Map<string, object>(
   Object.entries({
+    ...otherPages,
     "/v1/projects": {
       items: [
         {

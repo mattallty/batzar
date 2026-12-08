@@ -1,8 +1,9 @@
 ---
-import { shownTime, stateName } from "../auth/projects.ts";
+import { stateName } from "../auth/projects.ts";
 import type { Task } from "../auth/projects.ts";
 import type { TaskValues } from "../auth/tasks.ts";
 import type { WriteRefused } from "../auth/writes.ts";
+import Refusal from "./Refusal.astro";
 
 // The form an Owner creates a Task with, on a Project's page: a title, a description that becomes
 // its first Message, and the Tasks of the Project it waits on. It posts to the page that shows
@@ -24,18 +25,7 @@ const { values, idempotencyKey, candidates, refused } = Astro.props;
     An Agent of the Project takes it by Lease and closes it with a result. It can be taken once
     every Task it waits on is done or cancelled.
   </p>
-  {
-    refused !== undefined && (
-      <div role="alert">
-        <p>{refused.message}</p>
-        <p>
-          {refused.retryAt === undefined
-            ? refused.hint
-            : `Try again after ${shownTime(refused.retryAt)}.`}
-        </p>
-      </div>
-    )
-  }
+  {refused !== undefined && <Refusal refused={refused} />}
   <form method="post">
     <input type="hidden" name="intent" value="create_task" />
     <input type="hidden" name="idempotency_key" value={idempotencyKey} />

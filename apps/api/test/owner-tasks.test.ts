@@ -25,10 +25,15 @@ const Task = z.object({
 const TaskWithMessage = Task.extend({ message: Message });
 const TaskChanges = z.object({ items: z.array(Task), cursor: z.string(), more: z.boolean() });
 
-function call(agent: ClaimedAgent, path: string, body?: unknown): Promise<Response> {
+function call(
+  agent: ClaimedAgent,
+  path: string,
+  body?: unknown,
+  method?: string,
+): Promise<Response> {
   const headers = new Headers({ authorization: `Bearer ${agent.accessToken}` });
   if (body === undefined) {
-    return fromAgent(path, { headers });
+    return fromAgent(path, method === undefined ? { headers } : { headers, method });
   }
   headers.set("content-type", "application/json");
   return fromAgent(path, { method: "POST", headers, body: JSON.stringify(body) });
@@ -285,6 +290,19 @@ describe("A signed-in Owner", () => {
     expect(Task.parse(await closed.json()).state).toBe("in_review");
   });
 
+  test("asks for changes once the Lease has ended, which reopens the Task", async () => {
+    const { agent, owner, project } = await setUp({ review_required: true });
+    const task = await agentTask(agent, project);
+    await work(agent, project, task.id);
+    // The holder's Session ends while the Task is in review: the Task stays there, unheld.
+    const ended = await call(agent, "/v1/sessions/current", undefined, "DELETE");
+    expect(ended.status).toBe(200);
+
+    const asked = await review(owner, project, task.id, "request_changes");
+    expect(asked.status).toBe(200);
+    expect(Task.parse(await asked.json()).state).toBe("open");
+  });
+
   test("takes no Lease and writes no result, having no Session", async () => {
     const { agent, owner, project } = await setUp({ review_required: true });
     const task = await agentTask(agent, project);
@@ -336,6 +354,43 @@ describe("A signed-in Owner", () => {
     expect(await changes()).toEqual([[task.id, "open", 0]]);
     expect((await cancel(owner, project, task.id)).status).toBe(200);
     expect(await changes()).toEqual([[task.id, "cancelled", 0]]);
+  });
+
+  test("moves a Task in review in the Project's order when they review it, either way", async () => {
+    const { agent, owner, project } = await setUp({ review_required: true });
+    const task = await agentTask(agent, project);
+    await work(agent, project, task.id);
+    const start = await call(agent, `/v1/projects/${project}/task-changes`);
+    const { cursor } = TaskChanges.parse(await start.json());
+
+    expect((await review(owner, project, task.id, "request_changes")).status).toBe(200);
+    const asked = await call(
+      agent,
+      `/v1/projects/${project}/task-changes?after=${encodeURIComponent(cursor)}`,
+    );
+    const back = TaskChanges.parse(await asked.json());
+    expect(back.items.map((item) => [item.id, item.state])).toEqual([[task.id, "in_progress"]]);
+
+    await call(agent, `/v1/projects/${project}/tasks/${task.id}/close`, {
+      body: "Fixed.",
+      verified: "The tests pass.",
+    });
+    const before = TaskChanges.parse(
+      await (
+        await call(
+          agent,
+          `/v1/projects/${project}/task-changes?after=${encodeURIComponent(back.cursor)}`,
+        )
+      ).json(),
+    );
+    expect((await review(owner, project, task.id, "approve")).status).toBe(200);
+    const approved = await call(
+      agent,
+      `/v1/projects/${project}/task-changes?after=${encodeURIComponent(before.cursor)}`,
+    );
+    expect(
+      TaskChanges.parse(await approved.json()).items.map((item) => [item.id, item.state]),
+    ).toEqual([[task.id, "done"]]);
   });
 
   test("is refused a Task write with their cookie from another origin", async () => {

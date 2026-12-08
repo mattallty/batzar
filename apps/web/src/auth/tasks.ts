@@ -21,7 +21,7 @@ export const emptyTask: TaskValues = { title: "", description: "", dependsOn: []
 /** What the Owner typed in the forms of a Task's page, as they are shown again after a refusal. */
 export interface SteerValues {
   readonly reason: string;
-  readonly verdict: string;
+  readonly verdict: "approve" | "request_changes";
   readonly review: string;
 }
 
@@ -89,12 +89,14 @@ export function steerWrite(
       return { method: "DELETE", path: `${task}/dependencies/${target}` };
     case "cancel":
       return { method: "POST", path: `${task}/cancel`, body: { reason: values.reason } };
-    default:
+    case "review":
       return {
         method: "POST",
         path: `${task}/review`,
         body: { verdict: values.verdict, body: values.review },
       };
+    default:
+      throw new Error("This form changes no Task: ask `steers` first.");
   }
 }
 
