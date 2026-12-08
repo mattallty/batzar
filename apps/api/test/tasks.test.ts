@@ -869,7 +869,7 @@ function review(
 function settings(
   actor: Actor,
   project: string,
-  body: { review_required?: boolean },
+  body: { review_required?: boolean; review?: { reviewers?: string } },
   key?: string,
 ) {
   const headers = new Headers({ "content-type": "application/json" });
@@ -883,9 +883,13 @@ function settings(
   });
 }
 
-/** A Project that requires review, a Task in review there, its holder and a sibling reviewer. */
+/**
+ * A Project whose writers review, as those that required review before the policy do, a Task in
+ * review there, its holder and a sibling reviewer.
+ */
 async function inReview() {
   const { actor, project } = await setUp({ review_required: true });
+  expect((await settings(actor, project, { review: { reviewers: "writers" } })).status).toBe(200);
   const task = await create(actor, project);
   await taken(actor, project, task.id);
   const closed = await close(actor, project, task.id, verified);
@@ -1010,7 +1014,7 @@ describe("A result in a Project that requires review", () => {
 
     const own = await review(await execution(actor.agent), project, task.id, "approve");
     expect(own.status).toBe(403);
-    expect(await apiError(own)).toBe("not_allowed");
+    expect(await apiError(own)).toBe("not_independent");
 
     const approved = await review(reviewer, project, task.id, "approve");
     expect(approved.status).toBe(200);

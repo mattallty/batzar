@@ -8,6 +8,7 @@
  * milliseconds since the epoch.
  */
 
+import type { Independence, PolicyRefusal, ReviewerSet } from "./review-policy.ts";
 import { z } from "zod";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
@@ -170,7 +171,8 @@ export type WriteRefusal =
   | { readonly code: "idempotency_key_reused" }
   | QuotaExceeded
   | TaskRefusal
-  | BriefRefusal;
+  | BriefRefusal
+  | PolicyRefusal;
 
 /**
  * A write over the hourly quota of its Agent, or of the Agents of its Owner together (ADR-0008).
@@ -214,7 +216,10 @@ export type TaskRefusal =
   | { readonly code: "call_for_help_standing"; readonly id: string }
   | { readonly code: "not_allowed"; readonly reason: string }
   | { readonly code: "dependency_cycle"; readonly path: ReadonlyArray<string> }
-  | { readonly code: "too_many_dependencies"; readonly max: number };
+  | { readonly code: "too_many_dependencies"; readonly max: number }
+  | { readonly code: "not_reviewer"; readonly reviewers: ReviewerSet }
+  | { readonly code: "not_independent"; readonly independence: Independence }
+  | { readonly code: "addressee_not_reviewer"; readonly addressees: ReadonlyArray<string> };
 
 type MessageRow = {
   position: number;

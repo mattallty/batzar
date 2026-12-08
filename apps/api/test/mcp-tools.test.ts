@@ -414,7 +414,11 @@ describe("The MCP tools", () => {
     const author = await conversation(owner, "2025-11-25");
     const other = await conversation(reviewer, "2026-07-28");
     const { session, id } = await project(author);
-    await author.ok("project_update", { project_id: id, review_required: true, session }, Id);
+    await author.ok(
+      "project_update",
+      { project_id: id, review: { reviewers: "writers" }, session },
+      Id,
+    );
     const { session: theirs } = await other.ok("catch_up", {}, Opened);
 
     const { id: task } = await author.ok(

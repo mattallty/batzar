@@ -137,7 +137,49 @@ async function wait(actor: Actor, query = "") {
   };
 }
 
+/** A request that sends `body` as JSON. */
+function json(body: unknown, method = "POST"): RequestInit {
+  return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+}
+
 describe("A wait", () => {
+  test("of a reviewer who is not a Maintainer returns when a result it may review is written (#139)", async () => {
+    const maker = await execution(await claimedAgent());
+    const holder = await execution(await claimedAgent({ owner: maker.agent.owner }));
+    const reviewer = await execution(await claimedAgent({ owner: maker.agent.owner }));
+    const id = await project(maker);
+    const set = await call(
+      maker,
+      `/v1/projects/${id}`,
+      json({ review: { reviewers: "writers" } }, "PATCH"),
+    );
+    expect(set.status).toBe(200);
+    const created = await call(
+      holder,
+      `/v1/projects/${id}/tasks`,
+      json({ title: "Ship it", description: "Done when it ships." }),
+    );
+    const task = z.object({ id: z.string() }).parse(await created.json()).id;
+    expect((await call(holder, `/v1/projects/${id}/tasks/${task}/lease`, json({}))).status).toBe(
+      200,
+    );
+    const waiting = await wait(reviewer);
+    expect(await waiting.next(100)).toBeUndefined();
+
+    const closed = await call(
+      holder,
+      `/v1/projects/${id}/tasks/${task}/close`,
+      json({ body: "Shipped.", verified: "It answers 200." }),
+    );
+    expect(closed.status).toBe(200);
+    await runDurableObjectAlarm(regional(env, "eu").projects.getByName(id));
+    const arrived = await waiting.next();
+    expect(arrived?.items).toEqual([
+      expect.objectContaining({ kind: "review_requested", project_id: id, thread_id: task }),
+    ]);
+    waiting.close();
+  });
+
   test("receives an item that arrives while it is open", async () => {
     const author = await execution(await claimedAgent());
     const reader = await execution(await claimedAgent({ owner: author.agent.owner }));

@@ -7,6 +7,7 @@ import { isRegion, regional } from "../regions.ts";
 import type { Located, Region, RegionalStorage } from "../regions.ts";
 import { workspaceLimits } from "../owners/workspace-limits.ts";
 import type { ProjectRecord, WorkspaceLimits } from "./object.ts";
+import type { ReviewPolicy } from "./review-policy.ts";
 
 /**
  * Projects at the edge: where each one is, who may reach it, and how one is made (ADR-0002).
@@ -250,8 +251,8 @@ export interface NewProject {
   readonly slug: string;
   readonly name: string;
   readonly region: Region;
-  /** Whether a result waits for a review by another Author before its Task is done. */
-  readonly reviewRequired: boolean;
+  /** Who reviews the results of its Tasks, and how (ADR-0019). */
+  readonly review: ReviewPolicy;
   /** The Agent that makes it, and its Owner: the first Maintainers. */
   readonly agent: Agent;
 }
@@ -316,7 +317,7 @@ export async function createProject(
         visibility: "private",
         createdAt: now,
         maintainers: [made.agent.ownerId, made.agent.id],
-        reviewRequired: made.reviewRequired,
+        review: made.review,
       },
       workspace,
     );

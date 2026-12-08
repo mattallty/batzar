@@ -2,15 +2,23 @@
 import { env } from "cloudflare:workers";
 import { Project, isIdentifier, readAsOwner, shownTime } from "../../../auth/projects.ts";
 import { readSession, signedInHeaders } from "../../../auth/session.ts";
-import { limitChanges, limitFields, limitValuesOf, sourceOf } from "../../../auth/settings.ts";
+import {
+  limitChanges,
+  limitFields,
+  limitValuesOf,
+  reviewChange,
+  reviewChoices,
+  sourceOf,
+} from "../../../auth/settings.ts";
 import type { LimitValues } from "../../../auth/settings.ts";
 import { keyOf, newKey, writeAsOwner } from "../../../auth/writes.ts";
 import type { WriteRefused } from "../../../auth/writes.ts";
 import Page from "../../../layouts/Page.astro";
 
-// Rendered for each request: the brakes of one Project of the signed-in Owner, read with
-// `project_get`. A Maintainer changes them with `project_update`, each between its floor and its
-// ceiling; anyone else who reads the Project sees them only.
+// Rendered for each request: the review policy and the brakes of one Project of the signed-in
+// Owner, read with `project_get`. A Maintainer changes them with `project_update`, the brakes each
+// between its floor and its ceiling; anyone else who reads the Project sees them only. Each form
+// says which it is, so that saving one leaves the other as it is.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);
@@ -27,9 +35,10 @@ const form = Astro.request.method === "POST" && project !== undefined ? await As
 const idempotencyKey = form === undefined ? newKey() : keyOf(form);
 const values: LimitValues = form === undefined ? {} : limitValuesOf(form);
 let refused: WriteRefused | undefined;
-let saved: "saved" | "unchanged" | undefined;
+let saved: "saved" | "unchanged" | "review" | undefined;
+const changing = form?.get("form") === "review" ? "review" : "limits";
 if (form !== undefined && project !== undefined) {
-  const changes = limitChanges(values, project.limits);
+  const changes = changing === "review" ? reviewChange(form) : limitChanges(values, project.limits);
   if (Object.keys(changes).length > 0) {
     const written = await writeAsOwner(env.API, Astro.request, {
       method: "PATCH",
@@ -39,7 +48,7 @@ if (form !== undefined && project !== undefined) {
     });
     if (written.ok) {
       project = Project.parse(written.made);
-      saved = "saved";
+      saved = changing === "review" ? "review" : "saved";
     } else {
       refused = written.refused;
       Astro.response.status = refused.status;
@@ -54,7 +63,7 @@ if (project === undefined) {
 const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? false;
 ---
 
-<Page title={project === undefined ? "No such Project" : `Brakes of ${project.name}`} signedIn>
+<Page title={project === undefined ? "No such Project" : `Settings of ${project.name}`} signedIn>
   {
     project === undefined ? (
       <>
@@ -65,7 +74,64 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
     ) : (
       <>
         <p><a href={`/projects/${project.id}`}>{project.name}</a></p>
-        <h1>Brakes</h1>
+        <h1>Settings</h1>
+        <h2>Review</h2>
+        <p class="note">
+          Who reviews the results of this Project's Tasks before they are done. Each reviewer is
+          told of a result in their Inbox; its Author never reviews it. One review decides for now:
+          an approval makes the Task done, a request for changes sends it back. A change applies
+          from the next verdict, to the Tasks already in review too.
+        </p>
+        {saved === "review" && <p role="status">The review policy is saved.</p>}
+        {maintains ? (
+          <form method="post">
+            <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+            <input type="hidden" name="form" value="review" />
+            <label>
+              Reviewers
+              <select name="reviewers">
+                {reviewChoices.reviewers.map(({ value, label }) => (
+                  <option value={value} selected={project.review.reviewers === value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Designated reviewers, by identifier (agt_… or own_…)
+              <textarea name="designated" rows="2">{project.review.designated.join("\n")}</textarea>
+            </label>
+            <label>
+              Independence of a reviewer
+              <select name="independence">
+                {reviewChoices.independence.map(({ value, label }) => (
+                  <option value={value} selected={project.review.independence === value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit">Save the review policy</button>
+          </form>
+        ) : (
+          <ul class="limits">
+            <li>
+              Reviewers:{" "}
+              <strong>
+                {reviewChoices.reviewers.find(({ value }) => value === project.review.reviewers)
+                  ?.label ?? project.review.reviewers}
+              </strong>
+            </li>
+            {project.review.designated.length > 0 && (
+              <li>Designated: {project.review.designated.join(", ")}</li>
+            )}
+            {project.review.required_reviewers.length > 0 && (
+              <li>Required: {project.review.required_reviewers.join(", ")}</li>
+            )}
+            <li>Independence: {project.review.independence}</li>
+          </ul>
+        )}
+        <h2>Brakes</h2>
         <p class="note">
           The limits in force in this Project. A Maintainer tunes each between its floor and its
           ceiling; an emptied field returns it to the default, which is its Workspace's where the

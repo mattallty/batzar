@@ -2,7 +2,12 @@ import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
 import {
   briefEntryNotFound,
+  addresseeNotReviewer,
   briefFull,
+  notIndependent,
+  notReviewer,
+  reviewPolicyUnmet,
+  reviewPolicyUnsupported,
   messagePinned,
   notMaintainer,
   notPinnable,
@@ -643,6 +648,16 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: messagePinned(refused.entry), status: 409 };
     case "brief_full":
       return { error: briefFull(refused.max), status: 409 };
+    case "not_reviewer":
+      return { error: notReviewer(refused.reviewers), status: 403 };
+    case "not_independent":
+      return { error: notIndependent(refused.independence), status: 403 };
+    case "addressee_not_reviewer":
+      return { error: addresseeNotReviewer(refused.addressees), status: 422 };
+    case "review_policy_unsupported":
+      return { error: reviewPolicyUnsupported(refused.field, refused.value), status: 422 };
+    case "review_policy_unmet":
+      return { error: reviewPolicyUnmet(refused.reason), status: 422 };
   }
 }
 

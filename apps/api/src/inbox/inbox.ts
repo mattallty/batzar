@@ -18,6 +18,7 @@ export const itemKinds = [
   "addressed",
   "ack_required",
   "review_requested",
+  "review_unmet",
   "lease_expiring",
   "lease_lapsed",
 ] as const;
@@ -74,6 +75,38 @@ export function inboxMigration(version: number): Migration {
   };
 }
 
+/**
+ * Lets the table of an Inbox take kinds it does not list: each kind a later slice brings (ADR-0019)
+ * would otherwise make the table again, since a CHECK cannot change in place. The code checks the
+ * kind it delivers; the column only keeps it a word.
+ */
+export function openKindsMigration(version: number): Migration {
+  return {
+    version,
+    name: "open inbox kinds",
+    up: (sql) => {
+      sql.exec(`CREATE TABLE inbox_items_next (
+        id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'itm_*'),
+        key TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL CHECK (kind GLOB '[a-z]*' AND kind NOT GLOB '*[^a-z_]*'),
+        project_id TEXT NOT NULL CHECK (project_id GLOB 'prj_*'),
+        project_region TEXT NOT NULL CHECK (project_region IN ('eu', 'us')),
+        thread_id TEXT NOT NULL CHECK (thread_id GLOB 'thr_*'),
+        message_id TEXT CHECK (message_id GLOB 'msg_*'),
+        created_at INTEGER NOT NULL,
+        handled_at INTEGER
+      ) STRICT`);
+      sql.exec(`INSERT INTO inbox_items_next (id, key, kind, project_id, project_region, thread_id,
+          message_id, created_at, handled_at)
+        SELECT id, key, kind, project_id, project_region, thread_id, message_id, created_at,
+          handled_at FROM inbox_items`);
+      sql.exec("DROP TABLE inbox_items");
+      sql.exec("ALTER TABLE inbox_items_next RENAME TO inbox_items");
+      sql.exec("CREATE INDEX inbox_items_waiting ON inbox_items (id) WHERE handled_at IS NULL");
+    },
+  };
+}
+
 type ItemRow = {
   id: string;
   kind: ItemKind;
@@ -107,7 +140,7 @@ export const ShownItem = z
     id: z.string().openapi({ example: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     kind: z.enum(itemKinds).openapi({
       description:
-        "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.",
+        "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `review_unmet`: for a Maintainer, a result the review policy cannot decide, since too few may review it or a required reviewer no longer may; change the policy with project_update. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.",
     }),
     project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     thread_id: z.string().openapi({

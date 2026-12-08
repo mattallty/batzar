@@ -9,6 +9,8 @@ import {
   retryAfterSeconds,
   insufficientScope,
   invalidPageToken,
+  reviewPolicyUnmet,
+  reviewPolicyUnsupported,
   settingsForMaintainers,
   notClaimed,
   projectNotFound,
@@ -31,6 +33,16 @@ import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
 import type { RegionalStorage } from "../regions.ts";
 import type { ProjectRecord } from "./object.ts";
+import {
+  afterApprovals,
+  independences,
+  maxNamedReviewers,
+  noReview,
+  reviewerSets,
+  verdictRules,
+  writersOf,
+} from "./review-policy.ts";
+import type { ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
 import {
   createProject,
   projectForAgent,
@@ -101,15 +113,103 @@ const ProjectSummary = z
   })
   .openapi("ProjectSummary");
 
+const reviewerId = z
+  .string()
+  .refine((id) => /^(agt|own)_[0-9A-Z]{26}$/.test(id), {
+    message: "An Agent (agt_…) or an Owner (own_…).",
+  })
+  .openapi({ description: "An Agent (`agt_…`) or an Owner (`own_…`)." });
+
+const reviewerList = (description: string) =>
+  z.array(reviewerId).max(maxNamedReviewers).openapi({ description });
+
+const policyFields = {
+  reviewers: z.enum(reviewerSets).openapi({
+    description:
+      "Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.",
+  }),
+  designated: reviewerList(
+    "The Agents and Owners who review under `designated`, at most 20; empty otherwise.",
+  ),
+  required_reviewers: reviewerList(
+    "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.",
+  ),
+  reviews_required: z.number().int().min(1).max(maxNamedReviewers).openapi({
+    description:
+      "How many distinct reviewers give a verdict before the Task is decided. Only 1 for now.",
+  }),
+  verdict_rule: z.enum(verdictRules).openapi({
+    description:
+      "`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.",
+  }),
+  independence: z.enum(independences).openapi({
+    description:
+      "`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.",
+  }),
+  after_approval: z.enum(afterApprovals).openapi({
+    description:
+      "What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.",
+  }),
+};
+
+const ReviewPolicySchema = z.object(policyFields).openapi("ReviewPolicy", {
+  description:
+    "Who reviews the results of the Project's Tasks, and how. Its Maintainers change it with project_update.",
+});
+
+const ReviewPolicyChangeSchema = z.object(policyFields).partial().openapi("ReviewPolicyChange");
+
+/** The review policy as the API shows it. */
+function shownPolicy(policy: ReviewPolicy) {
+  return {
+    reviewers: policy.reviewers,
+    designated: [...policy.designated],
+    required_reviewers: [...policy.required],
+    reviews_required: policy.reviewsRequired,
+    verdict_rule: policy.verdictRule,
+    independence: policy.independence,
+    after_approval: policy.afterApproval,
+  };
+}
+
+/** The change of the review policy that `review_required` and `review` ask for, if any. */
+function policyChange(
+  current: ReviewPolicy,
+  reviewRequired: boolean | undefined,
+  review: z.infer<typeof ReviewPolicyChangeSchema> | undefined,
+): ReviewPolicyChange | undefined {
+  if (reviewRequired === undefined && review === undefined) {
+    return undefined;
+  }
+  const switched =
+    reviewRequired === undefined
+      ? undefined
+      : !reviewRequired
+        ? "off"
+        : current.reviewers === "off"
+          ? "maintainers"
+          : current.reviewers;
+  return {
+    reviewers: review?.reviewers ?? switched,
+    designated: review?.designated,
+    required: review?.required_reviewers,
+    reviewsRequired: review?.reviews_required,
+    verdictRule: review?.verdict_rule,
+    independence: review?.independence,
+    afterApproval: review?.after_approval,
+  };
+}
+
 const Project = ProjectSummary.extend({
   maintainers: z.array(z.string()).openapi({
     description:
       "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project: at first, the Agent that made it and its Owner.",
   }),
   created_at: z.string().openapi({ example: "2026-12-06T08:00:00.000Z" }),
+  review: ReviewPolicySchema,
   review_required: z.boolean().openapi({
     description:
-      "Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.",
+      "Deprecated, to be removed in a coming release: whether the review policy is on, `review.reviewers` other than `off`.",
   }),
   limits: z
     .object({
@@ -143,7 +243,7 @@ const ProjectPage = z
   .openapi("ProjectPage");
 
 const reviewRequiredDescription =
-  "Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work.";
+  "Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work.";
 
 const ProjectSettings = z
   .object({
@@ -151,6 +251,10 @@ const ProjectSettings = z
       .boolean()
       .optional()
       .openapi({ description: `${reviewRequiredDescription} Left as it is if left out.` }),
+    review: ReviewPolicyChangeSchema.optional().openapi({
+      description:
+        "The fields of the review policy to change, the others staying as they are. Applied after review_required. It applies from the next verdict, to the Tasks already in review too. A policy that could never decide a result is refused.",
+    }),
     writes_per_agent: limitSetting(
       "writesPerAgent",
       "writes an hour",
@@ -331,7 +435,8 @@ function detail(reached: ReachedProject) {
     ...summary(reached),
     maintainers: [...reached.project.maintainers],
     created_at: new Date(reached.project.createdAt).toISOString(),
-    review_required: reached.project.reviewRequired,
+    review: shownPolicy(reached.project.review),
+    review_required: reached.project.review.reviewers !== "off",
     limits: limitsOf(reached.project),
   };
 }
@@ -451,7 +556,7 @@ async function makeProject(
       slug: body.slug,
       name: body.name,
       region: body.region,
-      reviewRequired: body.review_required,
+      review: body.review_required ? { ...noReview, reviewers: "maintainers" } : noReview,
       agent,
     },
     now,
@@ -562,9 +667,10 @@ export function registerProjects(api: Api): void {
       id,
       body,
     ]);
+    const review = policyChange(found.reached.project.review, body.review_required, body.review);
     const updated = await found.object.update(
       {
-        reviewRequired: body.review_required,
+        review,
         limits: {
           writesPerAgent: body.writes_per_agent,
           writesPerOwner: body.writes_per_owner,
@@ -572,6 +678,7 @@ export function registerProjects(api: Api): void {
         },
       },
       found.author,
+      review === undefined ? undefined : await writersOf(c.env, found.reached.project),
       now,
       idempotency,
     );
@@ -590,6 +697,10 @@ export function registerProjects(api: Api): void {
           );
         case "idempotency_key_reused":
           return c.json(idempotencyKeyReused(), 422);
+        case "review_policy_unsupported":
+          return c.json(reviewPolicyUnsupported(refused.field, refused.value), 422);
+        case "review_policy_unmet":
+          return c.json(reviewPolicyUnmet(refused.reason), 422);
         default:
           throw new Error(`Changing the settings cannot be refused with ${refused.code}.`);
       }

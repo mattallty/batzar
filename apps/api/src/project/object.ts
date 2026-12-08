@@ -21,6 +21,8 @@ import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { keyed } from "./threads.ts";
+import { changed, readPolicy, refusal as policyRefusal, storedPolicy } from "./review-policy.ts";
+import type { Reviewer, ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
 import type {
   MessageContent,
   MessagePage,
@@ -52,8 +54,8 @@ export interface ProjectRecord {
   readonly createdAt: number;
   /** Owners and Agents, by identifier, in the order they became Maintainers. */
   readonly maintainers: ReadonlyArray<string>;
-  /** Whether a result waits for a review by another Author before its Task is done. */
-  readonly reviewRequired: boolean;
+  /** Who reviews the results of its Tasks, and how (ADR-0019). */
+  readonly review: ReviewPolicy;
   /** The limits its Maintainers set; those left out follow its Workspace's, then the platform's. */
   readonly limits: LimitSettings;
   /** The limits its Workspace set for its Projects; those left out follow the platform's. */
@@ -84,7 +86,8 @@ export type DeletionRefusal = "project_not_found" | "not_maintainer";
  * limit set to `null` returns to the default.
  */
 export interface ProjectSettings {
-  readonly reviewRequired?: boolean | undefined;
+  /** The fields of the review policy that change. */
+  readonly review?: ReviewPolicyChange | undefined;
   readonly limits?: { readonly [K in keyof LimitSettings]?: number | null | undefined };
 }
 
@@ -96,7 +99,7 @@ type ProjectRow = {
   region: "eu" | "us";
   visibility: "private";
   created_at: number;
-  review_required: number;
+  review_policy: string | null;
   deleted_at: number | null;
   erase_at: number | null;
 };
@@ -180,7 +183,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         return;
       }
       sql.exec(
-        "INSERT INTO project (singleton, id, workspace_id, slug, name, region, visibility, created_at, review_required) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO project (singleton, id, workspace_id, slug, name, region, visibility, created_at, review_policy) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
         project.id,
         project.workspaceId,
         project.slug,
@@ -188,7 +191,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         project.region,
         project.visibility,
         project.createdAt,
-        project.reviewRequired ? 1 : 0,
+        storedPolicy(project.review),
       );
       for (const id of project.maintainers) {
         sql.exec("INSERT INTO maintainers (id, added_at) VALUES (?, ?)", id, project.createdAt);
@@ -294,7 +297,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     const { sql } = this.ctx.storage;
     const [row] = sql
       .exec<ProjectRow>(
-        "SELECT id, workspace_id, slug, name, region, visibility, created_at, review_required, deleted_at, erase_at FROM project",
+        "SELECT id, workspace_id, slug, name, region, visibility, created_at, review_policy, deleted_at, erase_at FROM project",
       )
       .toArray();
     if (row === undefined) {
@@ -314,7 +317,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         visibility: row.visibility,
         createdAt: row.created_at,
         maintainers,
-        reviewRequired: row.review_required === 1,
+        review: readPolicy(row.review_policy),
         limits: limitSettings(sql),
         workspaceLimits: workspaceLimitSettings(sql),
       },
@@ -330,6 +333,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   update(
     settings: ProjectSettings,
     writer: Writer,
+    writers: ReadonlyArray<Reviewer> | undefined,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<ProjectRecord> {
@@ -349,8 +353,14 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
           if (!isMaintainer(sql, writer.id)) {
             return { error: { code: "not_maintainer" } };
           }
-          if (settings.reviewRequired !== undefined) {
-            sql.exec("UPDATE project SET review_required = ?", settings.reviewRequired ? 1 : 0);
+          if (settings.review !== undefined) {
+            const review = changed(project.review, settings.review);
+            const refused = policyRefusal(review, project.maintainers, writers);
+            if (refused !== undefined) {
+              return { error: refused };
+            }
+            sql.exec("UPDATE project SET review_policy = ?", storedPolicy(review));
+            this.#tasks(now).retell(writers ?? [], now);
           }
           if (settings.limits !== undefined) {
             setLimits(sql, settings.limits);
@@ -565,11 +575,12 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     id: string,
     result: { messageId: string; content: MessageContent },
     actor: Actor,
+    writers: ReadonlyArray<Reviewer>,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
     const tasks = this.#tasks(now);
-    return this.#write(() => tasks.close(id, result, actor, now, idempotency));
+    return this.#write(() => tasks.close(id, result, actor, writers, now, idempotency));
   }
 
   /** Reviews the result of a Task in review: approves it, or asks for changes. */
@@ -577,11 +588,12 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     id: string,
     review: { messageId: string; content: MessageContent & { verdict: Verdict } },
     actor: Author,
+    writers: ReadonlyArray<Reviewer>,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
     const tasks = this.#tasks(now);
-    return this.#write(() => tasks.review(id, review, actor, now, idempotency));
+    return this.#write(() => tasks.review(id, review, actor, writers, now, idempotency));
   }
 
   /** Cancels a Task with a reason. */

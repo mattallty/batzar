@@ -8,7 +8,7 @@ import type { Located } from "../regions.ts";
 import { migrate } from "../project/migrations.ts";
 import type { Migration } from "../project/migrations.ts";
 import { sessionIdleTimeout } from "./policy.ts";
-import { Inbox, inboxMigration, renderItem } from "../inbox/inbox.ts";
+import { Inbox, inboxMigration, openKindsMigration, renderItem } from "../inbox/inbox.ts";
 import type { Delivery, InboxItem, InboxPage, InboxQuery } from "../inbox/inbox.ts";
 
 /** What a wait asks for, kept on its WebSocket across hibernation. */
@@ -102,6 +102,7 @@ export const agentMigrations: ReadonlyArray<Migration> = [
     },
   },
   inboxMigration(3),
+  openKindsMigration(4),
 ];
 
 type KeyRow = {

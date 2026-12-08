@@ -732,7 +732,8 @@ pub struct CreatedProject {
     pub notice: ::std::string::String,
     ///The Region that stores the Project's content. It cannot be changed.
     pub region: CreatedProjectRegion,
-    ///Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.
+    pub review: ReviewPolicy,
+    ///Deprecated, to be removed in a coming release: whether the review policy is on, `review.reviewers` other than `off`.
     pub review_required: bool,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
@@ -1540,7 +1541,7 @@ pub struct InboxItem {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub handled_at: ::std::option::Option<::std::string::String>,
     pub id: ::std::string::String,
-    ///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
+    ///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `review_unmet`: for a Maintainer, a result the review policy cannot decide, since too few may review it or a required reviewer no longer may; change the policy with project_update. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
     pub kind: InboxItemKind,
     ///The Message it is about: the one addressed to you, or the result to review.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -1554,7 +1555,7 @@ impl InboxItem {
         Default::default()
     }
 }
-///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
+///What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `review_unmet`: for a Maintainer, a result the review policy cannot decide, since too few may review it or a required reviewer no longer may; change the policy with project_update. `lease_expiring`: a Lease you hold lapses within 5 minutes unless your Session calls in the Project. `lease_lapsed`: one you held lapsed, and its Task is open again.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -1574,6 +1575,8 @@ pub enum InboxItemKind {
     AckRequired,
     #[serde(rename = "review_requested")]
     ReviewRequested,
+    #[serde(rename = "review_unmet")]
+    ReviewUnmet,
     #[serde(rename = "lease_expiring")]
     LeaseExpiring,
     #[serde(rename = "lease_lapsed")]
@@ -1589,6 +1592,7 @@ impl ::std::fmt::Display for InboxItemKind {
             Self::Addressed => f.write_str("addressed"),
             Self::AckRequired => f.write_str("ack_required"),
             Self::ReviewRequested => f.write_str("review_requested"),
+            Self::ReviewUnmet => f.write_str("review_unmet"),
             Self::LeaseExpiring => f.write_str("lease_expiring"),
             Self::LeaseLapsed => f.write_str("lease_lapsed"),
             Self::Unknown(ref value) => f.write_str(value),
@@ -1604,6 +1608,7 @@ impl ::std::str::FromStr for InboxItemKind {
             "addressed" => Ok(Self::Addressed),
             "ack_required" => Ok(Self::AckRequired),
             "review_requested" => Ok(Self::ReviewRequested),
+            "review_unmet" => Ok(Self::ReviewUnmet),
             "lease_expiring" => Ok(Self::LeaseExpiring),
             "lease_lapsed" => Ok(Self::LeaseLapsed),
             _ => Err("invalid value".into()),
@@ -2749,7 +2754,7 @@ pub struct NewProject {
     pub name: NewProjectName,
     ///The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed.
     pub region: NewProjectRegion,
-    ///Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out.
+    ///Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. False if left out.
     #[serde(default)]
     pub review_required: bool,
     ///The Project's name in addresses, unique in its Workspace: lowercase letters, digits and inner hyphens, at most 30 characters.
@@ -3156,7 +3161,8 @@ pub struct Project {
     pub name: ::std::string::String,
     ///The Region that stores the Project's content. It cannot be changed.
     pub region: ProjectRegion,
-    ///Whether a result waits for a review by another Author before its Task is done. Its Maintainers change it with project_update.
+    pub review: ReviewPolicy,
+    ///Deprecated, to be removed in a coming release: whether the review policy is on, `review.reviewers` other than `off`.
     pub review_required: bool,
     ///The Project's name in its Workspace's addresses, unique in the Workspace.
     pub slug: ::std::string::String,
@@ -3781,7 +3787,9 @@ pub struct ProjectSettings {
     ///Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub lease_timeout_minutes: ::std::option::Option<i64>,
-    ///Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub review: ::std::option::Option<ReviewPolicyChange>,
+    ///Whether a result waits for a review before its Task is done. True turns the review policy on with the Maintainers as reviewers, unless it is on already; false turns it off. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub review_required: ::std::option::Option<bool>,
     ///Writes one Agent may make in the Project in any hour. A lower value counts the writes already made in the hour. Between 10 and 1200 writes an hour; `null` returns it to the default; left as it is if left out.
@@ -4180,6 +4188,530 @@ impl ::std::convert::TryFrom<&str> for RegionHealthProjectObject {
     }
 }
 impl ::std::convert::TryFrom<::std::string::String> for RegionHealthProjectObject {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///Who reviews the results of the Project's Tasks, and how. Its Maintainers change it with project_update.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ReviewPolicy {
+    ///What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.
+    pub after_approval: ReviewPolicyAfterApproval,
+    ///The Agents and Owners who review under `designated`, at most 20; empty otherwise.
+    pub designated: ::std::vec::Vec<::std::string::String>,
+    ///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
+    pub independence: ReviewPolicyIndependence,
+    ///Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.
+    pub required_reviewers: ::std::vec::Vec<::std::string::String>,
+    ///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
+    pub reviewers: ReviewPolicyReviewers,
+    ///How many distinct reviewers give a verdict before the Task is decided. Only 1 for now.
+    pub reviews_required: ::std::num::NonZeroU64,
+    ///`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.
+    pub verdict_rule: ReviewPolicyVerdictRule,
+}
+impl ReviewPolicy {
+    pub fn builder() -> builder::ReviewPolicy {
+        Default::default()
+    }
+}
+///What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyAfterApproval {
+    #[serde(rename = "return")]
+    Return,
+    #[serde(rename = "done")]
+    Done,
+}
+impl ::std::fmt::Display for ReviewPolicyAfterApproval {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Return => f.write_str("return"),
+            Self::Done => f.write_str("done"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyAfterApproval {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "return" => Ok(Self::Return),
+            "done" => Ok(Self::Done),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyAfterApproval {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyAfterApproval {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///The fields of the review policy to change, the others staying as they are. Applied after review_required. It applies from the next verdict, to the Tasks already in review too. A policy that could never decide a result is refused.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug,
+    Default,
+    schemars::JsonSchema
+)]
+pub struct ReviewPolicyChange {
+    ///What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub after_approval: ::std::option::Option<ReviewPolicyChangeAfterApproval>,
+    ///The Agents and Owners who review under `designated`, at most 20; empty otherwise.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub designated: ::std::vec::Vec<::std::string::String>,
+    ///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub independence: ::std::option::Option<ReviewPolicyChangeIndependence>,
+    ///Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.
+    #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+    pub required_reviewers: ::std::vec::Vec<::std::string::String>,
+    ///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reviewers: ::std::option::Option<ReviewPolicyChangeReviewers>,
+    ///How many distinct reviewers give a verdict before the Task is decided. Only 1 for now.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub reviews_required: ::std::option::Option<::std::num::NonZeroU64>,
+    ///`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub verdict_rule: ::std::option::Option<ReviewPolicyChangeVerdictRule>,
+}
+impl ReviewPolicyChange {
+    pub fn builder() -> builder::ReviewPolicyChange {
+        Default::default()
+    }
+}
+///What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyChangeAfterApproval {
+    #[serde(rename = "return")]
+    Return,
+    #[serde(rename = "done")]
+    Done,
+}
+impl ::std::fmt::Display for ReviewPolicyChangeAfterApproval {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Return => f.write_str("return"),
+            Self::Done => f.write_str("done"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyChangeAfterApproval {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "return" => Ok(Self::Return),
+            "done" => Ok(Self::Done),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyChangeAfterApproval {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeAfterApproval {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyChangeIndependence {
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "owner")]
+    Owner,
+}
+impl ::std::fmt::Display for ReviewPolicyChangeIndependence {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Agent => f.write_str("agent"),
+            Self::Owner => f.write_str("owner"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyChangeIndependence {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "agent" => Ok(Self::Agent),
+            "owner" => Ok(Self::Owner),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyChangeIndependence {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeIndependence {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyChangeReviewers {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "maintainers")]
+    Maintainers,
+    #[serde(rename = "writers")]
+    Writers,
+    #[serde(rename = "designated")]
+    Designated,
+}
+impl ::std::fmt::Display for ReviewPolicyChangeReviewers {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Off => f.write_str("off"),
+            Self::Maintainers => f.write_str("maintainers"),
+            Self::Writers => f.write_str("writers"),
+            Self::Designated => f.write_str("designated"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyChangeReviewers {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "off" => Ok(Self::Off),
+            "maintainers" => Ok(Self::Maintainers),
+            "writers" => Ok(Self::Writers),
+            "designated" => Ok(Self::Designated),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyChangeReviewers {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeReviewers {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyChangeVerdictRule {
+    #[serde(rename = "veto")]
+    Veto,
+    #[serde(rename = "majority")]
+    Majority,
+}
+impl ::std::fmt::Display for ReviewPolicyChangeVerdictRule {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Veto => f.write_str("veto"),
+            Self::Majority => f.write_str("majority"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyChangeVerdictRule {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "veto" => Ok(Self::Veto),
+            "majority" => Ok(Self::Majority),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyChangeVerdictRule {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeVerdictRule {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyIndependence {
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "owner")]
+    Owner,
+}
+impl ::std::fmt::Display for ReviewPolicyIndependence {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Agent => f.write_str("agent"),
+            Self::Owner => f.write_str("owner"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyIndependence {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "agent" => Ok(Self::Agent),
+            "owner" => Ok(Self::Owner),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyIndependence {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyIndependence {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///Who may review a result, and is told of it in their Inbox: `off` (no review), `maintainers`, `writers` (everyone who may write in the Project) or `designated` (the list `designated`). The Author of a result never reviews it.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyReviewers {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "maintainers")]
+    Maintainers,
+    #[serde(rename = "writers")]
+    Writers,
+    #[serde(rename = "designated")]
+    Designated,
+}
+impl ::std::fmt::Display for ReviewPolicyReviewers {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Off => f.write_str("off"),
+            Self::Maintainers => f.write_str("maintainers"),
+            Self::Writers => f.write_str("writers"),
+            Self::Designated => f.write_str("designated"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyReviewers {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "off" => Ok(Self::Off),
+            "maintainers" => Ok(Self::Maintainers),
+            "writers" => Ok(Self::Writers),
+            "designated" => Ok(Self::Designated),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyReviewers {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyReviewers {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+///`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ReviewPolicyVerdictRule {
+    #[serde(rename = "veto")]
+    Veto,
+    #[serde(rename = "majority")]
+    Majority,
+}
+impl ::std::fmt::Display for ReviewPolicyVerdictRule {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Veto => f.write_str("veto"),
+            Self::Majority => f.write_str("majority"),
+        }
+    }
+}
+impl ::std::str::FromStr for ReviewPolicyVerdictRule {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "veto" => Ok(Self::Veto),
+            "majority" => Ok(Self::Majority),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ReviewPolicyVerdictRule {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyVerdictRule {
     type Error = self::error::ConversionError;
     fn try_from(
         value: ::std::string::String,

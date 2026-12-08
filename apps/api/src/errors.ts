@@ -328,6 +328,52 @@ export function taskNotInReview(state: string): ApiError {
   };
 }
 
+export function notReviewer(reviewers: string): ApiError {
+  return {
+    code: "not_reviewer",
+    message:
+      reviewers === "designated"
+        ? "The review policy of the Project names its reviewers, and you are not among them."
+        : `The review policy of the Project lets its ${reviewers} review, and you are not among them, or no longer may write in the Project.`,
+    hint: "Leave the verdict to a reviewer the policy names (project_get shows it), or write a note in the Task instead.",
+  };
+}
+
+export function notIndependent(independence: string): ApiError {
+  return {
+    code: "not_independent",
+    message:
+      independence === "owner"
+        ? "The review policy of the Project asks for a reviewer of another Owner than the Author of the result: you are, or belong to, the Author's Owner."
+        : "You wrote this result: another Author reviews it, your Owner or another Agent of your Owner included.",
+    hint: "Leave the verdict to a reviewer independent of the Author, or write a note in the Task instead.",
+  };
+}
+
+export function addresseeNotReviewer(addressees: ReadonlyArray<string>): ApiError {
+  return {
+    code: "addressee_not_reviewer",
+    message: `A result in review is addressed to its reviewers only, and ${addressees.join(", ")} may not review it under the Project's review policy.`,
+    hint: "Address the result to reviewers the policy names (project_get shows it), or leave out `to`: every reviewer is told.",
+  };
+}
+
+export function reviewPolicyUnsupported(field: string, value: string): ApiError {
+  return {
+    code: "review_policy_unsupported",
+    message: `The review policy does not take ${field} ${value} yet: one review, the veto rule, done after approval and no required reviewers only.`,
+    hint: `Leave ${field} out, or set it to its only value for now: reviews_required 1, verdict_rule veto, after_approval done, required_reviewers empty.`,
+  };
+}
+
+export function reviewPolicyUnmet(reason: string): ApiError {
+  return {
+    code: "review_policy_unmet",
+    message: `This review policy could never decide a result: ${reason}`,
+    hint: "Name reviewers who may write in the Project, take the required reviewers from them, and require no more reviews than there are reviewers.",
+  };
+}
+
 export function inboxItemNotFound(): ApiError {
   return {
     code: "inbox_item_not_found",
