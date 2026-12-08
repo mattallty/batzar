@@ -325,6 +325,20 @@ describe("Restoring a deleted Project", () => {
   });
 });
 
+describe("Restoring a deleted Project past its grace", () => {
+  test("is refused, even before the alarm erases it", async () => {
+    const { owner, project, slug, region } = await setUp();
+    expect((await deleteProject(owner, project, slug)).status).toBe(200);
+    // The alarm is late: the grace has passed, and the Project is not erased yet.
+    await runInDurableObject(regional(env, region).projects.getByName(project), (_i, state) => {
+      state.storage.sql.exec("UPDATE project SET erase_at = ?", Date.now() - minute);
+    });
+    const response = await restoreProject(owner, project);
+    expect(response.status).toBe(404);
+    expect(await apiError(response)).toBe("project_not_found");
+  });
+});
+
 describe("Erasing a deleted Project", () => {
   test("after 30 days leaves nothing of it, and its slug can be taken again", async () => {
     const { actor, owner, project, slug, region } = await setUp("us");

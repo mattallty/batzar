@@ -63,7 +63,12 @@ export type ProjectEvent =
       key: string;
     }
   | {
-      event: "alarm_not_set" | "project_deleted" | "project_restored" | "project_erased";
+      event:
+        | "alarm_not_set"
+        | "project_deleted"
+        | "project_restored"
+        | "project_erased"
+        | "project_erasure_failed";
       project_id: string;
     };
 

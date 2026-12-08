@@ -7,7 +7,7 @@ import { recentSignInSeconds } from "../owners/policy.ts";
 import { currentOwner } from "../owners/routes.ts";
 import { regional } from "../regions.ts";
 import { deleteProject, deletedProjectsOfOwner, restoreProject } from "./deletion.ts";
-import type { DeletedProject, DeletionRefusal } from "./object.ts";
+import type { DeletedProject, DeletionRefusal, ProjectRecord } from "./object.ts";
 import { projectId } from "./routes.ts";
 
 /**
@@ -26,14 +26,19 @@ type DeletionContext = Context<ApiEnv>;
 
 const Confirmation = z.object({ slug: z.string() });
 
-function rendered(deleted: DeletedProject) {
-  const { project } = deleted;
+function summary(project: ProjectRecord) {
   return {
     id: project.id,
     workspace_id: project.workspaceId,
     slug: project.slug,
     name: project.name,
     region: project.region,
+  };
+}
+
+function rendered(deleted: DeletedProject) {
+  return {
+    ...summary(deleted.project),
     deleted_at: new Date(deleted.deletedAt).toISOString(),
     erase_at: new Date(deleted.eraseAt).toISOString(),
   };
@@ -92,7 +97,7 @@ export function registerProjectDeletion(api: Api): void {
         c,
         403,
         "recent_sign_in_required",
-        "Deleting a Project needs a sign-in of the last 10 minutes.",
+        `Deleting a Project needs a sign-in of the last ${String(recentSignInSeconds / 60)} minutes.`,
         "Sign out, sign in again, then delete the Project.",
       );
     }
@@ -134,18 +139,12 @@ export function registerProjectDeletion(api: Api): void {
     const owner = signedIn.value;
     const id = c.req.param("id");
     const restored = projectId.safeParse(id).success
-      ? await restoreProject(c.env, regional(c.env, owner.region), owner.ownerId, id)
+      ? await restoreProject(c.env, regional(c.env, owner.region), owner.ownerId, id, Date.now())
       : "project_not_found";
     if (typeof restored === "string") {
       return refusal(c, restored);
     }
     c.header("Cache-Control", "no-store");
-    return c.json({
-      id: restored.id,
-      workspace_id: restored.workspaceId,
-      slug: restored.slug,
-      name: restored.name,
-      region: restored.region,
-    });
+    return c.json(summary(restored));
   });
 }

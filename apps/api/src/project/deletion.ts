@@ -71,12 +71,13 @@ export async function restoreProject(
   home: RegionalStorage,
   ownerId: string,
   id: string,
+  now: number,
 ): Promise<ProjectRecord | DeletionRefusal> {
   const entry = await entryOf(home, ownerId, id);
   if (entry === undefined) {
     return "project_not_found";
   }
-  return regional(env, entry).projects.getByName(entry.id).restore(ownerId);
+  return regional(env, entry).projects.getByName(entry.id).restore(ownerId, now);
 }
 
 /** The deleted Projects of the Workspaces an Owner belongs to, not erased yet, oldest first. */

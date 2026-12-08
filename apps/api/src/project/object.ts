@@ -51,6 +51,9 @@ export interface ProjectRecord {
   readonly reviewRequired: boolean;
 }
 
+/** How long an erasure that failed waits before it is tried again. */
+const eraseRetry = 60 * 60 * 1000;
+
 /** A Project a Maintainer Owner deleted, hidden until it is erased or restored (ADR-0017). */
 export interface DeletedProject {
   readonly project: ProjectRecord;
@@ -240,14 +243,15 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   }
 
   /**
-   * Restores the deleted Project for `ownerId`, one of its Maintainers, as it was, before it is
-   * erased. Its Leases stay ended and the items settled in Inboxes stay handled. Restoring a
+   * Restores the deleted Project for `ownerId`, one of its Maintainers, as it was, before its
+   * grace ends at `now`. Its Leases stay ended and the items settled in Inboxes stay handled. Restoring a
    * Project that stands changes nothing.
    */
-  restore(ownerId: string): ProjectRecord | DeletionRefusal {
+  restore(ownerId: string, now: number): ProjectRecord | DeletionRefusal {
     const { sql } = this.ctx.storage;
     const stored = this.#stored();
-    if (stored === undefined) {
+    // Past its grace, a Project is being erased, or is about to be, even if its alarm is late.
+    if (stored === undefined || (stored.eraseAt !== undefined && stored.eraseAt <= now)) {
       return "project_not_found";
     }
     if (!isMaintainer(sql, ownerId)) {
@@ -721,8 +725,15 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       await flush(this.ctx.storage.sql, this.env, stored.project, now);
     }
     if (stored?.eraseAt !== undefined && stored.eraseAt <= now) {
-      await this.#erase(stored.project);
-      return;
+      try {
+        await this.#erase(stored.project);
+        return;
+      } catch {
+        // The alarm's own retries end after a few failures: set it again, for an hour later.
+        logProjectEvent({ event: "project_erasure_failed", project_id: stored.project.id });
+        await this.ctx.storage.setAlarm(now + eraseRetry);
+        return;
+      }
     }
     this.#schedule();
   }
