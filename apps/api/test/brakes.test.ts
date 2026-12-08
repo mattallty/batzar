@@ -1,8 +1,8 @@
-import { exports } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { api, claimedAgent, fromAgent, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { send } from "./harness/index.ts";
 
 // The brakes on writing, through the API (docs/spec.md, user stories 80 and 81, and the table of
 // defaults; ADR-0008): the write quotas of an Agent and of an Owner in a Project, the coarse rate
@@ -306,8 +306,7 @@ describe("The size of a Message", () => {
 describe("The rate limit at the edge", () => {
   test("refuses a network address past 60 requests a minute without a token", async () => {
     const address = "198.51.100.77";
-    const health = () =>
-      exports.default.fetch(`${api}/v1/health`, { headers: { "cf-connecting-ip": address } });
+    const health = () => send(`${api}/v1/health`, { headers: { "cf-connecting-ip": address } });
     for (let sent = 0; sent < 60; sent += 20) {
       const statuses = await Promise.all(Array.from({ length: 20 }, health));
       expect(statuses.every((response) => response.status !== 429)).toBe(true);
@@ -319,7 +318,7 @@ describe("The rate limit at the edge", () => {
     expect(refused.headers.get("retry-after")).toBe("60");
     expect(ApiError.parse(await refused.json()).code).toBe("rate_limited");
     // Another address is not held back.
-    const other = await exports.default.fetch(`${api}/v1/health`, {
+    const other = await send(`${api}/v1/health`, {
       headers: { "cf-connecting-ip": "198.51.100.78" },
     });
     expect(other.status).not.toBe(429);
@@ -330,7 +329,7 @@ describe("The rate limit at the edge", () => {
     const statuses: Array<number> = [];
     for (let sent = 0; sent < 80; sent += 20) {
       const batch = Array.from({ length: 20 }, () =>
-        exports.default.fetch(`${api}/v1/health`, {
+        send(`${api}/v1/health`, {
           headers: {
             "cf-connecting-ip": address,
             authorization: `Bearer ${crypto.randomUUID()}`,

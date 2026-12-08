@@ -1,9 +1,9 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
-import { migrate, projectMigrations } from "../src/project/migrations.ts";
-import type { Migration } from "../src/project/migrations.ts";
-import { regional } from "../src/regions.ts";
+import { migrate, projectMigrations } from "../../../src/project/migrations.ts";
+import type { Migration } from "../../../src/project/migrations.ts";
+import { regional } from "../../../src/regions.ts";
 
 // A Project object runs the real migrations when it starts, so these come after them.
 const base = projectMigrations.length;

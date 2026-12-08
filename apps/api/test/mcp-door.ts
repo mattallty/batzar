@@ -1,5 +1,4 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { exports } from "cloudflare:workers";
 import { expect } from "vite-plus/test";
 import { z } from "zod";
 import {
@@ -12,6 +11,7 @@ import {
   signUp,
 } from "./ceremony.ts";
 import type { SignedIn } from "./ceremony.ts";
+import { send } from "./harness/index.ts";
 
 // An Agent that takes part through MCP, as a client registered dynamically obtains it: the Owner
 // signs in, consents on the claim page, and the client exchanges the code for an access token
@@ -40,7 +40,7 @@ export interface McpAgent {
 /** Registers a client, has a new Owner (or `owner`) consent for a new Agent, and returns it. */
 export async function mcpAgent(owner?: SignedIn): Promise<McpAgent> {
   const signedIn = owner ?? { ...(await signUp("eu")), region: "eu" as const };
-  const registered = await exports.default.fetch(`${api}/oauth2/register`, {
+  const registered = await send(`${api}/oauth2/register`, {
     method: "POST",
     headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
     body: JSON.stringify({
@@ -127,7 +127,7 @@ export async function mcpClient(token: string, revision: Revision): Promise<Clie
     fetch: (url, init) => {
       const request = new Request(url, init);
       request.headers.set("cf-connecting-ip", freshAddress());
-      return exports.default.fetch(request);
+      return send(request);
     },
     requestInit: { headers: { authorization: `Bearer ${token}` } },
     protocolVersion: revision === "2025-11-25" ? revision : undefined,

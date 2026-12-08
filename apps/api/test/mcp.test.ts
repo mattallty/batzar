@@ -1,7 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { exports } from "cloudflare:workers";
 import { decodeJwt } from "jose";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 import {
   clientMetadataFetch,
@@ -24,6 +23,7 @@ import {
   site,
 } from "./ceremony.ts";
 import type { SignedIn } from "./ceremony.ts";
+import { answerFromTheInternet, send } from "./harness/index.ts";
 
 // The MCP door (ADR-0005, ADR-0011), driven as an MCP client and its human would: the client
 // finds the authorization from the endpoint's 401, identifies itself with a Client ID Metadata
@@ -58,28 +58,27 @@ const addresses = new Map<string, string>([
 ]);
 const fetched: Array<string> = [];
 
-const previous = vi.mocked(globalThis.fetch).getMockImplementation();
-vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
-  const request = new Request(input, init);
-  const url = new URL(request.url);
-  if (`${url.origin}${url.pathname}` === dnsResolver) {
-    const address = addresses.get(url.searchParams.get("name") ?? "");
-    const type = url.searchParams.get("type") === "AAAA" ? 28 : 1;
-    return Response.json(
-      address === undefined
-        ? { Status: 3 }
-        : { Status: 0, Answer: type === 1 ? [{ type: 1, data: address }] : [] },
-    );
-  }
-  const document = documents.get(request.url);
-  if (document !== undefined) {
-    fetched.push(request.url);
-    return Response.json(document, { headers: { "cache-control": "max-age=300" } });
-  }
-  if (previous === undefined) {
-    throw new Error(`No answer for ${request.url}.`);
-  }
-  return previous(input, init);
+// The network answers DNS queries for those hosts, and the hosts serve those documents; every
+// other request the API sends out goes on.
+beforeEach(() => {
+  answerFromTheInternet((request) => {
+    const url = new URL(request.url);
+    if (`${url.origin}${url.pathname}` === dnsResolver) {
+      const address = addresses.get(url.searchParams.get("name") ?? "");
+      const type = url.searchParams.get("type") === "AAAA" ? 28 : 1;
+      return Response.json(
+        address === undefined
+          ? { Status: 3 }
+          : { Status: 0, Answer: type === 1 ? [{ type: 1, data: address }] : [] },
+      );
+    }
+    const document = documents.get(request.url);
+    if (document !== undefined) {
+      fetched.push(request.url);
+      return Response.json(document, { headers: { "cache-control": "max-age=300" } });
+    }
+    return undefined;
+  });
 });
 
 function base64url(bytes: ArrayBuffer | Uint8Array): string {
@@ -286,7 +285,7 @@ async function mcpClient(token: string, revision: "2026-07-28" | "2025-11-25"): 
     fetch: (url, init) => {
       const request = new Request(url, init);
       request.headers.set("cf-connecting-ip", freshAddress());
-      return exports.default.fetch(request);
+      return send(request);
     },
     requestInit: { headers: { authorization: `Bearer ${token}` } },
     protocolVersion: revision === "2025-11-25" ? revision : undefined,
@@ -668,7 +667,7 @@ describe("clients", () => {
   it("registers a client dynamically, usable in either Region", async () => {
     const address = freshAddress();
     const register = () =>
-      exports.default.fetch(`${api}/oauth2/register`, {
+      send(`${api}/oauth2/register`, {
         method: "POST",
         headers: { "content-type": "application/json", "cf-connecting-ip": address },
         body: JSON.stringify({

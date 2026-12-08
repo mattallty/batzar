@@ -1,7 +1,5 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import {
   apiError,
   Claimed,
@@ -12,6 +10,7 @@ import {
   fromAgent,
   fromSite,
   jwtBearer,
+  oauthError,
   poll,
   postFromSite,
   register,
@@ -21,6 +20,7 @@ import {
   year,
 } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 
 // The lifecycle of a claimed Agent (docs/spec.md, user stories 7 and 15 to 17; ADR-0005): its
 // Owner lists their Agents, revokes one, changes one's scope, and attaches a new registration to
@@ -151,10 +151,10 @@ describe("the list of an Owner's Agents", () => {
     expect(mine?.scope_description).toContain("read and write 1 Workspace");
     // Its identity lasts a year from the Claim.
     const expires = Date.parse(mine?.identity_expires_at ?? "");
-    expect(expires).toBeGreaterThan(Date.now() + year - 60_000);
-    expect(expires).toBeLessThanOrEqual(Date.now() + year);
+    expect(expires).toBeGreaterThan(clock.now() + year - 60_000);
+    expect(expires).toBeLessThanOrEqual(clock.now() + year);
     // This call is its last activity; the other Agent has made none.
-    expect(Date.parse(mine?.last_active_at ?? "")).toBeGreaterThan(Date.now() - 60_000);
+    expect(Date.parse(mine?.last_active_at ?? "")).toBeGreaterThan(clock.now() - 60_000);
     expect(page.items[1]?.last_active_at).toBeNull();
     // Renewing its access token is activity too.
     expect((await exchange(second.identityAssertion)).status).toBe(200);
@@ -316,7 +316,7 @@ describe("attaching a new registration to an existing Agent", () => {
     const { id: projectId } = z.object({ id: z.string() }).parse(await made.json());
     const [before] = (await listAgents(agent)).items;
 
-    const { registered, started, page, attached } = await reattach(agent, {
+    const { registered, page, attached } = await reattach(agent, {
       workspaces: [{ id: agent.workspace.id, access: "read" }],
       projects: [],
       public_write: false,
@@ -335,7 +335,7 @@ describe("attaching a new registration to an existing Agent", () => {
     });
 
     // The new registration receives its identity, for the same Agent.
-    await waitInterval("us", started.claim_attempt_id);
+    await waitInterval();
     const answer = await poll(registered.claim_token);
     expect(answer.status).toBe(200);
     const renewed = Claimed.parse(await answer.json());
@@ -391,22 +391,11 @@ describe("attaching a new registration to an existing Agent", () => {
     expect(await apiError(notTheirs)).toBe("agent_not_found");
 
     // The ceremony is still open: nothing was decided.
-    const stored = await regional(env, "eu")
-      .accounts.prepare("SELECT status FROM claim_attempts WHERE id = ?1")
-      .bind(started.claim_attempt_id)
-      .first<{ status: string }>();
-    expect(stored?.status).toBe("initiated");
+    expect((await claimPage(agent.owner.cookie, started.attempt)).claim.state).toBe("pending");
+    expect(await poll(registered.claim_token).then(oauthError)).toBe("authorization_pending");
   });
 });
 
-describe("an Agent claimed before attaching existed", () => {
-  test("keeps working with the one registration it had", async () => {
-    const agent = await claimedAgent();
-    await regional(env, "eu")
-      .accounts.prepare("UPDATE agents SET registration_id = NULL WHERE id = ?1")
-      .bind(agent.agentId)
-      .run();
-    expect((await call(agent.accessToken, "/v1/whoami")).status).toBe(200);
-    expect((await exchange(agent.identityAssertion)).status).toBe(200);
-  });
-});
+// An Agent claimed before attaching existed keeps working with the one registration it had: its
+// row is one an older version wrote, so the test of the store holds it
+// (test/harness/workers/agents.test.ts).
