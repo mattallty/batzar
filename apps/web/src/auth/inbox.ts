@@ -85,9 +85,26 @@ export interface ShownItem {
   readonly project: Project | undefined;
   readonly title: string | undefined;
   readonly message: Message | undefined;
+  /** The cursor of the page of its Thread that shows the Message, `undefined` for the first. */
+  readonly after: string | undefined;
 }
 
-/** How many pages of a Thread the page reads, at most, to find the Message of an item. */
+/**
+ * What `readAsOwner` answers, or `undefined` when the API fails to: one Project or Thread that
+ * cannot be read leaves its items with their identifiers, not the whole page in error.
+ */
+async function readOrNothing<T>(read: Promise<T | undefined>): Promise<T | undefined> {
+  try {
+    return await read;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * How many pages of a Thread the page reads, at most, to find the Message of an item: past 500
+ * Messages, the item shows its Thread without who wrote the Message.
+ */
 const threadPages = 5;
 
 /**
@@ -100,8 +117,11 @@ async function readThread(
   projectId: string,
   threadId: string,
   wanted: ReadonlySet<string>,
-): Promise<{ title: string; messages: Map<string, Message> } | undefined> {
-  const messages = new Map<string, Message>();
+): Promise<
+  | { title: string; messages: Map<string, { message: Message; after: string | undefined }> }
+  | undefined
+> {
+  const messages = new Map<string, { message: Message; after: string | undefined }>();
   let after: string | undefined;
   let title: string | undefined;
   for (let page = 0; page < threadPages; page++) {
@@ -112,11 +132,13 @@ async function readThread(
     if (after !== undefined) {
       query.set("after", after);
     }
-    const thread = await readAsOwner(
-      api,
-      request,
-      `/v1/projects/${projectId}/threads/${threadId}?${query}`,
-      ThreadWithMessages,
+    const thread = await readOrNothing(
+      readAsOwner(
+        api,
+        request,
+        `/v1/projects/${projectId}/threads/${threadId}?${query}`,
+        ThreadWithMessages,
+      ),
     );
     if (thread === undefined) {
       return title === undefined ? undefined : { title, messages };
@@ -124,7 +146,7 @@ async function readThread(
     title = thread.title;
     for (const message of thread.items) {
       if (wanted.has(message.id)) {
-        messages.set(message.id, message);
+        messages.set(message.id, { message, after });
       }
     }
     if (!thread.more || messages.size === wanted.size) {
@@ -151,7 +173,11 @@ export async function showItems(
   const projects = new Map(
     await Promise.all(
       projectIds.map(
-        async (id) => [id, await readAsOwner(api, request, `/v1/projects/${id}`, Project)] as const,
+        async (id) =>
+          [
+            id,
+            await readOrNothing(readAsOwner(api, request, `/v1/projects/${id}`, Project)),
+          ] as const,
       ),
     ),
   );
@@ -177,11 +203,13 @@ export async function showItems(
   );
   return items.map((item) => {
     const thread = threads.get(threadKey(item));
+    const found = item.message_id === undefined ? undefined : thread?.messages.get(item.message_id);
     return {
       item,
       project: projects.get(item.project_id),
       title: thread?.title,
-      message: item.message_id === undefined ? undefined : thread?.messages.get(item.message_id),
+      message: found?.message,
+      after: found?.after,
     };
   });
 }

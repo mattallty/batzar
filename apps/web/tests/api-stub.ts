@@ -286,8 +286,38 @@ const addressedToOwner = [
   },
 ];
 
+// A Project whose reads fail, and a long Discussion whose second page holds a Message addressed
+// to the Owner, read past its first page with the cursor `cGFnZTI`.
+const brokenId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VD8";
+const longId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD6";
+function longThread(after: string | null) {
+  return {
+    ...discussion,
+    id: longId,
+    title: "A long talk",
+    items:
+      after === "cGFnZTI"
+        ? [
+            {
+              id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7",
+              thread_id: longId,
+              type: "note",
+              ...author,
+              created_at: "2026-12-07T09:00:00.000Z",
+              body: "Late in the Thread.",
+              to: ["own_stub"],
+              ack_required: false,
+            },
+          ]
+        : [],
+    cursor: after === "cGFnZTI" ? "cGFnZTM" : "cGFnZTI",
+    more: after !== "cGFnZTI",
+  };
+}
+
 // The Owner's Inbox: pointers only, to the Message to acknowledge, to the result in review, to a
-// kind the website does not know, and to a Project it cannot read.
+// kind the website does not know, to a Project it cannot read, to one whose reads fail, and to a
+// Message past the first page of its Thread.
 const inboxItems = [
   {
     id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCV",
@@ -319,6 +349,22 @@ const inboxItems = [
     thread_id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0",
     message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1",
     created_at: "2026-12-07T08:50:00.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VD2",
+    kind: "addressed",
+    project_id: brokenId,
+    thread_id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD3",
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD4",
+    created_at: "2026-12-07T08:55:00.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VD5",
+    kind: "addressed",
+    project_id: projectId,
+    thread_id: longId,
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7",
+    created_at: "2026-12-07T09:00:00.000Z",
   },
 ];
 
@@ -681,6 +727,12 @@ export default {
         request.headers.has("authorization")
       ) {
         return Response.json({ code: "unauthenticated" }, { status: 401 });
+      }
+      if (url.pathname.startsWith(`/v1/projects/${brokenId}`)) {
+        return error(500, "internal", "Something failed.");
+      }
+      if (url.pathname === `/v1/projects/${projectId}/threads/${longId}`) {
+        return Response.json(longThread(url.searchParams.get("after")));
       }
       const page = projectPages.get(url.pathname);
       return page === undefined

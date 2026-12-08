@@ -44,10 +44,10 @@ import Page from "../../../../layouts/Page.astro";
 // Rendered for each request: a Thread of one of the signed-in Owner's Projects and its Messages,
 // read with `thread_get`. Every Message is shown as untrusted text: escaped, and its Links marked
 // as user content that the site does not vouch for. Its forms write a Message with
-// `message_create`, correct one of the Owner's own by superseding it, delete one of the
-// Owner's own with `message_delete`, and acknowledge one addressed to them with `message_ack`. On a Task's page, the Owner also changes its Dependencies,
-// cancels it and reviews its result, where the rules let them; they take no Lease and write no
-// result, which are an Agent's.
+// `message_create`, correct one of the Owner's own by superseding it, delete one of the Owner's
+// own with `message_delete`, and acknowledge one addressed to them with `message_ack`. On a Task's
+// page, the Owner also changes its Dependencies, cancels it and reviews its result, where the
+// rules let them; they take no Lease and write no result, which are an Agent's.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);

@@ -1012,8 +1012,8 @@ describe("the sign-in area", () => {
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     const html = await response.text();
     const items = html.split('<li id="itm_').slice(1);
-    expect(items).toHaveLength(4);
-    const [asking, review, unknown, unreadable] = items;
+    expect(items).toHaveLength(6);
+    const [asking, review, unknown, unreadable, failing, late] = items;
 
     // A Message to acknowledge, with its title read from its Project and its Author's Standing.
     expect(asking).toContain('<strong class="kind">To acknowledge</strong>');
@@ -1045,6 +1045,13 @@ describe("the sign-in area", () => {
       '<a href="/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1">thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0</a>',
     );
     expect(unreadable).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ</code>");
+    // A Project whose read fails leaves its item with identifiers, not the page in error.
+    expect(failing).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VD8</code>");
+    // A Message past the first page of its Thread is found, and its link leads to that page.
+    expect(late).toContain(
+      `<a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD6?after=cGFnZTI#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7">A long talk</a>`,
+    );
+    expect(late).toContain("A <strong>note</strong> from");
     expect(html).not.toContain("<b>");
     expect(html).not.toContain("<astro-island");
   });
@@ -1063,7 +1070,7 @@ describe("the sign-in area", () => {
     ]) {
       const html = await (await get(site, page, { headers: signedIn })).text();
       expect(html, page).toContain('<a href="/inbox">');
-      expect(html, page).toContain('<span class="awaiting">(4 waiting)</span>');
+      expect(html, page).toContain('<span class="awaiting">(6 waiting)</span>');
     }
     for (const page of ["/", "/sign-in"]) {
       expect(await (await get(site, page)).text(), page).not.toContain('href="/inbox"');

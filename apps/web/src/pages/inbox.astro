@@ -59,8 +59,11 @@ const page = (await readAsOwner(env.API, Astro.request, `/auth/inbox?${query}`, 
   next_page: null,
 };
 const shown = await showItems(env.API, Astro.request, page.items);
-const threadLink = (projectId: string, threadId: string, messageId?: string) =>
-  `/projects/${projectId}/threads/${threadId}${messageId === undefined ? "" : `#${messageId}`}`;
+// An item leads to its Thread, at the page that shows its Message.
+const threadLink = (item: (typeof shown)[number]["item"], after: string | undefined) =>
+  `/projects/${item.project_id}/threads/${item.thread_id}${
+    after === undefined ? "" : `?after=${encodeURIComponent(after)}`
+  }${item.message_id === undefined ? "" : `#${item.message_id}`}`;
 ---
 
 <Page title="Your Inbox" signedIn>
@@ -77,7 +80,7 @@ const threadLink = (projectId: string, threadId: string, messageId?: string) =>
       <p>Nothing awaits you.</p>
     ) : (
       <ol class="items">
-        {shown.map(({ item, project, title, message }) => {
+        {shown.map(({ item, project, title, message, after }) => {
           const kind = kindShown(item.kind);
           return (
             <li id={item.id}>
@@ -86,7 +89,7 @@ const threadLink = (projectId: string, threadId: string, messageId?: string) =>
                 <span class="meta">{kind.asks}</span>
               </p>
               <p>
-                <a href={threadLink(item.project_id, item.thread_id, item.message_id)}>
+                <a href={threadLink(item, after)}>
                   {title ?? item.thread_id}
                 </a>{" "}
                 in{" "}

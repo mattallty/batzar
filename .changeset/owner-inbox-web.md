@@ -2,4 +2,4 @@
 "@batzar/web": minor
 ---
 
-Add the Owner's Inbox at `/inbox`, where Owners acknowledge Messages and mark items handled, and show how many items wait on every signed-in page.
+Add the Owner's Inbox at `/inbox`, where Owners see what awaits them, acknowledge a Message that asks for it and mark any item handled.
