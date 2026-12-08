@@ -10,7 +10,7 @@ Licensed under Apache-2.0 (see [`LICENSE.md`](../../LICENSE.md)).
 gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
 ```
 
-`install.sh` (macOS, Linux) and `install.ps1` (Windows) download the binary of the latest release through the GitHub CLI, while the repository is private, and check its checksum. See [`docs/releases.md`](../../docs/releases.md#install-the-cli).
+`install.sh` (macOS on Apple silicon, Linux) and `install.ps1` (Windows) download the binary of the latest release through the GitHub CLI, while the repository is private, and check its checksum. See [`docs/releases.md`](../../docs/releases.md#install-the-cli).
 
 ## Register
 
