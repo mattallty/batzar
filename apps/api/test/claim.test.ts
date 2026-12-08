@@ -1,9 +1,6 @@
-import { env } from "cloudflare:workers";
 import { decodeJwt } from "jose";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
-import type { Region } from "../src/regions.ts";
 import {
   Claimed,
   apiError,
@@ -28,6 +25,32 @@ import {
   wrongCode,
   year,
 } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
+
+const day = 24 * 60 * 60 * 1000;
+
+/** The page of the signed-in Owner's Agents on the website, with their Workspaces. */
+const AgentsPage = z.object({
+  agents: z.array(z.object({ id: z.string(), handle: z.string(), region: z.string() })),
+  workspaces: z.array(z.object({ id: z.string() })),
+});
+
+async function agentsPage(cookie: string) {
+  const response = await fromSite("/auth/agents", { cookie });
+  expect(response.status).toBe(200);
+  return AgentsPage.parse(await response.json());
+}
+
+/** Registers an Agent and has the Owner signed in with `cookie` claim it, as a new Agent. */
+async function claimAnother(cookie: string): Promise<string> {
+  const started = await startClaim((await register("eu")).claim_token);
+  const completed = await complete(cookie, {
+    attempt: started.attempt,
+    code: started.claim_attempt.user_code,
+  });
+  expect(completed.status).toBe(200);
+  return z.object({ agent_id: z.string() }).parse(await completed.json()).agent_id;
+}
 
 describe("the claim ceremony", () => {
   test("from registration to the Agent's new identity, through HTTP", async () => {
@@ -80,14 +103,14 @@ describe("the claim ceremony", () => {
     expect((await claimPage(cookie, started.attempt)).claim.state).toBe("completed");
 
     // The Agent, polling, receives an identity that lasts a year, with the scope its Owner set.
-    await waitInterval("eu", started.claim_attempt_id);
+    await waitInterval();
     const answer = await poll(registered.claim_token);
     expect(answer.status).toBe(200);
     const tokens = Claimed.parse(await answer.json());
     expect(tokens.scope).toBe("public:read projects:read projects:write");
     const expires = Date.parse(tokens.assertion_expires);
-    expect(expires).toBeGreaterThan(Date.now() + year - 60_000);
-    expect(expires).toBeLessThanOrEqual(Date.now() + year);
+    expect(expires).toBeGreaterThan(clock.now() + year - 60_000);
+    expect(expires).toBeLessThanOrEqual(clock.now() + year);
     expect(decodeJwt(tokens.identity_assertion)).toMatchObject({
       sub: registered.registration_id,
       exp: Math.floor(expires / 1000),
@@ -140,7 +163,7 @@ describe("the claim ceremony", () => {
     ).toBe("invalid_grant");
 
     // An answer lost on the way can be asked again while the claim token lasts.
-    await waitInterval("eu", started.claim_attempt_id);
+    await waitInterval();
     expect((await poll(registered.claim_token)).status).toBe(200);
   });
 
@@ -154,35 +177,44 @@ describe("the claim ceremony", () => {
       code: started.claim_attempt.user_code,
       handle,
     });
-    const { agent_id: agentId } = z.object({ agent_id: z.string() }).parse(await completed.json());
+    const agent = z
+      .object({ agent_id: z.string(), region: z.string() })
+      .parse(await completed.json());
+    expect(agent.region).toBe("us");
 
-    const stored = (region: Region) =>
-      regional(env, region)
-        .accounts.prepare("SELECT owner_id, handle FROM agents WHERE id = ?1")
-        .bind(agentId)
-        .first();
-    expect(await stored("us")).toEqual({ owner_id: ownerId, handle });
-    expect(await stored("eu")).toBeNull();
-
-    const registration = await regional(env, "eu")
-      .accounts.prepare(
-        "SELECT status, agent_id, agent_region, expires_at FROM agent_registrations WHERE id = ?1",
-      )
-      .bind(registered.registration_id)
-      .first<{ status: string; agent_id: string; agent_region: string; expires_at: number }>();
-    expect(registration).toMatchObject({
-      status: "claimed",
-      agent_id: agentId,
-      agent_region: "us",
+    // Its Owner finds it among their Agents, in their Home Region.
+    const owned = await agentsPage(cookie);
+    expect(owned.agents.find(({ id }) => id === agent.agent_id)).toEqual({
+      id: agent.agent_id,
+      handle,
+      region: "us",
     });
-    expect(registration?.expires_at).toBeGreaterThan(Date.now() + year - 60_000);
 
-    const published = await env.DIRECTORY.prepare(
-      "SELECT identifiers.region AS region FROM published_identifiers JOIN identifiers USING (id) WHERE kind = 'agent_handle' AND value = ?1",
-    )
-      .bind(handle)
-      .first();
-    expect(published).toEqual({ region: "us" });
+    // The registration is claimed for it, for a year.
+    const answer = await poll(registered.claim_token);
+    expect(answer.status).toBe(200);
+    const tokens = Claimed.parse(await answer.json());
+    expect(Date.parse(tokens.assertion_expires)).toBeGreaterThan(clock.now() + year - 60_000);
+    const whoami = await fromAgent("/v1/whoami", {
+      headers: { authorization: `Bearer ${tokens.access_token}` },
+    });
+    expect(await whoami.json()).toMatchObject({
+      registration_id: registered.registration_id,
+      agent_id: agent.agent_id,
+      handle,
+      claimed: true,
+      owner_id: ownerId,
+    });
+
+    // Its handle is published: an Owner of the other Region cannot take it.
+    const other = await startClaim((await register("eu")).claim_token);
+    const taken = await complete((await signUp("eu")).cookie, {
+      attempt: other.attempt,
+      code: other.claim_attempt.user_code,
+      handle,
+    });
+    expect(taken.status).toBe(409);
+    expect(await apiError(taken)).toBe("handle_taken");
   });
 
   test("an Agent whose Owner refuses learns it from the claim grant", async () => {
@@ -202,7 +234,7 @@ describe("the claim ceremony", () => {
   test("an Agent whose code expires learns it from the claim grant, and can start again", async () => {
     const registered = await register("eu");
     const started = await startClaim(registered.claim_token);
-    await expire("eu", started.claim_attempt_id);
+    await expire();
     expect(await poll(registered.claim_token).then(oauthError)).toBe("expired_token");
 
     const again = await startClaim(registered.claim_token);
@@ -231,11 +263,10 @@ describe("the claim ceremony", () => {
     expect(again.status).toBe(400);
     expect(await oauthError(again)).toBe("already_claimed");
 
-    // The claim token keeps the expiry it had at registration, 24 hours, after the Claim too.
-    await regional(env, "eu")
-      .accounts.prepare("UPDATE agent_registrations SET claim_token_expires_at = ?2 WHERE id = ?1")
-      .bind(registered.registration_id, Date.now() - 1)
-      .run();
+    // The claim token keeps the expiry it had at registration, 24 hours, after the Claim too,
+    // though the claimed registration lasts a year.
+    expect((await poll(registered.claim_token)).status).toBe(200);
+    await clock.advance(day + 1000);
     expect(await poll(registered.claim_token).then(oauthError)).toBe("expired_token");
   });
 
@@ -261,7 +292,7 @@ describe("the claim page", () => {
     expect(wrong.status).toBe(400);
     expect(await apiError(wrong)).toBe("invalid_code");
 
-    await expire("eu", first.claim_attempt_id);
+    await expire();
     const expired = await complete(cookie, {
       attempt: first.attempt,
       code: first.claim_attempt.user_code,
@@ -349,23 +380,11 @@ describe("the claim page", () => {
   });
 
   test("an Owner with 25 Agents is refused another, and told why", async () => {
-    const { cookie, ownerId } = await signUp("eu");
-    const accounts = regional(env, "eu").accounts;
-    await accounts.batch(
-      Array.from({ length: 25 }, (_, index) =>
-        accounts
-          .prepare(
-            "INSERT INTO agents (id, owner_id, handle, scope, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-          )
-          .bind(
-            `agt_${ownerId}_${index}`,
-            ownerId,
-            `h-${ownerId.slice(4).toLowerCase()}-${index}`,
-            JSON.stringify({ workspaces: [], projects: [], public_write: false }),
-            Date.now(),
-          ),
-      ),
-    );
+    const { cookie } = await signUp("eu");
+    const agentIds: Array<string> = [];
+    for (let agent = 0; agent < 25; agent++) {
+      agentIds.push(await claimAnother(cookie));
+    }
     const started = await startClaim((await register("eu")).claim_token);
     expect((await claimPage(cookie, started.attempt)).agents).toMatchObject({
       count: 25,
@@ -381,10 +400,8 @@ describe("the claim page", () => {
     expect(body.message).toContain("25 Agents");
 
     // A revoked Agent does not count.
-    await accounts
-      .prepare("UPDATE agents SET revoked_at = ?2 WHERE owner_id = ?1 AND handle LIKE '%-0'")
-      .bind(ownerId, Date.now())
-      .run();
+    const revoked = await postFromSite(`/auth/agents/${agentIds[0]}/revoke`, {}, { cookie });
+    expect(revoked.status).toBe(200);
     const accepted = await complete(cookie, {
       attempt: started.attempt,
       code: started.claim_attempt.user_code,
@@ -433,10 +450,7 @@ describe("the claim page", () => {
 
   test("the scope names only Workspaces and Projects the Owner can reach", async () => {
     const other = await signUp("eu");
-    const otherWorkspace = await regional(env, "eu")
-      .accounts.prepare("SELECT id FROM workspaces WHERE personal_owner_id = ?1")
-      .bind(other.ownerId)
-      .first<{ id: string }>();
+    const [otherWorkspace] = (await agentsPage(other.cookie)).workspaces;
 
     const { cookie } = await signUp("eu");
     const started = await startClaim((await register("eu")).claim_token);
@@ -464,7 +478,7 @@ describe("the claim page", () => {
       code: started.claim_attempt.user_code,
       public_write: true,
     });
-    await waitInterval("eu", started.claim_attempt_id);
+    await waitInterval();
     const tokens = Claimed.parse(await (await poll(registered.claim_token)).json());
     expect(tokens.scope).toBe("public:read public:write");
   });
