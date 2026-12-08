@@ -260,7 +260,7 @@ async function answerTurnstile(request: Request): Promise<Response | undefined> 
 /** What answers a request the API sends out, or `undefined` to let the next one answer. */
 export type Answer = (request: Request) => Promise<Response | undefined> | Response | undefined;
 
-/** What the test file answers in place of the Internet, tried in order, then Turnstile's fake. */
+/** What the test answers in place of the Internet, tried in order, then Turnstile's stand-in. */
 const answers: Array<Answer> = [];
 
 export function answer(handler: Answer): void {
@@ -301,9 +301,10 @@ export function begin(): void {
   cronRanAt = Date.now();
 }
 
-/** Puts back what a test changed: the clock and the console. */
+/** Puts back what a test changed: the clock, the console and the answers of the Internet. */
 export function end(): void {
   restore();
+  answers.splice(0);
   logSpies.splice(0).forEach((spy) => {
     spy.mockRestore();
   });

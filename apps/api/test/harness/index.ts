@@ -55,9 +55,9 @@ export function emailsTo(address: string): ReadonlyArray<Email> {
 
 /**
  * Answers the requests the API sends out to the Internet, such as a DNS query or a document of
- * a client, in place of the hosts they name: `handler` returns a response, or `undefined` for the
- * request to go on. Requests that no handler of the test file takes reach Turnstile's stand-in,
- * then the Internet.
+ * a client, in place of the hosts they name, until the test ends: `handler` returns a response,
+ * or `undefined` for the request to go on. Requests that no handler takes reach Turnstile's
+ * stand-in, then the Internet.
  */
 export const answerFromTheInternet = answer;
 
