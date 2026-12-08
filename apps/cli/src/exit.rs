@@ -58,6 +58,10 @@ pub fn of(failure: &Value, status: Option<u16>) -> u8 {
     if code.ends_with("_not_found") || FORBIDDEN_CODES.contains(&code) {
         return NOT_FOUND_OR_FORBIDDEN;
     }
+    // A command line, or a body given with --json-body, that the CLI refused before any call.
+    if matches!(code, "invalid_usage" | "invalid_body") {
+        return USAGE;
+    }
     if code == "lease_held" {
         return LEASE_HELD;
     }
@@ -100,6 +104,7 @@ mod tests {
         assert_eq!(of(&code("evidence_required"), Some(422)), FAILED);
         assert_eq!(of(&code("api_unreachable"), None), FAILED);
         assert_eq!(of(&code("api_timeout"), None), TIMED_OUT);
+        assert_eq!(of(&code("invalid_body"), None), USAGE);
     }
 
     #[test]

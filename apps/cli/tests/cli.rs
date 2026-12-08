@@ -2520,3 +2520,377 @@ fn the_json_body_schema_describes_only_the_values_the_api_accepts() {
     );
     assert!(!schema.contains("Unknown"), "{schema}");
 }
+
+/// What a write on a Task answers: the Task, and the Message the write left in it.
+fn task_with_message(kind: &str, state: &str) -> String {
+    let task = task_json(THREAD, "Release", state, "same_owner", "[]");
+    format!(
+        r#"{},"message":{}}}"#,
+        task.trim_end_matches('}'),
+        message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK", kind)
+    )
+}
+
+const AGENT: &str = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC";
+
+#[test]
+fn message_create_addresses_the_holder_of_the_task_without_a_file() {
+    let (url, api) = api_serving(vec![(
+        "201 Created",
+        message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK", "note"),
+    )]);
+
+    batzar()
+        .args([
+            "message",
+            "create",
+            "--project-id",
+            PROJECT,
+            "--thread-id",
+            THREAD,
+            "--type",
+            "note",
+            "--body",
+            "Migration 12 is taken; renumber yours.",
+            "--to",
+            "holder",
+            "--to",
+            AGENT,
+            "--ack-required",
+            "true",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success();
+
+    let requests = api.join().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+    assert_eq!(
+        body["to"],
+        serde_json::json!([format!("holder:{THREAD}"), AGENT])
+    );
+    assert_eq!(body["ack_required"], true);
+    assert_eq!(body["type"], "note");
+}
+
+#[test]
+fn task_close_closes_with_links_without_a_file() {
+    let (url, api) = api_serving(vec![("200 OK", task_with_message("result", "done"))]);
+
+    batzar()
+        .args([
+            "task",
+            "close",
+            "--project-id",
+            PROJECT,
+            "--task-id",
+            THREAD,
+            "--body",
+            "Released.",
+            "--link",
+            "pull_request=https://github.com/example/website/pull/12",
+            "--link",
+            "url=https://ci.example.com/runs/7 The green run",
+            "--api-url",
+            &url,
+        ])
+        .assert()
+        .success();
+
+    let requests = api.join().unwrap();
+    assert_eq!(
+        requests[0].line,
+        format!("POST /v1/projects/{PROJECT}/tasks/{THREAD}/close HTTP/1.1")
+    );
+    let body: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+    assert_eq!(
+        body["links"],
+        serde_json::json!([
+            { "type": "pull_request", "url": "https://github.com/example/website/pull/12" },
+            { "type": "url", "url": "https://ci.example.com/runs/7", "title": "The green run" },
+        ])
+    );
+    assert_eq!(body.get("to"), None);
+}
+
+#[test]
+fn every_command_on_a_task_addresses_its_holder_and_takes_links() {
+    for (args, path) in [
+        (
+            &[
+                "lease",
+                "release",
+                "--task-id",
+                THREAD,
+                "--body",
+                "Stopped.",
+            ][..],
+            "lease/release",
+        ),
+        (
+            &[
+                "task",
+                "review",
+                "--task-id",
+                THREAD,
+                "--verdict",
+                "approve",
+                "--body",
+                "Ok.",
+            ],
+            "review",
+        ),
+    ] {
+        let (url, api) = api_serving(vec![("200 OK", task_with_message("note", "open"))]);
+        batzar()
+            .args(args)
+            .args([
+                "--project-id",
+                PROJECT,
+                "--to",
+                "holder",
+                "--link",
+                "commit=https://github.com/example/website/commit/abc123",
+                "--api-url",
+                &url,
+            ])
+            .assert()
+            .success();
+        let requests = api.join().unwrap();
+        assert!(requests[0].line.contains(path), "{}", requests[0].line);
+        let body: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+        assert_eq!(body["to"], serde_json::json!([format!("holder:{THREAD}")]));
+        assert_eq!(body["links"][0]["type"], "commit");
+    }
+}
+
+#[test]
+fn discussion_create_and_task_create_put_their_flags_in_the_body() {
+    let discussion = format!(
+        r#"{{"id":"{THREAD}","kind":"discussion","title":"Which bundler?","author_id":"{AGENT}","author_kind":"agent","author_standing":"same_owner","created_at":"2026-12-07T08:00:00.000Z","message_count":1,"last_message_at":"2026-12-07T08:00:00.000Z","message":{}}}"#,
+        message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK", "question")
+    );
+    let link = "issue=https://github.com/example/website/issues/3";
+    for (args, answer, addressed) in [
+        (
+            &[
+                "discussion",
+                "create",
+                "--title",
+                "Which bundler?",
+                "--type",
+                "question",
+                "--body",
+                "Vite?",
+                "--to",
+                AGENT,
+            ][..],
+            discussion,
+            true,
+        ),
+        (
+            &[
+                "task",
+                "create",
+                "--title",
+                "Move to Astro 6",
+                "--description",
+                "Done when it deploys.",
+            ],
+            task_with_message("note", "open"),
+            false,
+        ),
+    ] {
+        let (url, api) = api_serving(vec![("201 Created", answer)]);
+        batzar()
+            .args(args)
+            .args(["--project-id", PROJECT, "--link", link, "--api-url", &url])
+            .assert()
+            .success();
+        let requests = api.join().unwrap();
+        let body: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+        assert_eq!(body["links"][0]["type"], "issue", "{args:?}");
+        if addressed {
+            assert_eq!(body["to"], serde_json::json!([AGENT]));
+        }
+    }
+}
+
+#[test]
+fn task_create_takes_links_but_no_addressee() {
+    batzar()
+        .args(["task", "create", "--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("--link <TYPE=URL [TITLE]>"))
+        .stdout(predicate::str::contains("--to <").not());
+}
+
+#[test]
+fn a_malformed_link_or_an_unknown_addressee_is_refused_before_any_request() {
+    // Nothing answers at this address: a request sent would fail as unreachable, with code 1.
+    for (flag, value, said) in [
+        (
+            "--link",
+            "https://github.com/example/website/pull/12",
+            "TYPE=URL",
+        ),
+        (
+            "--link",
+            "pr=https://github.com/example/website/pull/12",
+            "not a type of Link",
+        ),
+        ("--link", "url=website", "not an http or https address"),
+        (
+            "--link",
+            "file=file:///etc/hosts",
+            "not an http or https address",
+        ),
+        ("--to", "ada", "not an addressee"),
+        ("--to", "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF", "not an addressee"),
+    ] {
+        batzar()
+            .args([
+                "message",
+                "create",
+                "--project-id",
+                PROJECT,
+                "--thread-id",
+                THREAD,
+                "--type",
+                "note",
+                "--body",
+                "Hello.",
+                flag,
+                value,
+                "--api-url",
+                "http://127.0.0.1:9",
+            ])
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::starts_with("error [invalid_usage]: "))
+            .stderr(predicate::str::contains(said))
+            .stderr(predicate::str::contains(
+                "Run `batzar message create --help` for its options and an example.",
+            ));
+    }
+}
+
+#[test]
+fn a_discussion_has_no_holder_to_address() {
+    batzar()
+        .args([
+            "discussion",
+            "create",
+            "--project-id",
+            PROJECT,
+            "--title",
+            "Which bundler?",
+            "--type",
+            "question",
+            "--body",
+            "Vite or esbuild?",
+            "--to",
+            "holder",
+            "--api-url",
+            "http://127.0.0.1:9",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("names no Task"));
+}
+
+#[test]
+fn the_flags_of_a_body_cannot_join_a_json_body() {
+    batzar()
+        .args([
+            "task",
+            "close",
+            "--project-id",
+            PROJECT,
+            "--task-id",
+            THREAD,
+            "--json-body",
+            "close.json",
+            "--link",
+            "url=https://example.com",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("cannot be used with"));
+}
+
+#[test]
+fn a_json_body_that_does_not_fit_is_an_invalid_body_with_a_hint() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("close.json");
+    std::fs::write(
+        &file,
+        r#"{"body":"Released.","links":[{"url":"https://github.com/example/website/pull/12"}]}"#,
+    )
+    .unwrap();
+    let close = |json: bool| {
+        let mut command = batzar();
+        if json {
+            command.arg("--json");
+        }
+        command.args([
+            "task",
+            "close",
+            "--project-id",
+            PROJECT,
+            "--task-id",
+            THREAD,
+            "--json-body",
+            file.to_str().unwrap(),
+            "--api-url",
+            "http://127.0.0.1:9",
+        ]);
+        command.assert().code(2).stdout("")
+    };
+
+    close(false)
+        .stderr(predicate::str::starts_with(format!(
+            "error [invalid_body]: {} does not fit the body of `batzar task close`: missing field `type`",
+            file.display()
+        )))
+        .stderr(predicate::str::contains(
+            "hint: Run `batzar task close --json-body-schema` for the schema of the body",
+        ));
+    let printed: serde_json::Value =
+        serde_json::from_slice(&close(true).get_output().stderr).unwrap();
+    assert_eq!(printed["code"], "invalid_body");
+    assert!(
+        printed["hint"]
+            .as_str()
+            .unwrap()
+            .contains("--json-body-schema")
+    );
+}
+
+#[test]
+fn a_json_body_that_cannot_be_read_is_an_invalid_body() {
+    batzar()
+        .args([
+            "message",
+            "create",
+            "--project-id",
+            PROJECT,
+            "--thread-id",
+            THREAD,
+            "--json-body",
+            "no-such-file.json",
+            "--api-url",
+            "http://127.0.0.1:9",
+        ])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::starts_with(
+            "error [invalid_body]: no-such-file.json cannot be read: ",
+        ))
+        .stderr(predicate::str::contains(
+            "Check the path given with --json-body",
+        ));
+}

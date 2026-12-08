@@ -9,8 +9,28 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::generated::cli::CliConfig;
-use crate::generated::sdk::{Error, ResponseValue};
-use crate::raw_body;
+use crate::generated::sdk::{Error, ResponseValue, builder};
+use crate::{addressing, raw_body};
+
+/// The hooks that put `--to` and `--link` in the body of the operations that take them, before
+/// the request is sent: `hook: Builder (operation_id)` for a body with `to` and `links`.
+macro_rules! addressed {
+    ($($hook:ident: $builder:ident ($operation_id:literal);)*) => {$(
+        fn $hook(
+            &self,
+            matches: &clap::ArgMatches,
+            request: &mut builder::$builder<'_>,
+        ) -> anyhow::Result<()> {
+            if let Some(to) = addressing::addressees(matches, $operation_id) {
+                *request = request.clone().body_map(|body| body.to(to));
+            }
+            if let Some(links) = addressing::links(matches) {
+                *request = request.clone().body_map(|body| body.links(links));
+            }
+            Ok(())
+        }
+    )*};
+}
 
 pub struct Output {
     pub json: bool,
@@ -654,6 +674,26 @@ impl CliConfig for Output {
     {
         let schema = schemars::schema_for!(T);
         println!("{}", to_json(&schema));
+    }
+
+    addressed! {
+        execute_discussion_create: DiscussionCreate ("discussion_create");
+        execute_message_create: MessageCreate ("message_create");
+        execute_lease_release: LeaseRelease ("lease_release");
+        execute_task_close: TaskClose ("task_close");
+        execute_task_review: TaskReview ("task_review");
+        execute_session_handoff: SessionHandoff ("session_handoff");
+    }
+
+    fn execute_task_create(
+        &self,
+        matches: &clap::ArgMatches,
+        request: &mut builder::TaskCreate<'_>,
+    ) -> anyhow::Result<()> {
+        if let Some(links) = addressing::links(matches) {
+            *request = request.clone().body_map(|body| body.links(links));
+        }
+        Ok(())
     }
 }
 

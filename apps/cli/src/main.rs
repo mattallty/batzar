@@ -9,6 +9,7 @@
 #[rustfmt::skip]
 #[allow(clippy::all, clippy::pedantic, dead_code, unused_imports, unused_variables)]
 mod generated;
+mod addressing;
 mod auth;
 mod exit;
 mod help;
@@ -329,7 +330,10 @@ fn command() -> Command {
     for operation in CliCommand::iter() {
         let (resource, verb) = command_path(operation.operation_id());
         let command = help::document(
-            Cli::<Output>::get_command(operation),
+            addressing::flags(
+                Cli::<Output>::get_command(operation),
+                operation.operation_id(),
+            ),
             operation.operation_id(),
         )
         .name(verb);
@@ -517,6 +521,17 @@ fn conflict(error: &clap::Error, command: Command, args: &[OsString]) -> Option<
     ))
 }
 
+/// The command the command line names, such as `batzar message create`, read leniently.
+fn named_command(command: Command, args: &[OsString]) -> Option<String> {
+    let mut matches = &leniently(command, args)?;
+    let mut path = vec!["batzar".to_string()];
+    while let Some((name, sub_matches)) = matches.subcommand() {
+        path.push(name.to_string());
+        matches = sub_matches;
+    }
+    (path.len() > 1).then(|| path.join(" "))
+}
+
 /// A usage error of clap, in the error shape: its message, and a hint made of clap's tips and the
 /// usage of the command, which says where its help is. `command` and `args` are what clap parsed,
 /// to name the arguments of a conflict.
@@ -541,6 +556,11 @@ fn usage_failure(error: &clap::Error, command: Command, args: &[OsString]) -> Va
     if !details.is_empty() {
         message = format!("{}: {}", message.trim_end_matches(':'), details.join(", "));
     }
+    // clap gives no usage line for a value it refused, so the command is then the one the
+    // command line names.
+    let named = usage
+        .is_none()
+        .then(|| named_command(command.clone(), args));
     let conflict = conflict(error, command, args);
     if let Some((told, advice)) = &conflict {
         message.clone_from(told);
@@ -574,6 +594,7 @@ fn usage_failure(error: &clap::Error, command: Command, args: &[OsString]) -> Va
     }
     let path = path
         .filter(|path| !path.is_empty())
+        .or(named.flatten())
         .unwrap_or_else(|| "batzar".into());
     hint.push(format!(
         "Run `{path} --help` for its options and an example."
@@ -1114,7 +1135,40 @@ async fn execute_with(
     )
     .execute(operation, operation_matches)
     .await
-    .map_err(|_| None)
+    .map_err(|error| invalid_body(&error, operation, operation_matches))
+}
+
+/// The failure of a `--json-body` that cannot be read or does not fit the body of `operation`,
+/// which the generated command returns before any request without printing it (#129). `None` for
+/// any other error, which `Output` printed already.
+fn invalid_body(
+    error: &anyhow::Error,
+    operation: CliCommand,
+    matches: &ArgMatches,
+) -> Option<Value> {
+    let file = matches
+        .try_get_one::<std::path::PathBuf>("json-body")
+        .ok()??
+        .display();
+    let (resource, verb) = command_path(operation.operation_id());
+    let command = format!("batzar {resource} {verb}");
+    if let Some(error) = error.downcast_ref::<std::io::Error>() {
+        return Some(failure(
+            "invalid_body",
+            format!("{file} cannot be read: {error}."),
+            &format!(
+                "Check the path given with --json-body, or give the body as flags: run `{command} --help`."
+            ),
+        ));
+    }
+    let error = error.downcast_ref::<serde_json::Error>()?;
+    Some(failure(
+        "invalid_body",
+        format!("{file} does not fit the body of `{command}`: {error}."),
+        &format!(
+            "Run `{command} --json-body-schema` for the schema of the body, or give the body as flags: run `{command} --help`."
+        ),
+    ))
 }
 
 #[cfg(test)]
