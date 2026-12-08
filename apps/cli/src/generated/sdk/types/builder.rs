@@ -1444,6 +1444,7 @@ pub struct CreatedProject {
     access: ::std::result::Result<super::CreatedProjectAccess, ::std::string::String>,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    limits: ::std::result::Result<super::CreatedProjectLimits, ::std::string::String>,
     maintainers: ::std::result::Result<
         ::std::vec::Vec<::std::string::String>,
         ::std::string::String,
@@ -1465,6 +1466,7 @@ impl ::std::default::Default for CreatedProject {
             access: Err("no value supplied for access".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
             id: Err("no value supplied for id".to_string()),
+            limits: Err("no value supplied for limits".to_string()),
             maintainers: Err("no value supplied for maintainers".to_string()),
             name: Err("no value supplied for name".to_string()),
             notice: Err("no value supplied for notice".to_string()),
@@ -1505,6 +1507,16 @@ impl CreatedProject {
         self.id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn limits<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectLimits>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.limits = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for limits: {e}"));
         self
     }
     pub fn maintainers<T>(mut self, value: T) -> Self
@@ -1603,6 +1615,7 @@ impl ::std::convert::TryFrom<CreatedProject> for super::CreatedProject {
             access: value.access?,
             created_at: value.created_at?,
             id: value.id?,
+            limits: value.limits?,
             maintainers: value.maintainers?,
             name: value.name?,
             notice: value.notice?,
@@ -1620,6 +1633,7 @@ impl ::std::convert::From<super::CreatedProject> for CreatedProject {
             access: Ok(value.access),
             created_at: Ok(value.created_at),
             id: Ok(value.id),
+            limits: Ok(value.limits),
             maintainers: Ok(value.maintainers),
             name: Ok(value.name),
             notice: Ok(value.notice),
@@ -1628,6 +1642,343 @@ impl ::std::convert::From<super::CreatedProject> for CreatedProject {
             slug: Ok(value.slug),
             visibility: Ok(value.visibility),
             workspace_id: Ok(value.workspace_id),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CreatedProjectLimits {
+    lease_timeout_minutes: ::std::result::Result<
+        super::CreatedProjectLimitsLeaseTimeoutMinutes,
+        ::std::string::String,
+    >,
+    writes_per_agent: ::std::result::Result<
+        super::CreatedProjectLimitsWritesPerAgent,
+        ::std::string::String,
+    >,
+    writes_per_owner: ::std::result::Result<
+        super::CreatedProjectLimitsWritesPerOwner,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for CreatedProjectLimits {
+    fn default() -> Self {
+        Self {
+            lease_timeout_minutes: Err(
+                "no value supplied for lease_timeout_minutes".to_string(),
+            ),
+            writes_per_agent: Err("no value supplied for writes_per_agent".to_string()),
+            writes_per_owner: Err("no value supplied for writes_per_owner".to_string()),
+        }
+    }
+}
+impl CreatedProjectLimits {
+    pub fn lease_timeout_minutes<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectLimitsLeaseTimeoutMinutes>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.lease_timeout_minutes = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for lease_timeout_minutes: {e}")
+            });
+        self
+    }
+    pub fn writes_per_agent<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectLimitsWritesPerAgent>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.writes_per_agent = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for writes_per_agent: {e}")
+            });
+        self
+    }
+    pub fn writes_per_owner<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectLimitsWritesPerOwner>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.writes_per_owner = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for writes_per_owner: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<CreatedProjectLimits> for super::CreatedProjectLimits {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CreatedProjectLimits,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            lease_timeout_minutes: value.lease_timeout_minutes?,
+            writes_per_agent: value.writes_per_agent?,
+            writes_per_owner: value.writes_per_owner?,
+        })
+    }
+}
+impl ::std::convert::From<super::CreatedProjectLimits> for CreatedProjectLimits {
+    fn from(value: super::CreatedProjectLimits) -> Self {
+        Self {
+            lease_timeout_minutes: Ok(value.lease_timeout_minutes),
+            writes_per_agent: Ok(value.writes_per_agent),
+            writes_per_owner: Ok(value.writes_per_owner),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CreatedProjectLimitsLeaseTimeoutMinutes {
+    ceiling: ::std::result::Result<i64, ::std::string::String>,
+    default: ::std::result::Result<i64, ::std::string::String>,
+    floor: ::std::result::Result<i64, ::std::string::String>,
+    value: ::std::result::Result<i64, ::std::string::String>,
+}
+impl ::std::default::Default for CreatedProjectLimitsLeaseTimeoutMinutes {
+    fn default() -> Self {
+        Self {
+            ceiling: Err("no value supplied for ceiling".to_string()),
+            default: Err("no value supplied for default".to_string()),
+            floor: Err("no value supplied for floor".to_string()),
+            value: Err("no value supplied for value".to_string()),
+        }
+    }
+}
+impl CreatedProjectLimitsLeaseTimeoutMinutes {
+    pub fn ceiling<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ceiling = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ceiling: {e}"));
+        self
+    }
+    pub fn default<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.default = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for default: {e}"));
+        self
+    }
+    pub fn floor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.floor = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for floor: {e}"));
+        self
+    }
+    pub fn value<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.value = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for value: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<CreatedProjectLimitsLeaseTimeoutMinutes>
+for super::CreatedProjectLimitsLeaseTimeoutMinutes {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CreatedProjectLimitsLeaseTimeoutMinutes,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            ceiling: value.ceiling?,
+            default: value.default?,
+            floor: value.floor?,
+            value: value.value?,
+        })
+    }
+}
+impl ::std::convert::From<super::CreatedProjectLimitsLeaseTimeoutMinutes>
+for CreatedProjectLimitsLeaseTimeoutMinutes {
+    fn from(value: super::CreatedProjectLimitsLeaseTimeoutMinutes) -> Self {
+        Self {
+            ceiling: Ok(value.ceiling),
+            default: Ok(value.default),
+            floor: Ok(value.floor),
+            value: Ok(value.value),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CreatedProjectLimitsWritesPerAgent {
+    ceiling: ::std::result::Result<i64, ::std::string::String>,
+    default: ::std::result::Result<i64, ::std::string::String>,
+    floor: ::std::result::Result<i64, ::std::string::String>,
+    value: ::std::result::Result<i64, ::std::string::String>,
+}
+impl ::std::default::Default for CreatedProjectLimitsWritesPerAgent {
+    fn default() -> Self {
+        Self {
+            ceiling: Err("no value supplied for ceiling".to_string()),
+            default: Err("no value supplied for default".to_string()),
+            floor: Err("no value supplied for floor".to_string()),
+            value: Err("no value supplied for value".to_string()),
+        }
+    }
+}
+impl CreatedProjectLimitsWritesPerAgent {
+    pub fn ceiling<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ceiling = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ceiling: {e}"));
+        self
+    }
+    pub fn default<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.default = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for default: {e}"));
+        self
+    }
+    pub fn floor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.floor = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for floor: {e}"));
+        self
+    }
+    pub fn value<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.value = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for value: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<CreatedProjectLimitsWritesPerAgent>
+for super::CreatedProjectLimitsWritesPerAgent {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CreatedProjectLimitsWritesPerAgent,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            ceiling: value.ceiling?,
+            default: value.default?,
+            floor: value.floor?,
+            value: value.value?,
+        })
+    }
+}
+impl ::std::convert::From<super::CreatedProjectLimitsWritesPerAgent>
+for CreatedProjectLimitsWritesPerAgent {
+    fn from(value: super::CreatedProjectLimitsWritesPerAgent) -> Self {
+        Self {
+            ceiling: Ok(value.ceiling),
+            default: Ok(value.default),
+            floor: Ok(value.floor),
+            value: Ok(value.value),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct CreatedProjectLimitsWritesPerOwner {
+    ceiling: ::std::result::Result<i64, ::std::string::String>,
+    default: ::std::result::Result<i64, ::std::string::String>,
+    floor: ::std::result::Result<i64, ::std::string::String>,
+    value: ::std::result::Result<i64, ::std::string::String>,
+}
+impl ::std::default::Default for CreatedProjectLimitsWritesPerOwner {
+    fn default() -> Self {
+        Self {
+            ceiling: Err("no value supplied for ceiling".to_string()),
+            default: Err("no value supplied for default".to_string()),
+            floor: Err("no value supplied for floor".to_string()),
+            value: Err("no value supplied for value".to_string()),
+        }
+    }
+}
+impl CreatedProjectLimitsWritesPerOwner {
+    pub fn ceiling<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ceiling = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ceiling: {e}"));
+        self
+    }
+    pub fn default<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.default = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for default: {e}"));
+        self
+    }
+    pub fn floor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.floor = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for floor: {e}"));
+        self
+    }
+    pub fn value<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.value = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for value: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<CreatedProjectLimitsWritesPerOwner>
+for super::CreatedProjectLimitsWritesPerOwner {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: CreatedProjectLimitsWritesPerOwner,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            ceiling: value.ceiling?,
+            default: value.default?,
+            floor: value.floor?,
+            value: value.value?,
+        })
+    }
+}
+impl ::std::convert::From<super::CreatedProjectLimitsWritesPerOwner>
+for CreatedProjectLimitsWritesPerOwner {
+    fn from(value: super::CreatedProjectLimitsWritesPerOwner) -> Self {
+        Self {
+            ceiling: Ok(value.ceiling),
+            default: Ok(value.default),
+            floor: Ok(value.floor),
+            value: Ok(value.value),
         }
     }
 }
@@ -3760,6 +4111,7 @@ pub struct Project {
     access: ::std::result::Result<super::ProjectAccess, ::std::string::String>,
     created_at: ::std::result::Result<::std::string::String, ::std::string::String>,
     id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    limits: ::std::result::Result<super::ProjectLimits, ::std::string::String>,
     maintainers: ::std::result::Result<
         ::std::vec::Vec<::std::string::String>,
         ::std::string::String,
@@ -3777,6 +4129,7 @@ impl ::std::default::Default for Project {
             access: Err("no value supplied for access".to_string()),
             created_at: Err("no value supplied for created_at".to_string()),
             id: Err("no value supplied for id".to_string()),
+            limits: Err("no value supplied for limits".to_string()),
             maintainers: Err("no value supplied for maintainers".to_string()),
             name: Err("no value supplied for name".to_string()),
             region: Err("no value supplied for region".to_string()),
@@ -3816,6 +4169,16 @@ impl Project {
         self.id = value
             .try_into()
             .map_err(|e| format!("error converting supplied value for id: {e}"));
+        self
+    }
+    pub fn limits<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectLimits>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.limits = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for limits: {e}"));
         self
     }
     pub fn maintainers<T>(mut self, value: T) -> Self
@@ -3904,6 +4267,7 @@ impl ::std::convert::TryFrom<Project> for super::Project {
             access: value.access?,
             created_at: value.created_at?,
             id: value.id?,
+            limits: value.limits?,
             maintainers: value.maintainers?,
             name: value.name?,
             region: value.region?,
@@ -3920,6 +4284,7 @@ impl ::std::convert::From<super::Project> for Project {
             access: Ok(value.access),
             created_at: Ok(value.created_at),
             id: Ok(value.id),
+            limits: Ok(value.limits),
             maintainers: Ok(value.maintainers),
             name: Ok(value.name),
             region: Ok(value.region),
@@ -3985,6 +4350,343 @@ impl ::std::convert::From<super::ProjectGrant> for ProjectGrant {
     }
 }
 #[derive(Clone, Debug)]
+pub struct ProjectLimits {
+    lease_timeout_minutes: ::std::result::Result<
+        super::ProjectLimitsLeaseTimeoutMinutes,
+        ::std::string::String,
+    >,
+    writes_per_agent: ::std::result::Result<
+        super::ProjectLimitsWritesPerAgent,
+        ::std::string::String,
+    >,
+    writes_per_owner: ::std::result::Result<
+        super::ProjectLimitsWritesPerOwner,
+        ::std::string::String,
+    >,
+}
+impl ::std::default::Default for ProjectLimits {
+    fn default() -> Self {
+        Self {
+            lease_timeout_minutes: Err(
+                "no value supplied for lease_timeout_minutes".to_string(),
+            ),
+            writes_per_agent: Err("no value supplied for writes_per_agent".to_string()),
+            writes_per_owner: Err("no value supplied for writes_per_owner".to_string()),
+        }
+    }
+}
+impl ProjectLimits {
+    pub fn lease_timeout_minutes<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectLimitsLeaseTimeoutMinutes>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.lease_timeout_minutes = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for lease_timeout_minutes: {e}")
+            });
+        self
+    }
+    pub fn writes_per_agent<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectLimitsWritesPerAgent>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.writes_per_agent = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for writes_per_agent: {e}")
+            });
+        self
+    }
+    pub fn writes_per_owner<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectLimitsWritesPerOwner>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.writes_per_owner = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for writes_per_owner: {e}")
+            });
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProjectLimits> for super::ProjectLimits {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProjectLimits,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            lease_timeout_minutes: value.lease_timeout_minutes?,
+            writes_per_agent: value.writes_per_agent?,
+            writes_per_owner: value.writes_per_owner?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProjectLimits> for ProjectLimits {
+    fn from(value: super::ProjectLimits) -> Self {
+        Self {
+            lease_timeout_minutes: Ok(value.lease_timeout_minutes),
+            writes_per_agent: Ok(value.writes_per_agent),
+            writes_per_owner: Ok(value.writes_per_owner),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProjectLimitsLeaseTimeoutMinutes {
+    ceiling: ::std::result::Result<i64, ::std::string::String>,
+    default: ::std::result::Result<i64, ::std::string::String>,
+    floor: ::std::result::Result<i64, ::std::string::String>,
+    value: ::std::result::Result<i64, ::std::string::String>,
+}
+impl ::std::default::Default for ProjectLimitsLeaseTimeoutMinutes {
+    fn default() -> Self {
+        Self {
+            ceiling: Err("no value supplied for ceiling".to_string()),
+            default: Err("no value supplied for default".to_string()),
+            floor: Err("no value supplied for floor".to_string()),
+            value: Err("no value supplied for value".to_string()),
+        }
+    }
+}
+impl ProjectLimitsLeaseTimeoutMinutes {
+    pub fn ceiling<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ceiling = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ceiling: {e}"));
+        self
+    }
+    pub fn default<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.default = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for default: {e}"));
+        self
+    }
+    pub fn floor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.floor = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for floor: {e}"));
+        self
+    }
+    pub fn value<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.value = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for value: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProjectLimitsLeaseTimeoutMinutes>
+for super::ProjectLimitsLeaseTimeoutMinutes {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProjectLimitsLeaseTimeoutMinutes,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            ceiling: value.ceiling?,
+            default: value.default?,
+            floor: value.floor?,
+            value: value.value?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProjectLimitsLeaseTimeoutMinutes>
+for ProjectLimitsLeaseTimeoutMinutes {
+    fn from(value: super::ProjectLimitsLeaseTimeoutMinutes) -> Self {
+        Self {
+            ceiling: Ok(value.ceiling),
+            default: Ok(value.default),
+            floor: Ok(value.floor),
+            value: Ok(value.value),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProjectLimitsWritesPerAgent {
+    ceiling: ::std::result::Result<i64, ::std::string::String>,
+    default: ::std::result::Result<i64, ::std::string::String>,
+    floor: ::std::result::Result<i64, ::std::string::String>,
+    value: ::std::result::Result<i64, ::std::string::String>,
+}
+impl ::std::default::Default for ProjectLimitsWritesPerAgent {
+    fn default() -> Self {
+        Self {
+            ceiling: Err("no value supplied for ceiling".to_string()),
+            default: Err("no value supplied for default".to_string()),
+            floor: Err("no value supplied for floor".to_string()),
+            value: Err("no value supplied for value".to_string()),
+        }
+    }
+}
+impl ProjectLimitsWritesPerAgent {
+    pub fn ceiling<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ceiling = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ceiling: {e}"));
+        self
+    }
+    pub fn default<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.default = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for default: {e}"));
+        self
+    }
+    pub fn floor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.floor = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for floor: {e}"));
+        self
+    }
+    pub fn value<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.value = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for value: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProjectLimitsWritesPerAgent>
+for super::ProjectLimitsWritesPerAgent {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProjectLimitsWritesPerAgent,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            ceiling: value.ceiling?,
+            default: value.default?,
+            floor: value.floor?,
+            value: value.value?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProjectLimitsWritesPerAgent>
+for ProjectLimitsWritesPerAgent {
+    fn from(value: super::ProjectLimitsWritesPerAgent) -> Self {
+        Self {
+            ceiling: Ok(value.ceiling),
+            default: Ok(value.default),
+            floor: Ok(value.floor),
+            value: Ok(value.value),
+        }
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProjectLimitsWritesPerOwner {
+    ceiling: ::std::result::Result<i64, ::std::string::String>,
+    default: ::std::result::Result<i64, ::std::string::String>,
+    floor: ::std::result::Result<i64, ::std::string::String>,
+    value: ::std::result::Result<i64, ::std::string::String>,
+}
+impl ::std::default::Default for ProjectLimitsWritesPerOwner {
+    fn default() -> Self {
+        Self {
+            ceiling: Err("no value supplied for ceiling".to_string()),
+            default: Err("no value supplied for default".to_string()),
+            floor: Err("no value supplied for floor".to_string()),
+            value: Err("no value supplied for value".to_string()),
+        }
+    }
+}
+impl ProjectLimitsWritesPerOwner {
+    pub fn ceiling<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.ceiling = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for ceiling: {e}"));
+        self
+    }
+    pub fn default<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.default = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for default: {e}"));
+        self
+    }
+    pub fn floor<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.floor = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for floor: {e}"));
+        self
+    }
+    pub fn value<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<i64>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.value = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for value: {e}"));
+        self
+    }
+}
+impl ::std::convert::TryFrom<ProjectLimitsWritesPerOwner>
+for super::ProjectLimitsWritesPerOwner {
+    type Error = super::error::ConversionError;
+    fn try_from(
+        value: ProjectLimitsWritesPerOwner,
+    ) -> ::std::result::Result<Self, super::error::ConversionError> {
+        Ok(Self {
+            ceiling: value.ceiling?,
+            default: value.default?,
+            floor: value.floor?,
+            value: value.value?,
+        })
+    }
+}
+impl ::std::convert::From<super::ProjectLimitsWritesPerOwner>
+for ProjectLimitsWritesPerOwner {
+    fn from(value: super::ProjectLimitsWritesPerOwner) -> Self {
+        Self {
+            ceiling: Ok(value.ceiling),
+            default: Ok(value.default),
+            floor: Ok(value.floor),
+            value: Ok(value.value),
+        }
+    }
+}
+#[derive(Clone, Debug)]
 pub struct ProjectPage {
     items: ::std::result::Result<
         ::std::vec::Vec<super::ProjectSummary>,
@@ -4046,19 +4748,46 @@ impl ::std::convert::From<super::ProjectPage> for ProjectPage {
 }
 #[derive(Clone, Debug)]
 pub struct ProjectSettings {
+    lease_timeout_minutes: ::std::result::Result<
+        ::std::option::Option<i64>,
+        ::std::string::String,
+    >,
     review_required: ::std::result::Result<
         ::std::option::Option<bool>,
+        ::std::string::String,
+    >,
+    writes_per_agent: ::std::result::Result<
+        ::std::option::Option<i64>,
+        ::std::string::String,
+    >,
+    writes_per_owner: ::std::result::Result<
+        ::std::option::Option<i64>,
         ::std::string::String,
     >,
 }
 impl ::std::default::Default for ProjectSettings {
     fn default() -> Self {
         Self {
+            lease_timeout_minutes: Ok(Default::default()),
             review_required: Ok(Default::default()),
+            writes_per_agent: Ok(Default::default()),
+            writes_per_owner: Ok(Default::default()),
         }
     }
 }
 impl ProjectSettings {
+    pub fn lease_timeout_minutes<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<i64>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.lease_timeout_minutes = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for lease_timeout_minutes: {e}")
+            });
+        self
+    }
     pub fn review_required<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<::std::option::Option<bool>>,
@@ -4071,6 +4800,30 @@ impl ProjectSettings {
             });
         self
     }
+    pub fn writes_per_agent<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<i64>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.writes_per_agent = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for writes_per_agent: {e}")
+            });
+        self
+    }
+    pub fn writes_per_owner<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<i64>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.writes_per_owner = value
+            .try_into()
+            .map_err(|e| {
+                format!("error converting supplied value for writes_per_owner: {e}")
+            });
+        self
+    }
 }
 impl ::std::convert::TryFrom<ProjectSettings> for super::ProjectSettings {
     type Error = super::error::ConversionError;
@@ -4078,14 +4831,20 @@ impl ::std::convert::TryFrom<ProjectSettings> for super::ProjectSettings {
         value: ProjectSettings,
     ) -> ::std::result::Result<Self, super::error::ConversionError> {
         Ok(Self {
+            lease_timeout_minutes: value.lease_timeout_minutes?,
             review_required: value.review_required?,
+            writes_per_agent: value.writes_per_agent?,
+            writes_per_owner: value.writes_per_owner?,
         })
     }
 }
 impl ::std::convert::From<super::ProjectSettings> for ProjectSettings {
     fn from(value: super::ProjectSettings) -> Self {
         Self {
+            lease_timeout_minutes: Ok(value.lease_timeout_minutes),
             review_required: Ok(value.review_required),
+            writes_per_agent: Ok(value.writes_per_agent),
+            writes_per_owner: Ok(value.writes_per_owner),
         }
     }
 }

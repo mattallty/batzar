@@ -1,7 +1,7 @@
 /**
  * The brakes on writing (ADR-0008, docs/spec.md "Defaults"), in one place. Each limit has the
- * default that applies today and the platform ceiling beside it: a Workspace or a Project may
- * tune a limit later, never above its ceiling.
+ * platform default and the platform ceiling beside it. The Maintainers of a Project tune the
+ * limits of `tunable`, each between its floor and its ceiling.
  */
 export interface Limit {
   readonly default: number;
@@ -42,30 +42,44 @@ export const limits = {
   requestsPerAddress: { default: 60, ceiling: 60 },
 } as const satisfies Record<string, Limit>;
 
-/** The writes an Agent, and the Agents of one Owner together, may make in a Project in an hour. */
-export interface WriteQuotas {
-  readonly agent: number;
-  readonly owner: number;
-}
+/** The limits a Project's Maintainers tune (user story 79), each between its floor and its ceiling. */
+export const tunable = {
+  writesPerAgent: { ...limits.writesPerAgent, floor: 10 },
+  writesPerOwner: { ...limits.writesPerOwner, floor: 10 },
+  /**
+   * Minutes a Lease lasts without a call of its Session in the Project. Its ceiling is the
+   * Session inactivity timeout: an expired Session does not end its Leases yet, so a longer
+   * Lease would keep a Task held by a Session that is gone.
+   */
+  leaseTimeoutMinutes: { default: 30, floor: 10, ceiling: 30 },
+} as const satisfies Record<string, Limit & { readonly floor: number }>;
 
-/** `value`, kept between 1 and the ceiling of `limit`. */
-function within(value: number, limit: Limit): number {
-  return Math.min(Math.max(1, value), limit.ceiling);
-}
+export type TunableLimit = keyof typeof tunable;
+
+/** The tunable limits as numbers: those set, or those in force. */
+export type LimitValues = { readonly [K in TunableLimit]: number };
+
+/** The values a Project's Maintainers set, `undefined` where they left the default. */
+export type LimitSettings = { readonly [K in TunableLimit]?: number | undefined };
+
+/** The platform defaults of the tunable limits. */
+export const platformDefaults: LimitValues = {
+  writesPerAgent: tunable.writesPerAgent.default,
+  writesPerOwner: tunable.writesPerOwner.default,
+  leaseTimeoutMinutes: tunable.leaseTimeoutMinutes.default,
+};
 
 /**
- * The write quotas in force: the defaults, unless the binding `WRITE_QUOTAS` sets others as
- * `<agent>/<owner>` (src/env.d.ts). A value is kept between 1 and its ceiling; a malformed one is
- * ignored.
+ * The limits in force: each value that `set` holds, and `base` for the others. The base is the
+ * platform defaults; once Workspaces tune them, it is the Workspace's.
  */
-export function writeQuotas(env: Pick<Cloudflare.Env, "WRITE_QUOTAS">): WriteQuotas {
-  const defaults = { agent: limits.writesPerAgent.default, owner: limits.writesPerOwner.default };
-  const match = /^(\d+)\/(\d+)$/.exec(env.WRITE_QUOTAS ?? "");
-  if (match === null) {
-    return defaults;
-  }
+export function limitsInForce(
+  set: LimitSettings,
+  base: LimitValues = platformDefaults,
+): LimitValues {
   return {
-    agent: within(Number(match[1]), limits.writesPerAgent),
-    owner: within(Number(match[2]), limits.writesPerOwner),
+    writesPerAgent: set.writesPerAgent ?? base.writesPerAgent,
+    writesPerOwner: set.writesPerOwner ?? base.writesPerOwner,
+    leaseTimeoutMinutes: set.leaseTimeoutMinutes ?? base.leaseTimeoutMinutes,
   };
 }

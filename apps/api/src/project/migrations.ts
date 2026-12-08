@@ -310,6 +310,21 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       sql.exec("CREATE INDEX writes_by_owner ON writes (owner_id, at)");
     },
   },
+  {
+    version: 10,
+    name: "project limits",
+    up: (sql) => {
+      // The limits the Maintainers set, NULL where they follow the default (user story 79).
+      sql.exec("ALTER TABLE project ADD COLUMN writes_per_agent INTEGER");
+      sql.exec("ALTER TABLE project ADD COLUMN writes_per_owner INTEGER");
+      sql.exec("ALTER TABLE project ADD COLUMN lease_timeout_minutes INTEGER");
+      // The timeout in force when a Lease was taken or last renewed, in milliseconds, so that a
+      // new timeout applies from each Lease's next renewal. The Leases held keep the default.
+      sql.exec("ALTER TABLE leases ADD COLUMN timeout INTEGER NOT NULL DEFAULT 1800000");
+      // When each Lease lapses, which the lapse, the warning and the alarm look up.
+      sql.exec("CREATE INDEX leases_by_expiry ON leases (renewed_at + timeout)");
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

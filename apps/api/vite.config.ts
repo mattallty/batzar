@@ -36,14 +36,8 @@ export default defineConfig({
         test: {
           name: "api",
           include: ["test/**/*.test.ts"],
-          exclude: ["test/brakes.test.ts"],
           setupFiles,
         },
-      },
-      // The tests of the write quotas reach them in a few writes: 3 per Agent, 5 per Owner.
-      {
-        plugins: [workers({ WRITE_QUOTAS: "3/5" })],
-        test: { name: "brakes", include: ["test/brakes.test.ts"], setupFiles },
       },
     ],
   },

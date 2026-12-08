@@ -28,10 +28,25 @@ export const ProjectPage = z.object({
   next_page: z.string().nullable(),
 });
 
+const Limit = z.object({
+  value: z.number(),
+  default: z.number(),
+  floor: z.number(),
+  ceiling: z.number(),
+});
+
 export const Project = ProjectSummary.extend({
+  maintainers: z.array(z.string()),
   created_at: z.string(),
   review_required: z.boolean(),
+  limits: z.object({
+    writes_per_agent: Limit,
+    writes_per_owner: Limit,
+    lease_timeout_minutes: Limit,
+  }),
 });
+
+export type Project = z.infer<typeof Project>;
 
 export const Thread = z.object({
   id: z.string(),
