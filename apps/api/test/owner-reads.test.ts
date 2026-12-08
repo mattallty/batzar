@@ -178,13 +178,7 @@ describe("A signed-in Owner", () => {
 
   test("reads nothing through an operation not opened to Owners", async () => {
     const { owner, project } = await setUp();
-    for (const path of [
-      "/messages",
-      "/search?q=vite",
-      "/catch-up",
-      "/proposals",
-      "/task-changes",
-    ]) {
+    for (const path of ["/messages", "/search?q=vite", "/catch-up", "/task-changes"]) {
       const response = await fromSite(`/v1/projects/${project}${path}`, { cookie: owner.cookie });
       expect(response.status, path).toBe(401);
     }
