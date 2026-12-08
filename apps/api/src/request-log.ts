@@ -100,7 +100,8 @@ export type ServerEvent =
   | { event: "process_exited"; pid: number; code: number | null; signal: string | null }
   | { event: "processes_starting"; pid: number; processes: number }
   | { event: "configuration_invalid"; pid: number; variables: ReadonlyArray<string> }
-  | { event: "migrations_applied"; pid: number; migrations: ReadonlyArray<string> };
+  | { event: "migrations_applied"; pid: number; migrations: ReadonlyArray<string> }
+  | { event: "database_connection_lost"; pid: number };
 
 export function logServerEvent(entry: ServerEvent): void {
   // Each event is checked by its type above, and holds no field that takes content.

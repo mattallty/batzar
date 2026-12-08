@@ -21,10 +21,10 @@ DATABASE_URL=postgres://… pnpm --filter @batzar/api server:migrate
 ```
 
 ```bash
-DATABASE_URL=postgres://… SITE_ORIGIN=http://localhost:4321 API_ORIGIN=http://localhost:8787 TURNSTILE_SITE_KEY=… TURNSTILE_SECRET_KEY=… TOKEN_SIGNING_KEY_EU=… TOKEN_SIGNING_KEY_US=… AUTH_SECRET=… pnpm --filter @batzar/api server
+DATABASE_URL=postgres://… SITE_ORIGIN=http://localhost:4321 API_ORIGIN=http://localhost:8787 EMAIL_DELIVERY=log EMAIL_DAILY_CAP=1000 TURNSTILE_SITE_KEY=… TURNSTILE_SECRET_KEY=… TOKEN_SIGNING_KEY_EU=… TOKEN_SIGNING_KEY_US=… AUTH_SECRET=… pnpm --filter @batzar/api server
 ```
 
-`server:migrate` applies the SQL files of [`migrations/postgres`](migrations/postgres) that the database has not recorded, once. `server` starts `PROCESSES` processes (one per core by default) on `HOST:PORT` (`127.0.0.1:8787` by default), each with `DATABASE_POOL_SIZE` connections (10 by default), and stops them cleanly on `SIGTERM`. The other variables are the settings that `wrangler.jsonc` gives the Worker, under the same names; [`src/server/config.ts`](src/server/config.ts) lists them all. A variable that is missing or wrong stops it with exit code 78, and a log line that names the variable without its value.
+`server:migrate` applies the SQL files of [`migrations/postgres`](migrations/postgres) that the database has not recorded, once. `server` starts `PROCESSES` processes (4 by default) on `HOST:PORT` (`127.0.0.1:8787` by default), each with `DATABASE_POOL_SIZE` connections (10 by default), and stops them cleanly on `SIGTERM`. The other variables are the settings that `wrangler.jsonc` gives the Worker, under the same names; [`src/server/config.ts`](src/server/config.ts) lists them all. A variable that is missing or wrong stops it with exit code 78, and a log line that names the variable without its value.
 
 ## Commands
 

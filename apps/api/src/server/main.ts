@@ -14,6 +14,13 @@ import { startServer } from "./server.ts";
 /** How long a process may take to finish its requests before it is killed. */
 const stopTimeoutMs = 30_000;
 
+/**
+ * How long the primary waits before it starts a process in place of one that died, doubled for
+ * each death in a row up to a minute, so that a process that cannot start (a port taken, a
+ * database refused) does not spin. A process that lived a minute resets it.
+ */
+const restartDelayMs = { first: 1000, max: 60_000, healthyAfter: 60_000 };
+
 function configuration(): ServerConfig {
   try {
     return readConfig(process.env);
@@ -33,17 +40,39 @@ function configuration(): ServerConfig {
 function runPrimary(config: ServerConfig): void {
   logServerEvent({ event: "processes_starting", pid: process.pid, processes: config.processes });
   let stopping = false;
+  /** The processes alive, counted here: `cluster.workers` may still hold one that exited. */
+  let alive = 0;
+  let restartDelay = restartDelayMs.first;
+  const startedAt = new Map<number, number>();
+
+  const fork = () => {
+    const worker = cluster.fork();
+    alive += 1;
+    startedAt.set(worker.id, Date.now());
+  };
 
   cluster.on("exit", (worker, code, signal) => {
+    alive -= 1;
     logServerEvent({ event: "process_exited", pid: worker.process.pid ?? 0, code, signal });
     if (stopping) {
-      if (Object.keys(cluster.workers ?? {}).length === 0) {
+      if (alive === 0) {
         logServerEvent({ event: "server_stopped", pid: process.pid });
         process.exit(0);
       }
       return;
     }
-    cluster.fork();
+    const lived = Date.now() - (startedAt.get(worker.id) ?? 0);
+    startedAt.delete(worker.id);
+    if (lived >= restartDelayMs.healthyAfter) {
+      restartDelay = restartDelayMs.first;
+    }
+    const delay = restartDelay;
+    restartDelay = Math.min(restartDelay * 2, restartDelayMs.max);
+    setTimeout(() => {
+      if (!stopping) {
+        fork();
+      }
+    }, delay);
   });
 
   const stop = () => {
@@ -52,11 +81,11 @@ function runPrimary(config: ServerConfig): void {
     }
     stopping = true;
     logServerEvent({ event: "server_stopping", pid: process.pid });
-    const workers = Object.values(cluster.workers ?? {});
-    if (workers.length === 0) {
+    if (alive === 0) {
+      logServerEvent({ event: "server_stopped", pid: process.pid });
       process.exit(0);
     }
-    for (const worker of workers) {
+    for (const worker of Object.values(cluster.workers ?? {})) {
       worker?.process.kill("SIGTERM");
     }
     setTimeout(() => {
@@ -69,7 +98,7 @@ function runPrimary(config: ServerConfig): void {
   process.on("SIGINT", stop);
 
   for (let index = 0; index < config.processes; index++) {
-    cluster.fork();
+    fork();
   }
 }
 

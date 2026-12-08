@@ -81,4 +81,15 @@ describe("the migrations of the server", () => {
     );
     expect(rows.map((row) => row.name)).not.toContain("0004_broken.sql");
   });
+
+  test("named otherwise stop the run before anything is applied", async () => {
+    const misnamed = await mkdtemp(join(tmpdir(), "batzar-misnamed-"));
+    await writeFile(join(misnamed, "0001_ok.sql"), "CREATE TABLE misnamed_ok (id text);");
+    await writeFile(join(misnamed, "2_late.sql"), "CREATE TABLE misnamed_late (id text);");
+
+    await expect(migrate(pool, misnamed)).rejects.toThrow("2_late.sql");
+
+    expect(await schema()).not.toContain("misnamed_ok.");
+    await rm(misnamed, { recursive: true, force: true });
+  });
 });

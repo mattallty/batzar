@@ -43,8 +43,11 @@ export async function startServer(
   config: Pick<ServerConfig, "databaseUrl" | "poolSize" | "port" | "host" | "settings">,
 ): Promise<RunningServer> {
   const pool = new Pool({ connectionString: config.databaseUrl, max: config.poolSize });
-  // An idle connection that PostgreSQL drops is replaced by the pool on the next query.
-  pool.on("error", () => undefined);
+  // An idle connection that PostgreSQL drops is replaced by the pool on the next query; the log
+  // says it happened, without the error, whose text may quote a query.
+  pool.on("error", () => {
+    logServerEvent({ event: "database_connection_lost", pid: process.pid });
+  });
   const api = createApi(serverStores(pool));
   const env = serverBindings(config.settings);
   const after = new AfterAnswers();

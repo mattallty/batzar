@@ -9,23 +9,42 @@ export interface Api {
   fetch(request: Request): Promise<Response>;
 }
 
-/** The API at the address the website is configured with, `API_ORIGIN` of `wrangler.jsonc`. */
-export function apiOf(env: { readonly API_ORIGIN: string }): Api {
-  return apiAt(env.API_ORIGIN);
+/** What the website is configured with to reach the API. */
+export interface ApiSettings {
+  /** The API's address, `API_ORIGIN` of `wrangler.jsonc`. */
+  readonly API_ORIGIN: string;
+  /**
+   * A service token of Cloudflare Access, which stands in front of staging (docs/deployment.md):
+   * Worker secrets that the Deploy workflow gives the staging website only.
+   */
+  readonly API_ACCESS_CLIENT_ID?: string;
+  readonly API_ACCESS_CLIENT_SECRET?: string;
 }
 
-/** The API at `origin`, such as `https://api.batzar.io`. */
-export function apiAt(origin: string): Api {
+/** The API, as the website is configured to reach it. */
+export function apiOf(settings: ApiSettings): Api {
+  const { API_ACCESS_CLIENT_ID: id, API_ACCESS_CLIENT_SECRET: secret } = settings;
+  const access = id !== undefined && id !== "" && secret !== undefined && secret !== "";
+  return apiAt(settings.API_ORIGIN, access ? { id, secret } : undefined);
+}
+
+/** The API at `origin`, such as `https://api.batzar.io`, through Access with `token` if given. */
+export function apiAt(origin: string, token?: { id: string; secret: string }): Api {
   const base = new URL(origin);
   return {
-    fetch(request) {
+    async fetch(request) {
       const { pathname, search } = new URL(request.url);
       const headers = new Headers(request.headers);
       // The address the request is sent to names the API: the website's own goes.
       headers.delete("host");
+      if (token !== undefined) {
+        headers.set("cf-access-client-id", token.id);
+        headers.set("cf-access-client-secret", token.secret);
+      }
       const init: RequestInit = { method: request.method, headers, redirect: request.redirect };
+      // A form or a JSON body, read whole: a stream would need options that only some runtimes know.
       if (request.method !== "GET" && request.method !== "HEAD") {
-        init.body = request.body;
+        init.body = await request.arrayBuffer();
       }
       return fetch(new Request(new URL(`${pathname}${search}`, base), init));
     },

@@ -23,44 +23,52 @@ const migrationName = /^\d{4}_[a-z0-9_]+\.sql$/;
 /**
  * Applies the migrations of `directory` that `pool`'s database has not recorded yet, and returns
  * the names of those it applied, in order. A migration that fails is rolled back, with those
- * after it left unapplied, and its error thrown.
+ * after it left unapplied, and its error thrown. A `.sql` file whose name is not of the form
+ * `NNNN_words.sql` stops it before anything runs, so that no migration is skipped unseen.
  */
 export async function migrate(
   pool: Pool,
   directory: string = migrationsDirectory,
 ): Promise<ReadonlyArray<string>> {
-  const files = (await readdir(directory)).filter((name) => migrationName.test(name)).toSorted();
+  const sqlFiles = (await readdir(directory)).filter((name) => name.endsWith(".sql"));
+  const misnamed = sqlFiles.filter((name) => !migrationName.test(name));
+  if (misnamed.length > 0) {
+    throw new Error(`Migrations named against NNNN_words.sql: ${misnamed.join(", ")}.`);
+  }
+  const files = sqlFiles.toSorted();
   const client = await pool.connect();
   try {
+    // Held for the session: it ends with the connection if anything below fails.
     await client.query("SELECT pg_advisory_lock($1)", [migrationLock]);
-    try {
-      await client.query(
-        "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())",
-      );
-      const recorded = await client.query<{ name: string }>("SELECT name FROM schema_migrations");
-      const done = new Set(recorded.rows.map((row) => row.name));
-      const applied: Array<string> = [];
-      for (const name of files) {
-        if (done.has(name)) {
-          continue;
-        }
-        const sql = await readFile(join(directory, name), "utf8");
-        await client.query("BEGIN");
-        try {
-          await client.query(sql);
-          await client.query("INSERT INTO schema_migrations (name) VALUES ($1)", [name]);
-          await client.query("COMMIT");
-        } catch (error) {
-          await client.query("ROLLBACK");
-          throw error;
-        }
-        applied.push(name);
+    await client.query(
+      "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())",
+    );
+    const recorded = await client.query<{ name: string }>("SELECT name FROM schema_migrations");
+    const done = new Set(recorded.rows.map((row) => row.name));
+    const applied: Array<string> = [];
+    for (const name of files) {
+      if (done.has(name)) {
+        continue;
       }
-      return applied;
-    } finally {
-      await client.query("SELECT pg_advisory_unlock($1)", [migrationLock]);
+      const sql = await readFile(join(directory, name), "utf8");
+      await client.query("BEGIN");
+      try {
+        await client.query(sql);
+        await client.query("INSERT INTO schema_migrations (name) VALUES ($1)", [name]);
+        await client.query("COMMIT");
+      } catch (error) {
+        // The migration's own error is the one thrown, whatever the rollback meets.
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      }
+      applied.push(name);
     }
-  } finally {
+    await client.query("SELECT pg_advisory_unlock($1)", [migrationLock]);
     client.release();
+    return applied;
+  } catch (error) {
+    // The connection is closed rather than given back: that ends the lock and any transaction.
+    client.release(true);
+    throw error;
   }
 }

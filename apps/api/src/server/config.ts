@@ -1,4 +1,3 @@
-import { availableParallelism } from "node:os";
 import { z } from "zod";
 
 /**
@@ -19,9 +18,9 @@ const Environment = z.object({
   DATABASE_POOL_SIZE: count(1, 100).default(10),
   /**
    * How many processes serve the API (ADR-0022): four on six cores to start, leaving the others
-   * to PostgreSQL, until the load test sets it. Without it, one per core.
+   * to PostgreSQL, until the load test sets it.
    */
-  PROCESSES: count(1, 256).optional(),
+  PROCESSES: count(1, 256).default(4),
   /** The port the processes listen on, which Cloudflare Tunnel reaches. */
   PORT: count(0, 65_535).default(8787),
   /** The address the processes listen on: the loopback, where only the tunnel reaches. */
@@ -30,8 +29,9 @@ const Environment = z.object({
   // The settings of the API, as wrangler.jsonc names them.
   SITE_ORIGIN: z.url(),
   API_ORIGIN: z.url(),
-  EMAIL_DELIVERY: z.enum(["send", "log", "capture"]).default("log"),
-  EMAIL_DAILY_CAP: z.string().regex(/^\d+$/).default("1000"),
+  // No default: `log` would print codes and addresses, and a cap is the deployment's to choose.
+  EMAIL_DELIVERY: z.enum(["send", "log", "capture"]),
+  EMAIL_DAILY_CAP: z.string().regex(/^\d+$/),
   TURNSTILE_SITE_KEY: z.string().min(1),
   TURNSTILE_SECRET_KEY: z.string().min(1),
   TOKEN_SIGNING_KEY_EU: z.string().min(1),
@@ -84,7 +84,7 @@ export function readConfig(environment: NodeJS.ProcessEnv): ServerConfig {
   return {
     databaseUrl: data.DATABASE_URL,
     poolSize: data.DATABASE_POOL_SIZE,
-    processes: data.PROCESSES ?? availableParallelism(),
+    processes: data.PROCESSES,
     port: data.PORT,
     host: data.HOST,
     settings: {
