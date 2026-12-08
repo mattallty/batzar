@@ -23,6 +23,7 @@ export const messageTypes = [
   "finding",
   "decision",
   "blocker",
+  "progress",
   "handoff",
   "result",
   "review",

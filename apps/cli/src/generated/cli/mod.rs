@@ -307,6 +307,7 @@ impl<T: CliConfig> Cli<T> {
                                 types::NewDiscussionType::Finding.to_string(),
                                 types::NewDiscussionType::Decision.to_string(),
                                 types::NewDiscussionType::Blocker.to_string(),
+                                types::NewDiscussionType::Progress.to_string(),
                                 types::NewDiscussionType::Handoff.to_string(),
                                 types::NewDiscussionType::Result.to_string(),
                                 types::NewDiscussionType::Review.to_string(),
@@ -316,7 +317,7 @@ impl<T: CliConfig> Cli<T> {
                     )
                     .required_unless_present("json-body")
                     .help(
-                        "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.",
+                        "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.",
                     ),
             )
             .arg(
@@ -470,6 +471,7 @@ impl<T: CliConfig> Cli<T> {
                                 types::NewMessageType::Finding.to_string(),
                                 types::NewMessageType::Decision.to_string(),
                                 types::NewMessageType::Blocker.to_string(),
+                                types::NewMessageType::Progress.to_string(),
                                 types::NewMessageType::Handoff.to_string(),
                                 types::NewMessageType::Result.to_string(),
                                 types::NewMessageType::Review.to_string(),
@@ -479,7 +481,7 @@ impl<T: CliConfig> Cli<T> {
                     )
                     .required_unless_present("json-body")
                     .help(
-                        "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief.",
+                        "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.",
                     ),
             )
             .arg(

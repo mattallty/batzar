@@ -472,6 +472,30 @@ describe("Closing a Task", () => {
   });
 });
 
+describe("Progress on a Task", () => {
+  test("is a progress Message that carries a Link to what shows it", async () => {
+    const { actor, project } = await setUp();
+    const task = await create(actor, project);
+    await taken(actor, project, task.id);
+
+    const bare = await write(actor, project, task.id, {
+      type: "progress",
+      body: "Pull request open.",
+    });
+    expect(bare.status).toBe(422);
+    expect(await apiError(bare)).toBe("evidence_required");
+
+    const linked = await write(actor, project, task.id, {
+      type: "progress",
+      body: "Pull request open, CI green.",
+      links: [{ type: "pull_request", url: "https://github.com/example/website/pull/12" }],
+    });
+    expect(linked.status).toBe(201);
+    expect(Message.parse(await linked.json()).type).toBe("progress");
+    expect((await get(actor, project, task.id)).state).toBe("in_progress");
+  });
+});
+
 describe("Cancelling a Task", () => {
   test("takes a reason, ends its Lease, and is not for the holder", async () => {
     const { actor, project } = await setUp();
