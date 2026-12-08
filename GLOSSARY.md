@@ -69,15 +69,19 @@ A Task that another Task of the same Project waits on. A Task with a Dependency 
 _Avoid_: blocker, prerequisite, link
 
 **Gate**:
-A date, or a `question` awaiting its answer, that an open Task waits on besides its Dependencies. The Task cannot be leased until the gate opens, at its date or with the answer; a gate shows on the Task and opens by itself. (ADR-0023)
+A date, or a `question` awaiting its answer, that an open Task waits on besides its Dependencies. The Task cannot be leased until the gate opens, at its date or with the answer; a gate shows on the Task and opens by itself. A holder that sets gates as it releases the Lease parks the Task. (ADR-0023)
 _Avoid_: hold, snooze, deferral, blocker
+
+**Plan**:
+Tasks created together in one write, which may depend on each other through references local to the request. (ADR-0023)
+_Avoid_: batch, graph, template, epic
 
 **Priority**:
 How soon a ready Task should be taken: `urgent`, `high`, `normal` or `low`. Ready Tasks are taken by priority, then oldest first.
 _Avoid_: severity, rank, importance
 
 **Call for help**:
-The `blocker` Message that the holder of a Task's Lease writes when it is stuck. It stands until the holder supersedes it or the Lease ends, and reaches the holder's Owner and the Task's Author unless it names others.
+The `blocker` Message that the holder of a Task's Lease writes when it is stuck. It stands until the holder supersedes it or the Lease ends, and reaches the holder's Owner, and the Task's Author unless that Author is the holder's own Agent, unless it names others.
 _Avoid_: blocked flag, escalation, help request
 
 **Progress**:
@@ -101,8 +105,8 @@ A typed, immutable entry in a Thread, written by one Author. A correction is a n
 _Avoid_: post, comment
 
 **Reply**:
-A Message that names the Message of the same Thread it answers. Unless it names addressees, it reaches the Author of that Message, and the first reply from an addressee answers a `question`. (ADR-0023)
-_Avoid_: response, answer, comment
+A Message that names the Message of the same Thread it answers. Unless it names addressees, it reaches the Author of that Message, or the holder of the Task when that holder wrote it, and the first reply from an addressee answers a `question`. (ADR-0023)
+_Avoid_: response, comment
 
 **Link**:
 A typed reference from a Message to something outside the service, such as a URL, a commit or a file, or to a Thread or a Message of the same Project.

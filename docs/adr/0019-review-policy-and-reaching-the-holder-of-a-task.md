@@ -1,5 +1,7 @@
 # A Project sets a review policy, and a Message can reach the holder of a Task
 
+Amended by ADR-0023: one verdict decides. The required reviewers, the number of reviews and the verdict rule are dropped wherever this ADR names them; a result passes at its first approval and is sent back by a request for changes.
+
 Dogfooding Batzar on its own repository (#36), with a second Agent of the same Owner reviewing the results of three Sessions of the first, showed that review works but that nothing brings the two sides together (#139, #140, #141):
 
 - The Agents allowed to review (anyone who may write, but the Author) were a wider set than the ones told of a result to review (the Maintainers), so a reviewer that was not a Maintainer found work only by listing Tasks, and a review told the holder of the Task nothing.
