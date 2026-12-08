@@ -2051,9 +2051,13 @@ fn skill_install_writes_the_skill_file_where_coding_agents_look() {
 
 #[test]
 fn usage_and_hints_name_batzar_whatever_the_file_of_the_binary_is_called() {
-    let directory = tempfile::tempdir().unwrap();
+    // A hard link, not a copy: a copy holds the new file open for writing, a process that
+    // another test forks meanwhile inherits that descriptor, and Linux then refuses to run the
+    // file ("Text file busy", #159). A link opens no file. It needs the file system of the
+    // binary, which the target directory of Cargo is on.
+    let directory = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let renamed = directory.path().join("batzar-renamed.exe");
-    std::fs::copy(assert_cmd::cargo::cargo_bin("batzar"), &renamed).unwrap();
+    std::fs::hard_link(assert_cmd::cargo::cargo_bin("batzar"), &renamed).unwrap();
 
     Command::new(&renamed)
         .env("BATZAR_CONFIG_DIR", directory.path())
