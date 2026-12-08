@@ -491,6 +491,35 @@ describe("audience", () => {
     expect(await mcpStatus(agent.accessToken)).toBe(401);
   });
 
+  it("serves no code mode: `/mcp/code` answers 404 like any unknown path, even to a token the MCP endpoint takes (ADR-0020)", async () => {
+    const signedIn = await owner("eu");
+    const authorisation = await authorise(signedIn);
+    const { back } = await consent(signedIn, authorisation);
+    const tokens = await exchange(authorisation, back);
+    expect(await mcpStatus(tokens.access_token)).toBe(200);
+
+    const call = (path: string, method: string) =>
+      fromAgent(path, {
+        method,
+        headers: {
+          authorization: `Bearer ${tokens.access_token}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body:
+          method === "POST"
+            ? JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+            : undefined,
+      });
+    for (const method of ["GET", "POST", "DELETE"]) {
+      const answer = await call("/mcp/code", method);
+      const unknown = await call("/mcp/nothing-here", method);
+      expect(answer.status).toBe(404);
+      expect(unknown.status).toBe(404);
+      expect(await answer.json()).toEqual(await unknown.json());
+    }
+  });
+
   it("refuses a code exchanged for another resource", async () => {
     const signedIn = await owner("eu");
     const authorisation = await authorise(signedIn);

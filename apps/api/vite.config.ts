@@ -20,8 +20,6 @@ function workers(extra: Record<string, string> = {}) {
         EMAIL_DELIVERY: "capture",
         SITE_ORIGIN: "https://batzar.test",
         API_ORIGIN: "https://api.batzar.test",
-        // The tests of code mode reach its time limit in two seconds (src/mcp/code/limits.ts).
-        CODE_MODE_TIME_LIMIT_MS: "2000",
         ...extra,
       },
     },
