@@ -2,7 +2,7 @@
  * Tasks and Leases inside a Project object (ADR-0007). A Task is a Thread that tracks a piece of
  * work: it waits on its Dependencies, one Session at a time holds it by Lease, and it closes on a
  * `result` Message that carries evidence. A Lease is renewed by its Session's calls in the
- * Project and lapses after 30 minutes without one, or when its Session ends. A call for help is
+ * Project and lapses after the Project's Lease timeout without one, or when its Session ends. A call for help is
  * the `blocker` Message the holder writes, and it stands until the holder supersedes it or the
  * Lease ends. When the Project requires review, a `result` sends the Task to `in_review`, where
  * it keeps its Lease until a `review` by another Author approves it or asks for changes. Every
@@ -11,8 +11,8 @@
  */
 
 import type { Idempotency } from "../idempotency.ts";
-import type { WriteQuotas } from "../limits.ts";
 import { isMaintainer } from "./maintainers.ts";
+import { projectLimits } from "./limits.ts";
 import { keyed, nextPosition, Threads } from "./threads.ts";
 import { send } from "./outbox.ts";
 import type {
@@ -27,11 +27,20 @@ import type {
   Written,
 } from "./threads.ts";
 
-/** How long a Lease lasts without a call of its Session in the Project (docs/spec.md, "Defaults"). */
-export const leaseTimeout = 30 * 60 * 1000;
-
-/** How long before it lapses a Lease's holder is warned, in its Inbox, that it is about to. */
+/**
+ * How long before it lapses a Lease's holder is warned, in its Inbox, that it is about to: the
+ * same whatever the Project's Lease timeout, whose floor leaves at least as long before it.
+ */
 export const leaseWarning = 5 * 60 * 1000;
+
+/**
+ * How long a Lease taken or renewed now lasts without a call of its Session in the Project: the
+ * Project's Lease timeout (docs/spec.md, "Defaults"), in milliseconds. A Lease keeps the timeout of
+ * its latest renewal, so that a new one applies from the next.
+ */
+function leaseTimeout(sql: SqlStorage): number {
+  return projectLimits(sql).leaseTimeoutMinutes * 60 * 1000;
+}
 
 /** The most Dependencies a Task has. */
 export const maxDependencies = 20;
@@ -121,6 +130,7 @@ type LeaseRow = {
   taken_at: number;
   taken_position: number;
   renewed_at: number;
+  timeout: number;
 };
 
 const taskColumns = `t.thread_id, th.title, t.state, th.author_id, t.author_owner_id, th.created_at,
@@ -152,12 +162,9 @@ export class Tasks {
   readonly #storage: DurableObjectStorage;
   readonly #threads: Threads;
 
-  readonly #quotas: WriteQuotas;
-
-  constructor(storage: DurableObjectStorage, quotas: WriteQuotas) {
+  constructor(storage: DurableObjectStorage) {
     this.#storage = storage;
-    this.#quotas = quotas;
-    this.#threads = new Threads(storage, quotas);
+    this.#threads = new Threads(storage);
   }
 
   get #sql(): SqlStorage {
@@ -168,13 +175,14 @@ export class Tasks {
   lapse(now: number): void {
     this.#storage.transactionSync(() => {
       const expired = this.#sql
-        .exec<{ task_id: string; renewed_at: number }>(
-          "SELECT task_id, renewed_at FROM leases WHERE renewed_at <= ? ORDER BY renewed_at, task_id",
-          now - leaseTimeout,
+        .exec<{ task_id: string; expires_at: number }>(
+          `SELECT task_id, renewed_at + timeout AS expires_at FROM leases
+           WHERE renewed_at + timeout <= ? ORDER BY expires_at, task_id`,
+          now,
         )
         .toArray();
       for (const lease of expired) {
-        this.#reopen(lease.task_id, "expired", lease.renewed_at + leaseTimeout);
+        this.#reopen(lease.task_id, "expired", lease.expires_at);
       }
     });
   }
@@ -210,9 +218,9 @@ export class Tasks {
     const warned = this.#sql
       .exec<{ task_id: string; agent_id: string; warned_at: number }>(
         `SELECT task_id, agent_id, warned_at FROM leases
-         WHERE session_id = ? AND renewed_at > ? AND warned_at IS NOT NULL`,
+         WHERE session_id = ? AND renewed_at + timeout > ? AND warned_at IS NOT NULL`,
         sessionId,
-        now - leaseTimeout,
+        now,
       )
       .toArray();
     send(
@@ -225,10 +233,12 @@ export class Tasks {
       now,
     );
     this.#sql.exec(
-      "UPDATE leases SET renewed_at = ?, warned_at = NULL WHERE session_id = ? AND renewed_at > ?",
+      `UPDATE leases SET renewed_at = ?, timeout = ?, warned_at = NULL
+       WHERE session_id = ? AND renewed_at + timeout > ?`,
       now,
+      leaseTimeout(this.#sql),
       sessionId,
-      now - leaseTimeout,
+      now,
     );
   }
 
@@ -240,9 +250,10 @@ export class Tasks {
     const due = this.#sql
       .exec<{ task_id: string; agent_id: string; renewed_at: number }>(
         `SELECT task_id, agent_id, renewed_at FROM leases
-         WHERE renewed_at <= ? AND renewed_at > ? AND warned_at IS NOT renewed_at ORDER BY task_id`,
-        now - (leaseTimeout - leaseWarning),
-        now - leaseTimeout,
+         WHERE renewed_at + timeout - ?2 <= ?1 AND renewed_at + timeout > ?1
+           AND warned_at IS NOT renewed_at ORDER BY task_id`,
+        now,
+        leaseWarning,
       )
       .toArray();
     for (const lease of due) {
@@ -268,10 +279,9 @@ export class Tasks {
   nextLeaseEvent(): number | undefined {
     const [row] = this.#sql
       .exec<{ next: number | null }>(
-        `SELECT min(CASE WHEN warned_at IS renewed_at THEN renewed_at + ? ELSE renewed_at + ? END)
-           AS next FROM leases`,
-        leaseTimeout,
-        leaseTimeout - leaseWarning,
+        `SELECT min(CASE WHEN warned_at IS renewed_at THEN renewed_at + timeout
+           ELSE renewed_at + timeout - ? END) AS next FROM leases`,
+        leaseWarning,
       )
       .toArray();
     return row?.next ?? undefined;
@@ -286,15 +296,15 @@ export class Tasks {
       return held;
     }
     const rows = this.#sql
-      .exec<{ session_id: string; task_id: string; renewed_at: number }>(
-        `SELECT session_id, task_id, renewed_at FROM leases
+      .exec<{ session_id: string; task_id: string; expires_at: number }>(
+        `SELECT session_id, task_id, renewed_at + timeout AS expires_at FROM leases
          WHERE session_id IN (${sessionIds.map(() => "?").join(", ")}) ORDER BY task_id`,
         ...sessionIds,
       )
       .toArray();
     for (const row of rows) {
       const leases = held.get(row.session_id) ?? [];
-      leases.push({ taskId: row.task_id, expiresAt: row.renewed_at + leaseTimeout });
+      leases.push({ taskId: row.task_id, expiresAt: row.expires_at });
       held.set(row.session_id, leases);
     }
     return held;
@@ -401,7 +411,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, now, idempotency, "message", (replay) => {
       if (replay === undefined) {
         const targets = [...new Set(dependsOn)];
         if (targets.length > maxDependencies) {
@@ -444,70 +454,63 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord, "task">(
-      this.#storage,
-      actor,
-      this.#quotas,
-      now,
-      idempotency,
-      "task",
-      (replay) => {
-        if (replay !== undefined) {
-          return { ok: this.#must(replay.threadId), made: replay };
+    return keyed<TaskRecord, "task">(this.#storage, actor, now, idempotency, "task", (replay) => {
+      if (replay !== undefined) {
+        return { ok: this.#must(replay.threadId), made: replay };
+      }
+      const found = this.task(id);
+      if (found === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      if (this.#ended(actor.sessionId)) {
+        return { error: { code: "session_ended" } };
+      }
+      if (found.lease !== undefined) {
+        if (found.lease.sessionId === actor.sessionId) {
+          this.renew(actor.sessionId, now);
+          return { ok: this.#must(id), made: { kind: "task", threadId: id } };
         }
-        const found = this.task(id);
-        if (found === undefined) {
-          return { error: { code: "task_not_found" } };
-        }
-        if (this.#ended(actor.sessionId)) {
-          return { error: { code: "session_ended" } };
-        }
-        if (found.lease !== undefined) {
-          if (found.lease.sessionId === actor.sessionId) {
-            this.renew(actor.sessionId, now);
-            return { ok: this.#must(id), made: { kind: "task", threadId: id } };
-          }
-          return {
-            error: {
-              code: "lease_held",
-              holder: {
-                sessionId: found.lease.sessionId,
-                agentId: found.lease.agentId,
-                until: found.lease.expiresAt,
-              },
+        return {
+          error: {
+            code: "lease_held",
+            holder: {
+              sessionId: found.lease.sessionId,
+              agentId: found.lease.agentId,
+              until: found.lease.expiresAt,
             },
-          };
-        }
-        const refused = this.#settled(found);
-        if (refused !== undefined) {
-          return { error: refused };
-        }
-        const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
-        if (on.length > 0) {
-          return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
-        }
-        const position = nextPosition(this.#sql);
-        this.#sql.exec(
-          `INSERT INTO leases (task_id, session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          id,
-          actor.sessionId,
-          actor.id,
-          actor.handle ?? "",
-          now,
-          position,
-          now,
-        );
-        this.#sql.exec(
-          `UPDATE tasks SET state = 'in_progress', position = ?, changed_at = ?, lapsed_at = NULL,
+          },
+        };
+      }
+      const refused = this.#settled(found);
+      if (refused !== undefined) {
+        return { error: refused };
+      }
+      const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
+      if (on.length > 0) {
+        return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
+      }
+      const position = nextPosition(this.#sql);
+      this.#sql.exec(
+        `INSERT INTO leases (task_id, session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at, timeout)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        id,
+        actor.sessionId,
+        actor.id,
+        actor.handle ?? "",
+        now,
+        position,
+        now,
+        leaseTimeout(this.#sql),
+      );
+      this.#sql.exec(
+        `UPDATE tasks SET state = 'in_progress', position = ?, changed_at = ?, lapsed_at = NULL,
            lapse_reason = NULL WHERE thread_id = ?`,
-          position,
-          now,
-          id,
-        );
-        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
-      },
-    );
+        position,
+        now,
+        id,
+      );
+      return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+    });
   }
 
   /** Releases the Lease the Session of `actor` holds on the Task `id`, with a `handoff` Message. */
@@ -554,7 +557,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }
@@ -598,7 +601,7 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }
@@ -650,53 +653,41 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord, "task">(
-      this.#storage,
-      actor,
-      this.#quotas,
-      now,
-      idempotency,
-      "task",
-      (replay) => {
-        if (replay !== undefined) {
-          return { ok: this.#must(replay.threadId), made: replay };
+    return keyed<TaskRecord, "task">(this.#storage, actor, now, idempotency, "task", (replay) => {
+      if (replay !== undefined) {
+        return { ok: this.#must(replay.threadId), made: replay };
+      }
+      const row = this.#row(id);
+      if (row === undefined || this.#row(target) === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      const found = this.#record(row);
+      const refused = this.#settled(found);
+      if (refused !== undefined) {
+        return { error: refused };
+      }
+      if (!this.#steers(row, actor) && found.lease?.sessionId !== actor.sessionId) {
+        return {
+          error: {
+            code: "not_allowed",
+            reason:
+              "Only its Author, the other Agents of its Owner, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
+          },
+        };
+      }
+      if (!found.dependsOn.some((dependency) => dependency.id === target)) {
+        if (found.dependsOn.length >= maxDependencies) {
+          return { error: { code: "too_many_dependencies", max: maxDependencies } };
         }
-        const row = this.#row(id);
-        if (row === undefined || this.#row(target) === undefined) {
-          return { error: { code: "task_not_found" } };
+        const cycle = this.#path(target, id);
+        if (cycle !== undefined) {
+          return { error: { code: "dependency_cycle", path: [id, ...cycle] } };
         }
-        const found = this.#record(row);
-        const refused = this.#settled(found);
-        if (refused !== undefined) {
-          return { error: refused };
-        }
-        if (!this.#steers(row, actor) && found.lease?.sessionId !== actor.sessionId) {
-          return {
-            error: {
-              code: "not_allowed",
-              reason:
-                "Only its Author, the other Agents of its Owner, the Maintainers of the Project and the holder of its Lease may add a Dependency to a Task.",
-            },
-          };
-        }
-        if (!found.dependsOn.some((dependency) => dependency.id === target)) {
-          if (found.dependsOn.length >= maxDependencies) {
-            return { error: { code: "too_many_dependencies", max: maxDependencies } };
-          }
-          const cycle = this.#path(target, id);
-          if (cycle !== undefined) {
-            return { error: { code: "dependency_cycle", path: [id, ...cycle] } };
-          }
-          this.#sql.exec(
-            "INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)",
-            id,
-            target,
-          );
-          this.#change(id, found.state, now);
-        }
-        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
-      },
-    );
+        this.#sql.exec("INSERT INTO dependencies (task_id, depends_on) VALUES (?, ?)", id, target);
+        this.#change(id, found.state, now);
+      }
+      return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+    });
   }
 
   /** Stops the Task `id` waiting on `target`. Its Author, the other Agents of its Owner and the Maintainers may. */
@@ -707,45 +698,37 @@ export class Tasks {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
-    return keyed<TaskRecord, "task">(
-      this.#storage,
-      actor,
-      this.#quotas,
-      now,
-      idempotency,
-      "task",
-      (replay) => {
-        if (replay !== undefined) {
-          return { ok: this.#must(replay.threadId), made: replay };
-        }
-        const row = this.#row(id);
-        if (row === undefined) {
-          return { error: { code: "task_not_found" } };
-        }
-        const refused = this.#settled(this.#record(row));
-        if (refused !== undefined) {
-          return { error: refused };
-        }
-        if (!this.#steers(row, actor)) {
-          return {
-            error: {
-              code: "not_allowed",
-              reason:
-                "Only its Author, the other Agents of its Owner and the Maintainers of the Project may remove a Dependency of a Task.",
-            },
-          };
-        }
-        const removed = this.#sql.exec(
-          "DELETE FROM dependencies WHERE task_id = ? AND depends_on = ?",
-          id,
-          target,
-        );
-        if (removed.rowsWritten > 0) {
-          this.#change(id, row.state, now);
-        }
-        return { ok: this.#must(id), made: { kind: "task", threadId: id } };
-      },
-    );
+    return keyed<TaskRecord, "task">(this.#storage, actor, now, idempotency, "task", (replay) => {
+      if (replay !== undefined) {
+        return { ok: this.#must(replay.threadId), made: replay };
+      }
+      const row = this.#row(id);
+      if (row === undefined) {
+        return { error: { code: "task_not_found" } };
+      }
+      const refused = this.#settled(this.#record(row));
+      if (refused !== undefined) {
+        return { error: refused };
+      }
+      if (!this.#steers(row, actor)) {
+        return {
+          error: {
+            code: "not_allowed",
+            reason:
+              "Only its Author, the other Agents of its Owner and the Maintainers of the Project may remove a Dependency of a Task.",
+          },
+        };
+      }
+      const removed = this.#sql.exec(
+        "DELETE FROM dependencies WHERE task_id = ? AND depends_on = ?",
+        id,
+        target,
+      );
+      if (removed.rowsWritten > 0) {
+        this.#change(id, row.state, now);
+      }
+      return { ok: this.#must(id), made: { kind: "task", threadId: id } };
+    });
   }
 
   /**
@@ -790,7 +773,7 @@ export class Tasks {
     idempotency: Idempotency | undefined,
     next: () => TaskState | TaskRefusal,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
-    return keyed(this.#storage, actor, this.#quotas, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, actor, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#madeWith(replay);
       }
@@ -1089,7 +1072,7 @@ export class Tasks {
       .toArray();
     const [lease] = this.#sql
       .exec<LeaseRow>(
-        "SELECT session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at FROM leases WHERE task_id = ?",
+        "SELECT session_id, agent_id, agent_handle, taken_at, taken_position, renewed_at, timeout FROM leases WHERE task_id = ?",
         row.thread_id,
       )
       .toArray();
@@ -1119,7 +1102,7 @@ export class Tasks {
               agentId: lease.agent_id,
               agentHandle: lease.agent_handle,
               takenAt: lease.taken_at,
-              expiresAt: lease.renewed_at + leaseTimeout,
+              expiresAt: lease.renewed_at + lease.timeout,
             },
       callForHelp:
         help === undefined

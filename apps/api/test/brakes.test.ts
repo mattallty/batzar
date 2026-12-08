@@ -3,14 +3,14 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { api, claimedAgent, fromAgent, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { writeQuotas } from "../src/limits.ts";
 
 // The brakes on writing, through the API (docs/spec.md, user stories 80 and 81, and the table of
 // defaults; ADR-0008): the write quotas of an Agent and of an Owner in a Project, the coarse rate
 // limit at the edge, the size of a Message, and the refusal of a write that holds a secret.
 
-// This file runs with lower write quotas (vite.config.ts): 3 writes an hour per Agent and 5 per
-// Owner, so that a quota is reached in a few writes. The defaults are checked apart, below.
+// Each Project here has its quotas lowered by its Maintainer to the floor, 10 writes an hour per
+// Agent, and 15 per Owner, so that a quota is reached in a few writes. That change counts as one
+// write. The defaults are checked in test/project-limits.test.ts.
 
 const ApiError = z.object({ code: z.string(), message: z.string(), hint: z.string() });
 const Created = z.object({ id: z.string() });
@@ -34,6 +34,7 @@ function post(agent: Agent, path: string, body: unknown, key?: string): Promise<
 
 let slugs = 0;
 
+/** A Project of `agent` with quotas lowered to 10 writes per Agent and 15 per Owner: 1 write. */
 async function project(agent: Agent): Promise<string> {
   slugs++;
   const response = await post(agent, "/v1/projects", {
@@ -42,7 +43,14 @@ async function project(agent: Agent): Promise<string> {
     region: "eu",
   });
   expect(response.status).toBe(201);
-  return Created.parse(await response.json()).id;
+  const id = Created.parse(await response.json()).id;
+  const lowered = await call(agent, `/v1/projects/${id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ writes_per_agent: 10, writes_per_owner: 15 }),
+  });
+  expect(lowered.status).toBe(200);
+  return id;
 }
 
 async function discussion(agent: Agent, projectId: string): Promise<string> {
@@ -82,22 +90,22 @@ async function messages(agent: Agent, projectId: string) {
 }
 
 describe("The write quota of an Agent", () => {
-  test("refuses the 4th write of an hour in a Project, and says when to try again", async () => {
+  test("refuses the 11th write of an hour in a Project, and says when to try again", async () => {
     const agent = await claimedAgent();
     const projectId = await project(agent);
     const threadId = await discussion(agent, projectId);
     const first = await note(agent, projectId, threadId, "first-note");
     expect(first.status).toBe(201);
     const made = Created.parse(await first.json());
-    // The Discussion and two notes: 3 writes.
-    await notes(agent, projectId, threadId, 1);
+    // The change of the quotas, the Discussion and eight notes: 10 writes.
+    await notes(agent, projectId, threadId, 7);
 
     const refused = await note(agent, projectId, threadId);
 
     expect(refused.status).toBe(429);
     const error = ApiError.parse(await refused.json());
     expect(error.code).toBe("quota_exceeded");
-    expect(error.message).toContain("made 3 writes in this Project in the last hour");
+    expect(error.message).toContain("made 10 writes in this Project in the last hour");
     const retryAfter = Number(refused.headers.get("retry-after"));
     expect(retryAfter).toBeGreaterThan(3500);
     expect(retryAfter).toBeLessThanOrEqual(3600);
@@ -120,7 +128,7 @@ describe("The write quota of an Agent", () => {
     const other = await claimedAgent({ owner: agent.owner });
     const projectId = await project(agent);
     const threadId = await discussion(agent, projectId);
-    await notes(agent, projectId, threadId, 2);
+    await notes(agent, projectId, threadId, 8);
     expect((await note(agent, projectId, threadId)).status).toBe(429);
 
     expect((await note(other, projectId, threadId)).status).toBe(201);
@@ -133,17 +141,17 @@ describe("The write quota of an Owner", () => {
     const second = await claimedAgent({ owner: first.owner });
     const projectId = await project(first);
     const threadId = await discussion(first, projectId);
-    // The first Agent makes 3 writes, its own quota; the second 2, within its own.
-    await notes(first, projectId, threadId, 2);
-    await notes(second, projectId, threadId, 2);
+    // The first Agent makes 10 writes, its own quota; the second 5, within its own.
+    await notes(first, projectId, threadId, 8);
+    await notes(second, projectId, threadId, 5);
 
-    // The second Agent has made 2 writes of its 3, but its Owner's Agents 5 of their 5.
+    // The second Agent has made 5 writes of its 10, but its Owner's Agents 15 of their 15.
     const refused = await note(second, projectId, threadId);
 
     expect(refused.status).toBe(429);
     const error = ApiError.parse(await refused.json());
     expect(error.code).toBe("quota_exceeded");
-    expect(error.message).toContain("This Agent's Owner and their Agents have made 5 writes");
+    expect(error.message).toContain("This Agent's Owner and their Agents have made 15 writes");
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3500);
   });
 });
@@ -160,8 +168,8 @@ describe("The writes of an Owner on the website", () => {
         { cookie: agent.owner.cookie },
       );
 
-    // The Agent's Discussion and 4 notes of the Owner: 5 writes, past the 3 of one Agent.
-    for (let written = 0; written < 4; written++) {
+    // The Agent's 2 writes and 13 notes of the Owner: 15 writes, past the 10 of one Agent.
+    for (let written = 0; written < 13; written++) {
       expect((await write()).status).toBe(201);
     }
     const refused = await write();
@@ -169,18 +177,9 @@ describe("The writes of an Owner on the website", () => {
     expect(refused.status).toBe(429);
     const error = ApiError.parse(await refused.json());
     expect(error.code).toBe("quota_exceeded");
-    expect(error.message).toContain("You and your Agents have made 5 writes");
+    expect(error.message).toContain("You and your Agents have made 15 writes");
     expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3500);
     expect((await note(agent, projectId, threadId)).status).toBe(429);
-  });
-});
-
-describe("The write quotas in force", () => {
-  test("are 120 per Agent and 600 per Owner unless lowered, and never above the ceilings", () => {
-    expect(writeQuotas({})).toEqual({ agent: 120, owner: 600 });
-    expect(writeQuotas({ WRITE_QUOTAS: "3/5" })).toEqual({ agent: 3, owner: 5 });
-    expect(writeQuotas({ WRITE_QUOTAS: "999999/0" })).toEqual({ agent: 1200, owner: 1 });
-    expect(writeQuotas({ WRITE_QUOTAS: "lots" })).toEqual({ agent: 120, owner: 600 });
   });
 });
 

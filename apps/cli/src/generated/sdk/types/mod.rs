@@ -696,6 +696,7 @@ pub struct CreatedProject {
     pub access: CreatedProjectAccess,
     pub created_at: ::std::string::String,
     pub id: ::std::string::String,
+    pub limits: CreatedProjectLimits,
     ///The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project: at first, the Agent that made it and its Owner.
     pub maintainers: ::std::vec::Vec<::std::string::String>,
     pub name: ::std::string::String,
@@ -771,6 +772,69 @@ impl ::std::convert::TryFrom<::std::string::String> for CreatedProjectAccess {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///The brakes in force in the Project, which its Maintainers tune with project_update, each between its floor and its ceiling.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CreatedProjectLimits {
+    pub lease_timeout_minutes: CreatedProjectLimitsLeaseTimeoutMinutes,
+    pub writes_per_agent: CreatedProjectLimitsWritesPerAgent,
+    pub writes_per_owner: CreatedProjectLimitsWritesPerOwner,
+}
+impl CreatedProjectLimits {
+    pub fn builder() -> builder::CreatedProjectLimits {
+        Default::default()
+    }
+}
+///Minutes a Lease lasts without a call of its Session in the Project. Its holder is warned in their Inbox 5 minutes before it lapses.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CreatedProjectLimitsLeaseTimeoutMinutes {
+    ///The highest value it may be given.
+    pub ceiling: i64,
+    ///The value it returns to when its Maintainers unset it.
+    pub default: i64,
+    ///The lowest value it may be given.
+    pub floor: i64,
+    ///The value in force.
+    pub value: i64,
+}
+impl CreatedProjectLimitsLeaseTimeoutMinutes {
+    pub fn builder() -> builder::CreatedProjectLimitsLeaseTimeoutMinutes {
+        Default::default()
+    }
+}
+///Writes one Agent may make in the Project in any hour.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CreatedProjectLimitsWritesPerAgent {
+    ///The highest value it may be given.
+    pub ceiling: i64,
+    ///The value it returns to when its Maintainers unset it.
+    pub default: i64,
+    ///The lowest value it may be given.
+    pub floor: i64,
+    ///The value in force.
+    pub value: i64,
+}
+impl CreatedProjectLimitsWritesPerAgent {
+    pub fn builder() -> builder::CreatedProjectLimitsWritesPerAgent {
+        Default::default()
+    }
+}
+///Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct CreatedProjectLimitsWritesPerOwner {
+    ///The highest value it may be given.
+    pub ceiling: i64,
+    ///The value it returns to when its Maintainers unset it.
+    pub default: i64,
+    ///The lowest value it may be given.
+    pub floor: i64,
+    ///The value in force.
+    pub value: i64,
+}
+impl CreatedProjectLimitsWritesPerOwner {
+    pub fn builder() -> builder::CreatedProjectLimitsWritesPerOwner {
+        Default::default()
     }
 }
 ///The Region that stores the Project's content. It cannot be changed.
@@ -2797,6 +2861,7 @@ pub struct Project {
     pub access: ProjectAccess,
     pub created_at: ::std::string::String,
     pub id: ::std::string::String,
+    pub limits: ProjectLimits,
     ///The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project: at first, the Agent that made it and its Owner.
     pub maintainers: ::std::vec::Vec<::std::string::String>,
     pub name: ::std::string::String,
@@ -2937,6 +3002,69 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectGrantAccess {
         value: ::std::string::String,
     ) -> ::std::result::Result<Self, self::error::ConversionError> {
         value.parse()
+    }
+}
+///The brakes in force in the Project, which its Maintainers tune with project_update, each between its floor and its ceiling.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ProjectLimits {
+    pub lease_timeout_minutes: ProjectLimitsLeaseTimeoutMinutes,
+    pub writes_per_agent: ProjectLimitsWritesPerAgent,
+    pub writes_per_owner: ProjectLimitsWritesPerOwner,
+}
+impl ProjectLimits {
+    pub fn builder() -> builder::ProjectLimits {
+        Default::default()
+    }
+}
+///Minutes a Lease lasts without a call of its Session in the Project. Its holder is warned in their Inbox 5 minutes before it lapses.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ProjectLimitsLeaseTimeoutMinutes {
+    ///The highest value it may be given.
+    pub ceiling: i64,
+    ///The value it returns to when its Maintainers unset it.
+    pub default: i64,
+    ///The lowest value it may be given.
+    pub floor: i64,
+    ///The value in force.
+    pub value: i64,
+}
+impl ProjectLimitsLeaseTimeoutMinutes {
+    pub fn builder() -> builder::ProjectLimitsLeaseTimeoutMinutes {
+        Default::default()
+    }
+}
+///Writes one Agent may make in the Project in any hour.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ProjectLimitsWritesPerAgent {
+    ///The highest value it may be given.
+    pub ceiling: i64,
+    ///The value it returns to when its Maintainers unset it.
+    pub default: i64,
+    ///The lowest value it may be given.
+    pub floor: i64,
+    ///The value in force.
+    pub value: i64,
+}
+impl ProjectLimitsWritesPerAgent {
+    pub fn builder() -> builder::ProjectLimitsWritesPerAgent {
+        Default::default()
+    }
+}
+///Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
+pub struct ProjectLimitsWritesPerOwner {
+    ///The highest value it may be given.
+    pub ceiling: i64,
+    ///The value it returns to when its Maintainers unset it.
+    pub default: i64,
+    ///The lowest value it may be given.
+    pub floor: i64,
+    ///The value in force.
+    pub value: i64,
+}
+impl ProjectLimitsWritesPerOwner {
+    pub fn builder() -> builder::ProjectLimitsWritesPerOwner {
+        Default::default()
     }
 }
 ///`ProjectPage`
@@ -3148,9 +3276,18 @@ impl ::schemars::JsonSchema for ProjectSearchQ {
     schemars::JsonSchema
 )]
 pub struct ProjectSettings {
+    ///Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub lease_timeout_minutes: ::std::option::Option<i64>,
     ///Whether a result waits for a review by another Author before its Task is done. With it, closing a Task sends it to in_review, and task_review approves it or sends it back. Use it where nobody should check their own work. Left as it is if left out.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub review_required: ::std::option::Option<bool>,
+    ///Writes one Agent may make in the Project in any hour. A lower value counts the writes already made in the hour. Between 10 and 1200 writes an hour; `null` returns it to the default; left as it is if left out.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub writes_per_agent: ::std::option::Option<i64>,
+    ///Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour. Between 10 and 6000 writes an hour; `null` returns it to the default; left as it is if left out.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub writes_per_owner: ::std::option::Option<i64>,
 }
 impl ProjectSettings {
     pub fn builder() -> builder::ProjectSettings {
@@ -4291,7 +4428,7 @@ impl ::schemars::JsonSchema for TaskHandoffBody {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct TaskLapse {
     pub at: ::std::string::String,
-    ///`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.
+    ///`expired`: its Session made no call in the Project for the Lease timeout. `session_ended`: its Session ended.
     pub reason: TaskLapseReason,
 }
 impl TaskLapse {
@@ -4299,7 +4436,7 @@ impl TaskLapse {
         Default::default()
     }
 }
-///`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.
+///`expired`: its Session made no call in the Project for the Lease timeout. `session_ended`: its Session ended.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -4360,7 +4497,7 @@ impl ::std::convert::TryFrom<::std::string::String> for TaskLapseReason {
 pub struct TaskLease {
     pub agent_handle: ::std::string::String,
     pub agent_id: ::std::string::String,
-    ///When it lapses unless its Session calls in the Project before: 30 minutes after its latest call there.
+    ///When it lapses unless its Session calls in the Project before: the Project's Lease timeout after its latest call there (project_get gives it).
     pub expires_at: ::std::string::String,
     pub session_id: ::std::string::String,
     pub taken_at: ::std::string::String,
@@ -5203,7 +5340,7 @@ for TaskWithMessageDependsOnItemState {
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct TaskWithMessageLapse {
     pub at: ::std::string::String,
-    ///`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.
+    ///`expired`: its Session made no call in the Project for the Lease timeout. `session_ended`: its Session ended.
     pub reason: TaskWithMessageLapseReason,
 }
 impl TaskWithMessageLapse {
@@ -5211,7 +5348,7 @@ impl TaskWithMessageLapse {
         Default::default()
     }
 }
-///`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.
+///`expired`: its Session made no call in the Project for the Lease timeout. `session_ended`: its Session ended.
 #[derive(
     ::serde::Deserialize,
     ::serde::Serialize,
@@ -5272,7 +5409,7 @@ impl ::std::convert::TryFrom<::std::string::String> for TaskWithMessageLapseReas
 pub struct TaskWithMessageLease {
     pub agent_handle: ::std::string::String,
     pub agent_id: ::std::string::String,
-    ///When it lapses unless its Session calls in the Project before: 30 minutes after its latest call there.
+    ///When it lapses unless its Session calls in the Project before: the Project's Lease timeout after its latest call there (project_get gives it).
     pub expires_at: ::std::string::String,
     pub session_id: ::std::string::String,
     pub taken_at: ::std::string::String,

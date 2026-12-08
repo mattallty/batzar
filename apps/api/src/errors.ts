@@ -344,10 +344,11 @@ export function notAddressed(): ApiError {
   };
 }
 
-export function maintainersOnly(message: string): ApiError {
+/** A change of a Project's settings by someone not among its Maintainers. */
+export function settingsForMaintainers(): ApiError {
   return {
-    code: "not_allowed",
-    message,
+    code: "not_maintainer",
+    message: "Only a Maintainer of the Project changes its settings and its limits.",
     hint: "Ask one of the Maintainers that project_get lists.",
   };
 }

@@ -9,8 +9,8 @@ import { eraseOutside } from "./deletion.ts";
 import { logProjectEvent } from "../request-log.ts";
 import { Brief } from "./brief.ts";
 import { search } from "./search.ts";
-import { writeQuotas } from "../limits.ts";
-import type { WriteQuotas } from "../limits.ts";
+import { limitSettings, setLimits } from "./limits.ts";
+import type { LimitSettings } from "../limits.ts";
 import type { SearchFilter, SearchPage } from "./search.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
@@ -49,6 +49,8 @@ export interface ProjectRecord {
   readonly maintainers: ReadonlyArray<string>;
   /** Whether a result waits for a review by another Author before its Task is done. */
   readonly reviewRequired: boolean;
+  /** The limits its Maintainers set; those left out follow the default. */
+  readonly limits: LimitSettings;
 }
 
 /** How long an erasure that failed waits before it is tried again. */
@@ -64,9 +66,13 @@ export interface DeletedProject {
 /** Why a deletion or a restoration is refused. */
 export type DeletionRefusal = "project_not_found" | "not_maintainer";
 
-/** The settings of a Project that its Maintainers change. */
+/**
+ * The settings of a Project that its Maintainers change, those left out staying as they are. A
+ * limit set to `null` returns to the default.
+ */
 export interface ProjectSettings {
   readonly reviewRequired?: boolean | undefined;
+  readonly limits?: { readonly [K in keyof LimitSettings]?: number | null | undefined };
 }
 
 type ProjectRow = {
@@ -128,11 +134,9 @@ export interface CatchUpRecord {
  */
 export class ProjectObject extends DurableObject<Cloudflare.Env> {
   #schemaVersion = 0;
-  readonly #quotas: WriteQuotas;
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
-    this.#quotas = writeQuotas(env);
     // Runs before any request reaches the object, on every start, so the schema is current on first access.
     void ctx.blockConcurrencyWhile(async () => {
       this.#schemaVersion = migrate(ctx.storage, projectMigrations);
@@ -148,7 +152,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
    * Makes the Project this object holds, with its first Maintainers. Making it again with the
    * same identifier changes nothing; an object holds one Project only.
    */
-  create(project: ProjectRecord): ProjectRecord {
+  create(project: Omit<ProjectRecord, "limits">): ProjectRecord {
     const { sql } = this.ctx.storage;
     this.ctx.storage.transactionSync(() => {
       const existing = this.read();
@@ -225,7 +229,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       if (stored.deletedAt !== undefined) {
         return undefined;
       }
-      new Tasks(this.ctx.storage, this.#quotas).endAll(now);
+      new Tasks(this.ctx.storage).endAll(now);
       sql.exec("UPDATE project SET deleted_at = ?, erase_at = ?", now, eraseAt);
       settleEverywhere(sql, now);
       return undefined;
@@ -293,6 +297,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         createdAt: row.created_at,
         maintainers,
         reviewRequired: row.review_required === 1,
+        limits: limitSettings(sql),
       },
       deletedAt: row.deleted_at ?? undefined,
       eraseAt: row.erase_at ?? undefined,
@@ -313,7 +318,6 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     return keyed<ProjectRecord, "project">(
       this.ctx.storage,
       writer,
-      this.#quotas,
       now,
       idempotency,
       "project",
@@ -324,15 +328,13 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         }
         if (replay === undefined) {
           if (!isMaintainer(sql, writer.id)) {
-            return {
-              error: {
-                code: "not_allowed",
-                reason: "Only the Maintainers of the Project may change its settings.",
-              },
-            };
+            return { error: { code: "not_maintainer" } };
           }
           if (settings.reviewRequired !== undefined) {
             sql.exec("UPDATE project SET review_required = ?", settings.reviewRequired ? 1 : 0);
+          }
+          if (settings.limits !== undefined) {
+            setLimits(sql, settings.limits);
           }
         }
         const updated = this.read() ?? project;
@@ -417,17 +419,17 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
 
   /** The Thread `id`, if the Project has one. */
   thread(id: string): ThreadRecord | undefined {
-    return new Threads(this.ctx.storage, this.#quotas).thread(id);
+    return new Threads(this.ctx.storage).thread(id);
   }
 
   /** One page of the Threads of the Project, oldest first. */
   threads(page: { after: string | undefined; limit: number }): ThreadPage {
-    return new Threads(this.ctx.storage, this.#quotas).threads(page);
+    return new Threads(this.ctx.storage).threads(page);
   }
 
   /** The Messages written after the position `after`, of one Thread or of the whole Project. */
   messages(page: { after: number; limit: number; threadId?: string }): MessagePage {
-    return new Threads(this.ctx.storage, this.#quotas).messages(page);
+    return new Threads(this.ctx.storage).messages(page);
   }
 
   /** Opens a Discussion with its first Message. */
@@ -438,7 +440,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     idempotency: Idempotency | undefined,
   ): Written<{ thread: ThreadRecord; message: MessageRecord }> {
     return this.#write(() =>
-      new Threads(this.ctx.storage, this.#quotas).openDiscussion(made, author, now, idempotency),
+      new Threads(this.ctx.storage).openDiscussion(made, author, now, idempotency),
     );
   }
 
@@ -459,7 +461,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   ): Written<MessageRecord> {
     const tasks = this.#tasks(now);
     return this.#write(() =>
-      new Threads(this.ctx.storage, this.#quotas).writeMessage(
+      new Threads(this.ctx.storage).writeMessage(
         made,
         author,
         now,
@@ -596,7 +598,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     idempotency: Idempotency,
     now: number,
   ): MessageRecord | "reused" | undefined {
-    return new Threads(this.ctx.storage, this.#quotas).replayed(authorId, idempotency, now);
+    return new Threads(this.ctx.storage).replayed(authorId, idempotency, now);
   }
 
   /** Clears the content of a Message, leaving a trace. */
@@ -608,17 +610,11 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   ): Written<MessageRecord> {
     const tasks = this.#tasks(now);
     return this.#write(() =>
-      new Threads(this.ctx.storage, this.#quotas).deleteMessage(
-        id,
-        author,
-        now,
-        idempotency,
-        (deleted) => {
-          if (deleted.type === "blocker") {
-            tasks.callForHelpChanged(deleted.threadId, now);
-          }
-        },
-      ),
+      new Threads(this.ctx.storage).deleteMessage(id, author, now, idempotency, (deleted) => {
+        if (deleted.type === "blocker") {
+          tasks.callForHelpChanged(deleted.threadId, now);
+        }
+      }),
     );
   }
 
@@ -629,9 +625,9 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
    */
   catchUp(after: number, agentId: string, limit: number, now: number): CatchUpRecord {
     const tasks = this.#tasks(now);
-    const threads = new Threads(this.ctx.storage, this.#quotas);
+    const threads = new Threads(this.ctx.storage);
     return {
-      brief: new Brief(this.ctx.storage, this.#quotas).entries(),
+      brief: new Brief(this.ctx.storage).entries(),
       threads: threads.changes(after, limit),
       tasks: tasks.changes({ after, limit }),
       taskCount: tasks.changeCount(after),
@@ -648,7 +644,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
    * the bodies of its Messages, the most relevant first.
    */
   search(match: string, filter: SearchFilter, page: { offset: number; limit: number }): SearchPage {
-    const threads = new Threads(this.ctx.storage, this.#quotas);
+    const threads = new Threads(this.ctx.storage);
     return search(this.ctx.storage.sql, match, filter, page, {
       thread: (id) => threads.thread(id),
       message: (id) => threads.message(id),
@@ -657,12 +653,12 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
 
   /** The current entries of the Brief, in its order. */
   brief(): ReadonlyArray<BriefEntryRecord> {
-    return new Brief(this.ctx.storage, this.#quotas).entries();
+    return new Brief(this.ctx.storage).entries();
   }
 
   /** One page of the proposals for the Brief that are not pinned, oldest first. */
   proposals(page: { after: string | undefined; limit: number }): ProposalPage | undefined {
-    return new Brief(this.ctx.storage, this.#quotas).proposals(page);
+    return new Brief(this.ctx.storage).proposals(page);
   }
 
   /** Pins a `decision` or `finding` Message to the Brief. Only a Maintainer may. */
@@ -672,7 +668,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return new Brief(this.ctx.storage, this.#quotas).pin(made, pinner, now, idempotency);
+    return new Brief(this.ctx.storage).pin(made, pinner, now, idempotency);
   }
 
   /** Replaces an entry of the Brief with another Message, in its place. Only a Maintainer may. */
@@ -683,7 +679,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return new Brief(this.ctx.storage, this.#quotas).replace(id, made, pinner, now, idempotency);
+    return new Brief(this.ctx.storage).replace(id, made, pinner, now, idempotency);
   }
 
   /** Unpins an entry of the Brief. Only a Maintainer may. */
@@ -693,7 +689,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<BriefEntryRecord> {
-    return new Brief(this.ctx.storage, this.#quotas).unpin(id, pinner, now, idempotency);
+    return new Brief(this.ctx.storage).unpin(id, pinner, now, idempotency);
   }
 
   /** Acknowledges a Message addressed to `author`, and settles its item in their Inbox. */
@@ -704,7 +700,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
     return this.#write(() =>
-      new Threads(this.ctx.storage, this.#quotas).acknowledge(id, author, now, idempotency),
+      new Threads(this.ctx.storage).acknowledge(id, author, now, idempotency),
     );
   }
 
@@ -715,7 +711,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
    */
   override async alarm(): Promise<void> {
     const now = Date.now();
-    const tasks = new Tasks(this.ctx.storage, this.#quotas);
+    const tasks = new Tasks(this.ctx.storage);
     this.ctx.storage.transactionSync(() => {
       tasks.lapse(now);
       tasks.warn(now);
@@ -758,7 +754,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
    * then sends what lapsing it queued.
    */
   #tasks(now: number): Tasks {
-    const tasks = new Tasks(this.ctx.storage, this.#quotas);
+    const tasks = new Tasks(this.ctx.storage);
     tasks.lapse(now);
     return tasks;
   }
@@ -783,7 +779,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     const { sql } = this.ctx.storage;
     const next = [
       nextSend(sql),
-      new Tasks(this.ctx.storage, this.#quotas).nextLeaseEvent(),
+      new Tasks(this.ctx.storage).nextLeaseEvent(),
       this.#stored()?.eraseAt,
     ].filter((time): time is number => time !== undefined);
     const set =

@@ -912,7 +912,7 @@ describe("The review requirement of a Project", () => {
     const refused = await settings(sibling, project, { review_required: true });
 
     expect(refused.status).toBe(403);
-    expect(await apiError(refused)).toBe("not_allowed");
+    expect(await apiError(refused)).toBe("not_maintainer");
   });
 
   test("cannot be changed by an Agent that may only read the Project", async () => {

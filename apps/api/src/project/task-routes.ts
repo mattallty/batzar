@@ -89,7 +89,7 @@ export const Task = z
         taken_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
         expires_at: z.string().openapi({
           description:
-            "When it lapses unless its Session calls in the Project before: 30 minutes after its latest call there.",
+            "When it lapses unless its Session calls in the Project before: the Project's Lease timeout after its latest call there (project_get gives it).",
           example: "2026-12-07T08:42:00.000Z",
         }),
       })
@@ -110,7 +110,7 @@ export const Task = z
       .object({
         reason: z.enum(lapseReasons).openapi({
           description:
-            "`expired`: its Session made no call in the Project for 30 minutes. `session_ended`: its Session ended.",
+            "`expired`: its Session made no call in the Project for the Lease timeout. `session_ended`: its Session ended.",
         }),
         at: z.string().openapi({ example: "2026-12-07T08:42:00.000Z" }),
       })
@@ -336,7 +336,7 @@ export const leaseTake = createRoute({
   operationId: "lease_take",
   summary: "Take the Lease on a Task",
   description:
-    "Takes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after 30 minutes without one, or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.",
+    "Takes the Lease on a ready Task for your Session, in one atomic step: nobody else may work on it while you hold it, and it moves to `in_progress`. Every call of your Session in the Project renews it; it lapses after the Project's Lease timeout without one (30 minutes unless its Maintainers changed it; project_get gives it), or when your Session ends. Refused with who holds it and until when if another Session does. Taking it again from the same Session renews it. You need write access to the Project.",
   tags: ["lease"],
   security,
   middleware: [authenticate, withSession] as const,

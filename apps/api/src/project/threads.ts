@@ -12,7 +12,7 @@ import { z } from "zod";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { quotaWindowMs } from "../limits.ts";
-import type { WriteQuotas } from "../limits.ts";
+import { projectLimits } from "./limits.ts";
 import { send } from "./outbox.ts";
 import { indexBody, indexTitle, unindex } from "./search.ts";
 
@@ -386,18 +386,14 @@ const pointers: Keeping = {
  * and by all the Agents of its Owner, in a sliding window (ADR-0008). An Owner who writes
  * themself counts in the second only, with their Agents (user story 81). Purges the older rows.
  */
-function overQuota(
-  sql: SqlStorage,
-  writer: Writer,
-  quotas: WriteQuotas,
-  now: number,
-): QuotaExceeded | undefined {
+function overQuota(sql: SqlStorage, writer: Writer, now: number): QuotaExceeded | undefined {
+  const quotas = projectLimits(sql);
   const since = now - quotaWindowMs;
   sql.exec("DELETE FROM writes WHERE at <= ?", since);
   const byOwner = writer.id === writer.ownerId;
   const counted = [
-    { scope: "agent", column: "author_id", id: writer.id, limit: quotas.agent },
-    { scope: "owner", column: "owner_id", id: writer.ownerId, limit: quotas.owner },
+    { scope: "agent", column: "author_id", id: writer.id, limit: quotas.writesPerAgent },
+    { scope: "owner", column: "owner_id", id: writer.ownerId, limit: quotas.writesPerOwner },
   ] as const;
   for (const { scope, column, id, limit } of byOwner ? counted.slice(1) : counted) {
     const { count } = sql
@@ -423,12 +419,12 @@ function overQuota(
  * same request hands `write` what the first write made, as a pointer of its `kind`, and one used
  * for another request is refused. A write that is refused records no key, so that it can be
  * corrected and sent again. A write that is not a replay counts against the quotas of `writer`
- * and is refused over them; a replay neither counts nor is refused.
+ * and is refused over them, but for a change of the Project's settings, which is never refused;
+ * a replay neither counts nor is refused.
  */
 export function keyed<T, K extends MadeKind>(
   storage: DurableObjectStorage,
   writer: Writer,
-  quotas: WriteQuotas,
   now: number,
   idempotency: Idempotency | undefined,
   kind: K,
@@ -437,7 +433,9 @@ export function keyed<T, K extends MadeKind>(
   const { sql } = storage;
   // A first write: refused over quota, and counted once it succeeds.
   const first = (): { ok: T; made: MadeOf<K> } | { error: WriteRefusal } => {
-    const exceeded = overQuota(sql, writer, quotas, now);
+    // A change of the Project's settings counts, but is never refused: a Maintainer whose quota
+    // is spent may still raise it.
+    const exceeded = kind === "project" ? undefined : overQuota(sql, writer, now);
     if (exceeded !== undefined) {
       return { error: exceeded };
     }
@@ -514,11 +512,8 @@ export type AfterWrite = (written: MessageRecord, replaced: MessageRecord | unde
 export class Threads {
   readonly #storage: DurableObjectStorage;
 
-  readonly #quotas: WriteQuotas;
-
-  constructor(storage: DurableObjectStorage, quotas: WriteQuotas) {
+  constructor(storage: DurableObjectStorage) {
     this.#storage = storage;
-    this.#quotas = quotas;
   }
 
   get #sql(): SqlStorage {
@@ -653,7 +648,7 @@ export class Threads {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ thread: ThreadRecord; message: MessageRecord }> {
-    return keyed(this.#storage, author, this.#quotas, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, author, now, idempotency, "message", (replay) => {
       if (replay === undefined) {
         this.open("discussion", made, author, now);
       }
@@ -703,7 +698,7 @@ export class Threads {
     guard?: Guard,
     after?: AfterWrite,
   ): Written<MessageRecord> {
-    return keyed(this.#storage, author, this.#quotas, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, author, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#found(replay);
       }
@@ -765,7 +760,7 @@ export class Threads {
     idempotency: Idempotency | undefined,
     after?: AfterWrite,
   ): Written<MessageRecord> {
-    return keyed(this.#storage, author, this.#quotas, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, author, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#found(replay);
       }
@@ -812,7 +807,7 @@ export class Threads {
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<MessageRecord> {
-    return keyed(this.#storage, author, this.#quotas, now, idempotency, "message", (replay) => {
+    return keyed(this.#storage, author, now, idempotency, "message", (replay) => {
       if (replay !== undefined) {
         return this.#found(replay);
       }
