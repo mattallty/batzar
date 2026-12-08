@@ -1,11 +1,19 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { call } from "../auth/client.ts";
+import { limitFields } from "../auth/settings.ts";
+import type { LimitName } from "../auth/settings.ts";
 import { mayRename } from "../auth/workspaces.ts";
-import type { WorkspacesPage } from "../auth/workspaces.ts";
+import type { WorkspaceLimits, WorkspacesPage } from "../auth/workspaces.ts";
 
 /** What the island needs of a Workspace: no Member or Project, which the page shows itself. */
-export type RenamedWorkspace = { id: string; slug: string; name: string; role: string };
+export type RenamedWorkspace = {
+  id: string;
+  slug: string;
+  name: string;
+  role: string;
+  limits: WorkspaceLimits;
+};
 
 /** What the island needs of the page. */
 export type WorkspaceForms = Pick<WorkspacesPage, "created" | "limit"> & {
@@ -80,9 +88,83 @@ function Rename({
 }
 
 /**
+ * The Workspace's limits as the form holds them, every field sent even when it did not change, so
+ * that saving the form again pushes the values again to the Workspace's Projects, as the answer
+ * `limits_not_propagated` asks: an empty field returns its limit to the platform default, and a
+ * value that is not a whole number is sent as it is, for the API to refuse with its bounds.
+ */
+export function workspaceLimitsOf(form: FormData): Record<LimitName, number | string | null> {
+  const value = (name: LimitName) => {
+    const typed = String(form.get(name) ?? "").trim();
+    if (typed === "") {
+      return null;
+    }
+    return /^\d+$/.test(typed) ? Number(typed) : typed;
+  };
+  return {
+    writes_per_agent: value("writes_per_agent"),
+    writes_per_owner: value("writes_per_owner"),
+    lease_timeout_minutes: value("lease_timeout_minutes"),
+  };
+}
+
+function Brakes({
+  workspace,
+  busy,
+  run,
+}: {
+  workspace: RenamedWorkspace;
+  busy: boolean;
+  run: (path: string, body: unknown) => void;
+}) {
+  return (
+    <details>
+      <summary>{`Tune the brakes of ${workspace.name}'s Projects`}</summary>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          run(
+            `/auth/workspaces/${workspace.id}/limits`,
+            workspaceLimitsOf(new FormData(event.currentTarget)),
+          );
+        }}
+      >
+        {limitFields.map(({ name, label, unit }) => {
+          const limit = workspace.limits[name];
+          return (
+            <label key={name}>
+              {label}
+              <input
+                name={name}
+                type="number"
+                min={limit.floor}
+                max={limit.ceiling}
+                step="1"
+                placeholder={String(limit.default)}
+                defaultValue={limit.value === null ? "" : String(limit.value)}
+              />
+              <span className="meta">
+                {` Empty for the platform default, ${String(limit.default)}; from ${String(limit.floor)} to ${String(limit.ceiling)} ${unit}.`}
+              </span>
+            </label>
+          );
+        })}
+        <button type="submit" disabled={busy}>
+          Save the brakes
+        </button>
+        <p className="note">
+          Each Project of the Workspace follows these values, unless its Maintainers set their own.
+          They apply from each Project&apos;s next write, and to each Lease from its next renewal.
+        </p>
+      </form>
+    </details>
+  );
+}
+
+/**
  * The forms of the Workspaces page: one to create a Workspace, while the Owner is below the
- * ceiling, and one per Workspace they are an `owner` or an `admin` of, to rename it or change its
- * slug. Each change reloads the page, which reads the Workspaces again on the server.
+ * ceiling, and two per Workspace they are an `owner` or an `admin` of: to rename it or change its
+ * slug, and to tune the brakes its Projects start from. Each change reloads the page, which reads the Workspaces again on the server.
  */
 export function Workspaces({ page }: { page: WorkspaceForms }) {
   const [busy, setBusy] = useState(false);
@@ -110,6 +192,7 @@ export function Workspaces({ page }: { page: WorkspaceForms }) {
           <section key={workspace.id} data-workspace={workspace.id}>
             <h3>{workspace.name}</h3>
             <Rename workspace={workspace} busy={busy} run={run} />
+            <Brakes workspace={workspace} busy={busy} run={run} />
           </section>
         ))}
       <h3>Create a Workspace</h3>

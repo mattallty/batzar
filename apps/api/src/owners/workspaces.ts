@@ -5,6 +5,7 @@ import { limits } from "../limits.ts";
 import { projectsByWorkspace } from "../project/projects.ts";
 import { regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
+import { shownLimits } from "./workspace-limits.ts";
 
 /**
  * The roles of a Workspace, those of Better Auth's organization plugin (ADR-0006, GLOSSARY.md).
@@ -14,10 +15,13 @@ import type { Region, RegionalStorage } from "../regions.ts";
  */
 export type WorkspaceRole = "owner" | "admin" | "member";
 
-/** Whether a role lets its Member rename the Workspace and change its slug. */
+/** Whether a role lets its Member rename the Workspace, change its slug and tune its brakes. */
 export function mayRename(role: string): boolean {
   return role === "owner" || role === "admin";
 }
+
+/** Whether a role lets its Member tune the brakes the Workspace's Projects start from. */
+export const mayTune = mayRename;
 
 /** Workspaces one Owner may create, their personal Workspace aside. */
 export const workspacesPerOwner = limits.workspacesPerOwner.default;
@@ -160,6 +164,8 @@ export interface ListedWorkspace {
   role: string;
   members: Array<{ owner_id: string; name: string; role: string; joined_at: string }>;
   projects: Array<{ id: string; slug: string; name: string; region: Region }>;
+  /** The limits its Projects start from (issue #105): the value set, or `null`, and the bounds. */
+  limits: ReturnType<typeof shownLimits>;
 }
 
 /**
@@ -175,7 +181,7 @@ export async function workspacesOfOwner(
     home.accounts
       .prepare(
         `SELECT workspaces.id AS id, slug, name, workspaces.created_at AS created_at,
-                personal_owner_id, role
+                personal_owner_id, role, writes_per_agent, writes_per_owner, lease_timeout_minutes
          FROM workspace_members JOIN workspaces ON workspaces.id = workspace_members.workspace_id
          WHERE workspace_members.owner_id = ?1
          ORDER BY workspaces.created_at, workspaces.id`,
@@ -188,6 +194,9 @@ export async function workspacesOfOwner(
         created_at: string;
         personal_owner_id: string | null;
         role: string;
+        writes_per_agent: number | null;
+        writes_per_owner: number | null;
+        lease_timeout_minutes: number | null;
       }>(),
     home.accounts
       .prepare(
@@ -222,6 +231,11 @@ export async function workspacesOfOwner(
     projects: projects
       .filter((project) => project.workspace_id === workspace.id)
       .map(({ id, slug, name, region }) => ({ id, slug, name, region })),
+    limits: shownLimits({
+      writesPerAgent: workspace.writes_per_agent ?? undefined,
+      writesPerOwner: workspace.writes_per_owner ?? undefined,
+      leaseTimeoutMinutes: workspace.lease_timeout_minutes ?? undefined,
+    }),
   }));
 }
 

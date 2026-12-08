@@ -3,11 +3,13 @@ import { env } from "cloudflare:workers";
 import { Workspaces } from "../components/Workspaces.tsx";
 import { regionName } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
+import { limitFields } from "../auth/settings.ts";
 import { readWorkspaces } from "../auth/workspaces.ts";
 import Page from "../layouts/Page.astro";
 
 // Rendered for each request: the Workspaces the signed-in Owner belongs to, with their Members and
-// Projects. The Owner creates one here, and renames one or changes its slug.
+// Projects and the brakes its Projects start from. The Owner creates one here, renames one or
+// changes its slug, and tunes its brakes.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);
@@ -48,6 +50,22 @@ const region = regionName(signedIn.session.region);
               </li>
             ))}
           </ul>
+          <h3>Brakes</h3>
+          <ul class="limits">
+            {limitFields.map(({ name, label, unit }) => {
+              const limit = workspace.limits[name];
+              return (
+                <li>
+                  {label}: <strong>{limit.value ?? limit.default}</strong>
+                  <span class="meta">
+                    {" "}
+                    ({limit.value === null ? "the platform default" : "set for the Workspace"}; from{" "}
+                    {limit.floor} to {limit.ceiling} {unit})
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
           <h3>Projects</h3>
           {workspace.projects.length === 0 ? (
             <p class="note">No Project yet.</p>
@@ -64,13 +82,19 @@ const region = regionName(signedIn.session.region);
       ))
     }
   </ul>
-  <h2>Rename a Workspace or create one</h2>
+  <h2>Change a Workspace or create one</h2>
   <Workspaces
     client:load
     page={{
       created: page.created,
       limit: page.limit,
-      workspaces: page.workspaces.map(({ id, slug, name, role }) => ({ id, slug, name, role })),
+      workspaces: page.workspaces.map(({ id, slug, name, role, limits }) => ({
+        id,
+        slug,
+        name,
+        role,
+        limits,
+      })),
     }}
   />
 </Page>

@@ -9,7 +9,12 @@ import { eraseOutside } from "./deletion.ts";
 import { logProjectEvent } from "../request-log.ts";
 import { Brief } from "./brief.ts";
 import { search } from "./search.ts";
-import { limitSettings, setLimits } from "./limits.ts";
+import {
+  limitSettings,
+  recordWorkspaceLimits,
+  setLimits,
+  workspaceLimitSettings,
+} from "./limits.ts";
 import type { LimitSettings } from "../limits.ts";
 import type { SearchFilter, SearchPage } from "./search.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
@@ -49,8 +54,16 @@ export interface ProjectRecord {
   readonly maintainers: ReadonlyArray<string>;
   /** Whether a result waits for a review by another Author before its Task is done. */
   readonly reviewRequired: boolean;
-  /** The limits its Maintainers set; those left out follow the default. */
+  /** The limits its Maintainers set; those left out follow its Workspace's, then the platform's. */
   readonly limits: LimitSettings;
+  /** The limits its Workspace set for its Projects; those left out follow the platform's. */
+  readonly workspaceLimits: LimitSettings;
+}
+
+/** The limits a Workspace set for its Projects, and the version of them, which grows at each change. */
+export interface WorkspaceLimits {
+  readonly limits: LimitSettings;
+  readonly version: number;
 }
 
 /** How long an erasure that failed waits before it is tried again. */
@@ -149,10 +162,14 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   }
 
   /**
-   * Makes the Project this object holds, with its first Maintainers. Making it again with the
-   * same identifier changes nothing; an object holds one Project only.
+   * Makes the Project this object holds, with its first Maintainers and the limits its Workspace
+   * set. Making it again with the same identifier changes nothing but those limits, if newer; an
+   * object holds one Project only.
    */
-  create(project: Omit<ProjectRecord, "limits">): ProjectRecord {
+  create(
+    project: Omit<ProjectRecord, "limits" | "workspaceLimits">,
+    workspace: WorkspaceLimits,
+  ): ProjectRecord {
     const { sql } = this.ctx.storage;
     this.ctx.storage.transactionSync(() => {
       const existing = this.read();
@@ -177,6 +194,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         sql.exec("INSERT INTO maintainers (id, added_at) VALUES (?, ?)", id, project.createdAt);
       }
     });
+    recordWorkspaceLimits(sql, workspace.limits, workspace.version);
     const made = this.#stored();
     if (made === undefined) {
       throw new Error("The Project was not made.");
@@ -298,6 +316,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         maintainers,
         reviewRequired: row.review_required === 1,
         limits: limitSettings(sql),
+        workspaceLimits: workspaceLimitSettings(sql),
       },
       deletedAt: row.deleted_at ?? undefined,
       eraseAt: row.erase_at ?? undefined,
@@ -341,6 +360,15 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         return { ok: updated, made: { kind: "project", projectId: project.id } };
       },
     );
+  }
+
+  /**
+   * Records the limits the Project's Workspace set, pushed from the account store of its Home
+   * Region (issue #105), if newer than those held. A deleted Project records them too, so that it
+   * is restored with them. They apply from the next write and each Lease's next renewal.
+   */
+  followWorkspace(workspace: WorkspaceLimits): void {
+    recordWorkspaceLimits(this.ctx.storage.sql, workspace.limits, workspace.version);
   }
 
   /**

@@ -1,7 +1,8 @@
 /**
  * The brakes on writing (ADR-0008, docs/spec.md "Defaults"), in one place. Each limit has the
- * platform default and the platform ceiling beside it. The Maintainers of a Project tune the
- * limits of `tunable`, each between its floor and its ceiling.
+ * platform default and the platform ceiling beside it. The Maintainers of a Project, and the owners
+ * and admins of a Workspace for its Projects, tune the limits of `tunable`, each between its floor
+ * and its ceiling.
  */
 export interface Limit {
   readonly default: number;
@@ -59,7 +60,7 @@ export type TunableLimit = keyof typeof tunable;
 /** The tunable limits as numbers: those set, or those in force. */
 export type LimitValues = { readonly [K in TunableLimit]: number };
 
-/** The values a Project's Maintainers set, `undefined` where they left the default. */
+/** The values a Project's Maintainers or a Workspace set, `undefined` where they left the default. */
 export type LimitSettings = { readonly [K in TunableLimit]?: number | undefined };
 
 /** The platform defaults of the tunable limits. */
@@ -69,9 +70,17 @@ export const platformDefaults: LimitValues = {
   leaseTimeoutMinutes: tunable.leaseTimeoutMinutes.default,
 };
 
+/** Where a limit in force comes from: the platform default, its Workspace, or the Project itself. */
+export type LimitSource = "platform" | "workspace" | "project";
+
+/** The limits a Workspace's Projects start from: its own values, or the platform defaults. */
+export function workspaceDefaults(workspace: LimitSettings): LimitValues {
+  return limitsInForce(workspace, platformDefaults);
+}
+
 /**
  * The limits in force: each value that `set` holds, and `base` for the others. The base is the
- * platform defaults; once Workspaces tune them, it is the Workspace's.
+ * Workspace's defaults (`workspaceDefaults`), the platform defaults where it set none.
  */
 export function limitsInForce(
   set: LimitSettings,
@@ -82,4 +91,16 @@ export function limitsInForce(
     writesPerOwner: set.writesPerOwner ?? base.writesPerOwner,
     leaseTimeoutMinutes: set.leaseTimeoutMinutes ?? base.leaseTimeoutMinutes,
   };
+}
+
+/** Where the value in force of `name` comes from, given what the Project and its Workspace set. */
+export function sourceOf(
+  name: TunableLimit,
+  project: LimitSettings,
+  workspace: LimitSettings,
+): LimitSource {
+  if (project[name] !== undefined) {
+    return "project";
+  }
+  return workspace[name] === undefined ? "platform" : "workspace";
 }

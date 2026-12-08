@@ -20,7 +20,7 @@ import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
-import { limitsInForce, platformDefaults, tunable } from "../limits.ts";
+import { limitsInForce, sourceOf, tunable, workspaceDefaults } from "../limits.ts";
 import type { TunableLimit } from "../limits.ts";
 import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
@@ -49,10 +49,14 @@ function limitInForce(description: string) {
   return z
     .object({
       value: z.number().int().openapi({ description: "The value in force." }),
-      default: z
-        .number()
-        .int()
-        .openapi({ description: "The value it returns to when its Maintainers unset it." }),
+      source: z.enum(["platform", "workspace", "project"]).openapi({
+        description:
+          "Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.",
+      }),
+      default: z.number().int().openapi({
+        description:
+          "The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none.",
+      }),
       floor: z.number().int().openapi({ description: "The lowest value it may be given." }),
       ceiling: z.number().int().openapi({ description: "The highest value it may be given." }),
     })
@@ -119,7 +123,7 @@ const Project = ProjectSummary.extend({
     })
     .openapi({
       description:
-        "The brakes in force in the Project, which its Maintainers tune with project_update, each between its floor and its ceiling.",
+        "The brakes in force in the Project, each between its floor and its ceiling. Its Maintainers tune them with project_update; those they leave unset follow the Project's Workspace, whose owners and admins tune them on the website, then the platform.",
     }),
 }).openapi("Project");
 
@@ -332,12 +336,13 @@ function detail(reached: ReachedProject) {
   };
 }
 
-/** The limits in force in `project`, with their defaults and bounds. */
+/** The limits in force in `project`, with where each comes from, its default and its bounds. */
 function limitsOf(project: ProjectRecord) {
-  const inForce = limitsInForce(project.limits);
-  const defaults = platformDefaults;
+  const defaults = workspaceDefaults(project.workspaceLimits);
+  const inForce = limitsInForce(project.limits, defaults);
   const shown = (name: TunableLimit) => ({
     value: inForce[name],
+    source: sourceOf(name, project.limits, project.workspaceLimits),
     default: defaults[name],
     floor: tunable[name].floor,
     ceiling: tunable[name].ceiling,

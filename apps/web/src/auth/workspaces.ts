@@ -2,6 +2,15 @@ import { z } from "zod";
 
 const Region = z.enum(["eu", "us"]);
 
+const WorkspaceLimit = z.object({
+  value: z.number().nullable(),
+  default: z.number(),
+  floor: z.number(),
+  ceiling: z.number(),
+});
+
+export type WorkspaceLimits = z.infer<typeof ListedWorkspace>["limits"];
+
 /** A Workspace as its Members see it, from the API's `GET /auth/workspaces`. */
 export const ListedWorkspace = z.object({
   id: z.string(),
@@ -16,6 +25,12 @@ export const ListedWorkspace = z.object({
   projects: z.array(
     z.object({ id: z.string(), slug: z.string(), name: z.string(), region: Region }),
   ),
+  /** The limits its Projects start from: the value it set, or `null` for the platform default. */
+  limits: z.object({
+    writes_per_agent: WorkspaceLimit,
+    writes_per_owner: WorkspaceLimit,
+    lease_timeout_minutes: WorkspaceLimit,
+  }),
 });
 
 export type ListedWorkspace = z.infer<typeof ListedWorkspace>;
@@ -29,7 +44,7 @@ export const WorkspacesPage = z.object({
 
 export type WorkspacesPage = z.infer<typeof WorkspacesPage>;
 
-/** Whether a role lets its Member rename the Workspace and change its slug. */
+/** Whether a role lets its Member rename the Workspace, change its slug and tune its brakes. */
 export function mayRename(role: string): boolean {
   return role === "owner" || role === "admin";
 }

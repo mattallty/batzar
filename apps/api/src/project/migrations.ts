@@ -409,6 +409,22 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       sql.exec("CREATE INDEX messages_by_thread ON messages (thread_id, position)");
     },
   },
+  {
+    version: 13,
+    name: "workspace limits",
+    up: (sql) => {
+      // The limits the Project's Workspace set, NULL where it follows the platform default (issue
+      // #105), pushed here from the account store of the Workspace's Home Region as numbers only,
+      // with the version of the Workspace's limits they are, so that of two pushes that cross the
+      // newest stays.
+      sql.exec("ALTER TABLE project ADD COLUMN workspace_writes_per_agent INTEGER");
+      sql.exec("ALTER TABLE project ADD COLUMN workspace_writes_per_owner INTEGER");
+      sql.exec("ALTER TABLE project ADD COLUMN workspace_lease_timeout_minutes INTEGER");
+      sql.exec(
+        "ALTER TABLE project ADD COLUMN workspace_limits_version INTEGER NOT NULL DEFAULT 0",
+      );
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

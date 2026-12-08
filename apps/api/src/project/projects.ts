@@ -5,7 +5,8 @@ import type { Agent } from "../identity/agents.ts";
 import type { Access, AgentScope } from "../identity/scope.ts";
 import { isRegion, regional } from "../regions.ts";
 import type { Located, Region, RegionalStorage } from "../regions.ts";
-import type { ProjectRecord } from "./object.ts";
+import { workspaceLimits } from "../owners/workspace-limits.ts";
+import type { ProjectRecord, WorkspaceLimits } from "./object.ts";
 
 /**
  * Projects at the edge: where each one is, who may reach it, and how one is made (ADR-0002).
@@ -297,23 +298,28 @@ export async function createProject(
       throw new AggregateError(failures, `Could not undo the creation of the Project ${id}.`);
     }
   };
+  const workspace = await limitsOfWorkspace(made);
+  let project: ProjectRecord;
   try {
     await directory.record(located);
     if (!(await directory.publish(name, id))) {
       await directory.withdraw(name, id);
       return "slug_taken";
     }
-    const project = await object.create({
-      id,
-      workspaceId: made.workspaceId,
-      slug: made.slug,
-      name: made.name,
-      region: made.region,
-      visibility: "private",
-      createdAt: now,
-      maintainers: [made.agent.ownerId, made.agent.id],
-      reviewRequired: made.reviewRequired,
-    });
+    project = await object.create(
+      {
+        id,
+        workspaceId: made.workspaceId,
+        slug: made.slug,
+        name: made.name,
+        region: made.region,
+        visibility: "private",
+        createdAt: now,
+        maintainers: [made.agent.ownerId, made.agent.id],
+        reviewRequired: made.reviewRequired,
+      },
+      workspace,
+    );
     const indexed = await made.home.accounts
       .prepare(
         "INSERT INTO projects (id, workspace_id, slug, region) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (workspace_id, slug) DO NOTHING",
@@ -324,9 +330,21 @@ export async function createProject(
       await undo();
       return "slug_taken";
     }
-    return project;
   } catch (error) {
     await undo().catch(() => undefined);
     throw error;
   }
+  // A change of the Workspace's limits made before the Project was indexed was not pushed to it:
+  // the Project takes it now. One made after was, and the newest version stays either way.
+  const latest = await limitsOfWorkspace(made);
+  if (latest.version === workspace.version) {
+    return project;
+  }
+  await object.followWorkspace(latest);
+  return (await object.read()) ?? project;
+}
+
+/** The limits `made`'s Workspace set for its Projects. */
+async function limitsOfWorkspace(made: NewProject): Promise<WorkspaceLimits> {
+  return (await workspaceLimits(made.home, made.workspaceId)) ?? { limits: {}, version: 0 };
 }

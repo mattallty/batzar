@@ -30,6 +30,8 @@ export const ProjectPage = z.object({
 
 const Limit = z.object({
   value: z.number(),
+  /** Where the value comes from: the Project's Maintainers, its Workspace, or the platform. */
+  source: z.enum(["platform", "workspace", "project"]),
   default: z.number(),
   floor: z.number(),
   ceiling: z.number(),

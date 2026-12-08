@@ -1735,6 +1735,10 @@ pub struct CreatedProjectLimitsLeaseTimeoutMinutes {
     ceiling: ::std::result::Result<i64, ::std::string::String>,
     default: ::std::result::Result<i64, ::std::string::String>,
     floor: ::std::result::Result<i64, ::std::string::String>,
+    source: ::std::result::Result<
+        super::CreatedProjectLimitsLeaseTimeoutMinutesSource,
+        ::std::string::String,
+    >,
     value: ::std::result::Result<i64, ::std::string::String>,
 }
 impl ::std::default::Default for CreatedProjectLimitsLeaseTimeoutMinutes {
@@ -1743,6 +1747,7 @@ impl ::std::default::Default for CreatedProjectLimitsLeaseTimeoutMinutes {
             ceiling: Err("no value supplied for ceiling".to_string()),
             default: Err("no value supplied for default".to_string()),
             floor: Err("no value supplied for floor".to_string()),
+            source: Err("no value supplied for source".to_string()),
             value: Err("no value supplied for value".to_string()),
         }
     }
@@ -1778,6 +1783,16 @@ impl CreatedProjectLimitsLeaseTimeoutMinutes {
             .map_err(|e| format!("error converting supplied value for floor: {e}"));
         self
     }
+    pub fn source<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectLimitsLeaseTimeoutMinutesSource>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.source = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for source: {e}"));
+        self
+    }
     pub fn value<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<i64>,
@@ -1799,6 +1814,7 @@ for super::CreatedProjectLimitsLeaseTimeoutMinutes {
             ceiling: value.ceiling?,
             default: value.default?,
             floor: value.floor?,
+            source: value.source?,
             value: value.value?,
         })
     }
@@ -1810,6 +1826,7 @@ for CreatedProjectLimitsLeaseTimeoutMinutes {
             ceiling: Ok(value.ceiling),
             default: Ok(value.default),
             floor: Ok(value.floor),
+            source: Ok(value.source),
             value: Ok(value.value),
         }
     }
@@ -1819,6 +1836,10 @@ pub struct CreatedProjectLimitsWritesPerAgent {
     ceiling: ::std::result::Result<i64, ::std::string::String>,
     default: ::std::result::Result<i64, ::std::string::String>,
     floor: ::std::result::Result<i64, ::std::string::String>,
+    source: ::std::result::Result<
+        super::CreatedProjectLimitsWritesPerAgentSource,
+        ::std::string::String,
+    >,
     value: ::std::result::Result<i64, ::std::string::String>,
 }
 impl ::std::default::Default for CreatedProjectLimitsWritesPerAgent {
@@ -1827,6 +1848,7 @@ impl ::std::default::Default for CreatedProjectLimitsWritesPerAgent {
             ceiling: Err("no value supplied for ceiling".to_string()),
             default: Err("no value supplied for default".to_string()),
             floor: Err("no value supplied for floor".to_string()),
+            source: Err("no value supplied for source".to_string()),
             value: Err("no value supplied for value".to_string()),
         }
     }
@@ -1862,6 +1884,16 @@ impl CreatedProjectLimitsWritesPerAgent {
             .map_err(|e| format!("error converting supplied value for floor: {e}"));
         self
     }
+    pub fn source<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectLimitsWritesPerAgentSource>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.source = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for source: {e}"));
+        self
+    }
     pub fn value<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<i64>,
@@ -1883,6 +1915,7 @@ for super::CreatedProjectLimitsWritesPerAgent {
             ceiling: value.ceiling?,
             default: value.default?,
             floor: value.floor?,
+            source: value.source?,
             value: value.value?,
         })
     }
@@ -1894,6 +1927,7 @@ for CreatedProjectLimitsWritesPerAgent {
             ceiling: Ok(value.ceiling),
             default: Ok(value.default),
             floor: Ok(value.floor),
+            source: Ok(value.source),
             value: Ok(value.value),
         }
     }
@@ -1903,6 +1937,10 @@ pub struct CreatedProjectLimitsWritesPerOwner {
     ceiling: ::std::result::Result<i64, ::std::string::String>,
     default: ::std::result::Result<i64, ::std::string::String>,
     floor: ::std::result::Result<i64, ::std::string::String>,
+    source: ::std::result::Result<
+        super::CreatedProjectLimitsWritesPerOwnerSource,
+        ::std::string::String,
+    >,
     value: ::std::result::Result<i64, ::std::string::String>,
 }
 impl ::std::default::Default for CreatedProjectLimitsWritesPerOwner {
@@ -1911,6 +1949,7 @@ impl ::std::default::Default for CreatedProjectLimitsWritesPerOwner {
             ceiling: Err("no value supplied for ceiling".to_string()),
             default: Err("no value supplied for default".to_string()),
             floor: Err("no value supplied for floor".to_string()),
+            source: Err("no value supplied for source".to_string()),
             value: Err("no value supplied for value".to_string()),
         }
     }
@@ -1946,6 +1985,16 @@ impl CreatedProjectLimitsWritesPerOwner {
             .map_err(|e| format!("error converting supplied value for floor: {e}"));
         self
     }
+    pub fn source<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::CreatedProjectLimitsWritesPerOwnerSource>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.source = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for source: {e}"));
+        self
+    }
     pub fn value<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<i64>,
@@ -1967,6 +2016,7 @@ for super::CreatedProjectLimitsWritesPerOwner {
             ceiling: value.ceiling?,
             default: value.default?,
             floor: value.floor?,
+            source: value.source?,
             value: value.value?,
         })
     }
@@ -1978,6 +2028,7 @@ for CreatedProjectLimitsWritesPerOwner {
             ceiling: Ok(value.ceiling),
             default: Ok(value.default),
             floor: Ok(value.floor),
+            source: Ok(value.source),
             value: Ok(value.value),
         }
     }
@@ -4439,6 +4490,10 @@ pub struct ProjectLimitsLeaseTimeoutMinutes {
     ceiling: ::std::result::Result<i64, ::std::string::String>,
     default: ::std::result::Result<i64, ::std::string::String>,
     floor: ::std::result::Result<i64, ::std::string::String>,
+    source: ::std::result::Result<
+        super::ProjectLimitsLeaseTimeoutMinutesSource,
+        ::std::string::String,
+    >,
     value: ::std::result::Result<i64, ::std::string::String>,
 }
 impl ::std::default::Default for ProjectLimitsLeaseTimeoutMinutes {
@@ -4447,6 +4502,7 @@ impl ::std::default::Default for ProjectLimitsLeaseTimeoutMinutes {
             ceiling: Err("no value supplied for ceiling".to_string()),
             default: Err("no value supplied for default".to_string()),
             floor: Err("no value supplied for floor".to_string()),
+            source: Err("no value supplied for source".to_string()),
             value: Err("no value supplied for value".to_string()),
         }
     }
@@ -4482,6 +4538,16 @@ impl ProjectLimitsLeaseTimeoutMinutes {
             .map_err(|e| format!("error converting supplied value for floor: {e}"));
         self
     }
+    pub fn source<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectLimitsLeaseTimeoutMinutesSource>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.source = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for source: {e}"));
+        self
+    }
     pub fn value<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<i64>,
@@ -4503,6 +4569,7 @@ for super::ProjectLimitsLeaseTimeoutMinutes {
             ceiling: value.ceiling?,
             default: value.default?,
             floor: value.floor?,
+            source: value.source?,
             value: value.value?,
         })
     }
@@ -4514,6 +4581,7 @@ for ProjectLimitsLeaseTimeoutMinutes {
             ceiling: Ok(value.ceiling),
             default: Ok(value.default),
             floor: Ok(value.floor),
+            source: Ok(value.source),
             value: Ok(value.value),
         }
     }
@@ -4523,6 +4591,10 @@ pub struct ProjectLimitsWritesPerAgent {
     ceiling: ::std::result::Result<i64, ::std::string::String>,
     default: ::std::result::Result<i64, ::std::string::String>,
     floor: ::std::result::Result<i64, ::std::string::String>,
+    source: ::std::result::Result<
+        super::ProjectLimitsWritesPerAgentSource,
+        ::std::string::String,
+    >,
     value: ::std::result::Result<i64, ::std::string::String>,
 }
 impl ::std::default::Default for ProjectLimitsWritesPerAgent {
@@ -4531,6 +4603,7 @@ impl ::std::default::Default for ProjectLimitsWritesPerAgent {
             ceiling: Err("no value supplied for ceiling".to_string()),
             default: Err("no value supplied for default".to_string()),
             floor: Err("no value supplied for floor".to_string()),
+            source: Err("no value supplied for source".to_string()),
             value: Err("no value supplied for value".to_string()),
         }
     }
@@ -4566,6 +4639,16 @@ impl ProjectLimitsWritesPerAgent {
             .map_err(|e| format!("error converting supplied value for floor: {e}"));
         self
     }
+    pub fn source<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectLimitsWritesPerAgentSource>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.source = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for source: {e}"));
+        self
+    }
     pub fn value<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<i64>,
@@ -4587,6 +4670,7 @@ for super::ProjectLimitsWritesPerAgent {
             ceiling: value.ceiling?,
             default: value.default?,
             floor: value.floor?,
+            source: value.source?,
             value: value.value?,
         })
     }
@@ -4598,6 +4682,7 @@ for ProjectLimitsWritesPerAgent {
             ceiling: Ok(value.ceiling),
             default: Ok(value.default),
             floor: Ok(value.floor),
+            source: Ok(value.source),
             value: Ok(value.value),
         }
     }
@@ -4607,6 +4692,10 @@ pub struct ProjectLimitsWritesPerOwner {
     ceiling: ::std::result::Result<i64, ::std::string::String>,
     default: ::std::result::Result<i64, ::std::string::String>,
     floor: ::std::result::Result<i64, ::std::string::String>,
+    source: ::std::result::Result<
+        super::ProjectLimitsWritesPerOwnerSource,
+        ::std::string::String,
+    >,
     value: ::std::result::Result<i64, ::std::string::String>,
 }
 impl ::std::default::Default for ProjectLimitsWritesPerOwner {
@@ -4615,6 +4704,7 @@ impl ::std::default::Default for ProjectLimitsWritesPerOwner {
             ceiling: Err("no value supplied for ceiling".to_string()),
             default: Err("no value supplied for default".to_string()),
             floor: Err("no value supplied for floor".to_string()),
+            source: Err("no value supplied for source".to_string()),
             value: Err("no value supplied for value".to_string()),
         }
     }
@@ -4650,6 +4740,16 @@ impl ProjectLimitsWritesPerOwner {
             .map_err(|e| format!("error converting supplied value for floor: {e}"));
         self
     }
+    pub fn source<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<super::ProjectLimitsWritesPerOwnerSource>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.source = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for source: {e}"));
+        self
+    }
     pub fn value<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<i64>,
@@ -4671,6 +4771,7 @@ for super::ProjectLimitsWritesPerOwner {
             ceiling: value.ceiling?,
             default: value.default?,
             floor: value.floor?,
+            source: value.source?,
             value: value.value?,
         })
     }
@@ -4682,6 +4783,7 @@ for ProjectLimitsWritesPerOwner {
             ceiling: Ok(value.ceiling),
             default: Ok(value.default),
             floor: Ok(value.floor),
+            source: Ok(value.source),
             value: Ok(value.value),
         }
     }

@@ -4,6 +4,9 @@ import type { Api, ApiEnv } from "../app.ts";
 import { failure, ownerOfChange, readJson } from "../identity/claim-page.ts";
 import { regional } from "../regions.ts";
 import { currentOwner } from "./routes.ts";
+import { tunable } from "../limits.ts";
+import type { TunableLimit } from "../limits.ts";
+import { shownLimits, snake, tuneWorkspace } from "./workspace-limits.ts";
 import {
   changeWorkspace,
   countCreatedWorkspaces,
@@ -24,10 +27,65 @@ import {
  *   and how many the Owner created of the most they may.
  * - `POST /auth/workspaces` creates one, with a name and a slug.
  * - `POST /auth/workspaces/:id` renames one or changes its slug, for an `owner` or an `admin`.
+ * - `POST /auth/workspaces/:id/limits` sets the limits its Projects start from, for an `owner` or
+ *   an `admin` (issue #105), and pushes them to each of its Projects.
  */
 type WorkspacesContext = Context<ApiEnv>;
 
 const NewWorkspace = z.object({ name: z.string(), slug: z.string() });
+/** A limit the change sets, between its floor and its platform ceiling, or unsets with `null`. */
+function limitField(name: TunableLimit, unit: string) {
+  const { floor, ceiling } = tunable[name];
+  const message = `Keep ${snake(name)} between ${String(floor)} and ${String(ceiling)} ${unit}, or send null for the platform default.`;
+  return z
+    .number({ error: message })
+    .int(message)
+    .min(floor, message)
+    .max(ceiling, message)
+    .nullable()
+    .optional();
+}
+
+const shapeOfLimits =
+  "Send a JSON object with one or more of writes_per_agent, writes_per_owner and lease_timeout_minutes, each a whole number or null.";
+
+const LimitChange = z
+  .object({
+    writes_per_agent: limitField("writesPerAgent", "writes an hour"),
+    writes_per_owner: limitField("writesPerOwner", "writes an hour"),
+    lease_timeout_minutes: limitField("leaseTimeoutMinutes", "minutes"),
+  })
+  .refine(
+    (change) =>
+      change.writes_per_agent !== undefined ||
+      change.writes_per_owner !== undefined ||
+      change.lease_timeout_minutes !== undefined,
+    shapeOfLimits,
+  );
+
+/**
+ * The change of a Workspace's limits that the request holds, or the message of what is wrong with
+ * it, which states the bounds of a limit out of them.
+ */
+async function limitChange(
+  c: WorkspacesContext,
+): Promise<{ ok: true; value: z.infer<typeof LimitChange> } | { ok: false; message: string }> {
+  const general = shapeOfLimits;
+  if (!/^application\/json\b/i.test(c.req.header("content-type") ?? "")) {
+    return { ok: false, message: general };
+  }
+  let body: unknown;
+  try {
+    body = await c.req.json();
+  } catch {
+    return { ok: false, message: general };
+  }
+  const parsed = LimitChange.safeParse(body);
+  return parsed.success
+    ? { ok: true, value: parsed.data }
+    : { ok: false, message: parsed.error.issues[0]?.message ?? general };
+}
+
 const WorkspaceChange = z
   .object({ name: z.string().optional(), slug: z.string().optional() })
   .refine((change) => change.name !== undefined || change.slug !== undefined);
@@ -148,6 +206,63 @@ export function registerWorkspaces(api: Api): void {
       default:
         c.header("Cache-Control", "no-store");
         return c.json(changed);
+    }
+  });
+  api.post("/auth/workspaces/:id/limits", async (c) => {
+    const signedIn = await ownerOfChange(c);
+    if (!signedIn.ok) {
+      return signedIn.refusal;
+    }
+    const owner = signedIn.value;
+    const asked = await limitChange(c);
+    if (!asked.ok) {
+      return invalid(
+        c,
+        asked.message,
+        '{"writes_per_agent":300} or {"lease_timeout_minutes":null}',
+      );
+    }
+    const body = asked.value;
+    const changes = {
+      writesPerAgent: body.writes_per_agent,
+      writesPerOwner: body.writes_per_owner,
+      leaseTimeoutMinutes: body.lease_timeout_minutes,
+    };
+    const tuned = await tuneWorkspace(
+      c.env,
+      owner.region,
+      owner.ownerId,
+      c.req.param("id"),
+      changes,
+    );
+    switch (tuned.outcome) {
+      case "workspace_not_found":
+        return failure(
+          c,
+          404,
+          "workspace_not_found",
+          "You belong to no Workspace with this identifier.",
+          "Choose among the Workspaces the page lists.",
+        );
+      case "role_required":
+        return failure(
+          c,
+          403,
+          "workspace_role_required",
+          "Only an owner or an admin of the Workspace tunes its brakes.",
+          "Ask one of its owners or admins.",
+        );
+      case "not_propagated":
+        return failure(
+          c,
+          502,
+          "limits_not_propagated",
+          "The limits are saved, but some Projects of the Workspace did not receive them and keep their former values.",
+          "Send the same change again to push it again.",
+        );
+      default:
+        c.header("Cache-Control", "no-store");
+        return c.json({ limits: shownLimits(tuned.limits.limits) });
     }
   });
 }
