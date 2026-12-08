@@ -4226,7 +4226,6 @@ impl ReviewPolicy {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4240,12 +4239,17 @@ pub enum ReviewPolicyAfterApproval {
     Return,
     #[serde(rename = "done")]
     Done,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ReviewPolicyAfterApproval {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Return => f.write_str("return"),
             Self::Done => f.write_str("done"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4551,7 +4555,6 @@ impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyChangeVerdic
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4565,12 +4568,17 @@ pub enum ReviewPolicyIndependence {
     Agent,
     #[serde(rename = "owner")]
     Owner,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ReviewPolicyIndependence {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Agent => f.write_str("agent"),
             Self::Owner => f.write_str("owner"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4607,7 +4615,6 @@ impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyIndependence
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4625,6 +4632,10 @@ pub enum ReviewPolicyReviewers {
     Writers,
     #[serde(rename = "designated")]
     Designated,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ReviewPolicyReviewers {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
@@ -4633,6 +4644,7 @@ impl ::std::fmt::Display for ReviewPolicyReviewers {
             Self::Maintainers => f.write_str("maintainers"),
             Self::Writers => f.write_str("writers"),
             Self::Designated => f.write_str("designated"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
@@ -4671,7 +4683,6 @@ impl ::std::convert::TryFrom<::std::string::String> for ReviewPolicyReviewers {
     ::serde::Deserialize,
     ::serde::Serialize,
     Clone,
-    Copy,
     Debug,
     Eq,
     Hash,
@@ -4685,12 +4696,17 @@ pub enum ReviewPolicyVerdictRule {
     Veto,
     #[serde(rename = "majority")]
     Majority,
+    /// A value this version of the CLI does not know, kept as the API sent it.
+    #[serde(untagged)]
+    #[schemars(skip)]
+    Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ReviewPolicyVerdictRule {
     fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         match *self {
             Self::Veto => f.write_str("veto"),
             Self::Majority => f.write_str("majority"),
+            Self::Unknown(ref value) => f.write_str(value),
         }
     }
 }
