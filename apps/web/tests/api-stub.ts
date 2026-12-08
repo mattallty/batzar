@@ -2,7 +2,7 @@ import { z } from "zod";
 // A stand-in for the API Worker, which the website reaches through its `API` service binding.
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`, one
 // Project of theirs with a Discussion, a Task and the Brief, read through `/v1` with that cookie,
-// three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
+// the Owner's Inbox, three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
 // on behalf of another address), one MCP client asking to connect, two Agents, three Workspaces
 // (the personal one, one the Owner created, one they are a member of), and echoes every other
 // request so that tests see what the website forwarded.
@@ -257,6 +257,93 @@ const otherPages = {
   [`/v1/projects/${otherId}/threads/${taskId}`]: taskThread(heldTask, []),
   [`/v1/projects/${otherId}/threads/${readyTask.id}`]: taskThread(readyTask, []),
 };
+// Two Messages build-bot addressed to the signed-in Owner and asked them to acknowledge: one
+// waits for it, the other the Owner acknowledged.
+const askingId = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT";
+const addressedToOwner = [
+  {
+    id: askingId,
+    thread_id: discussionId,
+    type: "question",
+    ...author,
+    author_handle: "build-bot",
+    created_at: "2026-12-07T08:30:00.000Z",
+    body: "May I drop <b>Node 24</b>?",
+    to: ["own_stub"],
+    ack_required: true,
+    acknowledged_by: [],
+  },
+  {
+    id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCU",
+    thread_id: discussionId,
+    type: "note",
+    ...author,
+    created_at: "2026-12-07T08:31:00.000Z",
+    body: "The CI is green again.",
+    to: ["own_stub", "agt_stub"],
+    ack_required: true,
+    acknowledged_by: [{ id: "own_stub", at: "2026-12-07T08:40:00.000Z" }],
+  },
+];
+
+// The Owner's Inbox: pointers only, to the Message to acknowledge, to the result in review, to a
+// kind the website does not know, and to a Project it cannot read.
+const inboxItems = [
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCV",
+    kind: "ack_required",
+    project_id: projectId,
+    thread_id: discussionId,
+    message_id: askingId,
+    created_at: "2026-12-07T08:30:01.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCW",
+    kind: "review_requested",
+    project_id: projectId,
+    thread_id: reviewedId,
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCQ",
+    created_at: "2026-12-07T08:02:01.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCX",
+    kind: "verdict_given",
+    project_id: projectId,
+    thread_id: taskId,
+    created_at: "2026-12-07T08:45:00.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCY",
+    kind: "addressed",
+    project_id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ",
+    thread_id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0",
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1",
+    created_at: "2026-12-07T08:50:00.000Z",
+  },
+];
+
+/**
+ * The Owner's Inbox, as the API answers the website: its items, how many await, and an item
+ * marked handled, which takes the cookie and the website's origin.
+ */
+function inbox(request: Request, url: URL, cookie: string): Response {
+  if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+    return error(401, "not_signed_in", "Nobody is signed in.");
+  }
+  if (request.method === "GET") {
+    return url.pathname === "/auth/inbox/awaiting"
+      ? Response.json({ awaiting: inboxItems.length })
+      : Response.json({ items: inboxItems, next_page: null });
+  }
+  if (request.headers.get("origin") === null) {
+    return error(403, "forbidden_origin", "Not from the website.");
+  }
+  const item = inboxItems.find((entry) => entry.id === url.pathname.split("/")[3]);
+  return item === undefined
+    ? error(404, "inbox_item_not_found", "No such item in your Inbox.")
+    : Response.json({ ...item, handled_at: "2026-12-08T09:00:00.000Z" });
+}
+
 const projectPages = new Map<string, object>(
   Object.entries({
     ...otherPages,
@@ -320,6 +407,7 @@ const projectPages = new Map<string, object>(
           created_at: "2026-12-07T08:20:00.000Z",
           body: "Rspack builds in half the time.",
         },
+        ...addressedToOwner,
       ],
       cursor: "Y3Vyc29y",
       more: false,
@@ -452,6 +540,9 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   if (url.pathname.endsWith("/tasks")) {
     return Response.json({ id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNT" }, { status: 201 });
   }
+  if (url.pathname.endsWith("/ack")) {
+    return Response.json({ id: url.pathname.split("/")[5] });
+  }
   if (/\/tasks\/[^/]+\/(?:cancel|review|dependencies)/.test(url.pathname)) {
     return Response.json({ id: url.pathname.split("/")[5] });
   }
@@ -576,6 +667,9 @@ export default {
       return cookie.includes("batzar-eu.session_token=signed-in")
         ? Response.json(deletedProjects)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
+    }
+    if (url.pathname.startsWith("/auth/inbox")) {
+      return inbox(request, url, cookie);
     }
     if (/^\/auth\/projects\/[^/]+\/(?:delete|restore)$/.test(url.pathname)) {
       return projectDeletion(request, url, cookie);

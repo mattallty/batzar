@@ -464,7 +464,7 @@ export const messageAck = createRoute({
     "Acknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Any Message addressed to you may be acknowledged, though only one with `ack_required` asks for it; a corrected one is refused, as it no longer stands. Acknowledging it again changes nothing.",
   tags: ["message"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: { params: messageParams, headers: idempotencyHeaders },
   responses: {
     200: {
@@ -1027,7 +1027,7 @@ export function registerThreads(api: Api): void {
   api.openapi(messageAck, async (c) => {
     const { project_id: id, message_id: message } = c.req.valid("param");
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1039,12 +1039,7 @@ export function registerThreads(api: Api): void {
       id,
       message,
     ]);
-    const written = await found.object.acknowledge(
-      message,
-      authorOf(found.agent, c.get("session")),
-      now,
-      idempotency,
-    );
+    const written = await found.object.acknowledge(message, found.author, now, idempotency);
     if ("error" in written) {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status, refused.headers);

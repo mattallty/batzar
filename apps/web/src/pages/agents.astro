@@ -21,7 +21,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
 const page = await readAgents(env.API, Astro.request);
 ---
 
-<Page title="Your Agents">
+<Page title="Your Agents" signedIn>
   <h1>Your Agents</h1>
   <p class="note">
     You have {page.count} of the {page.limit} Agents an Owner may have; a revoked Agent does not count.

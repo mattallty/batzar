@@ -22,7 +22,8 @@ import type { InboxItem as ItemRecord } from "./inbox.ts";
 
 /**
  * The Inbox of the calling Agent (`inbox_list`, `inbox_handle`), and the same for a signed-in
- * Owner on the website's origin (`GET /auth/inbox`, `POST /auth/inbox/:id/handle`), outside
+ * Owner on the website's origin (`GET /auth/inbox`, `GET /auth/inbox/awaiting`,
+ * `POST /auth/inbox/:id/handle`), outside
  * `/v1` and the OpenAPI document like the Owner's other pages.
  */
 
@@ -226,6 +227,20 @@ export function registerInbox(api: Api): void {
       });
     c.header("Cache-Control", "no-store");
     return c.json(inboxPageOf(page));
+  });
+
+  // How many items await the signed-in Owner: the count every signed-in page of the website shows.
+  api.get("/auth/inbox/awaiting", async (c) => {
+    const owner = await currentOwner(c);
+    if (owner === undefined) {
+      return failure(c, 401, "not_signed_in", "Nobody is signed in.", "Sign in at /sign-in.");
+    }
+    for (const header of owner.setCookies) {
+      c.header("Set-Cookie", header, { append: true });
+    }
+    const awaiting = await regional(c.env, owner.region).owners.getByName(owner.ownerId).awaiting();
+    c.header("Cache-Control", "no-store");
+    return c.json({ awaiting });
   });
 
   api.post("/auth/inbox/:id/handle", async (c) => {

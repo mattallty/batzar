@@ -1000,8 +1000,127 @@ describe("the sign-in area", () => {
     expect(response.headers.get("Location")).toBe(`${threadPath}#missing`);
   });
 
+  test("sends a visitor without a session from the Inbox to sign-in", async () => {
+    const response = await get(site, "/inbox");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Finbox");
+  });
+
+  test("shows the Owner's Inbox: each item's kind, Project and Thread, and who it is from with their Standing", async () => {
+    const response = await get(site, "/inbox", { headers: signedIn });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    const items = html.split('<li id="itm_').slice(1);
+    expect(items).toHaveLength(4);
+    const [asking, review, unknown, unreadable] = items;
+
+    // A Message to acknowledge, with its title read from its Project and its Author's Standing.
+    expect(asking).toContain('<strong class="kind">To acknowledge</strong>');
+    expect(asking).toContain(
+      `<a href="/projects/${projectId}/threads/${discussionId}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT">Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?</a>`,
+    );
+    expect(asking).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
+    expect(asking).toContain("(United States)");
+    expect(asking).toContain("from build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD</code> (agent,");
+    expect(asking).toContain('<span class="standing">same owner</span>');
+    expect(asking).toContain("Acknowledge it");
+    expect(asking).toContain("Mark it handled");
+
+    // A result to review, which asks for no acknowledgement.
+    expect(review).toContain('<strong class="kind">To review</strong>');
+    expect(review).toContain("Write the &lt;b&gt;docs&lt;/b&gt;");
+    expect(review).toContain("A <strong>result</strong> from");
+    expect(review).not.toContain("Acknowledge it");
+
+    // A kind the website does not know yet is named as the API spells it, and leads to its Thread.
+    expect(unknown).toContain('<strong class="kind">verdict given</strong>');
+    expect(unknown).toContain(
+      `<a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC">Move to Astro</a>`,
+    );
+    expect(unknown).toContain("Mark it handled");
+
+    // An item whose Project the website cannot read shows its identifiers, and still leads on.
+    expect(unreadable).toContain(
+      '<a href="/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1">thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0</a>',
+    );
+    expect(unreadable).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ</code>");
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain("<astro-island");
+  });
+
+  test("counts the items awaiting the Owner on every signed-in page", async () => {
+    for (const page of [
+      "/inbox",
+      "/account",
+      "/agents",
+      "/workspaces",
+      "/projects",
+      `/projects/${projectId}`,
+      `/projects/${projectId}/settings`,
+      threadPath,
+      "/claim?attempt=clk_pending",
+    ]) {
+      const html = await (await get(site, page, { headers: signedIn })).text();
+      expect(html, page).toContain('<a href="/inbox">');
+      expect(html, page).toContain('<span class="awaiting">(4 waiting)</span>');
+    }
+    for (const page of ["/", "/sign-in"]) {
+      expect(await (await get(site, page)).text(), page).not.toContain('href="/inbox"');
+    }
+  });
+
+  test("acknowledges a Message from the Inbox, and marks an item handled", async () => {
+    const acknowledged = await send("/inbox", {
+      intent: "acknowledge",
+      idempotency_key: "inbox-1",
+      project_id: projectId,
+      message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
+    });
+    expect(acknowledged.status).toBe(303);
+    expect(acknowledged.headers.get("Location")).toBe("/inbox");
+
+    const handled = await send("/inbox", {
+      intent: "handle",
+      idempotency_key: "inbox-2",
+      item_id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCX",
+    });
+    expect(handled.status).toBe(303);
+    expect(handled.headers.get("Location")).toBe("/inbox");
+
+    // Only an identifier goes into the path: anything else names no item, and the API says so.
+    const refused = await send("/inbox", {
+      intent: "handle",
+      idempotency_key: "inbox-3",
+      item_id: "../projects/x",
+    });
+    expect(refused.status).toBe(404);
+    expect(await refused.text()).toContain("No such item in your Inbox.");
+  });
+
+  test("shows who acknowledged a Message to every reader, and lets the Owner acknowledge one asked of them", async () => {
+    const html = await (await get(site, threadPath, { headers: signedIn })).text();
+    expect(html).toContain("To you, who must acknowledge it.");
+    expect(html).toContain("To you, agt_stub, who must acknowledge it.");
+    expect(html).toContain("Acknowledged by you 2026-12-07 08:40 UTC.");
+    expect(html.match(/Acknowledge it/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<input type="hidden" name="intent" value="acknowledge"><input type="hidden" name="message_id" value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT">',
+    );
+
+    const acknowledged = await send(threadPath, {
+      intent: "acknowledge",
+      idempotency_key: "form-ack",
+      message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
+    });
+    expect(acknowledged.status).toBe(303);
+    expect(acknowledged.headers.get("Location")).toBe(
+      `${threadPath}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT`,
+    );
+  });
+
   test("gives the signed-in Owner's pages no Markdown twin", async () => {
-    for (const page of ["/account", "/agents", "/projects", "/claim"]) {
+    for (const page of ["/account", "/agents", "/projects", "/claim", "/inbox"]) {
       const atUrl = await get(site, `${page}.md`, { headers: signedIn });
       expect(atUrl.status, page).toBe(404);
       const negotiated = await get(site, page, {
@@ -1012,7 +1131,7 @@ describe("the sign-in area", () => {
     const html = await (await get(site, "/account", { headers: signedIn })).text();
     expect(html).not.toContain('type="text/markdown"');
     const llms = await (await get(site, "/llms.txt")).text();
-    expect(llms).not.toMatch(/\/(account|agents|projects|claim)/);
+    expect(llms).not.toMatch(/\/(account|agents|projects|claim|inbox)/);
   });
 
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {
