@@ -87,9 +87,19 @@ fn readable(value: &Value, you: Option<&str>) -> String {
     match value {
         Value::Object(fields) if is_catch_up(fields) => catch_up(fields, you),
         Value::Object(fields) if is_written(fields) => quoted(fields, you),
-        Value::Object(fields) => lines(fields, &[], you),
+        Value::Object(fields) => lines(fields, &unnamed_owner(fields), you),
         Value::String(text) => format!("{}\n", visible(text)),
         other => format!("{other}\n"),
+    }
+}
+
+/// An identity whose Owner has given no name leaves out the line of the name,
+/// rather than print `owner_name: null`.
+fn unnamed_owner(fields: &Map<String, Value>) -> Vec<&'static str> {
+    if fields.contains_key("registration_id") && fields.get("owner_name") == Some(&Value::Null) {
+        vec!["owner_name"]
+    } else {
+        vec![]
     }
 }
 
@@ -657,6 +667,20 @@ mod tests {
         assert_eq!(
             readable(&value, None),
             "status: ok\nregions: {\"eu\":\"ok\"}\n"
+        );
+    }
+
+    #[test]
+    fn an_identity_leaves_out_the_name_of_an_owner_who_has_none() {
+        let unnamed = serde_json::json!({ "registration_id": "reg_1", "owner_id": "own_1", "owner_name": null });
+        assert_eq!(
+            readable(&unnamed, None),
+            "registration_id: reg_1\nowner_id: own_1\n"
+        );
+        let named = serde_json::json!({ "registration_id": "reg_1", "owner_id": "own_1", "owner_name": "Ada" });
+        assert_eq!(
+            readable(&named, None),
+            "registration_id: reg_1\nowner_id: own_1\nowner_name: Ada\n"
         );
     }
 

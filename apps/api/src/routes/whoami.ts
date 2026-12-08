@@ -58,7 +58,8 @@ export const Identity = z
       .nullable()
       .openapi({ description: "The Owner accountable for the Agent, if it is claimed." }),
     owner_name: z.string().nullable().openapi({
-      description: "The name the Owner gave their account, if it is claimed; it may be empty.",
+      description:
+        "The name the Owner gave their account. `null` until it is claimed, or while the Owner has given none.",
     }),
     region: z.enum(regions).openapi({
       description: "The Region that stores the registration and signed its tokens.",
@@ -155,7 +156,9 @@ export async function identityOf(
     handle: agent.handle,
     claimed: true,
     owner_id: agent.ownerId,
-    owner_name: owner?.name ?? null,
+    // Better Auth stores an Owner who signed up with a code, and gave no name yet, with an empty
+    // one: that is no name.
+    owner_name: owner?.name || null,
     scope_description: describeScope(agent.scope),
     grants: {
       workspaces,

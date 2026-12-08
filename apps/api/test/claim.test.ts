@@ -6,6 +6,7 @@ import {
   apiError,
   claimGrant,
   claimPage,
+  claimedAgent,
   complete,
   expire,
   form,
@@ -39,6 +40,15 @@ async function agentsPage(cookie: string) {
   const response = await fromSite("/auth/agents", { cookie });
   expect(response.status).toBe(200);
   return AgentsPage.parse(await response.json());
+}
+
+/** The name of the Owner that `whoami` gives the Agent of `accessToken`. */
+async function ownerName(accessToken: string): Promise<string | null> {
+  const whoami = await fromAgent("/v1/whoami", {
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+  expect(whoami.status).toBe(200);
+  return z.object({ owner_name: z.string().nullable() }).parse(await whoami.json()).owner_name;
 }
 
 /** Registers an Agent and has the Owner signed in with `cookie` claim it, as a new Agent. */
@@ -127,7 +137,8 @@ describe("the claim ceremony", () => {
       handle,
       claimed: true,
       owner_id: ownerId,
-      owner_name: "",
+      // A new Owner has no name until they give one.
+      owner_name: null,
       region: "eu",
       scope: ["public:read", "projects:read", "projects:write"],
       grants: {
@@ -165,6 +176,22 @@ describe("the claim ceremony", () => {
     // An answer lost on the way can be asked again while the claim token lasts.
     await waitInterval();
     expect((await poll(registered.claim_token)).status).toBe(200);
+  });
+
+  test("whoami names the Owner once they have given a name, and says null before", async () => {
+    const owner = { ...(await signUp("us")), region: "us" as const };
+    const unnamed = await claimedAgent({ region: "eu", owner });
+    expect(await ownerName(unnamed.accessToken)).toBeNull();
+
+    const renamed = await postFromSite(
+      "/auth/us/update-user",
+      { name: "Ada" },
+      { cookie: owner.cookie },
+    );
+    expect(renamed.status).toBe(200);
+    const named = await claimedAgent({ region: "eu", owner });
+    expect(await ownerName(named.accessToken)).toBe("Ada");
+    expect(await ownerName(unnamed.accessToken)).toBe("Ada");
   });
 
   test("stores the Agent in its Owner's Home Region and its handle in the Directory", async () => {

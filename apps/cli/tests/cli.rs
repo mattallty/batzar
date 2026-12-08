@@ -402,7 +402,9 @@ fn whoami_sends_the_kept_access_token_while_it_is_valid() {
         .stdout(predicate::str::contains(
             "registration_id: reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA\n",
         ))
-        .stdout(predicate::str::contains("claimed: false\n"));
+        .stdout(predicate::str::contains("claimed: false\n"))
+        // An Owner with no name is no line at all.
+        .stdout(predicate::str::contains("owner_name").not());
 
     let requests = api.join().unwrap();
     assert_eq!(requests[2].line, "POST /v1/sessions HTTP/1.1");
