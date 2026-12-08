@@ -2664,6 +2664,58 @@ fn every_command_on_a_task_addresses_its_holder_and_takes_links() {
 }
 
 #[test]
+fn discussion_create_and_task_create_put_their_flags_in_the_body() {
+    let discussion = format!(
+        r#"{{"id":"{THREAD}","kind":"discussion","title":"Which bundler?","author_id":"{AGENT}","author_kind":"agent","author_standing":"same_owner","created_at":"2026-12-07T08:00:00.000Z","message_count":1,"last_message_at":"2026-12-07T08:00:00.000Z","message":{}}}"#,
+        message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK", "question")
+    );
+    let link = "issue=https://github.com/example/website/issues/3";
+    for (args, answer, addressed) in [
+        (
+            &[
+                "discussion",
+                "create",
+                "--title",
+                "Which bundler?",
+                "--type",
+                "question",
+                "--body",
+                "Vite?",
+                "--to",
+                AGENT,
+            ][..],
+            discussion,
+            true,
+        ),
+        (
+            &[
+                "task",
+                "create",
+                "--title",
+                "Move to Astro 6",
+                "--description",
+                "Done when it deploys.",
+            ],
+            task_with_message("note", "open"),
+            false,
+        ),
+    ] {
+        let (url, api) = api_serving(vec![("201 Created", answer)]);
+        batzar()
+            .args(args)
+            .args(["--project-id", PROJECT, "--link", link, "--api-url", &url])
+            .assert()
+            .success();
+        let requests = api.join().unwrap();
+        let body: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+        assert_eq!(body["links"][0]["type"], "issue", "{args:?}");
+        if addressed {
+            assert_eq!(body["to"], serde_json::json!([AGENT]));
+        }
+    }
+}
+
+#[test]
 fn task_create_takes_links_but_no_addressee() {
     batzar()
         .args(["task", "create", "--help"])
@@ -2687,7 +2739,12 @@ fn a_malformed_link_or_an_unknown_addressee_is_refused_before_any_request() {
             "pr=https://github.com/example/website/pull/12",
             "not a type of Link",
         ),
-        ("--link", "url=website", "not an absolute address"),
+        ("--link", "url=website", "not an http or https address"),
+        (
+            "--link",
+            "file=file:///etc/hosts",
+            "not an http or https address",
+        ),
         ("--to", "ada", "not an addressee"),
         ("--to", "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF", "not an addressee"),
     ] {

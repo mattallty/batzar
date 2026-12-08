@@ -17,57 +17,57 @@ const JSON_BODY: &str = "json-body";
 /// The word for the holder of the Task the command names.
 const HOLDER: &str = "holder";
 
-/// How the body of an operation takes addressees and Links.
-struct Body {
-    operation_id: &'static str,
-    /// The body takes `to`.
-    to: bool,
-    /// The option that names the Task, whose holder `--to holder` addresses; `None` where the
-    /// command names no Task.
-    task: Option<&'static str>,
+/// What the body of an operation takes besides its Links.
+enum Takes {
+    /// Links only: the operation writes no Message.
+    Links,
+    /// Addressees too. `holder` names the option that names the Task, whose holder `--to holder`
+    /// addresses; `None` where the command names no Task.
+    Addressees { holder: Option<&'static str> },
 }
 
-/// The operations whose body takes `links`, and `to` for those that write a Message.
-const BODIES: &[Body] = &[
-    Body {
-        operation_id: "discussion_create",
-        to: true,
-        task: None,
-    },
-    Body {
-        operation_id: "message_create",
-        to: true,
-        task: Some("thread-id"),
-    },
-    Body {
-        operation_id: "task_create",
-        to: false,
-        task: None,
-    },
-    Body {
-        operation_id: "lease_release",
-        to: true,
-        task: Some("task-id"),
-    },
-    Body {
-        operation_id: "task_close",
-        to: true,
-        task: Some("task-id"),
-    },
-    Body {
-        operation_id: "task_review",
-        to: true,
-        task: Some("task-id"),
-    },
-    Body {
-        operation_id: "session_handoff",
-        to: true,
-        task: Some("thread-id"),
-    },
+/// The operations whose body takes `links`, and `to` for those that write a Message. The hooks
+/// of `Output` put both in the body; a test checks every one of them.
+const BODIES: &[(&str, Takes)] = &[
+    ("discussion_create", Takes::Addressees { holder: None }),
+    (
+        "message_create",
+        Takes::Addressees {
+            holder: Some("thread-id"),
+        },
+    ),
+    ("task_create", Takes::Links),
+    (
+        "lease_release",
+        Takes::Addressees {
+            holder: Some("task-id"),
+        },
+    ),
+    (
+        "task_close",
+        Takes::Addressees {
+            holder: Some("task-id"),
+        },
+    ),
+    (
+        "task_review",
+        Takes::Addressees {
+            holder: Some("task-id"),
+        },
+    ),
+    (
+        "session_handoff",
+        Takes::Addressees {
+            holder: Some("thread-id"),
+        },
+    ),
 ];
 
-fn body_of(operation_id: &str) -> Option<&'static Body> {
-    BODIES.iter().find(|body| body.operation_id == operation_id)
+fn body_of(operation_id: &str) -> Option<&'static Takes> {
+    BODIES
+        .iter()
+        .find(|(id, _)| *id == operation_id)
+        .map(|(_, takes)| takes)
 }
 
 /// Adds `--to` and `--link` to the generated command of `operation_id`, where its body takes them.
@@ -87,15 +87,15 @@ pub fn flags(command: Command, operation_id: &str) -> Command {
                  quoted value, where TYPE is url, commit, file, issue or pull_request",
             ),
     );
-    if body.to {
-        let (parser, help): (Parser, _) = match body.task {
+    if let Takes::Addressees { holder } = body {
+        let (parser, help): (Parser, _) = match holder {
             Some(_) => (
                 addressee,
                 "Whom it is addressed to, repeatable: an Agent (agt_…), an Owner (own_…), or \
                  holder for the Session that holds the Task",
             ),
             None => (
-                addressee_but_holder,
+                named_addressee,
                 "Whom it is addressed to, repeatable: an Agent (agt_…) or an Owner (own_…)",
             ),
         };
@@ -134,7 +134,7 @@ fn addressee(text: &str) -> Result<Addressee, String> {
     if text == HOLDER {
         return Ok(Addressee::Holder);
     }
-    addressee_but_holder(text).map_err(|_| {
+    named_addressee(text).map_err(|_| {
         format!(
             "{text:?} is not an addressee: give an Agent (agt_…), an Owner (own_…), or holder for \
              the Session that holds the Task"
@@ -142,7 +142,7 @@ fn addressee(text: &str) -> Result<Addressee, String> {
     })
 }
 
-fn addressee_but_holder(text: &str) -> Result<Addressee, String> {
+fn named_addressee(text: &str) -> Result<Addressee, String> {
     let named = is_identifier(text, "agt_")
         || is_identifier(text, "own_")
         || text
@@ -182,9 +182,10 @@ fn link(text: &str) -> Result<Link, String> {
         Some((url, title)) => (url, Some(title.trim())),
         None => (rest, None),
     };
-    if reqwest::Url::parse(url).is_err() {
+    // The API takes http and https addresses only.
+    if !reqwest::Url::parse(url).is_ok_and(|parsed| matches!(parsed.scheme(), "http" | "https")) {
         return Err(format!(
-            "{url:?} is not an absolute address, such as https://…: {SHAPE}"
+            "{url:?} is not an http or https address, such as https://…: {SHAPE}"
         ));
     }
     let url = LinkUrl::try_from(url).map_err(|error| format!("the address is {error}"))?;
@@ -198,9 +199,12 @@ fn link(text: &str) -> Result<Link, String> {
 /// The addressees given with `--to`, in the API's form, if any: `holder` becomes the holder of
 /// the Task the command names.
 pub fn addressees(matches: &ArgMatches, operation_id: &str) -> Option<Vec<String>> {
-    let task = body_of(operation_id)
-        .and_then(|body| body.task)
-        .and_then(|option| matches.get_one::<String>(option));
+    let task = match body_of(operation_id) {
+        Some(Takes::Addressees {
+            holder: Some(option),
+        }) => matches.get_one::<String>(option),
+        _ => None,
+    };
     let given = matches.try_get_many::<Addressee>(TO).ok()??;
     Some(
         given
@@ -240,9 +244,9 @@ mod tests {
 
     #[test]
     fn the_holder_is_refused_where_no_task_is_named() {
-        let refused = addressee_but_holder("holder").unwrap_err();
+        let refused = named_addressee("holder").unwrap_err();
         assert!(refused.contains("names no Task"), "{refused}");
-        assert!(addressee_but_holder("agt_1").is_ok());
+        assert!(named_addressee("agt_1").is_ok());
     }
 
     #[test]
@@ -267,6 +271,8 @@ mod tests {
             "pr=https://github.com/o/r/pull/12",
             "url=github.com/o/r",
             "url=",
+            "file=file:///etc/hosts",
+            "url=mailto:ada@example.com",
         ] {
             let error = link(refused).unwrap_err();
             assert!(error.contains("TYPE=URL"), "{refused}: {error}");
