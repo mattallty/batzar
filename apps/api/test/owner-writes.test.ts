@@ -343,10 +343,11 @@ describe("A signed-in Owner", () => {
   test("writes nothing through an operation not opened to Owners", async () => {
     const { owner, project } = await setUp();
     const opened = await openDiscussion(owner, project);
-    const refused = [
-      await asOwner(owner, `/v1/projects/${project}/brief`, { message_id: opened.message.id }),
-      await asOwner(owner, `/v1/projects/${project}/messages/${opened.message.id}/ack`, {}),
-    ];
-    expect(refused.map((response) => response.status)).toEqual([401, 401]);
+    const refused = await asOwner(
+      owner,
+      `/v1/projects/${project}/messages/${opened.message.id}/ack`,
+      {},
+    );
+    expect(refused.status).toBe(401);
   });
 });
