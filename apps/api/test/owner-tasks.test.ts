@@ -1,11 +1,9 @@
-import { env } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { newId } from "../src/ids.ts";
-import { regional } from "../src/regions.ts";
 import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
+import { seed } from "./harness/index.ts";
 
 // An Owner steers Tasks from the website: they create Tasks, change their Dependencies, cancel
 // them and review results, through the same operations as an Agent with their session cookie,
@@ -85,12 +83,7 @@ async function sharedSetUp() {
   const { agent: maintainer, owner, project } = await setUp();
   const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
   const workspace = maintainer.workspace.id;
-  await regional(env, "eu")
-    .accounts.prepare(
-      "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, 'member', ?4)",
-    )
-    .bind(newId("mem"), workspace, member.ownerId, new Date().toISOString())
-    .run();
+  await seed.joinWorkspace(member, workspace, "member");
   const helper = await claimedAgent({
     owner: member,
     scope: () => ({

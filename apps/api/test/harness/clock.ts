@@ -1,0 +1,79 @@
+// The clock that the API reads in the tests: the real clock, shifted or stopped by the tests. The
+// API, Better Auth and jose read the time from `Date`, in the same isolate as the tests, so the
+// clock is the `Date` of the isolate: the real `Date`, but for the current time. Elsewhere the
+// real clock runs. A server in a process of its own reads a clock that its backend sets (#167).
+
+const RealDate = Date;
+
+/** What the tests added to the real clock, while the clock runs. */
+let shift = 0;
+/** Where the clock stands, while the test holds it still. */
+let stoppedAt: number | undefined;
+
+function current(): number {
+  return stoppedAt ?? RealDate.now() + shift;
+}
+
+/** Whether `Date` has `property`, as a function or of its own. */
+function isOfDate(property: string | symbol): property is keyof DateConstructor {
+  return property in RealDate;
+}
+
+/**
+ * `Date` with the current time of this clock: `Date.now()`, `new Date()` and `Date()` read it,
+ * and everything else is the real `Date`, so that every date is a `Date` to whoever checks.
+ */
+const MovedDate = new Proxy(RealDate, {
+  construct(target, args: Array<string | number | Date>, newTarget: DateConstructor): Date {
+    return Reflect.construct<Array<string | number | Date>, Date>(
+      target,
+      args.length === 0 ? [current()] : args,
+      newTarget,
+    );
+  },
+  apply() {
+    return new RealDate(current()).toString();
+  },
+  get(target, property) {
+    if (property === "now") {
+      return current;
+    }
+    return isOfDate(property) ? target[property] : undefined;
+  },
+});
+
+function install(): void {
+  globalThis.Date = MovedDate;
+}
+
+/** The time the API reads now, in milliseconds since the epoch. */
+export function now(): number {
+  return current();
+}
+
+/** Holds the clock still where it stands until the test ends: moving it keeps it still. */
+export function stop(): void {
+  stoppedAt = current();
+  install();
+}
+
+/** Moves the clock `ms` forward: it keeps running from there, or stays still if it was stopped. */
+export function shiftBy(ms: number): void {
+  if (stoppedAt === undefined) {
+    shift += ms;
+  } else {
+    stoppedAt += ms;
+  }
+  install();
+}
+
+/**
+ * Lets a stopped clock run again from where it stands. The clock never goes back: what a test
+ * left in storage is never ahead of the next test's time, as on a server.
+ */
+export function resume(): void {
+  if (stoppedAt !== undefined) {
+    shift = stoppedAt - RealDate.now();
+    stoppedAt = undefined;
+  }
+}

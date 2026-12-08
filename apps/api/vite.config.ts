@@ -8,7 +8,7 @@ function workers(extra: Record<string, string> = {}) {
   return cloudflareTest(async () => ({
     wrangler: { configPath: "./wrangler.jsonc" },
     miniflare: {
-      // Read in Node.js and applied inside the Workers runtime by `test/apply-migrations.ts`.
+      // Read in Node.js and applied inside the Workers runtime by the harness (test/harness/).
       bindings: {
         ACCOUNT_MIGRATIONS: await readD1Migrations("./migrations/accounts"),
         DIRECTORY_MIGRATIONS: await readD1Migrations("./migrations/directory"),
@@ -26,7 +26,8 @@ function workers(extra: Record<string, string> = {}) {
   }));
 }
 
-const setupFiles = ["./test/apply-migrations.ts"];
+// The harness readies the storage and the clock of every test file (test/harness/README.md).
+const setupFiles = ["./test/harness/setup.ts"];
 
 export default defineConfig({
   test: {

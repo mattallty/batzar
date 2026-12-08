@@ -1,10 +1,6 @@
-import { env } from "cloudflare:workers";
 import { decodeJwt } from "jose";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { createApi } from "../src/app.ts";
-import { captured } from "../src/email.ts";
-import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import {
   Claimed,
@@ -22,10 +18,13 @@ import {
   signUp,
   site,
 } from "./ceremony.ts";
+import { emailsTo, sendWith } from "./harness/index.ts";
+import type { Settings } from "./harness/index.ts";
 
 // Registration on behalf of an Owner (auth.md `service_auth`, issue #19): an Agent names its
 // human's email address, which receives the claim link and code; only the Owner signed in with
-// that address claims it. Through the HTTP API, inside the Workers runtime.
+// that address claims it. Through the HTTP API only: what the account stores keep of these
+// registrations is tested with the stores (test/harness/workers/service-auth.test.ts).
 
 const Registered = z
   .object({
@@ -57,51 +56,13 @@ async function registered(email: string, region?: Region) {
   return { ...body, link, attempt: link.searchParams.get("attempt") ?? "" };
 }
 
-function emailsTo(to: string) {
-  return captured.filter((message) => message.to === to);
-}
-
-/** Where a registration is stored, and the address it keeps. */
-async function storedIn(region: Region, registrationId: string) {
-  return regional(env, region)
-    .accounts.prepare("SELECT type, status, owner_email FROM agent_registrations WHERE id = ?1")
-    .bind(registrationId)
-    .first<{ type: string; status: string; owner_email: string | null }>();
-}
-
-/** Every value of every table of the Directory, as text. */
-async function directoryDump(): Promise<string> {
-  const tables = await env.DIRECTORY.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name != 'd1_migrations'",
-  ).all<{ name: string }>();
-  const rows = await Promise.all(
-    tables.results.map(async ({ name }) => env.DIRECTORY.prepare(`SELECT * FROM "${name}"`).all()),
-  );
-  return JSON.stringify(rows.map(({ results }) => results));
-}
-
-/** A registration, through the API with some of its bindings replaced. */
-async function registerWith(bindings: Partial<Cloudflare.Env>, email: string): Promise<Response> {
-  return createApi().fetch(
-    new Request(`${api}/agent/identity`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
-      body: JSON.stringify({ type: "service_auth", login_hint: email, region: "eu" }),
-    }),
-    { ...env, ...bindings },
-  );
-}
-
-async function registrationsFor(email: string): Promise<number> {
-  let count = 0;
-  for (const region of ["eu", "us"] as const) {
-    const row = await regional(env, region)
-      .accounts.prepare("SELECT count(*) AS n FROM agent_registrations WHERE owner_email = ?1")
-      .bind(email)
-      .first<{ n: number }>();
-    count += row?.n ?? 0;
-  }
-  return count;
+/** A registration, through the API run with other settings, such as a lower cap of emails. */
+function registerWith(settings: Settings, email: string): Promise<Response> {
+  return sendWith(settings, `${api}/agent/identity`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
+    body: JSON.stringify({ type: "service_auth", login_hint: email, region: "eu" }),
+  });
 }
 
 describe("registration on behalf of an Owner", () => {
@@ -129,23 +90,20 @@ describe("registration on behalf of an Owner", () => {
   test("stores the registration and the address in the Region named when the address has no account, never in the Directory", async () => {
     const email = freshMailbox();
     const body = await registered(email, "us");
-    expect(await storedIn("us", body.registration_id)).toEqual({
-      type: "service_auth",
-      status: "unclaimed",
-      owner_email: email,
-    });
-    expect(await storedIn("eu", body.registration_id)).toBeNull();
-    expect(await directoryDump()).not.toContain(email);
+    // The registration waits for its Claim, and keeps the address: the Owner who signs up with
+    // it finds the Claim to make.
+    expect(await oauthError(await poll(body.claim_token))).toBe("authorization_pending");
+    const { cookie } = await signUp("us", email);
+    expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
   });
 
   test("stores them in the Owner's Home Region when the address has an account, whatever Region is named", async () => {
     const email = freshMailbox();
-    await signUp("eu", email);
+    const { cookie } = await signUp("eu", email);
     const body = await registered(email, "us");
-    expect((await storedIn("eu", body.registration_id))?.owner_email).toBe(email);
-    expect(await storedIn("us", body.registration_id)).toBeNull();
     expect(emailsTo(email).at(-1)?.text).toContain("sign in to your account");
-    expect(await directoryDump()).not.toContain(email);
+    // The Owner finds the Claim to make, with the address kept.
+    expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
   });
 
   test("answers the same whether or not the address has an account", async () => {
@@ -189,12 +147,6 @@ describe("registration on behalf of an Owner", () => {
 
     const claimed = Claimed.parse(await (await poll(body.claim_token)).json());
     expect(decodeJwt(claimed.identity_assertion).iss).toBe(`${api}/us`);
-    // The Claim erases the address: the registration no longer needs it.
-    expect(await storedIn("us", body.registration_id)).toEqual({
-      type: "service_auth",
-      status: "claimed",
-      owner_email: null,
-    });
   });
 
   test("only the Owner signed in with the address may claim the Agent, or refuse it", async () => {
@@ -252,18 +204,11 @@ describe("registration on behalf of an Owner", () => {
   test("when a new email cannot be sent, the code already in the mailbox keeps working", async () => {
     const email = freshMailbox();
     const body = await registered(email, "eu");
-    const failed = await createApi().fetch(
-      new Request(`${api}/agent/identity/claim`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
-        body: JSON.stringify({ claim_token: body.claim_token }),
-      }),
-      {
-        ...env,
-        EMAIL_DELIVERY: "send",
-        EMAIL: { send: () => Promise.reject(new Error("The sending quota is spent.")) },
-      },
-    );
+    const failed = await sendWith({ emailServiceDown: true }, `${api}/agent/identity/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
+      body: JSON.stringify({ claim_token: body.claim_token }),
+    });
     expect(failed.status).toBe(502);
     expect(await oauthError(failed)).toBe("email_not_sent");
 
@@ -284,8 +229,6 @@ describe("registration on behalf of an Owner", () => {
     expect(limited.headers.get("retry-after")).toBe("60");
     expect(await oauthError(limited)).toBe("rate_limited");
     expect(emailsTo(email)).toHaveLength(3);
-    // A registration whose human was not emailed is not kept.
-    expect(await registrationsFor(email)).toBe(3);
   });
 
   test("when emails are paused or fail, the answer says so and no registration is kept", async () => {
@@ -294,19 +237,12 @@ describe("registration on behalf of an Owner", () => {
     expect(refused.status).toBe(503);
     expect(refused.headers.get("retry-after")).toBe("3600");
     expect(await oauthError(refused)).toBe("temporarily_unavailable");
-    expect(await registrationsFor(paused)).toBe(0);
+    expect(emailsTo(paused)).toHaveLength(0);
 
     const failing = freshMailbox();
-    const failed = await registerWith(
-      {
-        EMAIL_DELIVERY: "send",
-        EMAIL: { send: () => Promise.reject(new Error("The sending quota is spent.")) },
-      },
-      failing,
-    );
+    const failed = await registerWith({ emailServiceDown: true }, failing);
     expect(failed.status).toBe(502);
     expect(await oauthError(failed)).toBe("email_not_sent");
-    expect(await registrationsFor(failing)).toBe(0);
   });
 
   test("refuses a registration that names no email address", async () => {

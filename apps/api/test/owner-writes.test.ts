@@ -1,10 +1,9 @@
-import { env, runDurableObjectAlarm } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
 import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 
 // An Owner steers without going through an Agent: on the website, they open Discussions and write
 // Messages through the same operations as the CLI, with their own session cookie, and Agents can
@@ -149,7 +148,7 @@ describe("A signed-in Owner", () => {
     });
     expect(written.status).toBe(201);
     const message = Message.parse(await written.json());
-    await runDurableObjectAlarm(regional(env, "eu").projects.getByName(project));
+    await clock.runDue();
 
     const response = await call(other, "/v1/inbox");
     expect(response.status).toBe(200);

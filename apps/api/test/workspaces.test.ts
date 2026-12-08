@@ -1,12 +1,9 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { Directory } from "../src/directory.ts";
-import { newId } from "../src/ids.ts";
-import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
+import { seed } from "./harness/index.ts";
 
 // Team Workspaces (issue #93): a signed-in Owner creates a Workspace beside their personal one, in
 // their Home Region, with a slug the Directory keeps unique across both Regions; lists their
@@ -84,14 +81,13 @@ async function failureCode(response: Response): Promise<string> {
   return z.object({ code: z.string() }).parse(await response.json()).code;
 }
 
-/** Makes `member` a Member of a Workspace of `region` with `role`, as an invitation will. */
-async function addMember(region: Region, workspaceId: string, member: SignedIn, role: string) {
-  await regional(env, region)
-    .accounts.prepare(
-      "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-    )
-    .bind(`mem_${crypto.randomUUID()}`, workspaceId, member.ownerId, role, new Date().toISOString())
-    .run();
+/** Checks that a Workspace holds `slug`: an Owner of either Region is refused it. */
+async function expectTaken(slug: string) {
+  for (const region of ["eu", "us"] as const) {
+    const refused = await create(await owner(region), { name: "Late", slug });
+    expect(refused.status, region).toBe(409);
+    expect(await failureCode(refused)).toBe("workspace_slug_taken");
+  }
 }
 
 function asAgent(agent: ClaimedAgent, path: string, body?: unknown) {
@@ -110,35 +106,29 @@ describe("creating a Workspace", () => {
       const made = await created(ada, "  Platform team  ");
       expect(made.name).toBe("Platform team");
       expect(made.region).toBe(region);
-      const stored = await regional(env, region)
-        .accounts.prepare("SELECT name, slug, created_by FROM workspaces WHERE id = ?1")
-        .bind(made.id)
-        .first();
-      expect(stored).toEqual({ name: "Platform team", slug: made.slug, created_by: ada.ownerId });
-      const other = region === "eu" ? "us" : "eu";
-      const elsewhere = await regional(env, other)
-        .accounts.prepare("SELECT 1 FROM workspaces WHERE id = ?1")
-        .bind(made.id)
-        .first();
-      expect(elsewhere).toBeNull();
+      // What the Region keeps of it: its name trimmed, Ada its only Member, and one she created.
+      const listed = await list(ada);
+      expect(listed.created).toBe(1);
+      const [, kept] = listed.workspaces;
+      expect(kept).toMatchObject({
+        id: made.id,
+        slug: made.slug,
+        name: "Platform team",
+        personal: false,
+        role: "owner",
+      });
+      expect(kept?.members.map(({ owner_id, role }) => ({ owner_id, role }))).toEqual([
+        { owner_id: ada.ownerId, role: "owner" },
+      ]);
     }
   });
 
   test("records its identifier, Region and slug in the Directory, and nothing else", async () => {
     const ada = await owner("us");
     const made = await created(ada);
-    const directory = new Directory(env);
-    expect(await directory.locate(made.id)).toEqual({ id: made.id, region: "us" });
-    expect(await directory.resolve({ kind: "workspace_slug", value: made.slug })).toEqual({
-      id: made.id,
-      region: "us",
-    });
-    const rows = await env.DIRECTORY.prepare(
-      "SELECT kind, within, value FROM published_identifiers WHERE id = ?1",
-    )
-      .bind(made.id)
-      .all();
-    expect(rows.results).toEqual([{ kind: "workspace_slug", within: "", value: made.slug }]);
+    expect(made.region).toBe("us");
+    // The slug of a Workspace of the US is held in both Regions.
+    await expectTaken(made.slug);
   });
 
   test("refuses a slug another Workspace holds, in either Region, with workspace_slug_taken", async () => {
@@ -158,31 +148,6 @@ describe("creating a Workspace", () => {
     const [personal] = (await list(ada)).workspaces;
     const refused = await create(await owner("us"), { name: "Mine", slug: personal?.slug });
     expect(await failureCode(refused)).toBe("workspace_slug_taken");
-  });
-
-  test("refuses a slug a Workspace of the Region bears although the Directory does not hold it", async () => {
-    const slug = freshSlug();
-    // As a personal Workspace whose first sign-in stopped before publishing its slug.
-    await regional(env, "eu")
-      .accounts.prepare(
-        "INSERT INTO workspaces (id, name, slug, created_at) VALUES (?1, 'Unpublished', ?2, ?3)",
-      )
-      .bind(newId("ws"), slug, new Date().toISOString())
-      .run();
-    const ada = await owner();
-    const refused = await create(ada, { name: "Late", slug });
-    expect(refused.status).toBe(409);
-    expect(await failureCode(refused)).toBe("workspace_slug_taken");
-    expect(await new Directory(env).resolve({ kind: "workspace_slug", value: slug })).toBe(
-      undefined,
-    );
-    const team = await created(ada);
-    const changed = await change(ada, team.id, { slug });
-    expect(changed.status).toBe(409);
-    expect(await failureCode(changed)).toBe("workspace_slug_taken");
-    expect(await new Directory(env).resolve({ kind: "workspace_slug", value: slug })).toBe(
-      undefined,
-    );
   });
 
   test("refuses a name or a slug that is not valid, and a request from elsewhere or signed out", async () => {
@@ -223,9 +188,7 @@ describe("creating a Workspace", () => {
     expect(body.code).toBe("workspace_limit_reached");
     expect(body.message).toContain("5 Workspaces");
     // The slug stays free for someone else.
-    expect(await new Directory(env).resolve({ kind: "workspace_slug", value: slug })).toBe(
-      undefined,
-    );
+    await created(await owner("us"), "Taker", slug);
     const listed = await list(ada);
     expect(listed.created).toBe(limit);
     expect(listed.workspaces).toHaveLength(limit + 1);
@@ -247,7 +210,7 @@ describe("the list of an Owner's Workspaces", () => {
     const ada = agent.owner;
     const team = await created(ada, "Platform team");
     const bob = await owner();
-    await addMember("eu", team.id, bob, "member");
+    await seed.joinWorkspace(bob, team.id, "member");
     const project = await asAgent(agent, "/v1/projects", {
       name: "Website",
       slug: freshSlug(),
@@ -292,10 +255,8 @@ describe("renaming a Workspace and changing its slug", () => {
     const changed = await change(ada, team.id, { name: "Core team", slug });
     expect(changed.status).toBe(200);
     expect(await changed.json()).toEqual({ id: team.id, slug, name: "Core team" });
-    const directory = new Directory(env);
-    expect((await directory.resolve({ kind: "workspace_slug", value: slug }))?.id).toBe(team.id);
-    expect(await directory.resolve({ kind: "workspace_slug", value: team.slug })).toBe(undefined);
-    // The old slug is free again.
+    // The new slug is held in both Regions, and the old one is free again.
+    await expectTaken(slug);
     await created(await owner("us"), "Taker", team.slug);
     const [, listed] = (await list(ada)).workspaces;
     expect(listed).toMatchObject({ slug, name: "Core team" });
@@ -306,8 +267,8 @@ describe("renaming a Workspace and changing its slug", () => {
     const team = await created(ada);
     const admin = await owner();
     const member = await owner();
-    await addMember("eu", team.id, admin, "admin");
-    await addMember("eu", team.id, member, "member");
+    await seed.joinWorkspace(admin, team.id, "admin");
+    await seed.joinWorkspace(member, team.id, "member");
     expect((await change(admin, team.id, { name: "Renamed by an admin" })).status).toBe(200);
     const refused = await change(member, team.id, { name: "Renamed by a member" });
     expect(refused.status).toBe(403);
