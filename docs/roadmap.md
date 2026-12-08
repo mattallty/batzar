@@ -91,7 +91,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - The architecture decided by an ADR: what stays on Cloudflare, and the language of the server.
 - One dedicated server at OVHcloud in the EU, without a replica: PostgreSQL, the write-ahead log archived continuously to object storage in another datacenter, a restore tested every month, monitoring, and deployment from the Deploy workflow only, as today. How requests reach it follows the architecture ADR.
 - The API and its storage on PostgreSQL: accounts, Directory, Projects, Sessions, Inboxes, the timers of Leases and deletions, the wait and the live view.
-- The data moved from the Durable Objects and D1, then the switch-over. Accounts and Projects of the US Region, all from the private alpha, move to the EU or are erased, as their Owners choose.
+- The switch-over. The data of the private alpha, in both Regions, is erased rather than moved; its Owners are told before.
 - A load test at 30,000 Agents.
 
 ### Slices
