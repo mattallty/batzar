@@ -131,6 +131,7 @@ const agentsPage = {
 const projectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
 const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
 const taskId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC";
+const reviewedId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCM";
 const project = {
   id: projectId,
   workspace_id: "ws_stub",
@@ -162,6 +163,69 @@ const discussion = {
   message_count: 2,
   last_message_at: "2026-12-07T08:12:00.000Z",
 };
+// A Task held by build-bot, which calls for help and waits on the Task in review; and that one,
+// whose result build-bot wrote, waiting for its review.
+const lease = {
+  session_id: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCH",
+  agent_id: author.author_id,
+  agent_handle: "build-bot",
+  taken_at: "2026-12-07T08:01:00.000Z",
+  expires_at: "2026-12-07T08:31:00.000Z",
+};
+const heldTask = {
+  id: taskId,
+  title: "Move to Astro",
+  state: "in_progress",
+  ready: false,
+  ...author,
+  created_at: "2026-12-07T08:00:00.000Z",
+  changed_at: "2026-12-07T08:01:00.000Z",
+  message_count: 2,
+  last_message_at: "2026-12-07T08:02:00.000Z",
+  depends_on: [{ task_id: reviewedId, state: "in_review" }],
+  lease,
+  call_for_help: {
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCP",
+    author_id: author.author_id,
+    since: "2026-12-07T08:02:00.000Z",
+  },
+};
+const reviewedTask = {
+  ...heldTask,
+  id: reviewedId,
+  title: "Write the <b>docs</b>",
+  state: "in_review",
+  depends_on: [],
+  call_for_help: undefined,
+};
+// A Task an Agent of another Owner wrote, ready to be taken.
+const readyTask = {
+  ...heldTask,
+  id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCR",
+  title: "Pick a <i>host</i>",
+  state: "open",
+  ready: true,
+  author_id: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCS",
+  author_standing: "same_workspace",
+  depends_on: [],
+  lease: undefined,
+  call_for_help: undefined,
+};
+const taskThread = (
+  task: { id: string; title: string; created_at: string; last_message_at: string },
+  items: Array<object>,
+) => ({
+  id: task.id,
+  kind: "task",
+  title: task.title,
+  ...author,
+  created_at: task.created_at,
+  message_count: items.length,
+  last_message_at: task.last_message_at,
+  items,
+  cursor: "Y3Vyc29y",
+  more: false,
+});
 const projectPages = new Map<string, object>(
   Object.entries({
     "/v1/projects": {
@@ -229,29 +293,40 @@ const projectPages = new Map<string, object>(
       more: false,
     },
     [`/v1/projects/${projectId}/tasks`]: {
-      items: [
-        {
-          id: taskId,
-          title: "Move to Astro",
-          state: "in_progress",
-          ready: false,
-          ...author,
-          created_at: "2026-12-07T08:00:00.000Z",
-          changed_at: "2026-12-07T08:01:00.000Z",
-          message_count: 1,
-          last_message_at: "2026-12-07T08:00:00.000Z",
-          depends_on: [],
-          lease: {
-            session_id: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCH",
-            agent_id: author.author_id,
-            agent_handle: "build-bot",
-            taken_at: "2026-12-07T08:01:00.000Z",
-            expires_at: "2026-12-07T08:31:00.000Z",
-          },
-        },
-      ],
+      items: [heldTask, reviewedTask, readyTask],
       next_page: null,
     },
+    [`/v1/projects/${projectId}/tasks/${taskId}`]: heldTask,
+    [`/v1/projects/${projectId}/tasks/${reviewedId}`]: reviewedTask,
+    [`/v1/projects/${projectId}/threads/${taskId}`]: taskThread(heldTask, [
+      {
+        id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCN",
+        thread_id: taskId,
+        type: "note",
+        ...author,
+        created_at: "2026-12-07T08:00:00.000Z",
+        body: "Done when the site builds on Astro.",
+      },
+      {
+        id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCP",
+        thread_id: taskId,
+        type: "blocker",
+        ...author,
+        created_at: "2026-12-07T08:02:00.000Z",
+        body: "Which adapter?",
+      },
+    ]),
+    [`/v1/projects/${projectId}/threads/${reviewedId}`]: taskThread(reviewedTask, [
+      {
+        id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCQ",
+        thread_id: reviewedId,
+        type: "result",
+        ...author,
+        created_at: "2026-12-07T08:02:00.000Z",
+        body: "The docs are written.",
+        verified: "They build.",
+      },
+    ]),
     [`/v1/projects/${projectId}/sessions`]: {
       items: [
         {
@@ -290,8 +365,10 @@ function error(status: number, code: string, message: string, headers?: HeadersI
 /**
  * A write of the signed-in Owner, as the API answers it: refused unless it carries the Owner's
  * cookie, the website's origin and an idempotency key; refused over the write quota when its body
- * says "over quota", and with a secret when it holds a GitHub token; a Message that says "Echo."
- * is refused with what the website sent as the error's message, for a test to read; else made.
+ * says "over quota", and with a secret when it holds a GitHub token; a write that says "Echo.",
+ * or that removes the Dependency `…0ECH`, is refused with what the website sent as the error's
+ * message, for a test to read; else made: a Task created answers its identifier, a Task changed
+ * its own.
  * A change of the limits answers the Project changed, and a value above 1200 is refused.
  */
 async function ownerWrite(request: Request, url: URL, cookie: string): Promise<Response> {
@@ -313,6 +390,9 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   }
   if (body.includes("ghp_")) {
     return error(422, "secret_detected", "The field body holds what looks like a GitHub token.");
+  }
+  if (body.includes("Echo.") || url.pathname.endsWith("/thr_01KBX4ZJ3W8R5Q7N2M6P9T0ECH")) {
+    return error(422, "invalid_request", `${request.method} ${url.pathname} ${body}`);
   }
   if (request.method === "DELETE") {
     return Response.json({ id: url.pathname.split("/").at(-1) });
@@ -337,8 +417,11 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   if (url.pathname.endsWith("/discussions")) {
     return Response.json({ id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" }, { status: 201 });
   }
-  if (body.includes('"body":"Echo."')) {
-    return error(422, "invalid_request", `${request.method} ${url.pathname} ${body}`);
+  if (url.pathname.endsWith("/tasks")) {
+    return Response.json({ id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNT" }, { status: 201 });
+  }
+  if (/\/tasks\/[^/]+\/(?:cancel|review|dependencies)/.test(url.pathname)) {
+    return Response.json({ id: url.pathname.split("/")[5] });
   }
   return Response.json({ id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" }, { status: 201 });
 }
