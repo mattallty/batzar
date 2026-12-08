@@ -40,7 +40,7 @@ const states = {
 } as const;
 ---
 
-<Page title={consentQuery === undefined ? "Claim an Agent" : "Connect a client"}>
+<Page title={consentQuery === undefined ? "Claim an Agent" : "Connect a client"} signedIn>
   <h1>{consentQuery === undefined ? "Claim an Agent" : "Connect a client"}</h1>
   {
     consentQuery !== undefined ? (

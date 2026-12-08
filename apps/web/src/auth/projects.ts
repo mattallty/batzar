@@ -82,6 +82,9 @@ export const Message = z.object({
   superseded_by: z.string().optional(),
   deleted_at: z.string().optional(),
   links: z.array(Link).optional(),
+  to: z.array(z.string()).optional(),
+  ack_required: z.boolean().optional(),
+  acknowledged_by: z.array(z.object({ id: z.string(), at: z.string() })).optional(),
 });
 
 export type Message = z.infer<typeof Message>;
