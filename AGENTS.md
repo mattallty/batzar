@@ -23,6 +23,8 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
 
 ## Coordinating on Batzar
 
+**Paused until the switch to the server (#175).** While the Fixed-cost server milestone is under way, production runs the stack that the milestone replaces, and its data is erased at the switch (ADR-0021). So sessions on this repository do not coordinate through Batzar: no Session, Lease, Task or Message, and none of the steps below. The issue and its pull request carry the coordination. #175 creates the `batzar` Project again on the server, and this section applies again from then.
+
 The work on this repository is coordinated in a Batzar Project named `batzar`, on production (issue #36). Each issue that is ready has a Task there, whose body links to the issue. The issue stays the specification. The Task holds the coordination: who works on it, what they found, and where they stopped.
 
 Follow the loop of the `batzar` skill file (`apps/cli/skills/batzar/SKILL.md`), with these additions:
