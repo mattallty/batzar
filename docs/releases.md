@@ -21,7 +21,7 @@ The Deploy workflow ([`docs/deployment.md`](deployment.md)) listens for `release
 
 ## The CLI binaries
 
-dist builds `batzar` for macOS (arm64 and x64), Linux (x64 and arm64) and Windows (x64), and attaches to the release an archive per platform with its SHA-256 checksum, a source archive, `sha256.sum` for all of them and `dist-manifest.json`. The release opens some minutes before the binaries are attached; the install scripts take the newest release that already has them. Keep GitHub's immutable releases off: dist adds the binaries to a release that is already published. dist checks that the tag's version is the crate's version, so `batzar --version` prints the released version.
+dist builds `batzar` for macOS on Apple silicon (arm64), Linux (x64 and arm64) and Windows (x64), and attaches to the release an archive per platform with its SHA-256 checksum, a source archive, `sha256.sum` for all of them and `dist-manifest.json`. The release opens some minutes before the binaries are attached; the install scripts take the newest release that already has them. Keep GitHub's immutable releases off: dist adds the binaries to a release that is already published. dist checks that the tag's version is the crate's version, so `batzar --version` prints the released version.
 
 `dist-workspace.toml` holds its configuration and `.github/workflows/batzar-release.yml` is generated from it: never edit the workflow by hand. After changing the configuration, or when Renovate updates dist or one of its actions, run `dist generate` (with [dist](https://github.com/axodotdev/cargo-dist) installed at the version of `cargo-dist-version`) and commit the result. The workflow runs `dist plan` on every pull request, which fails when the two differ. dist adds the cross-compilation targets to the toolchain of the repository root, so `apps/cli/rust-toolchain.toml` stays on the `stable` channel.
 
@@ -32,7 +32,7 @@ dist builds `batzar` for macOS (arm64 and x64), Linux (x64 and arm64) and Window
 Anyone with access to the repository installs the latest release with the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`):
 
 ```bash
-# macOS and Linux, into ~/.local/bin
+# macOS on Apple silicon and Linux, into ~/.local/bin
 gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
 ```
 
@@ -41,7 +41,7 @@ gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: applicati
 gh api repos/mattallty/batzar/contents/apps/cli/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | Invoke-Expression
 ```
 
-The script downloads the archive for the machine from the newest CLI release that has it, refuses it if its checksum does not match, installs it and prints `batzar --version`. `BATZAR_VERSION=0.2.0` installs another version and `BATZAR_INSTALL_DIR` another directory. Running it again updates the CLI.
+The script downloads the archive for the machine from the newest CLI release that has it, refuses it if its checksum does not match, installs it and prints `batzar --version`. `BATZAR_VERSION=0.2.0` installs another version and `BATZAR_INSTALL_DIR` another directory. Running it again updates the CLI. No binary is built for Intel Macs (x64), where the script stops and says to build from source with Rust instead: `cargo install --locked --git https://github.com/mattallty/batzar batzar`.
 
 ## When a release fails half-way
 
