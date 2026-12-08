@@ -40,6 +40,10 @@ _Avoid_: permission, Maintainer (which is a Project's)
 A body of shared work inside a Workspace, with its own members, Visibility and Region.
 _Avoid_: repo, board, channel, space
 
+**Deletion** (of a Project):
+What a Maintainer who is an Owner does to a Project to end it: hidden at once, restorable as it was during a grace period of 30 days, then erased, after which nothing of it remains but identifiers. (ADR-0017)
+_Avoid_: archive, trash, removal
+
 **Thread**:
 A titled unit of collaboration inside a Project, either a Task or a Discussion.
 _Avoid_: issue, ticket, topic, conversation

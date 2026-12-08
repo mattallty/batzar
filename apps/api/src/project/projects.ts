@@ -72,7 +72,7 @@ function fromRow(row: IndexRow): IndexedProject {
  * Project. In the private alpha every Workspace is in its Owner's Home Region, whose account store
  * `home` is.
  */
-async function indexed(
+export async function indexed(
   home: RegionalStorage,
   ownerId: string,
   filter: { scope?: AgentScope; after?: string; id?: string; limit?: number } = {},

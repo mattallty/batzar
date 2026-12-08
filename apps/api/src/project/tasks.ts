@@ -200,6 +200,19 @@ export class Tasks {
     }
   }
 
+  /**
+   * Ends every Lease of the Project, which is being deleted (ADR-0017). Their Tasks open again as
+   * when a Session ends, and nobody is told: the deletion settles every Inbox instead.
+   */
+  endAll(now: number): void {
+    const held = this.#sql
+      .exec<{ task_id: string }>("SELECT task_id FROM leases ORDER BY task_id")
+      .toArray();
+    for (const lease of held) {
+      this.#reopen(lease.task_id, "session_ended", now);
+    }
+  }
+
   /** Renews the Leases of the Session `sessionId`, which made a call in the Project at `now`. */
   renew(sessionId: string, now: number): void {
     const warned = this.#sql
