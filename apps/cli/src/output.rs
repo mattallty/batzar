@@ -260,19 +260,24 @@ fn catch_up(fields: &Map<String, Value>, you: Option<&str>) -> String {
 
     let changes = at(&whole, "changes");
     shown.push_str(&format!(
-        "\nSince your cursor: {} Messages in {} Threads, {} Tasks changed\n",
-        count(&changes, "message_count"),
-        count(&changes, "thread_count"),
-        count(&changes, "task_count"),
+        "\nSince your cursor: {} in {}, {} changed\n",
+        counted(count(&changes, "message_count"), "Message"),
+        counted(count(&changes, "thread_count"), "Thread"),
+        counted(count(&changes, "task_count"), "Task"),
     ));
     let threads = list(&changes, "threads");
     let tasks = list(&changes, "tasks");
-    // A Task is a Thread: one whose Messages and state both changed is one block, its title shown
-    // once, with both changes (#128).
-    let same = |one: &Value, other: &Value| {
-        let id = text(one, "id");
-        !id.is_empty() && id == text(other, "id")
+    // A Task is the Thread of the same identifier: one whose Messages and state both changed is
+    // one block, its title shown once, with both changes (#128). Only a Task that both lists hold
+    // can be told so: past 20 of either, the API keeps the Threads written in last but the Tasks
+    // that changed first.
+    let task_of = |thread: &Value| {
+        let id = text(thread, "id");
+        tasks
+            .iter()
+            .position(|task| !id.is_empty() && text(task, "id") == id)
     };
+    let mut told = vec![false; tasks.len()];
     for change in &threads {
         let thread = at(change, "thread");
         let types = change
@@ -292,13 +297,16 @@ fn catch_up(fields: &Map<String, Value>, you: Option<&str>) -> String {
             ""
         };
         let written = format!(
-            "{opened}{} since ({types}), latest by {}",
-            messages(count(change, "message_count")),
+            "{} since ({types}), latest by {}",
+            counted(count(change, "message_count"), "Message"),
             text(change, "last_author_id"),
         );
-        let said = match tasks.iter().find(|task| same(task, &thread)) {
-            Some(task) => format!("now {}; {written}", text(task, "state")),
-            None => written,
+        let said = match task_of(&thread) {
+            Some(index) => {
+                told[index] = true;
+                format!("{opened}now {}; {written}", text(&tasks[index], "state"))
+            }
+            None => format!("{opened}{written}"),
         };
         shown.push_str(&titled(&thread, said));
     }
@@ -310,11 +318,7 @@ fn catch_up(fields: &Map<String, Value>, you: Option<&str>) -> String {
             text(&changes, "messages_cursor")
         ),
     ));
-    for task in tasks.iter().filter(|task| {
-        !threads
-            .iter()
-            .any(|change| same(&at(change, "thread"), task))
-    }) {
+    for (task, _) in tasks.iter().zip(&told).filter(|(_, told)| !**told) {
         shown.push_str(&titled(task, format!("now {}", text(task, "state"))));
     }
     shown.push_str(&left_out(
@@ -389,14 +393,6 @@ fn catch_up(fields: &Map<String, Value>, you: Option<&str>) -> String {
     shown
 }
 
-/// A number of Messages: `1 Message`, `3 Messages`.
-fn messages(count: u64) -> String {
-    match count {
-        1 => "1 Message".to_string(),
-        n => format!("{n} Messages"),
-    }
-}
-
 /// A Standing as a person says it; one this CLI does not know yet as sent.
 fn standing_label(standing: &str) -> String {
     match standing {
@@ -424,6 +420,14 @@ fn visible(text: &str) -> String {
             }
         })
         .collect()
+}
+
+/// A count of a noun whose plural takes an s: `1 Message`, `3 Messages`, `0 Tasks`.
+fn counted(count: u64, noun: &str) -> String {
+    match count {
+        1 => format!("1 {noun}"),
+        n => format!("{n} {noun}s"),
+    }
 }
 
 fn to_json<T: Serialize>(value: &T) -> Value {
