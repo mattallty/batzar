@@ -1,5 +1,5 @@
 /**
- * How code run by `execute` reaches the API (ADR-0017): the only door out of its sandbox. Each call
+ * How code run by `execute` reaches the API (ADR-0018): the only door out of its sandbox. Each call
  * names an operation of the catalogue and its arguments; it becomes the request of that operation,
  * sent to the API in memory as the caller the MCP door authenticated, with the run's Session.
  * The API validates, authorises, counts quotas, detects secrets and replays idempotent writes as it

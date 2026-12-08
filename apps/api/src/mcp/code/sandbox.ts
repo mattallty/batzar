@@ -1,5 +1,5 @@
 /**
- * Where `execute` runs the code (ADR-0017): a Dynamic Worker of its own, made by the Worker Loader
+ * Where `execute` runs the code (ADR-0018): a Dynamic Worker of its own, made by the Worker Loader
  * for one run and dropped after it, so that nothing survives from one call to the next. It has no
  * network (`globalOutbound: null`), no binding and no variable: the only thing it reaches is the
  * function given to its entrypoint, which calls the API as the caller (`./calls.ts`).

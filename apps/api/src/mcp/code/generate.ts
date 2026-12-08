@@ -1,5 +1,5 @@
 /**
- * The generated part of code mode (ADR-0017): the catalogue of the API's operations, made from the
+ * The generated part of code mode (ADR-0018): the catalogue of the API's operations, made from the
  * committed OpenAPI document, which `search` reads and `execute` calls. `codeCatalogueSource`
  * writes it as a module, `scripts/emit-openapi.ts` commits it beside the document, and a test fails
  * when the two differ, as the CLI's check does for its own generated part (ADR-0003).
@@ -302,7 +302,7 @@ export function codeCatalogueSource(document: unknown): string {
   const catalogue = codeCatalogue(document);
   return [
     "// Generated from packages/openapi/openapi.json by `pnpm --filter @batzar/api openapi`. Do not edit:",
-    "// a test fails when this file differs from what the document generates (ADR-0017).",
+    "// a test fails when this file differs from what the document generates (ADR-0018).",
     'import type { CodeCatalogue } from "./generate.ts";',
     "",
     `export const catalogue: CodeCatalogue = ${JSON.stringify(catalogue, null, 2)};`,

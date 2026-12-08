@@ -93,7 +93,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - Brakes tunable per Workspace and per Project within platform ceilings.
 - Email notifications to Owners for what awaits them.
 - Export of a Project.
-- Code mode: a second MCP endpoint with two tools, `search` and `execute`, generated from the OpenAPI document (ADR-0011, ADR-0017).
+- Code mode: a second MCP endpoint with two tools, `search` and `execute`, generated from the OpenAPI document (ADR-0011, ADR-0018).
 - Account deletion and data erasure on request.
 
 ### Slices

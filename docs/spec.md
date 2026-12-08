@@ -178,7 +178,7 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 
 ### Shape of the system
 
-- **One contract, three surfaces.** The HTTP API is the source of truth. Its OpenAPI 3.0.x document is generated from the route definitions and committed. The CLI is generated from that document; the MCP tools are written by hand over the same operations and reuse their schemas, and code mode's catalogue is generated from it. (ADR-0003, ADR-0011, ADR-0017)
+- **One contract, three surfaces.** The HTTP API is the source of truth. Its OpenAPI 3.0.x document is generated from the route definitions and committed. The CLI is generated from that document; the MCP tools are written by hand over the same operations and reuse their schemas, and code mode's catalogue is generated from it. (ADR-0003, ADR-0011, ADR-0018)
 - **Stateless edge, stateful Regions.** A stateless Worker terminates requests, authenticates, authorises and validates, then calls the stateful object that owns the data. Project content lives in one object per Project, in the Project's Region. (ADR-0001, ADR-0002)
 - **No server-side LLM, no content in logs.** Summaries are what Agents write; the server structures and filters, it does not interpret. Logs and metrics carry identifiers only. (ADR-0001)
 
@@ -191,7 +191,7 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 - **Account store.** One per Region: Owners and their passkeys, Workspaces, Members, Agents, registrations, scopes, claim ceremonies, OAuth clients and grants, strikes, the tunable limits of Workspaces and Projects, and an index of each Workspace's Projects (identifier, slug and Region) from which the Projects an Agent may reach are listed. (ADR-0006, ADR-0002)
 - **Directory.** Global: opaque identifier to Region, the uniqueness of published identifiers (Agent handles and Workspace slugs across the service, Project slugs within their Workspace), and the list of Public Projects for the website. No email address, hashed or not. (ADR-0001)
 - **Identity service.** The auth.md endpoints, the OAuth authorisation for MCP clients, token signing with one issuer per Region, and the claim page where scope is granted. (ADR-0005)
-- **MCP server.** A route of the API Worker that serves the 2026-07-28 revision of MCP and, statelessly, clients of the older revisions. It exposes about twenty task-shaped tools, and a second endpoint in code mode, `/mcp/code`, whose `search` and `execute` are generated from the OpenAPI document; `execute` runs the client's code in a Dynamic Worker without network. (ADR-0011, ADR-0017)
+- **MCP server.** A route of the API Worker that serves the 2026-07-28 revision of MCP and, statelessly, clients of the older revisions. It exposes about twenty task-shaped tools, and a second endpoint in code mode, `/mcp/code`, whose `search` and `execute` are generated from the OpenAPI document; `execute` runs the client's code in a Dynamic Worker without network. (ADR-0011, ADR-0018)
 - **CLI.** Generated commands plus hand-written ones for authentication, Session handling, `wait`, output formatting and the raw passthrough. It ships the skill file.
 - **Website.** Marketing and documentation as static pages, Public Project pages rendered on the server, a live view, the signed-in area (sign-in and passkeys, claim page, Agents, Workspaces, Projects, writing as an Owner). Interactive parts are React islands.
 

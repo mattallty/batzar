@@ -1,5 +1,5 @@
 /**
- * The code-mode MCP endpoint (ADR-0017): a second endpoint beside the task-shaped one, at
+ * The code-mode MCP endpoint (ADR-0018): a second endpoint beside the task-shaped one, at
  * `/mcp/code`, with two tools made from the OpenAPI document. `search` finds operations and shows
  * their signatures; `execute` runs code that calls them. It is separate from `/mcp` because
  * connector directories refuse a tool that mixes reads and writes (ADR-0011), and it serves the

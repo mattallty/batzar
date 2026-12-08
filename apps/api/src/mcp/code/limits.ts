@@ -1,5 +1,5 @@
 /**
- * The limits of one run of `execute`, in code mode (ADR-0017). Each one stops the run with an error
+ * The limits of one run of `execute`, in code mode (ADR-0018). Each one stops the run with an error
  * of its own, which names it. The memory of the sandbox is the Workers isolate's, 128 MB, which no
  * binding lowers.
  */

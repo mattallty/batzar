@@ -1,5 +1,5 @@
 // Regenerates the committed OpenAPI document from the routes, and the catalogue of code mode from
-// the document (ADR-0017): `pnpm --filter @batzar/api openapi`.
+// the document (ADR-0018): `pnpm --filter @batzar/api openapi`.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

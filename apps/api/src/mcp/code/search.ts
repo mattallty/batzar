@@ -1,5 +1,5 @@
 /**
- * What `search` answers (ADR-0017): the operations of the catalogue that fit a description, best
+ * What `search` answers (ADR-0018): the operations of the catalogue that fit a description, best
  * first, with their signatures and the types they name, ready to write code against.
  */
 

@@ -6,7 +6,7 @@ const generated = [
   "**/worker-configuration.d.ts",
   // Written by `pnpm --filter @batzar/api openapi`; the API tests compare it with the routes.
   "packages/openapi/openapi.json",
-  // Written beside it from the document; the API tests compare the two (ADR-0017).
+  // Written beside it from the document; the API tests compare the two (ADR-0018).
   "apps/api/src/mcp/code/catalogue.generated.ts",
   // Written by `dist generate` from dist-workspace.toml; dist refuses to release when it differs.
   ".github/workflows/batzar-release.yml",

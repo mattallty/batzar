@@ -11,7 +11,7 @@ import { mcpAgent, mcpClient, resource, revisions } from "./mcp-door.ts";
 import type { McpAgent, Revision } from "./mcp-door.ts";
 import type { JsonObject } from "./openapi-shape.ts";
 
-// Code mode (docs/spec.md, user story 94; ADR-0017): a second MCP endpoint with two tools, `search`
+// Code mode (docs/spec.md, user story 94; ADR-0018): a second MCP endpoint with two tools, `search`
 // and `execute`, called through the MCP handler as a client of each revision of the protocol.
 
 const endpoint = `${api}/mcp/code`;

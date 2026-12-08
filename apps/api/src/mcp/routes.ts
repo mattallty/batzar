@@ -83,7 +83,7 @@ function unauthorised(c: McpContext, error?: { code: string; description: string
 
 /**
  * The caller of an MCP request and the access token it carries, or the answer that refuses it.
- * Both MCP endpoints authenticate this way, with tokens of the same resource (ADR-0017).
+ * Both MCP endpoints authenticate this way, with tokens of the same resource (ADR-0018).
  */
 export async function callerOf(
   c: McpContext,

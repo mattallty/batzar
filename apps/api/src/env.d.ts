@@ -4,7 +4,7 @@ declare global {
     interface Env {
       /**
        * A shorter time limit for an execution of code mode, in milliseconds, for its tests only
-       * (vite.config.ts), so that they reach it quickly. Unset everywhere else (ADR-0017).
+       * (vite.config.ts), so that they reach it quickly. Unset everywhere else (ADR-0018).
        */
       CODE_MODE_TIME_LIMIT_MS?: string;
     }

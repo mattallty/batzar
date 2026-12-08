@@ -1,5 +1,5 @@
 // Generated from packages/openapi/openapi.json by `pnpm --filter @batzar/api openapi`. Do not edit:
-// a test fails when this file differs from what the document generates (ADR-0017).
+// a test fails when this file differs from what the document generates (ADR-0018).
 import type { CodeCatalogue } from "./generate.ts";
 
 export const catalogue: CodeCatalogue = {
