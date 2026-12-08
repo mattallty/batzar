@@ -1,0 +1,112 @@
+import { now, shiftBy, stop } from "./clock.ts";
+import {
+  accept as acceptSocket,
+  answer,
+  captureLog as captureApiLog,
+  joinWorkspace,
+  joinWorkspaceAcrossRegions,
+  leaveWorkspace,
+  runDue,
+  send as sendRequest,
+  sendWith as sendRequestWith,
+  sentEmails,
+  setting as settingOf,
+  turnstile as turnstileKeys,
+} from "./workers/runtime.ts";
+import type { Email } from "./workers/runtime.ts";
+
+// The harness: how the API tests reach the API, move its clock and read what it sent out. It is
+// the only code of those tests that knows where the API runs (ADR-0022): a test imports this
+// module, never the runtime. Today the API runs in the Workers runtime (./workers/runtime.ts).
+
+export type {
+  Answer,
+  Email,
+  Network,
+  Owner,
+  SettingName,
+  Settings,
+  Socket,
+  WorkspaceRole,
+} from "./workers/runtime.ts";
+
+/**
+ * Sends a request to the API, as the network delivers it, from where `network` says the caller
+ * is, if it says.
+ */
+export const send = sendRequest;
+
+/** Sends a request to the API run with other settings of its deployment, such as a lower cap. */
+export const sendWith = sendRequestWith;
+
+/** A setting the API runs with, such as the site key of Turnstile or a Region's signing key. */
+export const setting = settingOf;
+
+/** Takes the WebSocket out of the API's answer to an upgrade, such as the one of `wait`. */
+export const accept = acceptSocket;
+
+/** The lines the API writes to its log from now until the test ends. */
+export const captureLog = captureApiLog;
+
+/** The emails the API sent to `address`, oldest first. */
+export function emailsTo(address: string): ReadonlyArray<Email> {
+  return sentEmails().filter((email) => email.to === address);
+}
+
+/**
+ * Answers the requests the API sends out to the Internet, such as a DNS query or a document of
+ * a client, in place of the hosts they name: `handler` returns a response, or `undefined` for the
+ * request to go on. Requests that no handler of the test file takes reach Turnstile's stand-in,
+ * then the Internet.
+ */
+export const answerFromTheInternet = answer;
+
+/**
+ * Turnstile, answered by the harness in place of Cloudflare: the token `human` passes, from the
+ * website; `elsewhere` passes, from another site; the secret key `downSecret` makes Cloudflare
+ * fail; `realSecret` is a secret key Cloudflare knows, which is not one of its test keys.
+ */
+export const turnstile = turnstileKeys;
+
+/**
+ * The time the API reads. Every test starts on the real clock, and the test moves it forward:
+ * what comes due as it moves runs before `advance` returns, today the alarms of the Project
+ * objects and the cron trigger, on the server its jobs.
+ */
+export const clock = {
+  /** The time the API reads now, in milliseconds since the epoch. */
+  now,
+
+  /** Holds the clock still, so that times can be checked to the millisecond, until the test ends. */
+  stop,
+
+  /** Moves the clock `ms` forward and runs what comes due. */
+  async advance(ms: number): Promise<void> {
+    shiftBy(ms);
+    await runDue();
+  },
+
+  /**
+   * Runs what is due at the clock's time without moving it, such as what a write left for the
+   * Inboxes to receive.
+   */
+  runDue,
+};
+
+/**
+ * States that no operation of the API creates yet, written where the API keeps them. Each goes
+ * once the API has the operation: until then, a test reaches these states only here.
+ */
+export const seed = {
+  /** Makes `owner` a Member of the Workspace with `role`, as an invitation will. */
+  joinWorkspace,
+
+  /** Takes `owner` out of the Workspace, as leaving it will. */
+  leaveWorkspace,
+
+  /**
+   * Lets `owner`, whose Home Region is not the Workspace's, reach `project` of the Workspace, as
+   * Workspaces that span Regions will.
+   */
+  joinWorkspaceAcrossRegions,
+};

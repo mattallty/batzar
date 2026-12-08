@@ -1,5 +1,5 @@
-import { exports } from "cloudflare:workers";
 import { z } from "zod";
+import { send } from "./harness/index.ts";
 
 // The Session that an Agent's calls name, opened and kept as the CLI does (ADR-0007, ADR-0013).
 
@@ -14,7 +14,7 @@ const sessions = new Map<string, Promise<string>>();
 export function sessionFor(
   token: string,
   fetcher: (path: string, init: RequestInit) => Promise<Response> = (path, init) =>
-    exports.default.fetch(`${api}${path}`, init),
+    send(`${api}${path}`, init),
 ): Promise<string> {
   let session = sessions.get(token);
   if (session === undefined) {

@@ -1,10 +1,8 @@
-import { env, exports } from "cloudflare:workers";
-import { expect, vi } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 import { z } from "zod";
-import { captured } from "../src/email.ts";
-import { regional } from "../src/regions.ts";
 import type { Region } from "../src/regions.ts";
 import type { AgentScope } from "../src/identity/scope.ts";
+import { clock, emailsTo, send, turnstile } from "./harness/index.ts";
 import { sessionFor } from "./session.ts";
 
 // The claim ceremony, as an Agent and its human go through it: the Agent registers and starts the
@@ -17,22 +15,8 @@ export const site = "https://batzar.test";
 export const claimGrant = "urn:workos:agent-auth:grant-type:claim";
 export const jwtBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer";
 
-// Turnstile's verification, answered here rather than by Cloudflare: the token `human` passes.
-export const human = "XXXX.DUMMY.TOKEN.XXXX";
-export const siteverify = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-const realFetch = globalThis.fetch;
-vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-  const request = new Request(input, init);
-  if (request.url !== siteverify) {
-    return realFetch(request);
-  }
-  const check = z.object({ response: z.string() }).parse(await request.json());
-  return Response.json({
-    success: check.response === human,
-    hostname: "batzar.test",
-    action: "sign-in-code",
-  });
-});
+// A token of Turnstile that passes, as the harness answers Turnstile in place of Cloudflare.
+export const human = turnstile.human;
 
 let addresses = 0;
 let mailboxes = 0;
@@ -58,7 +42,7 @@ export function fromSite(path: string, init: Call = {}): Promise<Response> {
   if (init.cookie !== undefined) {
     headers.set("cookie", init.cookie);
   }
-  return exports.default.fetch(`${site}${path}`, { ...init, headers });
+  return send(`${site}${path}`, { ...init, headers });
 }
 
 export function postFromSite(path: string, body: unknown, init: Call = {}): Promise<Response> {
@@ -87,7 +71,7 @@ export async function fromAgent(path: string, init: RequestInit = {}): Promise<R
   ) {
     headers.set("batzar-session", await sessionFor(token));
   }
-  return exports.default.fetch(`${api}${path}`, { ...init, headers });
+  return send(`${api}${path}`, { ...init, headers });
 }
 
 export function form(path: string, fields: Record<string, string>): Promise<Response> {
@@ -122,7 +106,7 @@ export async function signUp(
 ): Promise<{ cookie: string; ownerId: string }> {
   const sent = await postFromSite("/auth/code", { email, region, turnstile_token: human });
   expect(sent.status).toBe(200);
-  const code = /\b(\d{6})\b/.exec(captured.findLast((m) => m.to === email)?.subject ?? "")?.[1];
+  const code = /\b(\d{6})\b/.exec(emailsTo(email).at(-1)?.subject ?? "")?.[1];
   const signedIn = await postFromSite("/auth/code/verify", { email, code });
   expect(signedIn.status).toBe(200);
   const { owner_id: ownerId } = z.object({ owner_id: z.string() }).parse(await signedIn.json());
@@ -180,23 +164,14 @@ export async function apiError(response: Response): Promise<string> {
   return z.object({ code: z.string() }).parse(await response.json()).code;
 }
 
-/** Lets the next poll through, as if the interval had passed since the last one. */
-export async function waitInterval(region: Region, attemptId: string): Promise<void> {
-  await regional(env, region)
-    .accounts.prepare(
-      "UPDATE claim_attempts SET last_polled_at = last_polled_at - 10000 WHERE id = ?1",
-    )
-    .bind(attemptId)
-    .run();
+/** Lets the next poll through: the clock moves past the interval the API asks pollers to keep. */
+export async function waitInterval(): Promise<void> {
+  await clock.advance(10 * 1000);
 }
 
-/** Makes a ceremony's code look as if it had been issued eleven minutes ago. */
-export async function expire(region: Region, attemptId: string): Promise<void> {
-  const past = Date.now() - 11 * 60 * 1000;
-  await regional(env, region)
-    .accounts.prepare("UPDATE claim_attempts SET created_at = ?2, expires_at = ?3 WHERE id = ?1")
-    .bind(attemptId, past, past + 10 * 60 * 1000)
-    .run();
+/** Lets a ceremony's code expire: the clock moves eleven minutes, past the code's ten. */
+export async function expire(): Promise<void> {
+  await clock.advance(11 * 60 * 1000);
 }
 
 export const ClaimPage = z.object({
@@ -315,7 +290,7 @@ export async function claimedAgent(
   });
   expect(completed.status).toBe(200);
   const { agent_id: agentId } = z.object({ agent_id: z.string() }).parse(await completed.json());
-  await waitInterval(region, started.claim_attempt_id);
+  await waitInterval();
   const answer = await poll(registered.claim_token);
   expect(answer.status).toBe(200);
   const claimed = Claimed.parse(await answer.json());
