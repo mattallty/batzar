@@ -18,6 +18,7 @@ import { registerOwners } from "./owners/routes.ts";
 import { registerWorkspaces } from "./owners/workspace-routes.ts";
 import { registerBrief } from "./project/brief-routes.ts";
 import { registerCatchUp } from "./project/catch-up-routes.ts";
+import { registerProjectDeletion } from "./project/deletion-routes.ts";
 import { registerProjects } from "./project/routes.ts";
 import { registerSearch } from "./project/search-routes.ts";
 import { registerTasks } from "./project/task-routes.ts";
@@ -98,6 +99,7 @@ export function createApi(): Api {
   registerClaimPage(api);
   registerOwnerAgents(api);
   registerWorkspaces(api);
+  registerProjectDeletion(api);
 
   return api;
 }

@@ -42,12 +42,27 @@ signedInHeaders(Astro.response.headers, signedIn.setCookies);
 const id = Astro.params.project;
 
 // A Discussion the Owner opens: sent to the API, then shown, or the form again with the refusal.
+// Or the Project's deletion, confirmed by its slug: the Projects page then lists it as deleted.
 const form =
   Astro.request.method === "POST" && isIdentifier(id) ? await Astro.request.formData() : undefined;
 const idempotencyKey = form === undefined ? newKey() : keyOf(form);
 let values: MessageValues = emptyValues;
 let refused: WriteRefused | undefined;
-if (form !== undefined) {
+let deletionRefused: WriteRefused | undefined;
+if (form?.get("intent") === "delete_project") {
+  const slug = form.get("slug");
+  const deleted = await writeAsOwner(env.API, Astro.request, {
+    method: "POST",
+    path: `/auth/projects/${id}/delete`,
+    key: idempotencyKey,
+    body: { slug: typeof slug === "string" ? slug.trim() : "" },
+  });
+  if (deleted.ok) {
+    return Astro.redirect(`/projects#deleted`, 303);
+  }
+  deletionRefused = deleted.refused;
+  Astro.response.status = deletionRefused.status;
+} else if (form !== undefined) {
   const typed = valuesOf(form);
   const written = await writeAsOwner(env.API, Astro.request, {
     method: "POST",
@@ -85,6 +100,7 @@ const [threads, tasks, sessions, brief] =
         readAsOwner(env.API, Astro.request, `${base}/sessions?limit=100`, SessionPage),
         readAsOwner(env.API, Astro.request, `${base}/brief`, Brief),
       ]);
+const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? false;
 const discussions = threads?.items.filter((thread) => thread.kind === "discussion") ?? [];
 const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${threadId}`;
 ---
@@ -223,6 +239,33 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
           idempotencyKey={idempotencyKey}
           refused={refused}
         />
+
+        {maintains && (
+          <section class="danger">
+            <h2>Delete this Project</h2>
+            <p>
+              Deleting it hides it at once: it leaves every list, and every Agent that reaches it is
+              answered that it is not found. Its Leases end and the items about it leave every Inbox.
+              You, or another Maintainer who is an Owner, can restore it as it was for 30 days; then
+              it is erased, and that cannot be undone. Exporting a Project comes later.
+            </p>
+            {deletionRefused !== undefined && (
+              <div class="refused" role="alert">
+                <p>{deletionRefused.message}</p>
+                <p class="note">{deletionRefused.hint}</p>
+              </div>
+            )}
+            <form method="post">
+              <input type="hidden" name="intent" value="delete_project" />
+              <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+              <label>
+                Type <code>{project.slug}</code> to confirm
+                <input name="slug" required autocomplete="off" spellcheck="false" />
+              </label>
+              <button type="submit">Delete the Project</button>
+            </form>
+          </section>
+        )}
       </>
     )
   }

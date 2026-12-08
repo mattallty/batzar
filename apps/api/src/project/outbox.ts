@@ -22,7 +22,8 @@ export type Notice =
       readonly threadId: string;
       readonly messageId: string | undefined;
     }
-  | { readonly recipient: string; readonly action: "settle"; readonly key: string };
+  | { readonly recipient: string; readonly action: "settle"; readonly key: string }
+  | { readonly recipient: string; readonly action: "settle_project" };
 
 /**
  * How many times a row is tried before it is given up: about a day of backing off, an hour and a
@@ -38,7 +39,7 @@ function backoff(attempts: number): number {
 type OutboxRow = {
   id: number;
   recipient: string;
-  action: "deliver" | "settle";
+  action: Notice["action"];
   key: string;
   kind: ItemKind | null;
   thread_id: string | null;
@@ -51,15 +52,19 @@ type OutboxRow = {
 const heads = `FROM outbox AS o WHERE NOT EXISTS
   (SELECT 1 FROM outbox AS p WHERE p.recipient = o.recipient AND p.id < o.id)`;
 
-/** Queues `notices`, to be sent from now. Call it inside the transaction of the change. */
+/**
+ * Queues `notices`, to be sent from now, and records each recipient, whose Inbox a deletion of the
+ * Project settles (ADR-0017). Call it inside the transaction of the change.
+ */
 export function send(sql: SqlStorage, notices: ReadonlyArray<Notice>, now: number): void {
   for (const notice of notices) {
+    sql.exec("INSERT OR IGNORE INTO inbox_recipients (id) VALUES (?)", notice.recipient);
     sql.exec(
       `INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, created_at, next_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       notice.recipient,
       notice.action,
-      notice.key,
+      notice.action === "settle_project" ? "" : notice.key,
       notice.action === "deliver" ? notice.kind : null,
       notice.action === "deliver" ? notice.threadId : null,
       notice.action === "deliver" ? (notice.messageId ?? null) : null,
@@ -67,6 +72,24 @@ export function send(sql: SqlStorage, notices: ReadonlyArray<Notice>, now: numbe
       now,
     );
   }
+}
+
+/**
+ * Replaces what the outbox still holds with one row per recipient it ever addressed, which settles
+ * every item of the Project in their Inbox: what a deletion queues (ADR-0017). A delivery not
+ * sent yet is dropped rather than sent and settled at once. Call it inside the transaction of the
+ * deletion.
+ */
+export function settleEverywhere(sql: SqlStorage, now: number): void {
+  sql.exec("DELETE FROM outbox");
+  const recipients = sql
+    .exec<{ id: string }>("SELECT id FROM inbox_recipients ORDER BY id")
+    .toArray();
+  send(
+    sql,
+    recipients.map(({ id }) => ({ recipient: id, action: "settle_project" as const })),
+    now,
+  );
 }
 
 /** When the next row is due, if any is left. */
@@ -145,6 +168,10 @@ async function tell(
     : storage.agents.getByName(recipient.id);
   if (row.action === "settle") {
     await inbox.settle(row.key, now);
+    return;
+  }
+  if (row.action === "settle_project") {
+    await inbox.settleProject(project.id, now);
     return;
   }
   if (row.kind === null || row.thread_id === null) {

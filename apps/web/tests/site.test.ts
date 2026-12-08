@@ -745,6 +745,58 @@ describe("the sign-in area", () => {
     expect(await response.text()).not.toContain("forbidden_origin");
   });
 
+  test("offers a Maintainer Owner to delete the Project by typing its slug, and says what follows", async () => {
+    const html = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(html).toContain("<h2>Delete this Project</h2>");
+    expect(html).toContain('<input type="hidden" name="intent" value="delete_project">');
+    expect(html).toContain("Type <code>website</code> to confirm");
+    expect(html).toContain("for 30 days");
+    expect(html).toMatch(/erased, and that cannot be undone/);
+  });
+
+  test("deletes the Project once its slug is typed, then lists it among the deleted ones", async () => {
+    const mistyped = await send(`/projects/${projectId}`, {
+      intent: "delete_project",
+      idempotency_key: "form-del-1",
+      slug: "web",
+    });
+    expect(mistyped.status).toBe(400);
+    expect(await mistyped.text()).toContain("The slug typed is not the Project&#39;s.");
+
+    const stale = await send(`/projects/${projectId}`, {
+      intent: "delete_project",
+      idempotency_key: "form-del-2",
+      slug: "stale",
+    });
+    expect(stale.status).toBe(403);
+    expect(await stale.text()).toContain("needs a sign-in of the last 10 minutes");
+
+    const deleted = await send(`/projects/${projectId}`, {
+      intent: "delete_project",
+      idempotency_key: "form-del-3",
+      slug: " website ",
+    });
+    expect(deleted.status).toBe(303);
+    expect(deleted.headers.get("Location")).toBe("/projects#deleted");
+  });
+
+  test("lists the deleted Projects with the date they are erased, and restores one", async () => {
+    const html = await (await get(site, "/projects", { headers: signedIn })).text();
+    expect(html).toContain("<h2>Deleted Projects</h2>");
+    expect(html).toContain("The &lt;i&gt;old&lt;/i&gt; site");
+    expect(html).toContain("erased 2027-01-06 09:00 UTC");
+    expect(html).toContain("that cannot be undone");
+    expect(html).toContain('name="project_id" value="prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDD"');
+
+    const restored = await send("/projects", {
+      intent: "restore",
+      idempotency_key: "form-restore-1",
+      project_id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDD",
+    });
+    expect(restored.status).toBe(303);
+    expect(restored.headers.get("Location")).toBe("/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDD");
+  });
+
   test("sends no delete to the API for a value that is not a Message identifier", async () => {
     const response = await send(threadPath, {
       intent: "delete",

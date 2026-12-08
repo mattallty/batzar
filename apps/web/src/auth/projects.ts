@@ -48,6 +48,11 @@ export const Project = ProjectSummary.extend({
 
 export type Project = z.infer<typeof Project>;
 
+/** A deleted Project, as `GET /auth/projects/deleted` lists them: erased at `erase_at`. */
+export const DeletedProjects = z.object({
+  items: z.array(ProjectSummary.extend({ deleted_at: z.string(), erase_at: z.string() })),
+});
+
 export const Thread = z.object({
   id: z.string(),
   kind: z.enum(["discussion", "task"]),
