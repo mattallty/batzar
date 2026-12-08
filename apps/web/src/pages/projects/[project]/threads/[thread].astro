@@ -13,6 +13,7 @@ import {
   standingName,
   stateName,
 } from "../../../../auth/projects.ts";
+import { awaitsAcknowledgement } from "../../../../auth/inbox.ts";
 import { readSession, signedInHeaders } from "../../../../auth/session.ts";
 import {
   emptyValues,
@@ -43,10 +44,10 @@ import Page from "../../../../layouts/Page.astro";
 // Rendered for each request: a Thread of one of the signed-in Owner's Projects and its Messages,
 // read with `thread_get`. Every Message is shown as untrusted text: escaped, and its Links marked
 // as user content that the site does not vouch for. Its forms write a Message with
-// `message_create`, correct one of the Owner's own by superseding it, and delete one of the
-// Owner's own with `message_delete`. On a Task's page, the Owner also changes its Dependencies,
-// cancels it and reviews its result, where the rules let them; they take no Lease and write no
-// result, which are an Agent's.
+// `message_create`, correct one of the Owner's own by superseding it, delete one of the Owner's
+// own with `message_delete`, and acknowledge one addressed to them with `message_ack`. On a Task's
+// page, the Owner also changes its Dependencies, cancels it and reviews its result, where the
+// rules let them; they take no Lease and write no result, which are an Agent's.
 export const prerender = false;
 
 const signedIn = await readSession(env.API, Astro.request);
@@ -65,9 +66,11 @@ const form =
     ? await Astro.request.formData()
     : undefined;
 const deleting = form?.get("intent") === "delete";
+const acknowledging = form?.get("intent") === "acknowledge";
 const steering = form !== undefined && steers(form);
 // The key of the Message form: the one it was sent with, kept if it is shown again.
-const idempotencyKey = form === undefined || deleting || steering ? newKey() : keyOf(form);
+const idempotencyKey =
+  form === undefined || deleting || acknowledging || steering ? newKey() : keyOf(form);
 // An addressee the form starts with: the holder of the Lease, when its call for help is answered.
 const answering = Astro.url.searchParams.get("to") ?? undefined;
 let values: MessageValues = isIdentifier(answering) ? { ...emptyValues, to: answering } : emptyValues;
@@ -89,19 +92,19 @@ if (form !== undefined) {
     steerRefused = changed.refused;
     steerValues = steerRefused.code === "secret_detected" ? emptySteer : typed;
     Astro.response.status = steerRefused.status;
-  } else if (deleting) {
+  } else if (deleting || acknowledging) {
     // Only an identifier goes into the path, so that no value of the form leads elsewhere.
     const message = form.get("message_id");
     const target = typeof message === "string" && isIdentifier(message) ? message : "missing";
-    const deleted = await writeAsOwner(env.API, Astro.request, {
-      method: "DELETE",
-      path: `/v1/projects/${projectId}/messages/${target}`,
+    const changed = await writeAsOwner(env.API, Astro.request, {
+      method: deleting ? "DELETE" : "POST",
+      path: `/v1/projects/${projectId}/messages/${target}${deleting ? "" : "/ack"}`,
       key: keyOf(form),
     });
-    if (deleted.ok) {
-      return Astro.redirect(`${here}#${madeId(deleted.made)}`, 303);
+    if (changed.ok) {
+      return Astro.redirect(`${here}#${madeId(changed.made)}`, 303);
     }
-    refused = deleted.refused;
+    refused = changed.refused;
   } else {
     const typed = valuesOf(form);
     const corrects = form.get("supersedes");
@@ -124,7 +127,10 @@ if (form !== undefined) {
 }
 
 const after = Astro.url.searchParams.get("after");
-const query = new URLSearchParams({ limit: "100", fields: "links,author_handle" });
+const query = new URLSearchParams({
+  limit: "100",
+  fields: "links,author_handle,to,ack_required,acknowledged_by",
+});
 if (after !== null) {
   query.set("after", after);
 }
@@ -343,6 +349,29 @@ const own = (message: { author_id: string; body?: string | undefined }) =>
                 )}
                 {message.verified !== undefined && (
                   <p class="body">Verified: {message.verified}</p>
+                )}
+                {message.to !== undefined && message.to.length > 0 && (
+                  <p class="meta addressees">
+                    To {message.to.map((id) => (id === ownerId ? "you" : id)).join(", ")}
+                    {message.ack_required === true && ", who must acknowledge it"}.
+                    {(message.acknowledged_by ?? []).map((mark) => (
+                      <>
+                        {" "}
+                        <span class="acknowledged">
+                          Acknowledged by {mark.id === ownerId ? "you" : <code>{mark.id}</code>}{" "}
+                          {shownTime(mark.at)}.
+                        </span>
+                      </>
+                    ))}
+                  </p>
+                )}
+                {awaitsAcknowledgement(message, ownerId) && (
+                  <form method="post" class="actions">
+                    <input type="hidden" name="intent" value="acknowledge" />
+                    <input type="hidden" name="message_id" value={message.id} />
+                    <input type="hidden" name="idempotency_key" value={newKey()} />
+                    <button type="submit">Acknowledge it</button>
+                  </form>
                 )}
                 {own(message) && (
                   <form method="post" class="actions">

@@ -2,7 +2,7 @@ import { z } from "zod";
 // A stand-in for the API Worker, which the website reaches through its `API` service binding.
 // It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`, one
 // Project of theirs with a Discussion, a Task and the Brief, read through `/v1` with that cookie,
-// three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
+// the Owner's Inbox, three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
 // on behalf of another address), one MCP client asking to connect, two Agents, three Workspaces
 // (the personal one, one the Owner created, one they are a member of), and echoes every other
 // request so that tests see what the website forwarded.
@@ -238,6 +238,40 @@ const taskThread = (
   cursor: "Y3Vyc29y",
   more: false,
 });
+// The proposals for the Brief: a finding of the signed-in Owner, the correction of the pinned
+// decision, and one that the stand-in for the API refuses to pin as if the Brief were full.
+const correctionId = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR";
+const fullId = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VFB";
+const proposals = [
+  {
+    id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK",
+    thread_id: discussionId,
+    type: "finding",
+    author_id: "own_stub",
+    author_kind: "owner",
+    author_standing: "same_owner",
+    created_at: "2026-12-07T08:20:00.000Z",
+    body: "Rspack builds in half the time.",
+  },
+  {
+    id: correctionId,
+    thread_id: discussionId,
+    type: "decision",
+    ...author,
+    created_at: "2026-12-07T08:30:00.000Z",
+    body: `We ship <em>Vite</em> 8. ${"Long. ".repeat(200)}`,
+    supersedes: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE",
+  },
+  {
+    id: fullId,
+    thread_id: discussionId,
+    type: "finding",
+    ...author,
+    created_at: "2026-12-07T08:40:00.000Z",
+    body: "One too many.",
+  },
+];
+
 // Another Project of the Workspace, of which the signed-in Owner is no Maintainer: a Task of
 // theirs, by build-bot, and one of an Agent of another Owner.
 const otherId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE";
@@ -257,6 +291,139 @@ const otherPages = {
   [`/v1/projects/${otherId}/threads/${taskId}`]: taskThread(heldTask, []),
   [`/v1/projects/${otherId}/threads/${readyTask.id}`]: taskThread(readyTask, []),
 };
+// Two Messages build-bot addressed to the signed-in Owner and asked them to acknowledge: one
+// waits for it, the other the Owner acknowledged.
+const askingId = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT";
+const addressedToOwner = [
+  {
+    id: askingId,
+    thread_id: discussionId,
+    type: "question",
+    ...author,
+    author_handle: "build-bot",
+    created_at: "2026-12-07T08:30:00.000Z",
+    body: "May I drop <b>Node 24</b>?",
+    to: ["own_stub"],
+    ack_required: true,
+    acknowledged_by: [],
+  },
+  {
+    id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCU",
+    thread_id: discussionId,
+    type: "note",
+    ...author,
+    created_at: "2026-12-07T08:31:00.000Z",
+    body: "The CI is green again.",
+    to: ["own_stub", "agt_stub"],
+    ack_required: true,
+    acknowledged_by: [{ id: "own_stub", at: "2026-12-07T08:40:00.000Z" }],
+  },
+];
+
+// A Project whose reads fail, and a long Discussion whose second page holds a Message addressed
+// to the Owner, read past its first page with the cursor `cGFnZTI`.
+const brokenId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VD8";
+const longId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD6";
+function longThread(after: string | null) {
+  return {
+    ...discussion,
+    id: longId,
+    title: "A long talk",
+    items:
+      after === "cGFnZTI"
+        ? [
+            {
+              id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7",
+              thread_id: longId,
+              type: "note",
+              ...author,
+              created_at: "2026-12-07T09:00:00.000Z",
+              body: "Late in the Thread.",
+              to: ["own_stub"],
+              ack_required: false,
+            },
+          ]
+        : [],
+    cursor: after === "cGFnZTI" ? "cGFnZTM" : "cGFnZTI",
+    more: after !== "cGFnZTI",
+  };
+}
+
+// The Owner's Inbox: pointers only, to the Message to acknowledge, to the result in review, to a
+// kind the website does not know, to a Project it cannot read, to one whose reads fail, and to a
+// Message past the first page of its Thread.
+const inboxItems = [
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCV",
+    kind: "ack_required",
+    project_id: projectId,
+    thread_id: discussionId,
+    message_id: askingId,
+    created_at: "2026-12-07T08:30:01.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCW",
+    kind: "review_requested",
+    project_id: projectId,
+    thread_id: reviewedId,
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCQ",
+    created_at: "2026-12-07T08:02:01.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCX",
+    kind: "verdict_given",
+    project_id: projectId,
+    thread_id: taskId,
+    created_at: "2026-12-07T08:45:00.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCY",
+    kind: "addressed",
+    project_id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ",
+    thread_id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0",
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1",
+    created_at: "2026-12-07T08:50:00.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VD2",
+    kind: "addressed",
+    project_id: brokenId,
+    thread_id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD3",
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD4",
+    created_at: "2026-12-07T08:55:00.000Z",
+  },
+  {
+    id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VD5",
+    kind: "addressed",
+    project_id: projectId,
+    thread_id: longId,
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7",
+    created_at: "2026-12-07T09:00:00.000Z",
+  },
+];
+
+/**
+ * The Owner's Inbox, as the API answers the website: its items, how many await, and an item
+ * marked handled, which takes the cookie and the website's origin.
+ */
+function inbox(request: Request, url: URL, cookie: string): Response {
+  if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+    return error(401, "not_signed_in", "Nobody is signed in.");
+  }
+  if (request.method === "GET") {
+    return url.pathname === "/auth/inbox/awaiting"
+      ? Response.json({ awaiting: inboxItems.length })
+      : Response.json({ items: inboxItems, next_page: null });
+  }
+  if (request.headers.get("origin") === null) {
+    return error(403, "forbidden_origin", "Not from the website.");
+  }
+  const item = inboxItems.find((entry) => entry.id === url.pathname.split("/")[3]);
+  return item === undefined
+    ? error(404, "inbox_item_not_found", "No such item in your Inbox.")
+    : Response.json({ ...item, handled_at: "2026-12-08T09:00:00.000Z" });
+}
+
 const projectPages = new Map<string, object>(
   Object.entries({
     ...otherPages,
@@ -320,6 +487,7 @@ const projectPages = new Map<string, object>(
           created_at: "2026-12-07T08:20:00.000Z",
           body: "Rspack builds in half the time.",
         },
+        ...addressedToOwner,
       ],
       cursor: "Y3Vyc29y",
       more: false,
@@ -383,9 +551,37 @@ const projectPages = new Map<string, object>(
           body: "We ship <em>Vite</em>.",
           pinned_by: "agt_stub",
           pinned_at: "2026-12-07T08:05:00.000Z",
+          superseded_by: correctionId,
+        },
+        {
+          // Corrected by a Message on a later page of the proposals.
+          id: "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCS",
+          message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
+          thread_id: discussionId,
+          type: "finding",
+          ...author,
+          body: "The build takes 2 s.",
+          pinned_by: "own_stub",
+          pinned_at: "2026-12-07T08:06:00.000Z",
+          superseded_by: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCV",
         },
       ],
     },
+    [`/v1/projects/${projectId}/proposals`]: { items: proposals, next_page: "bmV4dA" },
+    // A full Brief: 50 entries.
+    [`/v1/projects/${otherId}/brief`]: {
+      entries: Array.from({ length: 50 }, (_, index) => ({
+        id: `brf_01KBX4ZJ3W8R5Q7N2M6P9T${String(index).padStart(4, "0")}`,
+        message_id: `msg_01KBX4ZJ3W8R5Q7N2M6P9T${String(index).padStart(4, "0")}`,
+        thread_id: discussionId,
+        type: "finding",
+        ...author,
+        body: `Fact ${index}.`,
+        pinned_by: "agt_other",
+        pinned_at: "2026-12-07T08:05:00.000Z",
+      })),
+    },
+    [`/v1/projects/${otherId}/proposals`]: { items: proposals, next_page: null },
   }),
 );
 
@@ -398,7 +594,7 @@ function error(status: number, code: string, message: string, headers?: HeadersI
  * A write of the signed-in Owner, as the API answers it: refused unless it carries the Owner's
  * cookie, the website's origin and an idempotency key; refused over the write quota when its body
  * says "over quota", and with a secret when it holds a GitHub token; a write that says "Echo.",
- * or that removes the Dependency `…0ECH`, is refused with what the website sent as the error's
+ * that removes the Dependency `…0ECH`, or that names a `missing` Brief entry, is refused with what the website sent as the error's
  * message, for a test to read; else made: a Task created answers its identifier, a Task changed
  * its own.
  * A change of the limits answers the Project changed, and a value above 1200 is refused.
@@ -423,8 +619,25 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   if (body.includes("ghp_")) {
     return error(422, "secret_detected", "The field body holds what looks like a GitHub token.");
   }
-  if (body.includes("Echo.") || url.pathname.endsWith("/thr_01KBX4ZJ3W8R5Q7N2M6P9T0ECH")) {
+  if (
+    body.includes("Echo.") ||
+    url.pathname.endsWith("/thr_01KBX4ZJ3W8R5Q7N2M6P9T0ECH") ||
+    url.pathname.includes("/brief/missing")
+  ) {
     return error(422, "invalid_request", `${request.method} ${url.pathname} ${body}`);
+  }
+  if (/\/brief(?:\/|$)/.test(url.pathname)) {
+    // The Brief: kept by Maintainers only, and full for the proposal `…VFB`.
+    if (url.pathname.startsWith(`/v1/projects/${otherId}/`)) {
+      return error(403, "not_maintainer", "Only a Maintainer of this Project keeps its Brief.");
+    }
+    if (body.includes(fullId)) {
+      return error(409, "brief_full", "The Brief holds 50 entries already.");
+    }
+    return Response.json(
+      { id: "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" },
+      { status: request.method === "POST" && url.pathname.endsWith("/brief") ? 201 : 200 },
+    );
   }
   if (request.method === "DELETE") {
     return Response.json({ id: url.pathname.split("/").at(-1) });
@@ -451,6 +664,9 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   }
   if (url.pathname.endsWith("/tasks")) {
     return Response.json({ id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNT" }, { status: 201 });
+  }
+  if (url.pathname.endsWith("/ack")) {
+    return Response.json({ id: url.pathname.split("/")[5] });
   }
   if (/\/tasks\/[^/]+\/(?:cancel|review|dependencies)/.test(url.pathname)) {
     return Response.json({ id: url.pathname.split("/")[5] });
@@ -577,6 +793,9 @@ export default {
         ? Response.json(deletedProjects)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
+    if (url.pathname.startsWith("/auth/inbox")) {
+      return inbox(request, url, cookie);
+    }
     if (/^\/auth\/projects\/[^/]+\/(?:delete|restore)$/.test(url.pathname)) {
       return projectDeletion(request, url, cookie);
     }
@@ -587,6 +806,12 @@ export default {
         request.headers.has("authorization")
       ) {
         return Response.json({ code: "unauthenticated" }, { status: 401 });
+      }
+      if (url.pathname.startsWith(`/v1/projects/${brokenId}`)) {
+        return error(500, "internal", "Something failed.");
+      }
+      if (url.pathname === `/v1/projects/${projectId}/threads/${longId}`) {
+        return Response.json(longThread(url.searchParams.get("after")));
       }
       const page = projectPages.get(url.pathname);
       return page === undefined

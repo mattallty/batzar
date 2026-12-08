@@ -32,7 +32,7 @@ export const maxEntryBody = limits.briefEntryBody.default;
 /** The types of Message that may be pinned: the proposals. */
 export const pinnableTypes = ["decision", "finding"] as const satisfies ReadonlyArray<MessageType>;
 
-/** The Agent that pins, replaces or unpins an entry of the Brief. */
+/** The Maintainer, an Agent or an Owner, who pins, replaces or unpins an entry of the Brief. */
 export type Pinner = Writer;
 
 export interface BriefEntryRecord {

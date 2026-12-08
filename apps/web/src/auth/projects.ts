@@ -82,6 +82,9 @@ export const Message = z.object({
   superseded_by: z.string().optional(),
   deleted_at: z.string().optional(),
   links: z.array(Link).optional(),
+  to: z.array(z.string()).optional(),
+  ack_required: z.boolean().optional(),
+  acknowledged_by: z.array(z.object({ id: z.string(), at: z.string() })).optional(),
 });
 
 export type Message = z.infer<typeof Message>;
@@ -145,10 +148,24 @@ export const BriefEntry = z.object({
   ...authorship,
   body: z.string().optional(),
   truncated: z.boolean().optional(),
+  pinned_by: z.string(),
   pinned_at: z.string(),
+  superseded_by: z.string().optional(),
 });
 
+export type BriefEntry = z.infer<typeof BriefEntry>;
+
 export const Brief = z.object({ entries: z.array(BriefEntry) });
+
+/** A proposal for the Brief: a `decision` or `finding` Message never pinned, still current. */
+export const Proposal = Message.extend({ thread_id: z.string() });
+
+export type Proposal = z.infer<typeof Proposal>;
+
+export const ProposalPage = z.object({
+  items: z.array(Proposal),
+  next_page: z.string().nullable(),
+});
 
 /** An identifier of the API, as a page accepts it in its address before asking for it. */
 const identifier = /^[a-z]{3}_[0-9A-HJKMNP-TV-Z]{26}$/;

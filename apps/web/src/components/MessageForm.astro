@@ -15,6 +15,8 @@ interface Props {
   withTitle?: boolean;
   /** The Message of the Owner that this one corrects, if any. */
   supersedes?: string | undefined;
+  /** The types it offers, all an Owner writes unless narrowed. */
+  types?: ReadonlyArray<string>;
   refused?: WriteRefused | undefined;
 }
 const {
@@ -24,6 +26,7 @@ const {
   idempotencyKey,
   withTitle = false,
   supersedes,
+  types = ownerMessageTypes,
   refused,
 } = Astro.props;
 ---
@@ -55,7 +58,7 @@ const {
       Type
       <select name="type">
         {
-          ownerMessageTypes.map((type) => (
+          types.map((type) => (
             <option value={type} selected={values.type === type}>
               {type}
             </option>

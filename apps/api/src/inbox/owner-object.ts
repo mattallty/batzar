@@ -34,6 +34,11 @@ export class OwnerObject extends DurableObject<Cloudflare.Env> {
     return new Inbox(this.ctx.storage.sql).list(page);
   }
 
+  /** How many items still await the Owner, across their Projects. */
+  awaiting(): number {
+    return new Inbox(this.ctx.storage.sql).awaiting();
+  }
+
   handle(id: string, now: number): InboxItem | undefined {
     return new Inbox(this.ctx.storage.sql).handle(id, now);
   }

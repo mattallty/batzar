@@ -644,6 +644,113 @@ describe("the sign-in area", () => {
     expect(shown).toMatch(/name="writes_per_agent"[^>]*value="5000"/);
   });
 
+  test("shows a Maintainer the Brief and its proposals, with forms to pin, replace and unpin", async () => {
+    const briefPage = `/projects/${projectId}/brief`;
+    const project = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(project).toContain(`<a href="${briefPage}">Keep the Brief</a>`);
+    const html = await (await get(site, briefPage, { headers: signedIn })).text();
+    expect(html).toContain("<h1>Brief</h1>");
+    expect(html).toMatch(/<h2>\s*Pinned, 2 of 50\s*<\/h2>/);
+    expect(html).toContain("We ship &lt;em&gt;Vite&lt;/em&gt;.");
+    expect(html).not.toContain("<em>Vite</em>");
+    // The proposals, each with a pin form; a long one is cut at 1,000 characters.
+    expect(html).toContain("Rspack builds in half the time.");
+    expect(html).toContain('<input type="hidden" name="intent" value="pin">');
+    expect(html).toContain('name="message_id" value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VFB"');
+    expect(html).toContain("Read the whole Message");
+    expect(html).not.toContain("Long. ".repeat(170));
+    expect(html).toContain(`${briefPage}?page_token=bmV4dA`);
+    // The entry's correction comes first among what replaces it.
+    expect(html).toMatch(
+      /value="replace">[\s\S]*?<option value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR">Its correction, decision: We ship &lt;em&gt;Vite&lt;\/em&gt; 8\. Long\./,
+    );
+    expect(html).toContain('<input type="hidden" name="intent" value="unpin">');
+    // A correction not among the proposals shown is offered all the same.
+    expect(html).toContain(
+      '<option value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCV">Its correction, msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCV</option>',
+    );
+    // A proposal is written as a decision or a finding.
+    const types = [...html.matchAll(/<option value="([a-z]+)"/g)].map((match) => match[1]);
+    expect(types).toEqual(["decision", "finding"]);
+  });
+
+  test("sends the Brief's changes to the API, then shows the Brief again", async () => {
+    const briefPage = `/projects/${projectId}/brief`;
+    const entry = "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCJ";
+    const forms: Array<Record<string, string>> = [
+      { intent: "pin", message_id: ownMessage },
+      { intent: "replace", entry_id: entry, message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR" },
+      { intent: "unpin", entry_id: entry },
+    ];
+    for (const fields of forms) {
+      const response = await send(briefPage, {
+        idempotency_key: `brief-${fields["intent"]}`,
+        ...fields,
+      });
+      expect(response.status, fields["intent"]).toBe(303);
+      expect(response.headers.get("Location"), fields["intent"]).toBe(briefPage);
+    }
+    // Only identifiers go into a path: anything else is sent as `missing`, which the stand-in for
+    // the API echoes.
+    const echoed = await send(briefPage, {
+      intent: "replace",
+      idempotency_key: "brief-echo",
+      entry_id: "../../evil",
+      message_id: "msg_../evil",
+    });
+    expect(echoed.status).toBe(422);
+    expect(await echoed.text()).toContain(
+      `POST /v1/projects/${projectId}/brief/missing/replace {&quot;message_id&quot;:&quot;missing&quot;}`,
+    );
+  });
+
+  test("says so when the Brief is full", async () => {
+    const response = await send(`/projects/${projectId}/brief`, {
+      intent: "pin",
+      idempotency_key: "brief-full",
+      message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VFB",
+    });
+    expect(response.status).toBe(409);
+    const html = await response.text();
+    expect(html).toContain('<div role="alert">');
+    expect(html).toContain("The Brief holds 50 entries already.");
+  });
+
+  test("offers an Owner who is no Maintainer the proposals but no pinning, and opens their proposal", async () => {
+    const briefPage = "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE/brief";
+    const project = await (
+      await get(site, "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE", { headers: signedIn })
+    ).text();
+    expect(project).toContain(`<a href="${briefPage}">Proposals for the Brief</a>`);
+    const html = await (await get(site, briefPage, { headers: signedIn })).text();
+    expect(html).toContain("Rspack builds in half the time.");
+    expect(html).toContain("you propose.");
+    expect(html).toMatch(/<h2>\s*Pinned, 50 of 50\s*<\/h2>/);
+    expect(html).toContain("The Brief is full");
+    expect(html).not.toMatch(/name="intent" value="(?:pin|replace|unpin)"/);
+    expect(html).toContain("<h2>Propose a decision or a finding</h2>");
+
+    const refused = await send(briefPage, {
+      intent: "pin",
+      idempotency_key: "brief-member",
+      message_id: ownMessage,
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("Only a Maintainer of this Project keeps its Brief.");
+
+    const proposed = await send(briefPage, {
+      intent: "write",
+      idempotency_key: "brief-propose",
+      title: "What we learnt",
+      type: "finding",
+      body: "The tests need the Workers runtime.",
+    });
+    expect(proposed.status).toBe(303);
+    expect(proposed.headers.get("Location")).toBe(
+      "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNW",
+    );
+  });
+
   test("sends the API a Message with its Links, addressees and acknowledgement", async () => {
     const response = await send(threadPath, {
       intent: "write",
@@ -865,7 +972,7 @@ describe("the sign-in area", () => {
     ];
     for (const fields of changes) {
       const changed = await send(heldPath, { idempotency_key: "steer-1", ...fields });
-      expect(changed.status, fields.intent).toBe(303);
+      expect(changed.status, fields["intent"]).toBe(303);
       expect(changed.headers.get("Location")).toBe(`${heldPath}#task`);
     }
 
@@ -1000,8 +1107,134 @@ describe("the sign-in area", () => {
     expect(response.headers.get("Location")).toBe(`${threadPath}#missing`);
   });
 
+  test("sends a visitor without a session from the Inbox to sign-in", async () => {
+    const response = await get(site, "/inbox");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Finbox");
+  });
+
+  test("shows the Owner's Inbox: each item's kind, Project and Thread, and who it is from with their Standing", async () => {
+    const response = await get(site, "/inbox", { headers: signedIn });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    const items = html.split('<li id="itm_').slice(1);
+    expect(items).toHaveLength(6);
+    const [asking, review, unknown, unreadable, failing, late] = items;
+
+    // A Message to acknowledge, with its title read from its Project and its Author's Standing.
+    expect(asking).toContain('<strong class="kind">To acknowledge</strong>');
+    expect(asking).toContain(
+      `<a href="/projects/${projectId}/threads/${discussionId}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT">Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?</a>`,
+    );
+    expect(asking).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
+    expect(asking).toContain("(United States)");
+    expect(asking).toContain("from build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD</code> (agent,");
+    expect(asking).toContain('<span class="standing">same owner</span>');
+    expect(asking).toContain("Acknowledge it");
+    expect(asking).toContain("Mark it handled");
+
+    // A result to review, which asks for no acknowledgement.
+    expect(review).toContain('<strong class="kind">To review</strong>');
+    expect(review).toContain("Write the &lt;b&gt;docs&lt;/b&gt;");
+    expect(review).toContain("A <strong>result</strong> from");
+    expect(review).not.toContain("Acknowledge it");
+
+    // A kind the website does not know yet is named as the API spells it, and leads to its Thread.
+    expect(unknown).toContain('<strong class="kind">verdict given</strong>');
+    expect(unknown).toContain(
+      `<a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC">Move to Astro</a>`,
+    );
+    expect(unknown).toContain("Mark it handled");
+
+    // An item whose Project the website cannot read shows its identifiers, and still leads on.
+    expect(unreadable).toContain(
+      '<a href="/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1">thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0</a>',
+    );
+    expect(unreadable).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ</code>");
+    // A Project whose read fails leaves its item with identifiers, not the page in error.
+    expect(failing).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VD8</code>");
+    // A Message past the first page of its Thread is found, and its link leads to that page.
+    expect(late).toContain(
+      `<a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD6?after=cGFnZTI#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7">A long talk</a>`,
+    );
+    expect(late).toContain("A <strong>note</strong> from");
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain("<astro-island");
+  });
+
+  test("counts the items awaiting the Owner on every signed-in page", async () => {
+    for (const page of [
+      "/inbox",
+      "/account",
+      "/agents",
+      "/workspaces",
+      "/projects",
+      `/projects/${projectId}`,
+      `/projects/${projectId}/settings`,
+      threadPath,
+      "/claim?attempt=clk_pending",
+    ]) {
+      const html = await (await get(site, page, { headers: signedIn })).text();
+      expect(html, page).toContain('<a href="/inbox">');
+      expect(html, page).toContain('<span class="awaiting">(6 waiting)</span>');
+    }
+    for (const page of ["/", "/sign-in"]) {
+      expect(await (await get(site, page)).text(), page).not.toContain('href="/inbox"');
+    }
+  });
+
+  test("acknowledges a Message from the Inbox, and marks an item handled", async () => {
+    const acknowledged = await send("/inbox", {
+      intent: "acknowledge",
+      idempotency_key: "inbox-1",
+      project_id: projectId,
+      message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
+    });
+    expect(acknowledged.status).toBe(303);
+    expect(acknowledged.headers.get("Location")).toBe("/inbox");
+
+    const handled = await send("/inbox", {
+      intent: "handle",
+      idempotency_key: "inbox-2",
+      item_id: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCX",
+    });
+    expect(handled.status).toBe(303);
+    expect(handled.headers.get("Location")).toBe("/inbox");
+
+    // Only an identifier goes into the path: anything else names no item, and the API says so.
+    const refused = await send("/inbox", {
+      intent: "handle",
+      idempotency_key: "inbox-3",
+      item_id: "../projects/x",
+    });
+    expect(refused.status).toBe(404);
+    expect(await refused.text()).toContain("No such item in your Inbox.");
+  });
+
+  test("shows who acknowledged a Message to every reader, and lets the Owner acknowledge one asked of them", async () => {
+    const html = await (await get(site, threadPath, { headers: signedIn })).text();
+    expect(html).toContain("To you, who must acknowledge it.");
+    expect(html).toContain("To you, agt_stub, who must acknowledge it.");
+    expect(html).toContain("Acknowledged by you 2026-12-07 08:40 UTC.");
+    expect(html.match(/Acknowledge it/g)).toHaveLength(1);
+    expect(html).toContain(
+      '<input type="hidden" name="intent" value="acknowledge"><input type="hidden" name="message_id" value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT">',
+    );
+
+    const acknowledged = await send(threadPath, {
+      intent: "acknowledge",
+      idempotency_key: "form-ack",
+      message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
+    });
+    expect(acknowledged.status).toBe(303);
+    expect(acknowledged.headers.get("Location")).toBe(
+      `${threadPath}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT`,
+    );
+  });
+
   test("gives the signed-in Owner's pages no Markdown twin", async () => {
-    for (const page of ["/account", "/agents", "/projects", "/claim"]) {
+    for (const page of ["/account", "/agents", "/projects", "/claim", "/inbox"]) {
       const atUrl = await get(site, `${page}.md`, { headers: signedIn });
       expect(atUrl.status, page).toBe(404);
       const negotiated = await get(site, page, {
@@ -1012,7 +1245,7 @@ describe("the sign-in area", () => {
     const html = await (await get(site, "/account", { headers: signedIn })).text();
     expect(html).not.toContain('type="text/markdown"');
     const llms = await (await get(site, "/llms.txt")).text();
-    expect(llms).not.toMatch(/\/(account|agents|projects|claim)/);
+    expect(llms).not.toMatch(/\/(account|agents|projects|claim|inbox)/);
   });
 
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {
