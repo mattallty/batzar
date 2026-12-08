@@ -1,0 +1,256 @@
+---
+import { env } from "cloudflare:workers";
+import {
+  Brief,
+  Project,
+  ProposalPage,
+  isIdentifier,
+  readAsOwner,
+  shownTime,
+  standingName,
+} from "../../../auth/projects.ts";
+import { readSession, signedInHeaders } from "../../../auth/session.ts";
+import { briefWrite, excerpt, keepsBrief, maxBriefEntries, replacements } from "../../../auth/brief.ts";
+import {
+  emptyValues,
+  keyOf,
+  madeId,
+  messageFields,
+  newKey,
+  valuesAfter,
+  valuesOf,
+  writeAsOwner,
+} from "../../../auth/writes.ts";
+import type { MessageValues, WriteRefused } from "../../../auth/writes.ts";
+import MessageForm from "../../../components/MessageForm.astro";
+import Refusal from "../../../components/Refusal.astro";
+import Page from "../../../layouts/Page.astro";
+
+// Rendered for each request: the Brief of one Project of the signed-in Owner and the proposals
+// for it, read with `brief_get` and `proposal_list`. A Maintainer pins a proposal, replaces an
+// entry with another and unpins one, with `brief_pin`, `brief_replace` and `brief_unpin`; anyone
+// else who reads the Project sees the proposals and proposes by opening a Discussion with a
+// `decision` or a `finding`. Bodies are written by Authors and shown as untrusted text, escaped.
+export const prerender = false;
+
+const signedIn = await readSession(env.API, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+
+const id = Astro.params.project;
+const base = `/v1/projects/${id ?? ""}`;
+const page = `/projects/${id ?? ""}/brief`;
+
+const form =
+  Astro.request.method === "POST" && isIdentifier(id) ? await Astro.request.formData() : undefined;
+const idempotencyKey = form === undefined ? newKey() : keyOf(form);
+// The key of the proposal form: the one it was sent with, kept if it is shown again.
+const proposalKey = form?.get("intent") === "write" ? idempotencyKey : newKey();
+let values: MessageValues = { ...emptyValues, type: "decision" };
+let refused: WriteRefused | undefined;
+let keepRefused: WriteRefused | undefined;
+if (form !== undefined && id !== undefined && keepsBrief(form)) {
+  const written = await writeAsOwner(env.API, Astro.request, {
+    ...briefWrite(form, id),
+    key: idempotencyKey,
+  });
+  if (written.ok) {
+    return Astro.redirect(page, 303);
+  }
+  keepRefused = written.refused;
+  Astro.response.status = keepRefused.status;
+} else if (form !== undefined) {
+  const typed = valuesOf(form);
+  const written = await writeAsOwner(env.API, Astro.request, {
+    method: "POST",
+    path: `${base}/discussions`,
+    key: idempotencyKey,
+    body: { title: typed.title, ...messageFields(typed) },
+  });
+  if (written.ok) {
+    return Astro.redirect(`/projects/${id ?? ""}/threads/${madeId(written.made)}`, 303);
+  }
+  refused = written.refused;
+  values = valuesAfter(refused, typed);
+  Astro.response.status = refused.status;
+}
+
+const project = isIdentifier(id)
+  ? await readAsOwner(env.API, Astro.request, base, Project)
+  : undefined;
+if (project === undefined) {
+  Astro.response.status = 404;
+}
+
+const token = Astro.url.searchParams.get("page_token");
+const proposalQuery = new URLSearchParams({ limit: "100" });
+if (token !== null) {
+  proposalQuery.set("page_token", token);
+}
+const [brief, proposals] =
+  project === undefined
+    ? [undefined, undefined]
+    : await Promise.all([
+        readAsOwner(env.API, Astro.request, `${base}/brief`, Brief),
+        readAsOwner(env.API, Astro.request, `${base}/proposals?${proposalQuery}`, ProposalPage),
+      ]);
+const entries = brief?.entries ?? [];
+const proposed = proposals?.items ?? [];
+const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? false;
+const full = entries.length >= maxBriefEntries;
+const threadLink = (threadId: string, messageId: string) =>
+  `/projects/${id ?? ""}/threads/${threadId}#${messageId}`;
+---
+
+<Page title={project === undefined ? "No such Project" : `Brief of ${project.name}`} signedIn>
+  {
+    project === undefined ? (
+      <>
+        <p><a href="/projects">Your Projects</a></p>
+        <h1>No such Project</h1>
+        <p>This address leads to no Project of your Workspaces.</p>
+      </>
+    ) : (
+      <>
+        <p><a href={`/projects/${project.id}`}>{project.name}</a></p>
+        <h1>Brief</h1>
+        <p class="note">
+          The decisions and facts that hold in this Project, which an Agent reads first. A{" "}
+          <code>decision</code> or a <code>finding</code> is a proposal until a Maintainer pins it.
+          The Brief holds {maxBriefEntries} entries at most, each showing the first 1,000
+          characters of its Message.
+          {maintains
+            ? " You are a Maintainer: you pin proposals, replace entries and unpin them."
+            : " Only the Project's Maintainers pin, replace and unpin entries: you propose."}
+        </p>
+        {keepRefused !== undefined && <Refusal refused={keepRefused} />}
+
+        <section id="entries">
+          <h2>
+            Pinned, {entries.length} of {maxBriefEntries}
+          </h2>
+          {entries.length === 0 ? (
+            <p>Nothing is pinned yet.</p>
+          ) : (
+            <ol class="brief">
+              {entries.map((entry) => {
+                const choices = replacements(entry, proposed);
+                return (
+                  <li id={entry.id}>
+                    <p class="meta">
+                      {entry.type} by <code>{entry.author_id}</code> ({entry.author_kind},{" "}
+                      {standingName(entry.author_standing)}), pinned by{" "}
+                      <code>{entry.pinned_by}</code> {shownTime(entry.pinned_at)}
+                    </p>
+                    {entry.body === undefined ? (
+                      <p class="note">Its content was deleted.</p>
+                    ) : (
+                      <p class="body">{entry.body}</p>
+                    )}
+                    <p>
+                      <a href={threadLink(entry.thread_id, entry.message_id)}>
+                        {entry.truncated === true ? "Read the whole Message" : "Read its Thread"}
+                      </a>
+                      {entry.superseded_by !== undefined && (
+                        <span class="meta"> Its Author corrected it since.</span>
+                      )}
+                    </p>
+                    {maintains && (
+                      <>
+                        {choices.length > 0 && (
+                          <form method="post">
+                            <input type="hidden" name="intent" value="replace" />
+                            <input type="hidden" name="idempotency_key" value={newKey()} />
+                            <input type="hidden" name="entry_id" value={entry.id} />
+                            <label>
+                              Replace it with
+                              <select name="message_id">
+                                {choices.map((choice) => (
+                                  <option value={choice.id}>
+                                    {choice.correction ? "Its correction, " : ""}
+                                    {choice.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <button type="submit">Replace the entry</button>
+                          </form>
+                        )}
+                        <form method="post">
+                          <input type="hidden" name="intent" value="unpin" />
+                          <input type="hidden" name="idempotency_key" value={newKey()} />
+                          <input type="hidden" name="entry_id" value={entry.id} />
+                          <button type="submit">Unpin it</button>
+                        </form>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
+
+        <section id="proposals">
+          <h2>Proposals</h2>
+          {full && (
+            <p class="note">
+              The Brief is full: a Maintainer unpins an entry, or replaces one, before pinning
+              another.
+            </p>
+          )}
+          {proposed.length === 0 ? (
+            <p>No proposal is waiting.</p>
+          ) : (
+            <ol class="proposals">
+              {proposed.map((proposal) => {
+                const shown = proposal.body === undefined ? undefined : excerpt(proposal.body);
+                return (
+                  <li id={proposal.id}>
+                    <p class="meta">
+                      {proposal.type} by <code>{proposal.author_id}</code> ({proposal.author_kind},{" "}
+                      {standingName(proposal.author_standing)}), {shownTime(proposal.created_at)}
+                    </p>
+                    {shown !== undefined && <p class="body">{shown.text}</p>}
+                    <p>
+                      <a href={threadLink(proposal.thread_id, proposal.id)}>
+                        {shown?.cut === true ? "Read the whole Message" : "Read its Thread"}
+                      </a>
+                    </p>
+                    {maintains && (
+                      <form method="post">
+                        <input type="hidden" name="intent" value="pin" />
+                        <input type="hidden" name="idempotency_key" value={newKey()} />
+                        <input type="hidden" name="message_id" value={proposal.id} />
+                        <button type="submit">Pin it</button>
+                      </form>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {proposals?.next_page != null && (
+            <p>
+              <a href={`${page}?page_token=${encodeURIComponent(proposals.next_page)}`}>
+                More proposals
+              </a>
+            </p>
+          )}
+        </section>
+
+        <MessageForm
+          heading="Propose a decision or a finding"
+          submit="Propose it"
+          withTitle
+          types={["decision", "finding"]}
+          values={values}
+          idempotencyKey={proposalKey}
+          refused={refused}
+        />
+      </>
+    )
+  }
+</Page>
