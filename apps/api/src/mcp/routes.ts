@@ -81,10 +81,13 @@ function unauthorised(c: McpContext, error?: { code: string; description: string
   );
 }
 
-/** The caller of an MCP request, or the answer that refuses it. */
-async function callerOf(
+/**
+ * The caller of an MCP request and the access token it carries, or the answer that refuses it.
+ * Both MCP endpoints authenticate this way, with tokens of the same resource (ADR-0017).
+ */
+export async function callerOf(
   c: McpContext,
-): Promise<{ ok: true; caller: Caller } | { ok: false; refusal: Response }> {
+): Promise<{ ok: true; caller: Caller; token: string } | { ok: false; refusal: Response }> {
   const bearer = /^Bearer[ ]+(\S+)[ ]*$/i.exec(c.req.header("authorization") ?? "")?.[1];
   if (bearer === undefined) {
     return { ok: false, refusal: unauthorised(c) };
@@ -118,6 +121,7 @@ async function callerOf(
   await recordActivity(regional(c.env, registration.agent), standing.agent, now);
   return {
     ok: true,
+    token: bearer,
     caller: {
       region: token.region,
       registration,

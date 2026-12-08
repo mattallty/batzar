@@ -20,6 +20,8 @@ function workers(extra: Record<string, string> = {}) {
         EMAIL_DELIVERY: "capture",
         SITE_ORIGIN: "https://batzar.test",
         API_ORIGIN: "https://api.batzar.test",
+        // The tests of code mode reach its time limit in two seconds (src/mcp/code/limits.ts).
+        CODE_MODE_TIME_LIMIT_MS: "2000",
         ...extra,
       },
     },
@@ -36,14 +38,18 @@ export default defineConfig({
         test: {
           name: "api",
           include: ["test/**/*.test.ts"],
-          exclude: ["test/brakes.test.ts"],
+          exclude: ["test/brakes.test.ts", "test/mcp-code-brakes.test.ts"],
           setupFiles,
         },
       },
       // The tests of the write quotas reach them in a few writes: 3 per Agent, 5 per Owner.
       {
         plugins: [workers({ WRITE_QUOTAS: "3/5" })],
-        test: { name: "brakes", include: ["test/brakes.test.ts"], setupFiles },
+        test: {
+          name: "brakes",
+          include: ["test/brakes.test.ts", "test/mcp-code-brakes.test.ts"],
+          setupFiles,
+        },
       },
     ],
   },
