@@ -7,18 +7,15 @@ import {
   invalidPageToken,
   supersededNotPinnable,
 } from "../errors.ts";
-import { authenticate } from "../identity/authenticate.ts";
-import { asReader } from "../identity/reader.ts";
+import { asReader, asWriter } from "../identity/reader.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
-import { withSession } from "../sessions/sessions.ts";
 import { maxBriefEntries, maxEntryBody, pinnableTypes } from "./brief.ts";
 import type { BriefEntryRecord } from "./brief.ts";
 import { AuthorKind, AuthorStanding } from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import {
-  inProject,
   iso,
   Message,
   projectParams,
@@ -27,7 +24,7 @@ import {
   readingProject,
   standingsIn,
   security,
-  writerOf,
+  writingProject,
 } from "./thread-routes.ts";
 import type { Refused } from "./thread-routes.ts";
 import type { WriteRefusal } from "./threads.ts";
@@ -153,7 +150,7 @@ export const briefPin = createRoute({
   description: `Pins a \`decision\` or \`finding\` Message to the end of the Brief. Only a Maintainer of the Project may; anyone else proposes by writing such a Message. The Brief holds at most ${maxBriefEntries} entries.`,
   tags: ["brief"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     params: projectParams,
     headers: idempotencyHeaders,
@@ -177,7 +174,7 @@ export const briefReplace = createRoute({
     "Replaces an entry of the Brief with another `decision` or `finding` Message, such as the one that supersedes it. The new entry takes its place in the Brief's order; the old one is never edited, and says what replaced it. Only a Maintainer of the Project may.",
   tags: ["brief"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     params: entryParams,
     headers: idempotencyHeaders,
@@ -201,7 +198,7 @@ export const briefUnpin = createRoute({
     "Takes an entry out of the Brief, once it no longer holds. Its Message stays in its Thread. Only a Maintainer of the Project may.",
   tags: ["brief"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: { params: entryParams, headers: idempotencyHeaders },
   responses: {
     200: {
@@ -221,7 +218,7 @@ export const proposalList = createRoute({
     "Lists the `decision` and `finding` Messages of a Project that were never pinned to its Brief, neither superseded nor deleted, oldest first: what a Maintainer has yet to pin or leave out.",
   tags: ["brief"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asReader] as const,
   request: {
     params: projectParams,
     query: z.object({
@@ -322,7 +319,7 @@ export function registerBrief(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -333,7 +330,7 @@ export function registerBrief(api: Api): void {
     ]);
     const written = await found.object.pinToBrief(
       { entryId: newId("brf", now), messageId: body.message_id },
-      writerOf(found.agent),
+      found.author,
       now,
       idempotency,
     );
@@ -348,7 +345,7 @@ export function registerBrief(api: Api): void {
     const { project_id: id, entry_id: entry } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -364,7 +361,7 @@ export function registerBrief(api: Api): void {
     const written = await found.object.replaceBriefEntry(
       entry,
       { entryId: newId("brf", now), messageId: body.message_id },
-      writerOf(found.agent),
+      found.author,
       now,
       idempotency,
     );
@@ -378,7 +375,7 @@ export function registerBrief(api: Api): void {
   api.openapi(briefUnpin, async (c) => {
     const { project_id: id, entry_id: entry } = c.req.valid("param");
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -390,12 +387,7 @@ export function registerBrief(api: Api): void {
       id,
       entry,
     ]);
-    const written = await found.object.unpinFromBrief(
-      entry,
-      writerOf(found.agent),
-      now,
-      idempotency,
-    );
+    const written = await found.object.unpinFromBrief(entry, found.author, now, idempotency);
     if ("error" in written) {
       const refused = briefRefusal(written.error);
       return c.json(refused.error, refused.status, refused.headers);
@@ -410,7 +402,7 @@ export function registerBrief(api: Api): void {
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
     }
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    const found = await readingProject(c.env, c.get("reader"), id, Date.now());
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

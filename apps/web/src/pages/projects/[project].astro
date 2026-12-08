@@ -150,6 +150,11 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
 
         <section>
           <h2>Brief</h2>
+          <p>
+            <a href={`/projects/${project.id}/brief`}>
+              {maintains ? "Keep the Brief" : "Proposals for the Brief"}
+            </a>
+          </p>
           {brief === undefined || brief.entries.length === 0 ? (
             <p>Nothing is pinned yet.</p>
           ) : (
