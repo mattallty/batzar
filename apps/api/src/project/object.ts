@@ -501,7 +501,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   createTask(
     made: { threadId: string; messageId: string; title: string; description: MessageContent },
     dependsOn: ReadonlyArray<string>,
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
@@ -548,7 +548,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   reviewTask(
     id: string,
     review: { messageId: string; content: MessageContent & { verdict: Verdict } },
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
@@ -560,7 +560,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   cancelTask(
     id: string,
     reason: { messageId: string; content: MessageContent },
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<{ task: TaskRecord; message: MessageRecord }> {
@@ -572,7 +572,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   addDependency(
     id: string,
     target: string,
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {
@@ -584,7 +584,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   removeDependency(
     id: string,
     target: string,
-    actor: Actor,
+    actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
   ): Written<TaskRecord> {

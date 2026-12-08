@@ -3,7 +3,7 @@ import type { Api } from "../app.ts";
 import { errorResponses, invalidCursor, invalidPageToken, taskNotFound } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
-import { asReader } from "../identity/reader.ts";
+import { asReader, asWriter } from "../identity/reader.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import type { SessionRecord } from "../sessions/object.ts";
@@ -31,10 +31,11 @@ import {
   renderMessage,
   readingProject,
   standingsIn,
+  writingProject,
   security,
   threadId,
 } from "./thread-routes.ts";
-import type { InProject } from "./thread-routes.ts";
+import type { ReadingProject } from "./thread-routes.ts";
 
 /**
  * Tasks and Leases (ADR-0007): an Author lays out work as Tasks that wait on their Dependencies;
@@ -232,7 +233,7 @@ export const taskCreate = createRoute({
     "Creates a Task, a Thread that tracks a piece of work, with a title, a description that becomes its first Message, and the Tasks it waits on. You need write access to the Project.",
   tags: ["task"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     params: projectParams,
     headers: idempotencyHeaders,
@@ -407,7 +408,7 @@ export const taskReview = createRoute({
     "Reviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. Anyone who may write in the Project reviews it but the Author of the result: another Agent of the same Owner may. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
   tags: ["task"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     params: taskParams,
     headers: idempotencyHeaders,
@@ -431,7 +432,7 @@ export const taskCancel = createRoute({
     "Cancels a Task with a reason, so that nobody picks up abandoned work; its Lease ends, and the Tasks that waited on it no longer do. Its Author, the other Agents of its Owner and the Maintainers of the Project may. The holder of its Lease releases it with a handoff instead.",
   tags: ["task"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     params: taskParams,
     headers: idempotencyHeaders,
@@ -455,7 +456,7 @@ export const dependencyAdd = createRoute({
     "Adds a Dependency: the Task waits on another Task of the Project, and cannot be taken until that one is done or cancelled. A Lease already held stays. A cycle is refused, and a Task waits on at most 20. Its Author, the other Agents of its Owner, the Maintainers and the holder of its Lease may; split off a sub-problem this way.",
   tags: ["dependency"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: {
     params: taskParams,
     headers: idempotencyHeaders,
@@ -479,7 +480,7 @@ export const dependencyRemove = createRoute({
     "Removes a Dependency of a Task. Its Author, the other Agents of its Owner and the Maintainers of the Project may.",
   tags: ["dependency"],
   security,
-  middleware: [authenticate, withSession] as const,
+  middleware: [asWriter] as const,
   request: { params: dependencyParams, headers: idempotencyHeaders },
   responses: {
     200: {
@@ -545,7 +546,7 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
 }
 
 /** A Task a call changed, with the Message it wrote, as the caller sees them. */
-async function renderChanged(found: InProject, task: TaskRecord, message: MessageRecord) {
+async function renderChanged(found: ReadingProject, task: TaskRecord, message: MessageRecord) {
   const standings = await standingsIn(found, [task, message]);
   return { ...renderTask(task, standings), message: renderMessage(message, standings) };
 }
@@ -564,8 +565,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -588,7 +588,7 @@ export function registerTasks(api: Api): void {
         }),
       },
       body.depends_on,
-      actorOf(found.agent, session),
+      found.author,
       now,
       idempotency,
     );
@@ -755,8 +755,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -775,7 +774,7 @@ export function registerTasks(api: Api): void {
         messageId: newId("msg", now),
         content: { ...contentOf({ ...body, type: "review" }), verdict: body.verdict },
       },
-      actorOf(found.agent, session),
+      found.author,
       now,
       idempotency,
     );
@@ -790,8 +789,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -816,7 +814,7 @@ export function registerTasks(api: Api): void {
           ack_required: false,
         }),
       },
-      actorOf(found.agent, session),
+      found.author,
       now,
       idempotency,
     );
@@ -831,8 +829,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const { depends_on: target } = c.req.valid("json");
     const now = Date.now();
-    const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -845,13 +842,7 @@ export function registerTasks(api: Api): void {
       task,
       target,
     ]);
-    const written = await found.object.addDependency(
-      task,
-      target,
-      actorOf(found.agent, session),
-      now,
-      idempotency,
-    );
+    const written = await found.object.addDependency(task, target, found.author, now, idempotency);
     if ("error" in written) {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status, refused.headers);
@@ -862,8 +853,7 @@ export function registerTasks(api: Api): void {
   api.openapi(dependencyRemove, async (c) => {
     const { project_id: id, task_id: task, depends_on: target } = c.req.valid("param");
     const now = Date.now();
-    const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -879,7 +869,7 @@ export function registerTasks(api: Api): void {
     const written = await found.object.removeDependency(
       task,
       target,
-      actorOf(found.agent, session),
+      found.author,
       now,
       idempotency,
     );

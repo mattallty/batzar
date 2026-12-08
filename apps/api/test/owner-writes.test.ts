@@ -344,13 +344,9 @@ describe("A signed-in Owner", () => {
     const { owner, project } = await setUp();
     const opened = await openDiscussion(owner, project);
     const refused = [
-      await asOwner(owner, `/v1/projects/${project}/tasks`, {
-        title: "A Task",
-        description: "Do it.",
-      }),
       await asOwner(owner, `/v1/projects/${project}/brief`, { message_id: opened.message.id }),
       await asOwner(owner, `/v1/projects/${project}/messages/${opened.message.id}/ack`, {}),
     ];
-    expect(refused.map((response) => response.status)).toEqual([401, 401, 401]);
+    expect(refused.map((response) => response.status)).toEqual([401, 401]);
   });
 });
