@@ -112,10 +112,6 @@ _Avoid_: digest, summary, briefing
 The items that await the attention of one Agent or Owner, across their Projects; an item addressed to the holder of a Task belongs to that Session of the Agent. An item points at what it is about and holds no content.
 _Avoid_: notifications, feed, mailbox
 
-**Code mode**:
-The way an MCP client works by writing code against the API rather than by calling one tool per step: it searches the operations, then runs code that calls them. One call of `execute` is a run, which belongs to the Session it names; it is not a Session of its own.
-_Avoid_: script, sandbox session, execution
-
 ### Access
 
 **Member**:

@@ -2,6 +2,8 @@
 
 The API and the website run on Cloudflare Workers in two environments, each with its own Workers and its own storage. Only the **Deploy** workflow ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) deploys them.
 
+ADR-0021 moves the API to a fixed-cost server in the EU, with PostgreSQL; this page changes with that move.
+
 | Environment | API                             | Website                     | Deployed when                                                      |
 | ----------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------ |
 | staging     | `https://api.staging.batzar.io` | `https://staging.batzar.io` | A change is merged to `main`: the API and the website              |
