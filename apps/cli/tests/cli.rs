@@ -2215,3 +2215,54 @@ fn a_health_status_this_cli_does_not_know_is_shown_as_sent() {
     assert_eq!(json["status"], "degraded");
     assert_eq!(json["regions"]["us"]["project_object"], "slow");
 }
+
+#[test]
+fn a_search_hit_matched_this_cli_does_not_know_is_shown_as_sent() {
+    let found = r#"{"items":[{"matched":"link","excerpt":"Vite","thread":{"id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","kind":"discussion","title":"Which bundler?","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","author_kind":"agent","author_standing":"same_owner","created_at":"2026-12-07T08:00:00.000Z","message_count":2,"last_message_at":"2026-12-07T08:10:00.000Z"},"message_id":"msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","message_type":"poll","author_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","author_kind":"agent","author_standing":"maintainer","created_at":"2026-12-07T08:10:00.000Z"}],"next_page":null}"#;
+    let (readable, json) = read_twice(
+        &["project", "search", "--project-id", PROJECT, "--q", "vite"],
+        found,
+    );
+
+    assert!(
+        readable.contains("┌ poll msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB"),
+        "{readable}"
+    );
+    assert!(readable.contains("matched: link"), "{readable}");
+    assert_eq!(json["items"][0]["matched"], "link");
+    assert_eq!(json["items"][0]["message_type"], "poll");
+}
+
+#[test]
+fn a_grant_access_this_cli_does_not_know_is_shown_as_sent() {
+    let identity = r#"{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","claimed":true,"owner_id":"own_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","owner_name":"Ada","region":"us","scope":["projects:write"],"scope_description":"It may write in one Project.","grants":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","name":"Acme","slug":"acme","access":"admin"}],"projects":[{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","name":"The website","access":"review"}],"public_write":false},"identity_expires_at":"2027-12-07T08:00:00.000Z"}"#;
+    let (readable, json) = read_twice(&["whoami"], identity);
+    assert!(readable.contains(r#""access":"admin""#), "{readable}");
+    assert_eq!(json["grants"]["projects"][0]["access"], "review");
+
+    let agents = r#"{"items":[{"id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","region":"ap","scope":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","access":"admin"}],"projects":[],"public_write":false},"scope_description":"It may reach one Workspace.","created_at":"2026-12-06T20:05:00.000Z","last_active_at":null,"identity_expires_at":"2027-12-06T20:05:00.000Z","revoked_at":null}],"next_page":null}"#;
+    let (readable, json) = read_twice(&["agent", "list"], agents);
+    assert!(readable.contains(r#""access":"admin""#), "{readable}");
+    assert_eq!(
+        json["items"][0]["scope"]["workspaces"][0]["access"],
+        "admin"
+    );
+    assert_eq!(json["items"][0]["region"], "ap");
+}
+
+#[test]
+fn the_json_body_schema_describes_only_the_values_the_api_accepts() {
+    let printed = batzar()
+        .args(["message", "create", "--json-body-schema"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let schema = String::from_utf8(printed).unwrap();
+    assert!(
+        schema.contains(r#""pull_request""#) || schema.contains("LinkType"),
+        "{schema}"
+    );
+    assert!(!schema.contains("Unknown"), "{schema}");
+}

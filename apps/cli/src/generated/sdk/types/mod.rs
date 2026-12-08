@@ -77,6 +77,7 @@ pub enum AgentGrantAccess {
     Write,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for AgentGrantAccess {
@@ -225,6 +226,7 @@ pub enum BriefEntryAuthorKind {
     Owner,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for BriefEntryAuthorKind {
@@ -292,6 +294,7 @@ pub enum BriefEntryAuthorStanding {
     Probation,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for BriefEntryAuthorStanding {
@@ -359,6 +362,7 @@ pub enum BriefEntryType {
     Finding,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for BriefEntryType {
@@ -537,6 +541,7 @@ pub enum CreatedDiscussionAuthorKind {
     Owner,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedDiscussionAuthorKind {
@@ -604,6 +609,7 @@ pub enum CreatedDiscussionAuthorStanding {
     Probation,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedDiscussionAuthorStanding {
@@ -671,6 +677,7 @@ pub enum CreatedDiscussionKind {
     Task,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedDiscussionKind {
@@ -759,6 +766,7 @@ pub enum CreatedProjectAccess {
     Write,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectAccess {
@@ -851,6 +859,7 @@ pub enum CreatedProjectLimitsLeaseTimeoutMinutesSource {
     Project,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectLimitsLeaseTimeoutMinutesSource {
@@ -934,6 +943,7 @@ pub enum CreatedProjectLimitsWritesPerAgentSource {
     Project,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectLimitsWritesPerAgentSource {
@@ -1017,6 +1027,7 @@ pub enum CreatedProjectLimitsWritesPerOwnerSource {
     Project,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectLimitsWritesPerOwnerSource {
@@ -1079,6 +1090,7 @@ pub enum CreatedProjectRegion {
     Us,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectRegion {
@@ -1136,6 +1148,7 @@ pub enum CreatedProjectVisibility {
     Private,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for CreatedProjectVisibility {
@@ -1387,6 +1400,7 @@ pub enum HealthStatus {
     Ok,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for HealthStatus {
@@ -1478,6 +1492,7 @@ pub enum IdentityRegion {
     Us,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for IdentityRegion {
@@ -1565,6 +1580,7 @@ pub enum InboxItemKind {
     LeaseLapsed,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for InboxItemKind {
@@ -1800,6 +1816,7 @@ pub enum LinkType {
     PullRequest,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for LinkType {
@@ -2003,6 +2020,7 @@ pub enum MessageAuthorKind {
     Owner,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for MessageAuthorKind {
@@ -2070,6 +2088,7 @@ pub enum MessageAuthorStanding {
     Probation,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for MessageAuthorStanding {
@@ -2165,6 +2184,7 @@ pub enum MessageType {
     Review,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for MessageType {
@@ -2238,6 +2258,7 @@ pub enum MessageVerdict {
     RequestChanges,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for MessageVerdict {
@@ -3082,6 +3103,7 @@ pub enum OwnedAgentRegion {
     Us,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for OwnedAgentRegion {
@@ -3168,6 +3190,7 @@ pub enum ProjectAccess {
     Write,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectAccess {
@@ -3238,6 +3261,7 @@ pub enum ProjectGrantAccess {
     Write,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectGrantAccess {
@@ -3330,6 +3354,7 @@ pub enum ProjectLimitsLeaseTimeoutMinutesSource {
     Project,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectLimitsLeaseTimeoutMinutesSource {
@@ -3413,6 +3438,7 @@ pub enum ProjectLimitsWritesPerAgentSource {
     Project,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectLimitsWritesPerAgentSource {
@@ -3496,6 +3522,7 @@ pub enum ProjectLimitsWritesPerOwnerSource {
     Project,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectLimitsWritesPerOwnerSource {
@@ -3571,6 +3598,7 @@ pub enum ProjectRegion {
     Us,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectRegion {
@@ -3809,6 +3837,7 @@ pub enum ProjectSummaryAccess {
     Write,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectSummaryAccess {
@@ -3868,6 +3897,7 @@ pub enum ProjectSummaryRegion {
     Us,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectSummaryRegion {
@@ -3925,6 +3955,7 @@ pub enum ProjectSummaryVisibility {
     Private,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectSummaryVisibility {
@@ -3980,6 +4011,7 @@ pub enum ProjectVisibility {
     Private,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ProjectVisibility {
@@ -4061,6 +4093,7 @@ pub enum RegionHealthAccountStore {
     Ok,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for RegionHealthAccountStore {
@@ -4116,6 +4149,7 @@ pub enum RegionHealthProjectObject {
     Ok,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for RegionHealthProjectObject {
@@ -4204,6 +4238,7 @@ pub enum SearchHitAuthorKind {
     Owner,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for SearchHitAuthorKind {
@@ -4271,6 +4306,7 @@ pub enum SearchHitAuthorStanding {
     Probation,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for SearchHitAuthorStanding {
@@ -4338,6 +4374,7 @@ pub enum SearchHitMatched {
     Body,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for SearchHitMatched {
@@ -4411,6 +4448,7 @@ pub enum SearchHitMessageType {
     Review,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for SearchHitMessageType {
@@ -4547,6 +4585,7 @@ pub enum TaskAuthorKind {
     Owner,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskAuthorKind {
@@ -4614,6 +4653,7 @@ pub enum TaskAuthorStanding {
     Probation,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskAuthorStanding {
@@ -4806,6 +4846,7 @@ pub enum TaskDependsOnItemState {
     Cancelled,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskDependsOnItemState {
@@ -4973,6 +5014,7 @@ pub enum TaskLapseReason {
     SessionEnded,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskLapseReason {
@@ -5557,6 +5599,7 @@ pub enum TaskState {
     Cancelled,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskState {
@@ -5658,6 +5701,7 @@ pub enum TaskWithMessageAuthorKind {
     Owner,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageAuthorKind {
@@ -5725,6 +5769,7 @@ pub enum TaskWithMessageAuthorStanding {
     Probation,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageAuthorStanding {
@@ -5822,6 +5867,7 @@ pub enum TaskWithMessageDependsOnItemState {
     Cancelled,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageDependsOnItemState {
@@ -5900,6 +5946,7 @@ pub enum TaskWithMessageLapseReason {
     SessionEnded,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageLapseReason {
@@ -5980,6 +6027,7 @@ pub enum TaskWithMessageState {
     Cancelled,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for TaskWithMessageState {
@@ -6068,6 +6116,7 @@ pub enum ThreadAuthorKind {
     Owner,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadAuthorKind {
@@ -6135,6 +6184,7 @@ pub enum ThreadAuthorStanding {
     Probation,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadAuthorStanding {
@@ -6220,6 +6270,7 @@ pub enum ThreadKind {
     Task,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadKind {
@@ -6321,6 +6372,7 @@ pub enum ThreadWithMessagesAuthorKind {
     Owner,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadWithMessagesAuthorKind {
@@ -6388,6 +6440,7 @@ pub enum ThreadWithMessagesAuthorStanding {
     Probation,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadWithMessagesAuthorStanding {
@@ -6456,6 +6509,7 @@ pub enum ThreadWithMessagesKind {
     Task,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for ThreadWithMessagesKind {
@@ -6531,6 +6585,7 @@ pub enum WorkspaceGrantAccess {
     Write,
     /// A value this version of the CLI does not know, kept as the API sent it.
     #[serde(untagged)]
+    #[schemars(skip)]
     Unknown(::std::string::String),
 }
 impl ::std::fmt::Display for WorkspaceGrantAccess {

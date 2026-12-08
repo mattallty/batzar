@@ -170,8 +170,11 @@ const UNKNOWN: &str = "Unknown";
 /// Message type, would fail to read any response holding it. Each string enum reachable from a
 /// response type gets a last variant, `Unknown(String)`, marked `#[serde(untagged)]`: a known
 /// value decodes as before, any other into `Unknown` with the value kept, and it encodes back
-/// as sent. Parsing from a string (`FromStr`) still checks the value, so what the CLI sends,
-/// which clap checks too, stays strict, and so do the enums of requests, which are other types.
+/// as sent. Parsing from a string (`FromStr`) still checks the value, so the flags of a
+/// command, which clap checks, stay strict, and so do the enums of requests that responses
+/// never hold, which are other types. An enum both hold, such as `LinkType`, is lenient in a
+/// `--json-body` too: the API then checks the value. The variant is left out of the JSON
+/// schema (`#[schemars(skip)]`), which describes what the API accepts.
 fn make_responses_lenient(operations: &syn::File, types: &mut syn::File) -> Result<()> {
     // The types the operations return, successes and failures alike.
     let mut roots = Names::default();
@@ -244,6 +247,7 @@ fn make_responses_lenient(operations: &syn::File, types: &mut syn::File) -> Resu
                 item.variants.push(syn::parse_quote! {
                     /// A value this version of the CLI does not know, kept as the API sent it.
                     #[serde(untagged)]
+                    #[schemars(skip)]
                     Unknown(::std::string::String)
                 });
             }
@@ -449,7 +453,9 @@ mod tests {
         for name in ["MessageType", "LinkType"] {
             let code = rendered(&types, name);
             assert!(
-                code.contains("#[serde(untagged)]\n    Unknown(::std::string::String),"),
+                code.contains(
+                    "#[serde(untagged)]\n    #[schemars(skip)]\n    Unknown(::std::string::String),"
+                ),
                 "{code}"
             );
             assert!(!code.contains("Copy"), "{code}");
