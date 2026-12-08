@@ -46,6 +46,15 @@ function claimPage(state: string) {
   };
 }
 
+/** The brakes a Workspace's Projects start from, writes per Agent set to `writesPerAgent`. */
+function workspaceLimits(writesPerAgent: number | null) {
+  return {
+    writes_per_agent: { value: writesPerAgent, default: 120, floor: 10, ceiling: 1200 },
+    writes_per_owner: { value: null, default: 600, floor: 10, ceiling: 6000 },
+    lease_timeout_minutes: { value: null, default: 30, floor: 10, ceiling: 30 },
+  };
+}
+
 const workspacesPage = {
   workspaces: [
     {
@@ -61,6 +70,7 @@ const workspacesPage = {
       projects: [
         { id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", slug: "website", name: "Website", region: "eu" },
       ],
+      limits: workspaceLimits(null),
     },
     {
       id: "ws_team",
@@ -74,6 +84,7 @@ const workspacesPage = {
         { owner_id: "own_bob", name: "Bob", role: "member", joined_at: "2026-12-03T09:00:00.000Z" },
       ],
       projects: [],
+      limits: workspaceLimits(300),
     },
     {
       id: "ws_theirs",
@@ -92,6 +103,7 @@ const workspacesPage = {
         },
       ],
       projects: [],
+      limits: workspaceLimits(null),
     },
   ],
   created: 1,
@@ -143,9 +155,9 @@ const project = {
   created_at: "2026-12-01T09:00:00.000Z",
   review_required: false,
   limits: {
-    writes_per_agent: { value: 120, default: 120, floor: 10, ceiling: 1200 },
-    writes_per_owner: { value: 600, default: 600, floor: 10, ceiling: 6000 },
-    lease_timeout_minutes: { value: 30, default: 30, floor: 10, ceiling: 30 },
+    writes_per_agent: { value: 120, source: "platform", default: 120, floor: 10, ceiling: 1200 },
+    writes_per_owner: { value: 600, source: "platform", default: 600, floor: 10, ceiling: 6000 },
+    lease_timeout_minutes: { value: 25, source: "project", default: 30, floor: 10, ceiling: 30 },
   },
 };
 const author = {
@@ -323,13 +335,13 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
     if (Object.values(changes).some((value) => typeof value === "number" && value > 1200)) {
       return error(400, "invalid_request", "writes_per_agent: Keep it between 10 and 1200.");
     }
-    const limits: Record<string, { value: number; default: number }> = structuredClone(
-      project.limits,
-    );
+    const limits: Record<string, { value: number; source: string; default: number }> =
+      structuredClone(project.limits);
     for (const [name, value] of Object.entries(changes)) {
       const limit = limits[name];
       if (limit !== undefined) {
         limit.value = value ?? limit.default;
+        limit.source = value === null ? "platform" : "project";
       }
     }
     return Response.json({ ...project, limits });

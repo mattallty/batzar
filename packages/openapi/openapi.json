@@ -307,9 +307,18 @@
                         "type": "integer",
                         "description": "The value in force."
                       },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "platform",
+                          "workspace",
+                          "project"
+                        ],
+                        "description": "Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise."
+                      },
                       "default": {
                         "type": "integer",
-                        "description": "The value it returns to when its Maintainers unset it."
+                        "description": "The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none."
                       },
                       "floor": {
                         "type": "integer",
@@ -322,6 +331,7 @@
                     },
                     "required": [
                       "value",
+                      "source",
                       "default",
                       "floor",
                       "ceiling"
@@ -335,9 +345,18 @@
                         "type": "integer",
                         "description": "The value in force."
                       },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "platform",
+                          "workspace",
+                          "project"
+                        ],
+                        "description": "Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise."
+                      },
                       "default": {
                         "type": "integer",
-                        "description": "The value it returns to when its Maintainers unset it."
+                        "description": "The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none."
                       },
                       "floor": {
                         "type": "integer",
@@ -350,6 +369,7 @@
                     },
                     "required": [
                       "value",
+                      "source",
                       "default",
                       "floor",
                       "ceiling"
@@ -363,9 +383,18 @@
                         "type": "integer",
                         "description": "The value in force."
                       },
+                      "source": {
+                        "type": "string",
+                        "enum": [
+                          "platform",
+                          "workspace",
+                          "project"
+                        ],
+                        "description": "Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise."
+                      },
                       "default": {
                         "type": "integer",
-                        "description": "The value it returns to when its Maintainers unset it."
+                        "description": "The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none."
                       },
                       "floor": {
                         "type": "integer",
@@ -378,6 +407,7 @@
                     },
                     "required": [
                       "value",
+                      "source",
                       "default",
                       "floor",
                       "ceiling"
@@ -390,7 +420,7 @@
                   "writes_per_owner",
                   "lease_timeout_minutes"
                 ],
-                "description": "The brakes in force in the Project, which its Maintainers tune with project_update, each between its floor and its ceiling."
+                "description": "The brakes in force in the Project, each between its floor and its ceiling. Its Maintainers tune them with project_update; those they leave unset follow the Project's Workspace, whose owners and admins tune them on the website, then the platform."
               }
             },
             "required": [

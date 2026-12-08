@@ -86,6 +86,15 @@ describe("Project object migrations", () => {
       sql.exec("DROP TABLE inbox_recipients");
       sql.exec("ALTER TABLE project DROP COLUMN deleted_at");
       sql.exec("ALTER TABLE project DROP COLUMN erase_at");
+      // And the columns of the migrations after it, which run again.
+      for (const column of [
+        "workspace_writes_per_agent",
+        "workspace_writes_per_owner",
+        "workspace_lease_timeout_minutes",
+        "workspace_limits_version",
+      ]) {
+        sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
+      }
       sql.exec("DELETE FROM _migrations WHERE version >= ?", deletion.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       sql.exec(
@@ -146,6 +155,14 @@ describe("Project object migrations", () => {
       }
       sql.exec("DROP INDEX leases_by_expiry");
       sql.exec("ALTER TABLE leases DROP COLUMN timeout");
+      for (const column of [
+        "workspace_writes_per_agent",
+        "workspace_writes_per_owner",
+        "workspace_lease_timeout_minutes",
+        "workspace_limits_version",
+      ]) {
+        sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
+      }
       sql.exec("DELETE FROM _migrations WHERE version >= ?", search.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";

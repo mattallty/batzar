@@ -38,10 +38,22 @@ export function limitValuesOf(form: FormData): LimitValues {
   return values;
 }
 
+/** Where the value in force of a Project's limit comes from, as its page says it. */
+export function sourceOf(limit: Project["limits"][LimitName]): string {
+  switch (limit.source) {
+    case "project":
+      return "set for this Project";
+    case "workspace":
+      return "its Workspace's";
+    default:
+      return "the platform's";
+  }
+}
+
 /**
  * The body of `project_update` for what the form changed: a field that differs from the value in
- * force sets it, an empty one returns it to the default if it is not there, and one left as it was is not sent, so
- * that it keeps following the default. A value that is not a whole number is sent as it is, for
+ * force sets it, an empty one returns it to the default if the Project set it, and one left as it
+ * was is not sent, so that it keeps following the default. A value that is not a whole number is sent as it is, for
  * the API to refuse with its bounds.
  */
 export function limitChanges(
@@ -55,8 +67,8 @@ export function limitChanges(
       continue;
     }
     if (typed === "") {
-      // Returns it to the default, unless it is there already.
-      if (limits[name].value !== limits[name].default) {
+      // Returns it to the default, unless it follows it already.
+      if (limits[name].source === "project") {
         changes[name] = null;
       }
       continue;

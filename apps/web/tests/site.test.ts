@@ -436,6 +436,11 @@ describe("the sign-in area", () => {
     // where they are a member.
     expect(html).toContain("Rename Platform team or change its slug");
     expect(html.match(/Rename [^<]* or change its slug/g)?.length).toBe(2);
+    // The brakes of each Workspace, and a form to tune them where the Owner may.
+    expect(html).toMatch(/Writes per Agent, in any hour: <strong>300<\/strong>/);
+    expect(html).toContain("set for the Workspace");
+    expect(html).toContain("the platform default");
+    expect(html.match(/Tune the brakes of [^<]* Projects/g)?.length).toBe(2);
     // The island gets no Member: the page shows them itself.
     expect(html).not.toMatch(/<astro-island[^>]*own_bob/);
     expect(html).not.toMatch(/<section[^>]*data-workspace="ws_theirs"/);
@@ -594,7 +599,9 @@ describe("the sign-in area", () => {
     expect(html).toMatch(
       /name="writes_per_agent" type="number" min="10" max="1200"[^>]*value="120"/,
     );
-    expect(html).toContain("Default 30, from 10 to 30 minutes.");
+    expect(html).toContain("Default 30, from 10 to");
+    expect(html).toContain("Now the platform&#39;s.");
+    expect(html).toContain("Now set for this Project.");
 
     const saved = await send(settings, {
       idempotency_key: "limits-1",

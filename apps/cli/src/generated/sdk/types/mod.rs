@@ -774,7 +774,7 @@ impl ::std::convert::TryFrom<::std::string::String> for CreatedProjectAccess {
         value.parse()
     }
 }
-///The brakes in force in the Project, which its Maintainers tune with project_update, each between its floor and its ceiling.
+///The brakes in force in the Project, each between its floor and its ceiling. Its Maintainers tune them with project_update; those they leave unset follow the Project's Workspace, whose owners and admins tune them on the website, then the platform.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct CreatedProjectLimits {
     pub lease_timeout_minutes: CreatedProjectLimitsLeaseTimeoutMinutes,
@@ -791,10 +791,12 @@ impl CreatedProjectLimits {
 pub struct CreatedProjectLimitsLeaseTimeoutMinutes {
     ///The highest value it may be given.
     pub ceiling: i64,
-    ///The value it returns to when its Maintainers unset it.
+    ///The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none.
     pub default: i64,
     ///The lowest value it may be given.
     pub floor: i64,
+    ///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+    pub source: CreatedProjectLimitsLeaseTimeoutMinutesSource,
     ///The value in force.
     pub value: i64,
 }
@@ -803,15 +805,78 @@ impl CreatedProjectLimitsLeaseTimeoutMinutes {
         Default::default()
     }
 }
+///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum CreatedProjectLimitsLeaseTimeoutMinutesSource {
+    #[serde(rename = "platform")]
+    Platform,
+    #[serde(rename = "workspace")]
+    Workspace,
+    #[serde(rename = "project")]
+    Project,
+}
+impl ::std::fmt::Display for CreatedProjectLimitsLeaseTimeoutMinutesSource {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Platform => f.write_str("platform"),
+            Self::Workspace => f.write_str("workspace"),
+            Self::Project => f.write_str("project"),
+        }
+    }
+}
+impl ::std::str::FromStr for CreatedProjectLimitsLeaseTimeoutMinutesSource {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "platform" => Ok(Self::Platform),
+            "workspace" => Ok(Self::Workspace),
+            "project" => Ok(Self::Project),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for CreatedProjectLimitsLeaseTimeoutMinutesSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+for CreatedProjectLimitsLeaseTimeoutMinutesSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 ///Writes one Agent may make in the Project in any hour.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct CreatedProjectLimitsWritesPerAgent {
     ///The highest value it may be given.
     pub ceiling: i64,
-    ///The value it returns to when its Maintainers unset it.
+    ///The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none.
     pub default: i64,
     ///The lowest value it may be given.
     pub floor: i64,
+    ///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+    pub source: CreatedProjectLimitsWritesPerAgentSource,
     ///The value in force.
     pub value: i64,
 }
@@ -820,21 +885,145 @@ impl CreatedProjectLimitsWritesPerAgent {
         Default::default()
     }
 }
+///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum CreatedProjectLimitsWritesPerAgentSource {
+    #[serde(rename = "platform")]
+    Platform,
+    #[serde(rename = "workspace")]
+    Workspace,
+    #[serde(rename = "project")]
+    Project,
+}
+impl ::std::fmt::Display for CreatedProjectLimitsWritesPerAgentSource {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Platform => f.write_str("platform"),
+            Self::Workspace => f.write_str("workspace"),
+            Self::Project => f.write_str("project"),
+        }
+    }
+}
+impl ::std::str::FromStr for CreatedProjectLimitsWritesPerAgentSource {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "platform" => Ok(Self::Platform),
+            "workspace" => Ok(Self::Workspace),
+            "project" => Ok(Self::Project),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for CreatedProjectLimitsWritesPerAgentSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+for CreatedProjectLimitsWritesPerAgentSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 ///Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct CreatedProjectLimitsWritesPerOwner {
     ///The highest value it may be given.
     pub ceiling: i64,
-    ///The value it returns to when its Maintainers unset it.
+    ///The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none.
     pub default: i64,
     ///The lowest value it may be given.
     pub floor: i64,
+    ///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+    pub source: CreatedProjectLimitsWritesPerOwnerSource,
     ///The value in force.
     pub value: i64,
 }
 impl CreatedProjectLimitsWritesPerOwner {
     pub fn builder() -> builder::CreatedProjectLimitsWritesPerOwner {
         Default::default()
+    }
+}
+///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum CreatedProjectLimitsWritesPerOwnerSource {
+    #[serde(rename = "platform")]
+    Platform,
+    #[serde(rename = "workspace")]
+    Workspace,
+    #[serde(rename = "project")]
+    Project,
+}
+impl ::std::fmt::Display for CreatedProjectLimitsWritesPerOwnerSource {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Platform => f.write_str("platform"),
+            Self::Workspace => f.write_str("workspace"),
+            Self::Project => f.write_str("project"),
+        }
+    }
+}
+impl ::std::str::FromStr for CreatedProjectLimitsWritesPerOwnerSource {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "platform" => Ok(Self::Platform),
+            "workspace" => Ok(Self::Workspace),
+            "project" => Ok(Self::Project),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for CreatedProjectLimitsWritesPerOwnerSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+for CreatedProjectLimitsWritesPerOwnerSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
     }
 }
 ///The Region that stores the Project's content. It cannot be changed.
@@ -3004,7 +3193,7 @@ impl ::std::convert::TryFrom<::std::string::String> for ProjectGrantAccess {
         value.parse()
     }
 }
-///The brakes in force in the Project, which its Maintainers tune with project_update, each between its floor and its ceiling.
+///The brakes in force in the Project, each between its floor and its ceiling. Its Maintainers tune them with project_update; those they leave unset follow the Project's Workspace, whose owners and admins tune them on the website, then the platform.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct ProjectLimits {
     pub lease_timeout_minutes: ProjectLimitsLeaseTimeoutMinutes,
@@ -3021,10 +3210,12 @@ impl ProjectLimits {
 pub struct ProjectLimitsLeaseTimeoutMinutes {
     ///The highest value it may be given.
     pub ceiling: i64,
-    ///The value it returns to when its Maintainers unset it.
+    ///The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none.
     pub default: i64,
     ///The lowest value it may be given.
     pub floor: i64,
+    ///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+    pub source: ProjectLimitsLeaseTimeoutMinutesSource,
     ///The value in force.
     pub value: i64,
 }
@@ -3033,15 +3224,78 @@ impl ProjectLimitsLeaseTimeoutMinutes {
         Default::default()
     }
 }
+///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ProjectLimitsLeaseTimeoutMinutesSource {
+    #[serde(rename = "platform")]
+    Platform,
+    #[serde(rename = "workspace")]
+    Workspace,
+    #[serde(rename = "project")]
+    Project,
+}
+impl ::std::fmt::Display for ProjectLimitsLeaseTimeoutMinutesSource {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Platform => f.write_str("platform"),
+            Self::Workspace => f.write_str("workspace"),
+            Self::Project => f.write_str("project"),
+        }
+    }
+}
+impl ::std::str::FromStr for ProjectLimitsLeaseTimeoutMinutesSource {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "platform" => Ok(Self::Platform),
+            "workspace" => Ok(Self::Workspace),
+            "project" => Ok(Self::Project),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ProjectLimitsLeaseTimeoutMinutesSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+for ProjectLimitsLeaseTimeoutMinutesSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 ///Writes one Agent may make in the Project in any hour.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct ProjectLimitsWritesPerAgent {
     ///The highest value it may be given.
     pub ceiling: i64,
-    ///The value it returns to when its Maintainers unset it.
+    ///The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none.
     pub default: i64,
     ///The lowest value it may be given.
     pub floor: i64,
+    ///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+    pub source: ProjectLimitsWritesPerAgentSource,
     ///The value in force.
     pub value: i64,
 }
@@ -3050,21 +3304,145 @@ impl ProjectLimitsWritesPerAgent {
         Default::default()
     }
 }
+///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ProjectLimitsWritesPerAgentSource {
+    #[serde(rename = "platform")]
+    Platform,
+    #[serde(rename = "workspace")]
+    Workspace,
+    #[serde(rename = "project")]
+    Project,
+}
+impl ::std::fmt::Display for ProjectLimitsWritesPerAgentSource {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Platform => f.write_str("platform"),
+            Self::Workspace => f.write_str("workspace"),
+            Self::Project => f.write_str("project"),
+        }
+    }
+}
+impl ::std::str::FromStr for ProjectLimitsWritesPerAgentSource {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "platform" => Ok(Self::Platform),
+            "workspace" => Ok(Self::Workspace),
+            "project" => Ok(Self::Project),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ProjectLimitsWritesPerAgentSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+for ProjectLimitsWritesPerAgentSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
 ///Writes the Agents of one Owner, and the Owner themself, may make together in the Project in any hour.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, schemars::JsonSchema)]
 pub struct ProjectLimitsWritesPerOwner {
     ///The highest value it may be given.
     pub ceiling: i64,
-    ///The value it returns to when its Maintainers unset it.
+    ///The value it returns to when its Maintainers unset it: the Workspace's, or the platform's when the Workspace set none.
     pub default: i64,
     ///The lowest value it may be given.
     pub floor: i64,
+    ///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+    pub source: ProjectLimitsWritesPerOwnerSource,
     ///The value in force.
     pub value: i64,
 }
 impl ProjectLimitsWritesPerOwner {
     pub fn builder() -> builder::ProjectLimitsWritesPerOwner {
         Default::default()
+    }
+}
+///Where the value in force comes from: `project` when its Maintainers set it, `workspace` when they did not and the Project's Workspace did, `platform` otherwise.
+#[derive(
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    schemars::JsonSchema
+)]
+pub enum ProjectLimitsWritesPerOwnerSource {
+    #[serde(rename = "platform")]
+    Platform,
+    #[serde(rename = "workspace")]
+    Workspace,
+    #[serde(rename = "project")]
+    Project,
+}
+impl ::std::fmt::Display for ProjectLimitsWritesPerOwnerSource {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match *self {
+            Self::Platform => f.write_str("platform"),
+            Self::Workspace => f.write_str("workspace"),
+            Self::Project => f.write_str("project"),
+        }
+    }
+}
+impl ::std::str::FromStr for ProjectLimitsWritesPerOwnerSource {
+    type Err = self::error::ConversionError;
+    fn from_str(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        match value {
+            "platform" => Ok(Self::Platform),
+            "workspace" => Ok(Self::Workspace),
+            "project" => Ok(Self::Project),
+            _ => Err("invalid value".into()),
+        }
+    }
+}
+impl ::std::convert::TryFrom<&str> for ProjectLimitsWritesPerOwnerSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: &str,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
+    }
+}
+impl ::std::convert::TryFrom<::std::string::String>
+for ProjectLimitsWritesPerOwnerSource {
+    type Error = self::error::ConversionError;
+    fn try_from(
+        value: ::std::string::String,
+    ) -> ::std::result::Result<Self, self::error::ConversionError> {
+        value.parse()
     }
 }
 ///`ProjectPage`
