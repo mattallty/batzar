@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Api } from "../api.ts";
 
 /** What an Owner lets an Agent reach: Workspaces and Projects, and writing in public. */
 export const Scope = z.object({
@@ -28,12 +29,12 @@ export const ClaimPage = z.object({
 export type ClaimPage = z.infer<typeof ClaimPage>;
 
 /**
- * The claim ceremony a link names, asked of the API Worker with the Owner's cookies;
+ * The claim ceremony a link names, asked of the API with the Owner's cookies;
  * `undefined` when the link leads to none, and `email_mismatch` when the Agent asked to be
  * claimed by the Owner of another email address (a registration on behalf of an Owner).
  */
 export async function readClaim(
-  api: Fetcher,
+  api: Api,
   request: Request,
   attempt: string,
 ): Promise<ClaimPage | "email_mismatch" | undefined> {
@@ -74,11 +75,11 @@ export const ClientConsentPage = ClaimPage.omit({ claim: true }).extend({
 export type ClientConsentPage = z.infer<typeof ClientConsentPage>;
 
 /**
- * The client of the authorization a consent link carries, asked of the API Worker with the
+ * The client of the authorization a consent link carries, asked of the API with the
  * Owner's cookies; `undefined` when the link carries no authorization the API recognises.
  */
 export async function readClient(
-  api: Fetcher,
+  api: Api,
   request: Request,
   query: string,
 ): Promise<ClientConsentPage | undefined> {

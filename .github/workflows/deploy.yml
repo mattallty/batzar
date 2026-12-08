@@ -112,11 +112,24 @@ jobs:
       - name: Build the site
         run: pnpm --filter @batzar/web run build
 
+      # On staging, the website reaches the API through Cloudflare Access with the staging service
+      # token, which goes with the version as two Worker secrets (apps/web/src/api.ts). Production
+      # has no Access in front of the API, and gets no token.
       - name: Deploy the Worker and its static files
-        run: pnpm --filter @batzar/web run deploy
+        run: |
+          if [ "$CLOUDFLARE_ENV" = staging ]; then
+            secrets="$RUNNER_TEMP/web-secrets.json"
+            node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ API_ACCESS_CLIENT_ID: process.env.ACCESS_CLIENT_ID, API_ACCESS_CLIENT_SECRET: process.env.ACCESS_CLIENT_SECRET }), { mode: 0o600 })' "$secrets"
+            pnpm --filter @batzar/web run deploy --secrets-file "$secrets"
+            rm -f "$secrets"
+          else
+            pnpm --filter @batzar/web run deploy
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ACCESS_CLIENT_ID: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_ID || '' }}
+          ACCESS_CLIENT_SECRET: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET || '' }}
 
       # Checks that the site answers and refuses indexing as its built configuration says.
       - name: Smoke check

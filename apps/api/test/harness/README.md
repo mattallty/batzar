@@ -1,11 +1,16 @@
 # The test harness
 
 The API tests reach the API through this harness only. It is the only code of the tests that
-knows where the API runs: today in the Workers runtime, with its Durable Objects and D1 databases;
-after ADR-0022, on Node.js with PostgreSQL. A test file imports `./harness/index.ts` and nothing
-of `cloudflare:test` or `cloudflare:workers`, and reads nothing inside a Durable Object or a
-database: what a test checks, it checks in the answers of the API, in the emails it sent and in
+knows where the API runs: in the Workers runtime, with its Durable Objects and D1 databases, and
+on the server, on Node.js with PostgreSQL (ADR-0022). A test file imports `./harness/index.ts` and
+nothing of `cloudflare:test` or `cloudflare:workers`, and reads nothing inside a Durable Object or
+a database: what a test checks, it checks in the answers of the API, in the emails it sent and in
 the requests it sent out.
+
+Each runtime is a backend of the harness, which `vite.config.ts` gives a project of tests as
+`#harness-backend`: `./workers/runtime.ts` for the project `api`, `./node/runtime.ts` for the
+project `api-server`. Both run every test of `test/`, but those that wait on the server for their
+store to move, which `./node/pending.ts` lists by store.
 
 What it gives a test:
 
@@ -28,12 +33,33 @@ What it gives a test:
 - **`seed`**, the states that no operation of the API creates yet, such as a membership of a
   Workspace. Each goes once the API has the operation.
 
-What comes due when the clock moves: today the alarm of each Project object (the warning and the
-lapse of Leases, the delivery of Inbox items, the erasure of a deleted Project) and the cron
-trigger; on the server, its jobs. Today the clock is the `Date` of the isolate the API runs in,
-which the API, Better Auth and jose all read; the server reads a clock that its backend sets.
-Cloudflare's rate limiters do not follow it: a test that needs a fresh limit sends from a fresh
-network address.
+What comes due when the clock moves: in the Workers runtime, the alarm of each Project object (the
+warning and the lapse of Leases, the delivery of Inbox items, the erasure of a deleted Project)
+and the cron trigger; on the server, its jobs, which come with Tasks and jobs (#171). The clock is
+`src/server/clock.ts`: the `Date` that the API, Better Auth and jose all read, moved in the
+process that runs the API. That process is the one of the tests in both backends: the Workers
+runtime runs the API in the isolate of the tests, and the server's backend starts one process of
+the server in the process of each test file. Cloudflare's rate limiters do not follow the clock: a
+test that needs a fresh limit sends from a fresh network address.
+
+## The tests on the server
+
+The project `api-server` runs where `BATZAR_TEST_DATABASE_URL` names a PostgreSQL, at a database
+from which its role may create others, such as the maintenance database `postgres`; without it,
+the project is skipped with a warning. CI starts PostgreSQL 19 as a service. On a computer:
+
+```bash
+docker run -d --name batzar-postgres -e POSTGRES_PASSWORD=postgres -p 55432:5432 postgres:19-alpine
+export BATZAR_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/postgres
+```
+
+`./node/global-setup.ts` migrates a template database once per run, and prints the tests that
+wait for their store. Each test file then copies a database of its own from the template, and
+starts the server over it on a port of the loopback. `send` reaches it over HTTP as Cloudflare
+Tunnel does, with the address the caller used in `Host` and its scheme in `X-Forwarded-Proto`, and
+where the network says the caller is in Cloudflare's visitor location headers. What the server
+does not do yet throws, naming the slice that brings it: the states of `seed` and a failing email
+service with the accounts (#168), the WebSocket of `wait` with the wait (#172).
 
 ## The tests of the stores
 
@@ -41,4 +67,9 @@ network address.
 stores: what the API promises about what it keeps (codes stored hashed, rows purged once they
 expire, nothing left of an erased Project), and how its Durable Objects and D1 databases behave
 where no request reaches (migrations, races between objects, faults of a database). These tests
-read the storage, and go with it: the backend of #167 brings its own.
+read the storage, and go with it.
+
+`./node/` holds the backend of the server and its own tests: the migrations applied once, the
+entry point in several processes that stops cleanly, the clock that the API, jose and Better Auth
+read in the server's process, and the list of pending tests. Each store that moves brings here the
+tests of what it keeps.

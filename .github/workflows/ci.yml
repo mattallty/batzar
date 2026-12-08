@@ -45,6 +45,20 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+    # The PostgreSQL of the API tests on the server (ADR-0022): each test file copies a database of
+    # its own from a template there. Reachable from this job only, with a password of this job.
+    services:
+      postgres:
+        image: postgres:19.0-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,9 +73,13 @@ jobs:
           cache-toolchain: true
 
       # vp check, the tsc cross-check of ADR-0010 and every package's tests: all that vp run ready
-      # runs but the CLI's tests, which the CLI workflow runs on each system.
+      # runs but the CLI's tests, which the CLI workflow runs on each system. The API's tests run
+      # in the Workers runtime and on the server; those that wait for their store on the server
+      # are listed in the job's summary.
       - if: needs.changes.outputs.code != 'false'
         run: vp run ready:ci
+        env:
+          BATZAR_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 
       # Markdown alone: its formatting and the changesets' lint, all that vp run ready checks of it.
       - if: needs.changes.outputs.code == 'false'

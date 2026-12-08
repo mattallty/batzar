@@ -25,11 +25,14 @@ import { registerThreads } from "./project/thread-routes.ts";
 import { registerAgents } from "./routes/agents.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerWhoami } from "./routes/whoami.ts";
+import type { Stores, StoresOf } from "./stores.ts";
+import { workersStores } from "./workers-stores.ts";
 
-/** What every handler sees: the bindings, and the variables the middlewares set. */
+/** What every handler sees: the bindings, the stores, and the variables the middlewares set. */
 export type ApiEnv = {
   Bindings: Cloudflare.Env;
-  Variables: RequestLogVariables & Partial<CallerVariables> & { session?: SessionRecord };
+  Variables: RequestLogVariables &
+    Partial<CallerVariables> & { stores: Stores; session?: SessionRecord };
 };
 
 export type Api = OpenAPIHono<ApiEnv>;
@@ -38,8 +41,11 @@ export type Api = OpenAPIHono<ApiEnv>;
  * Builds the API: the request log, the single error shape, and every operation.
  * An operation is a route made with `createRoute` and registered with `api.openapi`,
  * so that it validates its input and appears in the OpenAPI document.
+ *
+ * `storesOf` gives the stores of the deployment (src/stores.ts): those of the Workers runtime
+ * unless the Node.js entry point gives its own.
  */
-export function createApi(): Api {
+export function createApi(storesOf: StoresOf = workersStores): Api {
   const api: Api = new OpenAPIHono({
     defaultHook: (result, c) => {
       if (!result.success) {
@@ -50,6 +56,10 @@ export function createApi(): Api {
   });
 
   api.use(requestLog);
+  api.use(async (c, next) => {
+    c.set("stores", storesOf(c.env));
+    await next();
+  });
   // The API answers agents, not search engines: no response of it is ever indexed, on any hostname.
   api.use(async (c, next) => {
     await next();

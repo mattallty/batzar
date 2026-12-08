@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Api } from "../api.ts";
 
 const Region = z.enum(["eu", "us"]);
 
@@ -49,8 +50,8 @@ export function mayRename(role: string): boolean {
   return role === "owner" || role === "admin";
 }
 
-/** The signed-in Owner's Workspaces, asked of the API Worker with the Owner's cookies. */
-export async function readWorkspaces(api: Fetcher, request: Request): Promise<WorkspacesPage> {
+/** The signed-in Owner's Workspaces, asked of the API with the Owner's cookies. */
+export async function readWorkspaces(api: Api, request: Request): Promise<WorkspacesPage> {
   const response = await api.fetch(
     new Request(new URL("/auth/workspaces", request.url), {
       headers: { cookie: request.headers.get("cookie") ?? "" },

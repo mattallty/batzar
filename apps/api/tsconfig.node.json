@@ -1,8 +1,18 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    // The scripts import the routes, so they see the Worker's types as well as Node's.
-    "types": ["node", "@cloudflare/workers-types"]
+    // The scripts and the server import the routes, so they see the Worker's types as well as
+    // Node's.
+    "types": ["node", "@cloudflare/workers-types"],
+    // The backend of the harness on the server (test/harness/README.md).
+    "paths": { "#harness-backend": ["./test/harness/node/runtime.ts"] }
   },
-  "include": ["worker-configuration.d.ts", "src/env.d.ts", "vite.config.ts", "scripts"]
+  "include": [
+    "worker-configuration.d.ts",
+    "src/env.d.ts",
+    "vite.config.ts",
+    "scripts",
+    "src/server",
+    "test/harness/node"
+  ]
 }

@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { apiOf } from "../api.ts";
 import {
   InboxPage,
   awaitsAcknowledgement,
@@ -19,7 +20,7 @@ import Page from "../layouts/Page.astro";
 // titles and Authors come from the Projects, each read in its Region: an item holds pointers only.
 export const prerender = false;
 
-const signedIn = await readSession(env.API, Astro.request);
+const signedIn = await readSession(apiOf(env), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
@@ -41,7 +42,7 @@ if (Astro.request.method === "POST") {
           path: `/v1/projects/${field("project_id")}/messages/${field("message_id")}/ack`,
         }
       : { method: "POST" as const, path: `/auth/inbox/${field("item_id")}/handle` };
-  const done = await writeAsOwner(env.API, Astro.request, { ...write, key: keyOf(form) });
+  const done = await writeAsOwner(apiOf(env), Astro.request, { ...write, key: keyOf(form) });
   if (done.ok) {
     return Astro.redirect("/inbox", 303);
   }
@@ -54,11 +55,11 @@ const query = new URLSearchParams({ limit: "50" });
 if (token !== null) {
   query.set("page_token", token);
 }
-const page = (await readAsOwner(env.API, Astro.request, `/auth/inbox?${query}`, InboxPage)) ?? {
+const page = (await readAsOwner(apiOf(env), Astro.request, `/auth/inbox?${query}`, InboxPage)) ?? {
   items: [],
   next_page: null,
 };
-const shown = await showItems(env.API, Astro.request, page.items);
+const shown = await showItems(apiOf(env), Astro.request, page.items);
 // An item leads to its Thread, at the page that shows its Message.
 const threadLink = (item: (typeof shown)[number]["item"], after: string | undefined) =>
   `/projects/${item.project_id}/threads/${item.thread_id}${

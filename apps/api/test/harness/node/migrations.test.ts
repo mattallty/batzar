@@ -1,0 +1,95 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { migrate } from "../../../src/server/migrations.ts";
+import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./database.ts";
+import { inject } from "vite-plus/test";
+
+// The migrations of the server (src/server/migrations.ts), on a database of their own copied from
+// the template: each file applies once, whoever runs them and however often.
+
+let database: string;
+let pool: pg.Pool;
+let directory: string;
+
+beforeAll(async () => {
+  database = databaseName("file");
+  await copyDatabase(inject("templateDatabase"), database);
+  pool = new pg.Pool({ connectionString: databaseUrl(database), max: 4 });
+  directory = await mkdtemp(join(tmpdir(), "batzar-migrations-"));
+});
+
+afterAll(async () => {
+  await pool.end();
+  await dropDatabase(database);
+  await rm(directory, { recursive: true, force: true });
+});
+
+/** The tables of the database and their columns, as one text to compare. */
+async function schema(): Promise<string> {
+  const { rows } = await pool.query<{ table_name: string; column_name: string }>(
+    "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, column_name",
+  );
+  return rows.map((row) => `${row.table_name}.${row.column_name}`).join("\n");
+}
+
+describe("the migrations of the server", () => {
+  test("of the repository are all applied to the template, so a second run applies none", async () => {
+    expect(await migrate(pool)).toEqual([]);
+  });
+
+  test("applied twice change nothing the second time", async () => {
+    // Neither file could run twice: a second run would fail on the table that exists.
+    await writeFile(join(directory, "0001_notes.sql"), "CREATE TABLE notes (id text PRIMARY KEY);");
+    await writeFile(
+      join(directory, "0002_note_titles.sql"),
+      "ALTER TABLE notes ADD COLUMN title text NOT NULL DEFAULT '';",
+    );
+    await writeFile(join(directory, "README.md"), "Not a migration.");
+
+    expect(await migrate(pool, directory)).toEqual(["0001_notes.sql", "0002_note_titles.sql"]);
+    const once = await schema();
+
+    expect(await migrate(pool, directory)).toEqual([]);
+    expect(await schema()).toBe(once);
+  });
+
+  test("run at once from several places, apply each file once", async () => {
+    await writeFile(join(directory, "0003_tags.sql"), "CREATE TABLE tags (id text PRIMARY KEY);");
+
+    const runs = await Promise.all([migrate(pool, directory), migrate(pool, directory)]);
+
+    expect(runs.flat()).toEqual(["0003_tags.sql"]);
+  });
+
+  test("that fails is rolled back, with those after it left to apply", async () => {
+    await writeFile(
+      join(directory, "0004_broken.sql"),
+      "CREATE TABLE half (id text); SELECT nothing;",
+    );
+    await writeFile(join(directory, "0005_after.sql"), "CREATE TABLE after_broken (id text);");
+
+    await expect(migrate(pool, directory)).rejects.toThrow();
+
+    const tables = await schema();
+    expect(tables).not.toContain("half.");
+    expect(tables).not.toContain("after_broken.");
+    const { rows } = await pool.query<{ name: string }>(
+      "SELECT name FROM schema_migrations ORDER BY name",
+    );
+    expect(rows.map((row) => row.name)).not.toContain("0004_broken.sql");
+  });
+
+  test("named otherwise stop the run before anything is applied", async () => {
+    const misnamed = await mkdtemp(join(tmpdir(), "batzar-misnamed-"));
+    await writeFile(join(misnamed, "0001_ok.sql"), "CREATE TABLE misnamed_ok (id text);");
+    await writeFile(join(misnamed, "2_late.sql"), "CREATE TABLE misnamed_late (id text);");
+
+    await expect(migrate(pool, misnamed)).rejects.toThrow("2_late.sql");
+
+    expect(await schema()).not.toContain("misnamed_ok.");
+    await rm(misnamed, { recursive: true, force: true });
+  });
+});

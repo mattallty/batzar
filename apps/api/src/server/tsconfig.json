@@ -1,0 +1,5 @@
+{
+  // The server runs on Node.js, and imports the routes: tsconfig.node.json, for the tools that
+  // look for the tsconfig.json nearest a file.
+  "extends": "../../tsconfig.node.json"
+}

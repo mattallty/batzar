@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { apiOf } from "../../../api.ts";
 import { Project, isIdentifier, readAsOwner, shownTime } from "../../../auth/projects.ts";
 import { readSession, signedInHeaders } from "../../../auth/session.ts";
 import {
@@ -21,7 +22,7 @@ import Page from "../../../layouts/Page.astro";
 // says which it is, so that saving one leaves the other as it is.
 export const prerender = false;
 
-const signedIn = await readSession(env.API, Astro.request);
+const signedIn = await readSession(apiOf(env), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
@@ -29,7 +30,7 @@ signedInHeaders(Astro.response.headers, signedIn.setCookies);
 
 const id = Astro.params.project;
 const path = `/v1/projects/${id ?? ""}`;
-let project = isIdentifier(id) ? await readAsOwner(env.API, Astro.request, path, Project) : undefined;
+let project = isIdentifier(id) ? await readAsOwner(apiOf(env), Astro.request, path, Project) : undefined;
 
 const form = Astro.request.method === "POST" && project !== undefined ? await Astro.request.formData() : undefined;
 const idempotencyKey = form === undefined ? newKey() : keyOf(form);
@@ -40,7 +41,7 @@ const changing = form?.get("form") === "review" ? "review" : "limits";
 if (form !== undefined && project !== undefined) {
   const changes = changing === "review" ? reviewChange(form) : limitChanges(values, project.limits);
   if (Object.keys(changes).length > 0) {
-    const written = await writeAsOwner(env.API, Astro.request, {
+    const written = await writeAsOwner(apiOf(env), Astro.request, {
       method: "PATCH",
       path,
       key: idempotencyKey,

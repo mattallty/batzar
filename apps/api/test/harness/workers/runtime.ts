@@ -8,45 +8,31 @@ import {
   waitOnExecutionContext,
 } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { vi } from "vite-plus/test";
-import { z } from "zod";
 import { createApi } from "../../../src/app.ts";
 import { captured } from "../../../src/email.ts";
-import type { Email } from "../../../src/email.ts";
 import { newId } from "../../../src/ids.ts";
 import worker from "../../../src/index.ts";
 import { regional } from "../../../src/regions.ts";
+import { resume } from "../../../src/server/clock.ts";
 import type { Region } from "../../../src/regions.ts";
-import { resume } from "../clock.ts";
+import type {
+  Email,
+  Network,
+  Owner,
+  Settings,
+  SettingName,
+  Socket,
+  WorkspaceRole,
+} from "../backend.ts";
+import { answer, forgetAnswers, standInForTheInternet, turnstile } from "../internet.ts";
+import { captureLog, releaseLog } from "../log.ts";
 
 // The API in the Workers runtime, as `vite.config.ts` starts it: the Worker, its Durable Objects
 // and its D1 databases, in the isolate of the tests. Only the harness, and the tests of these
-// stores beside it, read this module.
+// stores beside it, read this module. Its clock is the `Date` of the isolate, which
+// src/server/clock.ts moves.
 
-export type { Email };
-
-/** Where Cloudflare says a request comes from, which only the network sets. */
-export interface Network {
-  /** The continent Cloudflare locates the caller on, such as `EU` or `NA`. */
-  readonly continent?: string;
-  /** The longitude Cloudflare locates the caller at, as text. */
-  readonly longitude?: string;
-}
-
-/** The settings of a deployment, which `wrangler.jsonc` and its secrets give the API. */
-export interface Settings {
-  readonly EMAIL_DAILY_CAP?: string;
-  readonly EMAIL_DELIVERY?: string;
-  readonly TURNSTILE_SITE_KEY?: string;
-  readonly TURNSTILE_SECRET_KEY?: string;
-  readonly TOKEN_SIGNING_KEY_EU?: string;
-  readonly TOKEN_SIGNING_KEY_US?: string;
-  /** The email service refuses every message, as when its sending quota is spent. */
-  readonly emailServiceDown?: boolean;
-}
-
-/** The names of the settings the API runs with, which a test may read. */
-export type SettingName = Exclude<keyof Settings, "emailServiceDown">;
+export { answer, captureLog, turnstile };
 
 export function setting(name: SettingName): string | undefined {
   return env[name];
@@ -143,14 +129,6 @@ export async function runDue(): Promise<void> {
 
 // States that no operation of the API creates yet.
 
-/** An Owner, as the tests know one: its identifier and Home Region. */
-export interface Owner {
-  readonly ownerId: string;
-  readonly region: Region;
-}
-
-export type WorkspaceRole = "owner" | "admin" | "member";
-
 export async function joinWorkspace(
   owner: Owner,
   workspaceId: string,
@@ -195,17 +173,6 @@ export async function joinWorkspaceAcrossRegions(
 
 // What the API sends out.
 
-/** A WebSocket the API accepted, as the test holds it. */
-export interface Socket {
-  addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
-  addEventListener(
-    type: "close",
-    listener: (event: { code: number; reason: string }) => void,
-  ): void;
-  send(text: string): void;
-  close(code?: number, reason?: string): void;
-}
-
 export function accept(response: Response): Socket {
   const socket = response.webSocket;
   if (socket === null) {
@@ -215,81 +182,6 @@ export function accept(response: Response): Socket {
   return socket;
 }
 
-export function captureLog(): ReadonlyArray<string> {
-  const lines: Array<string> = [];
-  const record = (...args: Array<unknown>) => {
-    lines.push(args.map(String).join(" "));
-  };
-  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
-    logSpies.push(vi.spyOn(console, level).mockImplementation(record));
-  }
-  return lines;
-}
-
-const logSpies: Array<{ mockRestore(): void }> = [];
-
-/** Tokens and secret keys of Turnstile that its stand-in, below, tells apart. */
-export const turnstile = {
-  /** A token of the widget that a person solved on the website: it passes. */
-  human: "XXXX.DUMMY.TOKEN.XXXX",
-  /** A token of the widget solved on another site: it passes, from another hostname. */
-  elsewhere: "token-from-another-site",
-  /** A secret key that is not one of Cloudflare's test keys, and that Cloudflare knows. */
-  realSecret: "0x4AAAAAAAnotARealSecretKey",
-  /** A secret key with which Cloudflare answers 500, as when it cannot check a token. */
-  downSecret: "0x4AAAAAAAdownSecretKey",
-} as const;
-
-const siteverify = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
-
-/** Answers Turnstile's verification in place of Cloudflare. */
-async function answerTurnstile(request: Request): Promise<Response | undefined> {
-  if (request.url !== siteverify) {
-    return undefined;
-  }
-  const check = z
-    .object({ secret: z.unknown(), response: z.unknown() })
-    .parse(await request.json());
-  if (check.secret === turnstile.downSecret) {
-    return new Response("Internal Server Error", { status: 500 });
-  }
-  const known = check.secret === env.TURNSTILE_SECRET_KEY || check.secret === turnstile.realSecret;
-  const solved = check.response === turnstile.human || check.response === turnstile.elsewhere;
-  return Response.json({
-    success: known && solved,
-    hostname: check.response === turnstile.human ? "batzar.test" : "elsewhere.test",
-    action: "sign-in-code",
-  });
-}
-
-/** What answers a request the API sends out, or `undefined` to let the next one answer. */
-export type Answer = (request: Request) => Promise<Response | undefined> | Response | undefined;
-
-/** What the test answers in place of the Internet, tried in order, then Turnstile's stand-in. */
-const answers: Array<Answer> = [];
-
-export function answer(handler: Answer): void {
-  answers.push(handler);
-}
-
-/**
- * Stands in for the Internet, which the API reaches with `fetch` in the isolate of the tests:
- * a request that no answer takes goes out as it would.
- */
-function standInForTheInternet(): void {
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (input, init) => {
-    const request = new Request(input, init);
-    for (const handler of [...answers, answerTurnstile]) {
-      const response = await handler(request.clone());
-      if (response !== undefined) {
-        return response;
-      }
-    }
-    return realFetch(request);
-  };
-}
-
 // The life of a test file and of each test.
 
 /** Readies the storage the API starts with, as a deployment migrates it, and the Internet. */
@@ -297,7 +189,7 @@ export async function prepare(): Promise<void> {
   await applyD1Migrations(env.ACCOUNTS_EU, env.ACCOUNT_MIGRATIONS);
   await applyD1Migrations(env.ACCOUNTS_US, env.ACCOUNT_MIGRATIONS);
   await applyD1Migrations(env.DIRECTORY, env.DIRECTORY_MIGRATIONS);
-  standInForTheInternet();
+  standInForTheInternet(() => env.TURNSTILE_SECRET_KEY);
 }
 
 /** Starts a test on a running clock, where the last test left it, the cron trigger having just run. */
@@ -308,8 +200,9 @@ export function begin(): void {
 
 /** Puts back what a test changed: the console and the answers of the Internet. */
 export function end(): void {
-  answers.splice(0);
-  logSpies.splice(0).forEach((spy) => {
-    spy.mockRestore();
-  });
+  forgetAnswers();
+  releaseLog();
 }
+
+/** Nothing to put back once the test file ends: the Workers runtime discards its storage. */
+export async function finish(): Promise<void> {}

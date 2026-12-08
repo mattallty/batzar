@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { apiOf } from "../api.ts";
 import { Agents } from "../components/Agents.tsx";
 import { readAgents } from "../auth/agents.ts";
 import { readSession } from "../auth/session.ts";
@@ -9,7 +10,7 @@ import Page from "../layouts/Page.astro";
 // change here (ADR-0005).
 export const prerender = false;
 
-const signedIn = await readSession(env.API, Astro.request);
+const signedIn = await readSession(apiOf(env), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
@@ -18,7 +19,7 @@ for (const cookie of signedIn.setCookies) {
 }
 Astro.response.headers.set("Cache-Control", "no-store");
 
-const page = await readAgents(env.API, Astro.request);
+const page = await readAgents(apiOf(env), Astro.request);
 ---
 
 <Page title="Your Agents" signedIn>

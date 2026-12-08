@@ -1,4 +1,5 @@
 import { handle } from "@astrojs/cloudflare/handler";
+import { apiOf } from "./api.ts";
 import { applyIndexing, readIndexing } from "./indexing.ts";
 import { isMarkdownPath, markdownType, prefersMarkdown, twinPath } from "./markdown.ts";
 
@@ -7,8 +8,8 @@ import { isMarkdownPath, markdownType, prefersMarkdown, twinPath } from "./markd
  * renders. The Worker runs before the static files, except the bundles under `/_astro/`, which
  * `integrations/indexing.ts` covers.
  *
- * `/auth/*` goes to the API Worker as it came, so that Owner sign-in answers on the website's
- * origin and its cookies belong to the website (ADR-0012).
+ * `/auth/*` goes to the API as it came, at its configured address, so that Owner sign-in answers
+ * on the website's origin and its cookies belong to the website (ADR-0012, ADR-0022).
  *
  * A request that asks for Markdown gets the page's Markdown twin, when it has one (ADR-0016).
  */
@@ -16,7 +17,7 @@ export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/auth/")) {
-      return applyIndexing(await env.API.fetch(request), "refused");
+      return applyIndexing(await apiOf(env).fetch(request), "refused");
     }
     const indexing = readIndexing(env.INDEXING);
     const twin = twinPath(url.pathname);
