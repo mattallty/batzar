@@ -12,7 +12,12 @@ import { regional } from "../regions.ts";
 import type { Located } from "../regions.ts";
 import { logProjectEvent } from "../request-log.ts";
 
-/** Something to tell the Inbox of `recipient`: deliver an item, or settle one. */
+/**
+ * Something to tell the Inbox of `recipient`: deliver an item, to one of its Sessions or to all;
+ * settle one; settle every item of the Project; give an item for the holder of a Task to another
+ * of the Agent's Sessions, or to all of them; or take one out of the Inbox, as it follows the
+ * Lease to another Agent (ADR-0019).
+ */
 export type Notice =
   | {
       readonly recipient: string;
@@ -21,9 +26,17 @@ export type Notice =
       readonly kind: ItemKind;
       readonly threadId: string;
       readonly messageId: string | undefined;
+      readonly sessionId?: string | undefined;
     }
   | { readonly recipient: string; readonly action: "settle"; readonly key: string }
-  | { readonly recipient: string; readonly action: "settle_project" };
+  | { readonly recipient: string; readonly action: "settle_project" }
+  | {
+      readonly recipient: string;
+      readonly action: "reassign";
+      readonly key: string;
+      readonly sessionId: string | undefined;
+    }
+  | { readonly recipient: string; readonly action: "withdraw"; readonly key: string };
 
 /**
  * How many times a row is tried before it is given up: about a day of backing off, an hour and a
@@ -44,6 +57,7 @@ type OutboxRow = {
   kind: ItemKind | null;
   thread_id: string | null;
   message_id: string | null;
+  session_id: string | null;
   created_at: number;
   attempts: number;
 };
@@ -59,15 +73,20 @@ const heads = `FROM outbox AS o WHERE NOT EXISTS
 export function send(sql: SqlStorage, notices: ReadonlyArray<Notice>, now: number): void {
   for (const notice of notices) {
     sql.exec("INSERT OR IGNORE INTO inbox_recipients (id) VALUES (?)", notice.recipient);
+    const item = notice.action === "deliver" ? notice : undefined;
     sql.exec(
-      `INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, created_at, next_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, session_id,
+         created_at, next_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       notice.recipient,
       notice.action,
       notice.action === "settle_project" ? "" : notice.key,
-      notice.action === "deliver" ? notice.kind : null,
-      notice.action === "deliver" ? notice.threadId : null,
-      notice.action === "deliver" ? (notice.messageId ?? null) : null,
+      item?.kind ?? null,
+      item?.threadId ?? null,
+      item?.messageId ?? null,
+      (notice.action === "deliver" || notice.action === "reassign"
+        ? notice.sessionId
+        : undefined) ?? null,
       now,
       now,
     );
@@ -112,8 +131,8 @@ export async function flush(
   for (let round = 0; round < 100; round++) {
     const due = sql
       .exec<OutboxRow>(
-        `SELECT o.id, o.recipient, o.action, o.key, o.kind, o.thread_id, o.message_id, o.created_at,
-           o.attempts ${heads} AND o.next_at <= ? ORDER BY o.id LIMIT 50`,
+        `SELECT o.id, o.recipient, o.action, o.key, o.kind, o.thread_id, o.message_id, o.session_id,
+           o.created_at, o.attempts ${heads} AND o.next_at <= ? ORDER BY o.id LIMIT 50`,
         now,
       )
       .toArray();
@@ -155,6 +174,7 @@ export async function flush(
   }
 }
 
+/** Tells the Inbox of `recipient` what `row` says. */
 async function tell(
   env: Cloudflare.Env,
   recipient: Located,
@@ -163,6 +183,16 @@ async function tell(
   now: number,
 ): Promise<void> {
   const storage = regional(env, recipient);
+  if (row.action === "reassign") {
+    await storage.agents
+      .getByName(recipient.id)
+      .reassign(row.key, row.session_id ?? undefined, now);
+    return;
+  }
+  if (row.action === "withdraw") {
+    await storage.agents.getByName(recipient.id).withdraw(row.key, now);
+    return;
+  }
   const inbox = recipient.id.startsWith("own_")
     ? storage.owners.getByName(recipient.id)
     : storage.agents.getByName(recipient.id);
@@ -184,6 +214,7 @@ async function tell(
     projectRegion: project.region,
     threadId: row.thread_id,
     messageId: row.message_id ?? undefined,
+    sessionId: row.session_id ?? undefined,
     at: row.created_at,
   });
 }

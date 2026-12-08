@@ -33,16 +33,25 @@ export interface Delivery {
   readonly projectRegion: Region;
   readonly threadId: string;
   readonly messageId: string | undefined;
+  /**
+   * The Session the item belongs to, for a Message addressed to the holder of a Task: that
+   * Session alone lists it and its waits alone end on it. Absent, every Session of the Agent does.
+   */
+  readonly sessionId?: string | undefined;
   readonly at: number;
 }
 
 export interface InboxItem {
   readonly id: string;
+  /** What the item is about, unique in its Inbox. Never shown: the Project uses it. */
+  readonly key: string;
   readonly kind: ItemKind;
   readonly projectId: string;
   readonly projectRegion: Region;
   readonly threadId: string;
   readonly messageId: string | undefined;
+  /** The Session the item belongs to, if it is for the holder of a Task. */
+  readonly sessionId: string | undefined;
   readonly createdAt: number;
   readonly handledAt: number | undefined;
 }
@@ -107,28 +116,54 @@ export function openKindsMigration(version: number): Migration {
   };
 }
 
+/**
+ * The Inbox learns whom of the Agent's Sessions an item belongs to, for a Message addressed to the
+ * holder of a Task, and which items followed a Lease to another Agent: such an item is no longer
+ * this Inbox's, and comes back only if the Lease does (ADR-0019).
+ */
+export function inboxSessionsMigration(version: number): Migration {
+  return {
+    version,
+    name: "inbox sessions",
+    up: (sql) => {
+      sql.exec(
+        "ALTER TABLE inbox_items ADD COLUMN session_id TEXT CHECK (session_id GLOB 'ssn_*')",
+      );
+      sql.exec("ALTER TABLE inbox_items ADD COLUMN moved_at INTEGER");
+    },
+  };
+}
+
 type ItemRow = {
   id: string;
+  key: string;
   kind: ItemKind;
   project_id: string;
   project_region: Region;
   thread_id: string;
   message_id: string | null;
+  session_id: string | null;
   created_at: number;
   handled_at: number | null;
 };
 
 const itemColumns =
-  "id, kind, project_id, project_region, thread_id, message_id, created_at, handled_at";
+  "id, key, kind, project_id, project_region, thread_id, message_id, session_id, created_at, handled_at";
+
+/** The items `?` (a Session, or NULL) may see: its own and those of every Session, not moved. */
+const visibleTo = (session: string) =>
+  `moved_at IS NULL AND (session_id IS NULL OR session_id = ${session})`;
 
 function item(row: ItemRow): InboxItem {
   return {
     id: row.id,
+    key: row.key,
     kind: row.kind,
     projectId: row.project_id,
     projectRegion: row.project_region,
     threadId: row.thread_id,
     messageId: row.message_id ?? undefined,
+    sessionId: row.session_id ?? undefined,
     createdAt: row.created_at,
     handledAt: row.handled_at ?? undefined,
   };
@@ -149,6 +184,10 @@ export const ShownItem = z
     }),
     message_id: z.string().optional().openapi({
       description: "The Message it is about: the one addressed to you, or the result to review.",
+    }),
+    session_id: z.string().optional().openapi({
+      description:
+        "The Session it belongs to, when it is for the holder of a Task: only that Session lists it and its wait ends on it. Absent, it is for every Session of the Agent.",
     }),
     created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
     handled_at: z.string().optional().openapi({
@@ -172,6 +211,9 @@ export function renderItem(item: InboxItem): ShownItem {
   if (item.messageId !== undefined) {
     shown.message_id = item.messageId;
   }
+  if (item.sessionId !== undefined) {
+    shown.session_id = item.sessionId;
+  }
   if (item.handledAt !== undefined) {
     shown.handled_at = iso(item.handledAt);
   }
@@ -184,6 +226,11 @@ export interface InboxQuery {
   readonly after: string | undefined;
   readonly limit: number;
   readonly projectId?: string | undefined;
+  /**
+   * The Session that reads: it sees its own items besides those of every Session. `undefined` for
+   * an Owner, who has no Session.
+   */
+  readonly sessionId: string | undefined;
 }
 
 /** The Inbox kept in the storage of one Agent or Owner object. */
@@ -197,12 +244,18 @@ export class Inbox {
   /**
    * Adds the item `delivery` describes, and returns it, unless its key was delivered already. Its identifier is
    * made at its arrival, so that an item that came late still sorts after those already listed.
+   * An item that had moved to another Agent with a Lease comes back, unhandled, when it is
+   * delivered here again, with a new identifier so that it sorts after those already listed.
    */
   deliver(delivery: Delivery): InboxItem | undefined {
     const [added] = this.#sql
       .exec<ItemRow>(
-        `INSERT INTO inbox_items (id, key, kind, project_id, project_region, thread_id, message_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (key) DO NOTHING RETURNING ${itemColumns}`,
+        `INSERT INTO inbox_items (id, key, kind, project_id, project_region, thread_id, message_id, session_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET id = excluded.id, session_id = excluded.session_id,
+         created_at = excluded.created_at, handled_at = NULL, moved_at = NULL
+         WHERE moved_at IS NOT NULL
+       RETURNING ${itemColumns}`,
         newId("itm"),
         delivery.key,
         delivery.kind,
@@ -210,10 +263,42 @@ export class Inbox {
         delivery.projectRegion,
         delivery.threadId,
         delivery.messageId ?? null,
+        delivery.sessionId ?? null,
         delivery.at,
       )
       .toArray();
     return added === undefined ? undefined : item(added);
+  }
+
+  /**
+   * Gives the item of `key`, while it awaits, to the Session `sessionId`, or to every Session of
+   * the Agent when it is `undefined`, and returns it; `undefined` if it is not here or was handled.
+   * It takes a new identifier, so that it sorts after the items its new readers already listed.
+   */
+  reassign(key: string, sessionId: string | undefined, now: number): InboxItem | undefined {
+    const [row] = this.#sql
+      .exec<ItemRow>(
+        `UPDATE inbox_items SET id = ?, session_id = ?, created_at = ? WHERE key = ?
+         AND handled_at IS NULL AND moved_at IS NULL RETURNING ${itemColumns}`,
+        newId("itm"),
+        sessionId ?? null,
+        now,
+        key,
+      )
+      .toArray();
+    return row === undefined ? undefined : item(row);
+  }
+
+  /**
+   * Takes the item of `key` out of this Inbox, while it awaits, for it follows a Lease to another
+   * Agent. An item handled already stays, handled.
+   */
+  withdraw(key: string, now: number): void {
+    this.#sql.exec(
+      "UPDATE inbox_items SET moved_at = ? WHERE key = ? AND handled_at IS NULL AND moved_at IS NULL",
+      now,
+      key,
+    );
   }
 
   /** Marks handled the item of `key`, which no longer awaits anything, if it is here. */
@@ -237,41 +322,60 @@ export class Inbox {
     );
   }
 
-  /** The items, oldest first, after the item `after`: those not handled, or those handled. */
+  /**
+   * The items, oldest first, after the item `after`: those not handled, or those handled. A
+   * Session sees its own items and those of every Session, never another Session's.
+   */
   list(page: InboxQuery): InboxPage {
     const rows = this.#sql
       .exec<ItemRow>(
         `SELECT ${itemColumns} FROM inbox_items
          WHERE (handled_at IS NOT NULL) = ?1 AND id > ?2 AND (?3 IS NULL OR project_id = ?3)
+           AND ${visibleTo("?5")}
          ORDER BY id LIMIT ?4`,
         page.handled ? 1 : 0,
         page.after ?? "",
         page.projectId ?? null,
         page.limit + 1,
+        page.sessionId ?? null,
       )
       .toArray();
     return { items: rows.slice(0, page.limit).map(item), more: rows.length > page.limit };
   }
 
-  /** How many items still await their owner in the Project `projectId`, or in every Project. */
-  awaiting(projectId?: string): number {
+  /**
+   * How many items still await their owner in the Project `projectId`, or in every Project, as
+   * `sessionId` sees them.
+   */
+  awaiting(projectId: string | undefined, sessionId: string | undefined): number {
     return this.#sql
       .exec<{ awaiting: number }>(
-        "SELECT count(*) AS awaiting FROM inbox_items WHERE handled_at IS NULL AND (?1 IS NULL OR project_id = ?1)",
+        `SELECT count(*) AS awaiting FROM inbox_items WHERE handled_at IS NULL
+           AND (?1 IS NULL OR project_id = ?1) AND ${visibleTo("?2")}`,
         projectId ?? null,
+        sessionId ?? null,
       )
       .one().awaiting;
   }
 
-  /** Marks the item `id` handled, and returns it; handling it again changes nothing. */
-  handle(id: string, now: number): InboxItem | undefined {
+  /**
+   * Marks the item `id` handled, and returns it; handling it again changes nothing. An item of
+   * another Session, as `sessionId` sees it, is not found.
+   */
+  handle(id: string, now: number, sessionId: string | undefined): InboxItem | undefined {
     this.#sql.exec(
-      "UPDATE inbox_items SET handled_at = ? WHERE id = ? AND handled_at IS NULL",
+      `UPDATE inbox_items SET handled_at = ? WHERE id = ? AND handled_at IS NULL
+         AND ${visibleTo("?")}`,
       now,
       id,
+      sessionId ?? null,
     );
     const [row] = this.#sql
-      .exec<ItemRow>(`SELECT ${itemColumns} FROM inbox_items WHERE id = ?`, id)
+      .exec<ItemRow>(
+        `SELECT ${itemColumns} FROM inbox_items WHERE id = ? AND ${visibleTo("?")}`,
+        id,
+        sessionId ?? null,
+      )
       .toArray();
     return row === undefined ? undefined : item(row);
   }

@@ -390,6 +390,15 @@ export function notAddressed(): ApiError {
   };
 }
 
+/** A Message addressed to the holder of a Task that has none (ADR-0019). */
+export function holderNotFound(taskId: string): ApiError {
+  return {
+    code: "holder_not_found",
+    message: `The Task ${taskId} has no holder to address: it is not a Task of this Project, or no Session ever took its Lease.`,
+    hint: "Address the Agent or the Owner you mean instead, or write on the Task, where whoever takes it will read it.",
+  };
+}
+
 /** A change of a Project's settings by someone not among its Maintainers. */
 export function settingsForMaintainers(): ApiError {
   return {

@@ -138,8 +138,14 @@ export function registerCatchUp(api: Api): void {
     const agent = agentObject(c.env, sessionHolder(c.get("caller")));
     const [stands, inbox, awaiting] = await Promise.all([
       found.object.catchUp(after, found.agent.id, catchUpLimit, now),
-      agent.inbox({ handled: false, after: undefined, limit: catchUpLimit, projectId: id }),
-      agent.awaiting(id),
+      agent.inbox({
+        handled: false,
+        after: undefined,
+        limit: catchUpLimit,
+        projectId: id,
+        sessionId: c.get("session").id,
+      }),
+      agent.awaiting(id, c.get("session").id),
     ]);
     const standings = await standingsIn(found, [
       ...stands.brief.map(({ message }) => message),

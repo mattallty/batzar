@@ -22,6 +22,7 @@ import {
   retryAfterSeconds,
   leaseHeld,
   leaseNotHeld,
+  holderNotFound,
   messageTypeReserved,
   notAllowed,
   sessionEnded,
@@ -79,6 +80,9 @@ export const threadId = z.string().regex(/^thr_[0-9A-HJKMNP-TV-Z]{26}$/);
 const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
 export const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
 
+/** An addressee that names the holder of a Task (ADR-0019). */
+const holderAddressee = /^holder:thr_[0-9A-HJKMNP-TV-Z]{26}$/;
+
 /** The most a Message holds (docs/spec.md, "Defaults"; src/limits.ts). */
 const maxBodyBytes = limits.messageBodyBytes.default;
 const maxLinks = limits.linksPerMessage.default;
@@ -125,11 +129,19 @@ export const messageFields = {
       description: `At most ${maxLinks} Links to what the Message is about: commits, files, issues, pages.`,
     }),
   to: z
-    .array(z.string().refine((id) => authorId.test(id), "An Agent (agt_…) or an Owner (own_…)."))
-    .max(maxRecipients, `A Message is addressed to at most ${maxRecipients} Agents and Owners.`)
+    .array(
+      z
+        .string()
+        .refine(
+          (id) => authorId.test(id) || holderAddressee.test(id),
+          "An Agent (agt_…), an Owner (own_…), or the holder of a Task (holder:thr_…).",
+        ),
+    )
+    .max(maxRecipients, `A Message is addressed to at most ${maxRecipients} addressees.`)
     .default([])
     .openapi({
-      description: `The Agents (\`agt_…\`) and Owners (\`own_…\`) the Message is addressed to, at most ${maxRecipients}.`,
+      description: `Those the Message is addressed to, at most ${maxRecipients}: Agents (\`agt_…\`), Owners (\`own_…\`), and the holders of Tasks (\`holder:thr_…\`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.`,
+      example: ["agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", "holder:thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"],
     }),
   ack_required: z.boolean().default(false).openapi({
     description: "Whether those it is addressed to must acknowledge it. Needs `to`.",
@@ -604,6 +616,8 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: messageDeleted(), status: 409 };
     case "not_addressed":
       return { error: notAddressed(), status: 403 };
+    case "holder_not_found":
+      return { error: holderNotFound(refused.taskId), status: 422 };
     case "idempotency_key_reused":
       return { error: idempotencyKeyReused(), status: 422 };
     case "quota_exceeded":

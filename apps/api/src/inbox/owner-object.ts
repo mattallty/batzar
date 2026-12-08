@@ -1,9 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { migrate } from "../project/migrations.ts";
-import { Inbox, inboxMigration, openKindsMigration } from "./inbox.ts";
+import { Inbox, inboxMigration, inboxSessionsMigration, openKindsMigration } from "./inbox.ts";
 import type { Delivery, InboxItem, InboxPage, InboxQuery } from "./inbox.ts";
 
-const ownerMigrations = [inboxMigration(1), openKindsMigration(2)];
+const ownerMigrations = [inboxMigration(1), openKindsMigration(2), inboxSessionsMigration(3)];
 
 /**
  * The Owner object: one per Owner, in the jurisdiction of its Home Region, which holds the
@@ -36,10 +36,10 @@ export class OwnerObject extends DurableObject<Cloudflare.Env> {
 
   /** How many items still await the Owner, across their Projects. */
   awaiting(): number {
-    return new Inbox(this.ctx.storage.sql).awaiting();
+    return new Inbox(this.ctx.storage.sql).awaiting(undefined, undefined);
   }
 
   handle(id: string, now: number): InboxItem | undefined {
-    return new Inbox(this.ctx.storage.sql).handle(id, now);
+    return new Inbox(this.ctx.storage.sql).handle(id, now, undefined);
   }
 }

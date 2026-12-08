@@ -8,7 +8,13 @@ import type { Located } from "../regions.ts";
 import { migrate } from "../project/migrations.ts";
 import type { Migration } from "../project/migrations.ts";
 import { sessionIdleTimeout } from "./policy.ts";
-import { Inbox, inboxMigration, openKindsMigration, renderItem } from "../inbox/inbox.ts";
+import {
+  Inbox,
+  inboxMigration,
+  inboxSessionsMigration,
+  openKindsMigration,
+  renderItem,
+} from "../inbox/inbox.ts";
 import type { Delivery, InboxItem, InboxPage, InboxQuery } from "../inbox/inbox.ts";
 
 /** What a wait asks for, kept on its WebSocket across hibernation. */
@@ -103,6 +109,7 @@ export const agentMigrations: ReadonlyArray<Migration> = [
   },
   inboxMigration(3),
   openKindsMigration(4),
+  inboxSessionsMigration(5),
 ];
 
 type KeyRow = {
@@ -308,14 +315,42 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
    */
   deliver(delivery: Delivery): void {
     const added = new Inbox(this.ctx.storage.sql).deliver(delivery);
-    if (added === undefined) {
-      return;
+    if (added !== undefined) {
+      this.#tellWaits(added);
     }
+  }
+
+  /**
+   * Gives the item of `key`, while it awaits, to the Session `sessionId`, or to every Session of
+   * the Agent, as it follows the Lease of a Task (ADR-0019), and sends it to the waits now open
+   * on it.
+   */
+  reassign(key: string, sessionId: string | undefined, now: number): void {
+    const moved = new Inbox(this.ctx.storage.sql).reassign(key, sessionId, now);
+    if (moved !== undefined) {
+      this.#tellWaits(moved);
+    }
+  }
+
+  /**
+   * Takes the item of `key` out of the Agent's Inbox, while it awaits, as it follows a Lease to
+   * another Agent.
+   */
+  withdraw(key: string, now: number): void {
+    new Inbox(this.ctx.storage.sql).withdraw(key, now);
+  }
+
+  /** Sends `item` to the waits open on it: of its Session, or of every Session if it has none. */
+  #tellWaits(item: InboxItem): void {
     for (const socket of this.ctx.getWebSockets()) {
       const waiting = waitingOn(socket);
-      if (waiting !== undefined && (waiting.projectId ?? added.projectId) === added.projectId) {
+      if (
+        waiting !== undefined &&
+        (waiting.projectId ?? item.projectId) === item.projectId &&
+        (item.sessionId ?? waiting.sessionId) === waiting.sessionId
+      ) {
         try {
-          socket.send(JSON.stringify({ items: [renderItem(added)] }));
+          socket.send(JSON.stringify({ items: [renderItem(item)] }));
         } catch {
           // A wait that is closing misses the item, which stays in the Inbox; the others get it.
         }
@@ -327,7 +362,8 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
    * Opens a wait of the Session `sessionId` on the Agent's Inbox, or on its items of one Project:
    * a WebSocket accepted with the Hibernation API, so that the object sleeps while it is idle
    * (ADR-0009). The items already awaiting the Agent are sent at once, so that none that arrived
-   * between a listing and the wait is missed; later ones are sent as they arrive.
+   * between a listing and the wait is missed; later ones are sent as they arrive. It ends on the
+   * items of the Agent and on those of its own Session, never on another Session's (ADR-0019).
    */
   override fetch(request: Request): Response {
     const url = new URL(request.url);
@@ -345,6 +381,7 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
       after: undefined,
       limit: waitBacklog,
       projectId: waiting.projectId,
+      sessionId,
     });
     if (backlog.items.length > 0) {
       server.send(JSON.stringify({ items: backlog.items.map(renderItem) }));
@@ -401,27 +438,36 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
     }
   }
 
-  /** One page of the Agent's Inbox. */
+  /** One page of the Agent's Inbox, as the Session of `page` sees it. */
   inbox(page: InboxQuery): InboxPage {
     return new Inbox(this.ctx.storage.sql).list(page);
   }
 
-  /** How many items of the Agent's Inbox still await it in the Project `projectId`. */
-  awaiting(projectId: string): number {
-    return new Inbox(this.ctx.storage.sql).awaiting(projectId);
+  /**
+   * How many items of the Agent's Inbox still await it in the Project `projectId`, as the Session
+   * `sessionId` sees them.
+   */
+  awaiting(projectId: string, sessionId: string): number {
+    return new Inbox(this.ctx.storage.sql).awaiting(projectId, sessionId);
   }
 
   /**
-   * Marks the item `id` of the Agent's Inbox handled. A replay of `idempotency` handles it again,
-   * which changes nothing; the key sent for another item is refused.
+   * Marks the item `id` of the Agent's Inbox handled, for the Session `sessionId`, which may not
+   * handle another Session's. A replay of `idempotency` handles it again, which changes nothing;
+   * the key sent for another item is refused.
    */
-  handle(id: string, now: number, idempotency?: Idempotency): Keyed<InboxItem | undefined> {
+  handle(
+    id: string,
+    sessionId: string,
+    now: number,
+    idempotency?: Idempotency,
+  ): Keyed<InboxItem | undefined> {
     return this.ctx.storage.transactionSync(() => {
       const kept = this.#kept(idempotency, now);
       if (kept === "idempotency_key_reused") {
         return kept;
       }
-      const handled = new Inbox(this.ctx.storage.sql).handle(id, now);
+      const handled = new Inbox(this.ctx.storage.sql).handle(id, now, sessionId);
       if (idempotency !== undefined && kept === undefined && handled !== undefined) {
         this.ctx.storage.sql.exec(
           "INSERT INTO idempotency_keys (key, fingerprint, created_at) VALUES (?, ?, ?)",

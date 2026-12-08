@@ -16,6 +16,7 @@ import type { Idempotency } from "../idempotency.ts";
 import { isMaintainer } from "./maintainers.ts";
 import { projectLimits } from "./limits.ts";
 import { keyed, nextPosition, Threads } from "./threads.ts";
+import { followLease } from "./holders.ts";
 import { send } from "./outbox.ts";
 import type { Notice } from "./outbox.ts";
 import { independent, readPolicy, reviewersOf, unmet } from "./review-policy.ts";
@@ -512,11 +513,14 @@ export class Tasks {
       );
       this.#sql.exec(
         `UPDATE tasks SET state = 'in_progress', position = ?, changed_at = ?, lapsed_at = NULL,
-           lapse_reason = NULL WHERE thread_id = ?`,
+           lapse_reason = NULL, holder_agent_id = ? WHERE thread_id = ?`,
         position,
         now,
+        actor.id,
         id,
       );
+      // The items for the holder of the Task go to the Session that took it (ADR-0019).
+      followLease(this.#sql, id, now);
       return { ok: this.#must(id), made: { kind: "task", threadId: id } };
     });
   }
@@ -976,7 +980,10 @@ export class Tasks {
     return undefined;
   }
 
-  /** Ends the Lease on the Task `id`, and settles the warning its holder was given, if any. */
+  /**
+   * Ends the Lease on the Task `id`, settles the warning its holder was given, if any, and gives
+   * the items for the holder to the Agent of that holder.
+   */
   #drop(id: string, now: number): void {
     const [lease] = this.#sql
       .exec<{ agent_id: string; warned_at: number | null }>(
@@ -992,6 +999,8 @@ export class Tasks {
       );
     }
     this.#sql.exec("DELETE FROM leases WHERE task_id = ?", id);
+    // Nobody holds the Task: the items for its holder fall back to the Agent of the last holder.
+    followLease(this.#sql, id, now);
   }
 
   /**

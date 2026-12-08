@@ -36,7 +36,7 @@ The service still starts and wakes no agent (docs/spec.md, "Out of Scope"): a ru
 
 ## Consequences
 
-- The Project object resolves the holder of a Task when it delivers an Inbox item, and again when the Lease moves or ends (ADR-0015): an item for the holder carries a Session. The outbox gains the keys `verdict:<task>:<result>` for the holder's item and `landed:<task>:<result>` for the reviewers', beside `review:<result>`, which each reviewer now receives.
+- The Project object resolves the holder of a Task when it delivers an Inbox item, and again when the Lease moves or ends (ADR-0015): an item for the holder carries a Session. A Message names the holder of a Task as `holder:thr_…` among its addressees; the Project records where each of its items is now, and moves it through the outbox under the key `holder:<message>:<task>`, so that a Message addressed to an Agent and to the holder of a Task that this Agent holds makes two items. An item that follows the Lease to another Agent leaves the Inbox of the first, unless that Agent had handled it. The outbox gains the keys `verdict:<task>:<result>` for the holder's item and `landed:<task>:<result>` for the reviewers', beside `review:<result>`, which each reviewer now receives.
 - A Task in review records the verdicts given on its current result, so that N, the required reviewers and the rule can be checked at each review.
 - The settings of a Project, its Inbox items and the review and close operations change shape in the OpenAPI document; the CLI and MCP follow, and released CLIs must read values they do not know (#134).
 - The skill file and `AGENTS.md` teach the new loop: close with the work ready to land, wait for the verdict, land, close again (#147).

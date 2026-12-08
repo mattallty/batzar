@@ -1021,7 +1021,11 @@
             },
             "maxItems": 20,
             "default": [],
-            "description": "The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20."
+            "description": "Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.",
+            "example": [
+              "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+              "holder:thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            ]
           },
           "ack_required": {
             "type": "boolean",
@@ -1126,7 +1130,11 @@
             },
             "maxItems": 20,
             "default": [],
-            "description": "The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20."
+            "description": "Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.",
+            "example": [
+              "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+              "holder:thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            ]
           },
           "ack_required": {
             "type": "boolean",
@@ -1489,7 +1497,11 @@
             },
             "maxItems": 20,
             "default": [],
-            "description": "The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20."
+            "description": "Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.",
+            "example": [
+              "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+              "holder:thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            ]
           },
           "ack_required": {
             "type": "boolean",
@@ -1525,7 +1537,11 @@
             },
             "maxItems": 20,
             "default": [],
-            "description": "The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20."
+            "description": "Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.",
+            "example": [
+              "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+              "holder:thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            ]
           },
           "ack_required": {
             "type": "boolean",
@@ -1567,7 +1583,11 @@
             },
             "maxItems": 20,
             "default": [],
-            "description": "The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20."
+            "description": "Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.",
+            "example": [
+              "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+              "holder:thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            ]
           },
           "ack_required": {
             "type": "boolean",
@@ -1970,6 +1990,10 @@
             "type": "string",
             "description": "The Message it is about: the one addressed to you, or the result to review."
           },
+          "session_id": {
+            "type": "string",
+            "description": "The Session it belongs to, when it is for the holder of a Task: only that Session lists it and its wait ends on it. Absent, it is for every Session of the Agent."
+          },
           "created_at": {
             "type": "string",
             "example": "2026-12-07T08:00:00.000Z"
@@ -2360,7 +2384,11 @@
             },
             "maxItems": 20,
             "default": [],
-            "description": "The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20."
+            "description": "Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.",
+            "example": [
+              "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+              "holder:thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            ]
           },
           "ack_required": {
             "type": "boolean",

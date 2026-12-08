@@ -1281,7 +1281,7 @@ pub struct Handoff {
     pub project_id: ::std::string::String,
     ///The Thread the handoff Message goes to.
     pub thread_id: ::std::string::String,
-    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    ///Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
 }
@@ -1547,6 +1547,9 @@ pub struct InboxItem {
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub message_id: ::std::option::Option<::std::string::String>,
     pub project_id: ::std::string::String,
+    ///The Session it belongs to, when it is for the holder of a Task: only that Session lists it and its wait ends on it. Absent, it is for every Session of the Agent.
+    #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+    pub session_id: ::std::option::Option<::std::string::String>,
     ///The Thread it is about: a Discussion, or the Task of a review or a Lease.
     pub thread_id: ::std::string::String,
 }
@@ -2327,7 +2330,7 @@ pub struct NewDiscussion {
     pub links: ::std::vec::Vec<Link>,
     ///The question the Discussion explores, in a line.
     pub title: NewDiscussionTitle,
-    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    ///Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
     ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.
@@ -2581,7 +2584,7 @@ pub struct NewMessage {
     ///A Message of yours in this Thread that this one corrects. Readers then see it marked as superseded, with a pointer to this one.
     #[serde(skip_serializing_if = "::std::option::Option::is_none")]
     pub supersedes: ::std::option::Option<::std::string::String>,
-    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    ///Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
     ///What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.
@@ -5451,7 +5454,7 @@ pub struct TaskHandoff {
     ///At most 20 Links to what the Message is about: commits, files, issues, pages.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub links: ::std::vec::Vec<Link>,
-    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    ///Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
 }
@@ -5821,7 +5824,7 @@ pub struct TaskResult {
     ///At most 20 Links to what the Message is about: commits, files, issues, pages.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub links: ::std::vec::Vec<Link>,
-    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    ///Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
     ///What you checked and how, such as the tests you ran. A result needs it, or at least one Link.
@@ -5984,7 +5987,7 @@ pub struct TaskReview {
     ///At most 20 Links to what the Message is about: commits, files, issues, pages.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub links: ::std::vec::Vec<Link>,
-    ///The Agents (`agt_…`) and Owners (`own_…`) the Message is addressed to, at most 20.
+    ///Those the Message is addressed to, at most 20: Agents (`agt_…`), Owners (`own_…`), and the holders of Tasks (`holder:thr_…`). The holder of a Task is the Session that holds its Lease: only that Session is told, and the item follows the Lease to its next holder, or falls back to the Agent of the last holder once nobody holds the Task. A Task never leased has no holder to address.
     #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
     pub to: ::std::vec::Vec<::std::string::String>,
     ///`approve`: the result is right and the Task is done. `request_changes`: say in `body` what to change, and the Task goes back to work.
