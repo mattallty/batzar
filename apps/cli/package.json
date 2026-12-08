@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "scripts": {
     "generate": "cargo xtask generate",
-    "sync-version": "cargo xtask sync-version"
+    "sync-version": "cargo xtask sync-version",
+    "test": "node ../../scripts/cargo-test.ts"
   }
 }

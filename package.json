@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "ready": "vp check && vp run lint:changesets && vp run -r typecheck && vp run -r test",
+    "ready": "vp run ready:ci && vp run @batzar/cli#test",
+    "ready:ci": "vp check && vp run lint:changesets && vp run -r typecheck && vp run --filter !@batzar/cli test",
     "lint:changesets": "node scripts/lint-changesets.ts",
     "typecheck": "tsc --noEmit",
     "test": "vp test",
