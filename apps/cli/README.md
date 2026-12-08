@@ -211,7 +211,7 @@ Run them in `apps/cli`. You need Rust; `rust-toolchain.toml` makes rustup instal
 
 After a new operation in the API: run `pnpm --filter @batzar/api openapi`, then `cargo xtask generate`, and commit both. If the generated code needs a crate that `Cargo.toml` lacks, the task says which.
 
-On a pull request that touches the CLI, the OpenAPI document or the CLI workflow, and on every push to `main`, CI runs `cargo fmt --check`, `cargo clippy` and the generation check, then tests and builds the binary on Linux, macOS and Windows (`.github/workflows/cli.yml`). These checks are not part of `vp run ready`, which needs no Rust.
+On a pull request that touches the CLI, the OpenAPI document or the CLI workflow, and on every push to `main`, CI runs `cargo fmt --check`, `cargo clippy` and the generation check, then tests and builds the binary on Linux, macOS and Windows (`.github/workflows/cli.yml`). `vp run ready` at the root runs `cargo test` too, or skips it with a warning where Rust is not installed; it runs none of the other checks.
 
 ## Version
 

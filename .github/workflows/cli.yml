@@ -89,6 +89,7 @@ jobs:
         with:
           workspaces: apps/cli
 
+      # CI runs the CLI's tests here only: the Ready check runs vp run ready:ci, which leaves them out.
       - run: cargo test --workspace --locked
       - run: cargo build --release --locked --bin batzar
 
