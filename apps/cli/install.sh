@@ -1,8 +1,7 @@
 #!/bin/sh
 # Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on Apple silicon Macs and Linux.
 #
-# The repository is private until the public launch, so the download goes through the GitHub CLI,
-# signed in with an account that can read the repository:
+# The download goes through the GitHub CLI, signed in (gh auth login):
 #
 #   gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
 #

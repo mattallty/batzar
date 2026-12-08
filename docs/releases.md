@@ -25,11 +25,11 @@ dist builds `batzar` for macOS on Apple silicon (arm64), Linux (x64 and arm64) a
 
 `dist-workspace.toml` holds its configuration and `.github/workflows/batzar-release.yml` is generated from it: never edit the workflow by hand. After changing the configuration, or when Renovate updates dist or one of its actions, run `dist generate` (with [dist](https://github.com/axodotdev/cargo-dist) installed at the version of `cargo-dist-version`) and commit the result. The workflow runs `dist plan` on every pull request, which fails when the two differ. dist adds the cross-compilation targets to the toolchain of the repository root, so `apps/cli/rust-toolchain.toml` stays on the `stable` channel.
 
-**Build attestations are off until the repository is public.** GitHub keeps artifact attestations only for public repositories, or private ones on GitHub Enterprise Cloud, and refuses them for a private repository under a user account. At M3, set `github-attestations = true` in `dist-workspace.toml`, run `dist generate`, and have the install scripts run `gh attestation verify`.
+**Build attestations are off.** GitHub keeps artifact attestations only for public repositories, or private ones on GitHub Enterprise Cloud, so they could not be switched on while the repository was private. To switch them on, set `github-attestations = true` in `dist-workspace.toml`, run `dist generate`, and have the install scripts run `gh attestation verify`.
 
 ## Install the CLI
 
-Anyone with access to the repository installs the latest release with the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`):
+Anyone installs the latest release with the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`):
 
 ```bash
 # macOS on Apple silicon and Linux, into ~/.local/bin
