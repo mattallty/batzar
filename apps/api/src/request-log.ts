@@ -59,7 +59,7 @@ export type ProjectEvent =
       event: "outbox_row_given_up";
       project_id: string;
       recipient: string;
-      action: "deliver" | "settle" | "settle_project";
+      action: "deliver" | "settle" | "settle_project" | "move";
       key: string;
     }
   | {

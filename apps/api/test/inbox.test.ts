@@ -269,8 +269,10 @@ describe("A Message addressed to an Agent", () => {
       "key",
       "kind",
       "message_id",
+      "moved_at",
       "project_id",
       "project_region",
+      "session_id",
       "thread_id",
     ]);
     expect(stored[0]).toMatchObject({ project_region: "us", thread_id: thread.id });

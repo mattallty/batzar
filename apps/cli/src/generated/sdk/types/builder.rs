@@ -2811,6 +2811,10 @@ pub struct InboxItem {
         ::std::string::String,
     >,
     project_id: ::std::result::Result<::std::string::String, ::std::string::String>,
+    session_id: ::std::result::Result<
+        ::std::option::Option<::std::string::String>,
+        ::std::string::String,
+    >,
     thread_id: ::std::result::Result<::std::string::String, ::std::string::String>,
 }
 impl ::std::default::Default for InboxItem {
@@ -2822,6 +2826,7 @@ impl ::std::default::Default for InboxItem {
             kind: Err("no value supplied for kind".to_string()),
             message_id: Ok(Default::default()),
             project_id: Err("no value supplied for project_id".to_string()),
+            session_id: Ok(Default::default()),
             thread_id: Err("no value supplied for thread_id".to_string()),
         }
     }
@@ -2887,6 +2892,16 @@ impl InboxItem {
             .map_err(|e| format!("error converting supplied value for project_id: {e}"));
         self
     }
+    pub fn session_id<T>(mut self, value: T) -> Self
+    where
+        T: ::std::convert::TryInto<::std::option::Option<::std::string::String>>,
+        T::Error: ::std::fmt::Display,
+    {
+        self.session_id = value
+            .try_into()
+            .map_err(|e| format!("error converting supplied value for session_id: {e}"));
+        self
+    }
     pub fn thread_id<T>(mut self, value: T) -> Self
     where
         T: ::std::convert::TryInto<::std::string::String>,
@@ -2910,6 +2925,7 @@ impl ::std::convert::TryFrom<InboxItem> for super::InboxItem {
             kind: value.kind?,
             message_id: value.message_id?,
             project_id: value.project_id?,
+            session_id: value.session_id?,
             thread_id: value.thread_id?,
         })
     }
@@ -2923,6 +2939,7 @@ impl ::std::convert::From<super::InboxItem> for InboxItem {
             kind: Ok(value.kind),
             message_id: Ok(value.message_id),
             project_id: Ok(value.project_id),
+            session_id: Ok(value.session_id),
             thread_id: Ok(value.thread_id),
         }
     }

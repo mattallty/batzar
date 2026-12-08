@@ -425,6 +425,61 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       );
     },
   },
+  {
+    version: 14,
+    name: "holders",
+    up: (sql) => {
+      // The Agent of the Session that last held each Task's Lease, which a Message addressed to
+      // the holder of the Task reaches once nobody holds it (ADR-0019). A Task leased before is
+      // known by its Lease, or by the result or handoff its holder wrote last; one that lapsed
+      // without either counts as never leased.
+      sql.exec(
+        "ALTER TABLE tasks ADD COLUMN holder_agent_id TEXT CHECK (holder_agent_id GLOB 'agt_*')",
+      );
+      sql.exec(`UPDATE tasks SET holder_agent_id = coalesce(
+        (SELECT agent_id FROM leases WHERE leases.task_id = tasks.thread_id),
+        (SELECT author_id FROM messages WHERE messages.thread_id = tasks.thread_id
+           AND messages.type IN ('result', 'handoff') AND messages.author_id GLOB 'agt_*'
+         ORDER BY messages.position DESC LIMIT 1))`);
+      // Where each item for the holder of a Task is now, so that it follows the Lease: the Agent,
+      // and the Session while one holds the Task. Identifiers only (ADR-0001).
+      sql.exec(`CREATE TABLE holder_items (
+        message_id TEXT NOT NULL REFERENCES messages (id),
+        task_id TEXT NOT NULL REFERENCES tasks (thread_id),
+        thread_id TEXT NOT NULL CHECK (thread_id GLOB 'thr_*'),
+        kind TEXT NOT NULL CHECK (kind IN ('addressed', 'ack_required')),
+        agent_id TEXT NOT NULL CHECK (agent_id GLOB 'agt_*'),
+        session_id TEXT CHECK (session_id GLOB 'ssn_*'),
+        PRIMARY KEY (message_id, task_id)
+      ) STRICT`);
+      sql.exec("CREATE INDEX holder_items_by_task ON holder_items (task_id)");
+      // The outbox learns to deliver an item to one Session, and to move one to another Session
+      // or Agent: the Agent and Session it goes to. Its kinds are left to the Inbox to check, so
+      // that a new kind needs no new outbox. A CHECK cannot change in place: the table is made
+      // again with its rows.
+      sql.exec(`CREATE TABLE outbox_next (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipient TEXT NOT NULL CHECK (recipient GLOB 'agt_*' OR recipient GLOB 'own_*'),
+        action TEXT NOT NULL CHECK (action IN ('deliver', 'settle', 'settle_project', 'move')),
+        key TEXT NOT NULL,
+        kind TEXT,
+        thread_id TEXT CHECK (thread_id GLOB 'thr_*'),
+        message_id TEXT CHECK (message_id GLOB 'msg_*'),
+        created_at INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_at INTEGER NOT NULL,
+        session_id TEXT CHECK (session_id GLOB 'ssn_*'),
+        target TEXT CHECK (target GLOB 'agt_*')
+      ) STRICT`);
+      sql.exec(`INSERT INTO outbox_next (id, recipient, action, key, kind, thread_id, message_id,
+          created_at, attempts, next_at)
+        SELECT id, recipient, action, key, kind, thread_id, message_id, created_at, attempts, next_at
+        FROM outbox`);
+      sql.exec("DROP TABLE outbox");
+      sql.exec("ALTER TABLE outbox_next RENAME TO outbox");
+      sql.exec("CREATE INDEX outbox_by_recipient ON outbox (recipient, id)");
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */

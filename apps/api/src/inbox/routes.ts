@@ -164,6 +164,7 @@ export function registerInbox(api: Api): void {
       after,
       limit,
       projectId: project,
+      sessionId: c.get("session").id,
     });
     return c.json(inboxPageOf(page), 200);
   });
@@ -179,6 +180,7 @@ export function registerInbox(api: Api): void {
     ]);
     const handled = await agentObject(c.env, sessionHolder(c.get("caller"))).handle(
       id,
+      c.get("session").id,
       Date.now(),
       idempotency,
     );

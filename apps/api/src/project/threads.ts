@@ -13,6 +13,7 @@ import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { quotaWindowMs } from "../limits.ts";
 import { projectLimits } from "./limits.ts";
+import { addressHolders, inboxRecipients, noHolderTask, settleHolders } from "./holders.ts";
 import { send } from "./outbox.ts";
 import { indexBody, indexTitle, unindex } from "./search.ts";
 
@@ -167,6 +168,7 @@ export type WriteRefusal =
   | { readonly code: "message_superseded"; readonly by: string }
   | { readonly code: "message_deleted" }
   | { readonly code: "not_addressed" }
+  | { readonly code: "holder_not_found"; readonly taskId: string }
   | { readonly code: "idempotency_key_reused" }
   | QuotaExceeded
   | TaskRefusal
@@ -451,6 +453,28 @@ export function keyed<T, K extends MadeKind>(
     }
     return result;
   };
+  try {
+    return keyedWrite(storage, writer, now, idempotency, kind, first, write);
+  } catch (error) {
+    // A Message addressed to the holder of a Task that has none: the transaction rolled back.
+    const taskId = noHolderTask(error);
+    if (taskId !== undefined) {
+      return { error: { code: "holder_not_found", taskId } };
+    }
+    throw error;
+  }
+}
+
+function keyedWrite<T, K extends MadeKind>(
+  storage: DurableObjectStorage,
+  writer: Writer,
+  now: number,
+  idempotency: Idempotency | undefined,
+  kind: K,
+  first: () => { ok: T; made: MadeOf<K> } | { error: WriteRefusal },
+  write: (replay: MadeOf<K> | undefined) => { ok: T; made: MadeOf<K> } | { error: WriteRefusal },
+): Written<T> {
+  const { sql } = storage;
   return storage.transactionSync((): Written<T> => {
     if (idempotency === undefined) {
       const result = first();
@@ -785,13 +809,14 @@ export class Threads {
         unindex(this.#sql, id);
         send(
           this.#sql,
-          found.to.map((recipient) => ({
+          inboxRecipients(found.to).map((recipient) => ({
             recipient,
             action: "settle" as const,
             key: messageKey(id),
           })),
           now,
         );
+        settleHolders(this.#sql, id, now);
         after?.(found, undefined);
       }
       return this.#found({ kind: "message", threadId: found.threadId, messageId: id });
@@ -816,7 +841,7 @@ export class Threads {
       if (found === undefined) {
         return { error: { code: "message_not_found" } };
       }
-      if (!found.to.includes(author.id)) {
+      if (!found.to.includes(author.id) && !this.#holdsItemOf(id, author.id)) {
         return { error: { code: "not_addressed" } };
       }
       if (found.deleted !== undefined) {
@@ -832,9 +857,31 @@ export class Threads {
         author.id,
         now,
       );
-      send(this.#sql, [{ recipient: author.id, action: "settle", key: messageKey(id) }], now);
+      if (found.to.includes(author.id)) {
+        send(this.#sql, [{ recipient: author.id, action: "settle", key: messageKey(id) }], now);
+      }
+      // Acknowledged by the holder's Agent: its item follows no Lease any more.
+      settleHolders(this.#sql, id, now, author.id);
       return this.#found({ kind: "message", threadId: found.threadId, messageId: id });
     });
+  }
+
+  /**
+   * Whether an item of the Message `id` for the holder of a Task is in the Inbox of `agentId`, or
+   * was until that Agent acknowledged it.
+   */
+  #holdsItemOf(id: string, agentId: string): boolean {
+    return (
+      this.#sql
+        .exec(
+          `SELECT 1 FROM holder_items WHERE message_id = ?1 AND agent_id = ?2
+           UNION ALL SELECT 1 FROM acknowledgements WHERE message_id = ?1 AND author_id = ?2
+           LIMIT 1`,
+          id,
+          agentId,
+        )
+        .toArray().length > 0
+    );
   }
 
   /**
@@ -903,18 +950,21 @@ export class Threads {
     const settled =
       supersedes === undefined
         ? []
-        : (this.message(supersedes)?.to ?? [])
+        : inboxRecipients(this.message(supersedes)?.to ?? [])
             .filter((recipient) => recipient !== author.id)
             .map((recipient) => ({
               recipient,
               action: "settle" as const,
               key: messageKey(supersedes),
             }));
+    if (supersedes !== undefined) {
+      settleHolders(this.#sql, supersedes, now);
+    }
     send(
       this.#sql,
       [
         ...settled,
-        ...content.to
+        ...inboxRecipients(content.to)
           .filter((recipient) => recipient !== author.id)
           .map((recipient) => ({
             recipient,
@@ -925,6 +975,13 @@ export class Threads {
             messageId,
           })),
       ],
+      now,
+    );
+    addressHolders(
+      this.#sql,
+      { messageId, threadId, kind: content.ackRequired ? "ack_required" : "addressed" },
+      content.to,
+      author,
       now,
     );
   }

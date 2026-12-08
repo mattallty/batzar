@@ -21,6 +21,14 @@ const migrations: ReadonlyArray<Migration> = [
   },
 ];
 
+/** Takes back what the holders migration made, which runs again after an older one. */
+function undoHolders(sql: SqlStorage): void {
+  sql.exec("DROP TABLE holder_items");
+  sql.exec("ALTER TABLE tasks DROP COLUMN holder_agent_id");
+  sql.exec("ALTER TABLE outbox DROP COLUMN session_id");
+  sql.exec("ALTER TABLE outbox DROP COLUMN target");
+}
+
 describe("Project object migrations", () => {
   test("apply in order, once each", async () => {
     const stub = regional(env, "eu").projects.newUniqueId();
@@ -95,6 +103,7 @@ describe("Project object migrations", () => {
       ]) {
         sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
       }
+      undoHolders(sql);
       sql.exec("DELETE FROM _migrations WHERE version >= ?", deletion.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       sql.exec(
@@ -163,6 +172,7 @@ describe("Project object migrations", () => {
       ]) {
         sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
       }
+      undoHolders(sql);
       sql.exec("DELETE FROM _migrations WHERE version >= ?", search.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
@@ -218,6 +228,7 @@ describe("Project object migrations", () => {
       ]) {
         sql.exec(`ALTER TABLE project DROP COLUMN ${column}`);
       }
+      undoHolders(sql);
       sql.exec("DELETE FROM _migrations WHERE version >= ?", progress.version);
       const thread = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
       const author = "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";

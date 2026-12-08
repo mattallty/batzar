@@ -1,9 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { migrate } from "../project/migrations.ts";
-import { Inbox, inboxMigration } from "./inbox.ts";
+import { Inbox, inboxMigration, inboxSessionsMigration } from "./inbox.ts";
 import type { Delivery, InboxItem, InboxPage, InboxQuery } from "./inbox.ts";
 
-const ownerMigrations = [inboxMigration(1)];
+const ownerMigrations = [inboxMigration(1), inboxSessionsMigration(2)];
 
 /**
  * The Owner object: one per Owner, in the jurisdiction of its Home Region, which holds the

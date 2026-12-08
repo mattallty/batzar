@@ -12,7 +12,12 @@ import { regional } from "../regions.ts";
 import type { Located } from "../regions.ts";
 import { logProjectEvent } from "../request-log.ts";
 
-/** Something to tell the Inbox of `recipient`: deliver an item, or settle one. */
+/**
+ * Something to tell the Inbox of `recipient`: deliver an item, to one of its Sessions or to all;
+ * settle one; settle every item of the Project; or move one for the holder of a Task to the
+ * Session or Agent that holds it now, which delivers it to that Agent if it is another one and
+ * the item still awaits (ADR-0019).
+ */
 export type Notice =
   | {
       readonly recipient: string;
@@ -21,9 +26,19 @@ export type Notice =
       readonly kind: ItemKind;
       readonly threadId: string;
       readonly messageId: string | undefined;
+      readonly sessionId?: string | undefined;
     }
   | { readonly recipient: string; readonly action: "settle"; readonly key: string }
-  | { readonly recipient: string; readonly action: "settle_project" };
+  | { readonly recipient: string; readonly action: "settle_project" }
+  | {
+      readonly recipient: string;
+      readonly action: "move";
+      readonly key: string;
+      readonly kind: ItemKind;
+      readonly threadId: string;
+      readonly messageId: string;
+      readonly to: { readonly agentId: string; readonly sessionId: string | undefined };
+    };
 
 /**
  * How many times a row is tried before it is given up: about a day of backing off, an hour and a
@@ -44,6 +59,8 @@ type OutboxRow = {
   kind: ItemKind | null;
   thread_id: string | null;
   message_id: string | null;
+  session_id: string | null;
+  target: string | null;
   created_at: number;
   attempts: number;
 };
@@ -59,15 +76,23 @@ const heads = `FROM outbox AS o WHERE NOT EXISTS
 export function send(sql: SqlStorage, notices: ReadonlyArray<Notice>, now: number): void {
   for (const notice of notices) {
     sql.exec("INSERT OR IGNORE INTO inbox_recipients (id) VALUES (?)", notice.recipient);
+    const item = notice.action === "deliver" || notice.action === "move" ? notice : undefined;
     sql.exec(
-      `INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, created_at, next_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, session_id, target,
+         created_at, next_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       notice.recipient,
       notice.action,
       notice.action === "settle_project" ? "" : notice.key,
-      notice.action === "deliver" ? notice.kind : null,
-      notice.action === "deliver" ? notice.threadId : null,
-      notice.action === "deliver" ? (notice.messageId ?? null) : null,
+      item?.kind ?? null,
+      item?.threadId ?? null,
+      item?.messageId ?? null,
+      (notice.action === "move"
+        ? notice.to.sessionId
+        : notice.action === "deliver"
+          ? notice.sessionId
+          : undefined) ?? null,
+      notice.action === "move" ? notice.to.agentId : null,
       now,
       now,
     );
@@ -112,8 +137,8 @@ export async function flush(
   for (let round = 0; round < 100; round++) {
     const due = sql
       .exec<OutboxRow>(
-        `SELECT o.id, o.recipient, o.action, o.key, o.kind, o.thread_id, o.message_id, o.created_at,
-           o.attempts ${heads} AND o.next_at <= ? ORDER BY o.id LIMIT 50`,
+        `SELECT o.id, o.recipient, o.action, o.key, o.kind, o.thread_id, o.message_id, o.session_id,
+           o.target, o.created_at, o.attempts ${heads} AND o.next_at <= ? ORDER BY o.id LIMIT 50`,
         now,
       )
       .toArray();
@@ -127,11 +152,13 @@ export async function flush(
             regions.set(row.recipient, await directory.locate(row.recipient));
           }
           const located = regions.get(row.recipient);
-          if (located !== undefined) {
-            await tell(env, located, project, row, now);
-          }
+          const onward =
+            located === undefined ? undefined : await tell(env, located, project, row, now);
           // An identifier the Directory does not know has no Inbox to deliver to.
           sql.exec("DELETE FROM outbox WHERE id = ?", row.id);
+          if (onward !== undefined) {
+            send(sql, [onward], now);
+          }
         } catch {
           if (row.attempts + 1 >= maxAttempts) {
             logProjectEvent({
@@ -155,24 +182,55 @@ export async function flush(
   }
 }
 
+/**
+ * Tells the Inbox of `recipient` what `row` says. A move to another Agent answers the delivery to
+ * queue onward, when the item still awaited and left this Inbox.
+ */
 async function tell(
   env: Cloudflare.Env,
   recipient: Located,
   project: Located,
   row: OutboxRow,
   now: number,
-): Promise<void> {
+): Promise<Notice | undefined> {
   const storage = regional(env, recipient);
+  if (row.action === "move") {
+    if (
+      row.kind === null ||
+      row.thread_id === null ||
+      row.message_id === null ||
+      row.target === null
+    ) {
+      throw new Error(`The outbox row ${row.id} lacks what a move needs.`);
+    }
+    const agent = storage.agents.getByName(recipient.id);
+    if (row.target === recipient.id) {
+      await agent.reassign(row.key, row.session_id ?? undefined);
+      return undefined;
+    }
+    if (!(await agent.withdraw(row.key, now))) {
+      return undefined;
+    }
+    return {
+      recipient: row.target,
+      action: "deliver",
+      key: row.key,
+      kind: row.kind,
+      threadId: row.thread_id,
+      messageId: row.message_id,
+      sessionId: row.session_id ?? undefined,
+    };
+  }
   const inbox = recipient.id.startsWith("own_")
     ? storage.owners.getByName(recipient.id)
     : storage.agents.getByName(recipient.id);
   if (row.action === "settle") {
     await inbox.settle(row.key, now);
-    return;
+    return undefined;
   }
   if (row.action === "settle_project") {
     await inbox.settleProject(project.id, now);
-    return;
+    return undefined;
   }
   if (row.kind === null || row.thread_id === null) {
     throw new Error(`The outbox row ${row.id} lacks what an item needs.`);
@@ -184,6 +242,8 @@ async function tell(
     projectRegion: project.region,
     threadId: row.thread_id,
     messageId: row.message_id ?? undefined,
+    sessionId: row.session_id ?? undefined,
     at: row.created_at,
   });
+  return undefined;
 }
