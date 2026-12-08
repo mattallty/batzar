@@ -12,7 +12,6 @@ import { registerOwnerAgents } from "./identity/owner-agents.ts";
 import { registerInbox } from "./inbox/routes.ts";
 import { registerOAuth } from "./identity/oauth/routes.ts";
 import { registerIdentity } from "./identity/routes.ts";
-import { registerCodeMode } from "./mcp/code/routes.ts";
 import { registerMcp } from "./mcp/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
 import { registerWorkspaces } from "./owners/workspace-routes.ts";
@@ -94,7 +93,6 @@ export function createApi(): Api {
   // Before the Owners' routes, whose `/auth/<region>/*` would take the authorization endpoint.
   registerOAuth(api);
   registerMcp(api);
-  registerCodeMode(api);
   registerOwners(api);
   registerClaimPage(api);
   registerOwnerAgents(api);

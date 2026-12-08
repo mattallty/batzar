@@ -17,7 +17,7 @@ function bearerOf(request: Request): string | undefined {
 }
 
 /** The key of `token` in the rate limiter: a hash, never the token. */
-export async function tokenKey(token: string): Promise<string> {
+async function tokenKey(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0"));
   return `token:${hex.join("").slice(0, 32)}`;

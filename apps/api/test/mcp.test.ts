@@ -316,18 +316,25 @@ async function whoami(token: string, revision: "2026-07-28" | "2025-11-25") {
   }
 }
 
-/** A call to the MCP endpoint with a token, as the status it answers. */
-async function mcpStatus(token: string): Promise<number> {
-  const answer = await fromAgent("/mcp", {
-    method: "POST",
+/** A call with a token to `path`, the MCP endpoint by default, which lists the tools on `POST`. */
+function mcpCall(token: string, path = "/mcp", method = "POST"): Promise<Response> {
+  return fromAgent(path, {
+    method,
     headers: {
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    body:
+      method === "POST"
+        ? JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+        : undefined,
   });
-  return answer.status;
+}
+
+/** A call to the MCP endpoint with a token, as the status it answers. */
+async function mcpStatus(token: string): Promise<number> {
+  return (await mcpCall(token)).status;
 }
 
 async function owner(region: Region): Promise<SignedIn> {
@@ -489,6 +496,22 @@ describe("audience", () => {
 
     const agent = await claimedAgent();
     expect(await mcpStatus(agent.accessToken)).toBe(401);
+  });
+
+  it("serves no code mode: `/mcp/code` answers 404 like any unknown path, even to a token the MCP endpoint takes (ADR-0020)", async () => {
+    const signedIn = await owner("eu");
+    const authorisation = await authorise(signedIn);
+    const { back } = await consent(signedIn, authorisation);
+    const tokens = await exchange(authorisation, back);
+    expect(await mcpStatus(tokens.access_token)).toBe(200);
+
+    for (const method of ["GET", "POST", "DELETE"]) {
+      const answer = await mcpCall(tokens.access_token, "/mcp/code", method);
+      const unknown = await mcpCall(tokens.access_token, "/mcp/nothing-here", method);
+      expect(answer.status).toBe(404);
+      expect(unknown.status).toBe(404);
+      expect(await answer.json()).toEqual(await unknown.json());
+    }
   });
 
   it("refuses a code exchanged for another resource", async () => {
