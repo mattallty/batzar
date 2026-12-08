@@ -1,11 +1,9 @@
-import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { authorship } from "./authorship.ts";
-import { newId } from "../src/ids.ts";
-import { regional } from "../src/regions.ts";
 import { claimedAgent, fromAgent, signUp } from "./ceremony.ts";
-import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
+import type { ClaimedAgent } from "./ceremony.ts";
+import { seed } from "./harness/index.ts";
 
 // Standing on every Message, as different readers read the same Messages through the API
 // (docs/spec.md, user stories 41, 42 and 69; ADR-0008, "Authority by Standing").
@@ -48,51 +46,6 @@ async function execution(agent: ClaimedAgent): Promise<Actor> {
   return { agent, session: z.object({ id: z.string() }).parse(await response.json()).id };
 }
 
-/** Makes `owner` a Member of the Workspace `workspaceId`, as an invitation will. */
-async function join(owner: SignedIn, workspaceId: string): Promise<void> {
-  await regional(env, owner.region)
-    .accounts.prepare(
-      "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, 'member', ?4)",
-    )
-    .bind(newId("mem"), workspaceId, owner.ownerId, new Date().toISOString())
-    .run();
-}
-
-async function leave(owner: SignedIn, workspaceId: string): Promise<void> {
-  await regional(env, owner.region)
-    .accounts.prepare("DELETE FROM workspace_members WHERE workspace_id = ?1 AND owner_id = ?2")
-    .bind(workspaceId, owner.ownerId)
-    .run();
-}
-
-/**
- * Lets `owner`, whose Home Region differs from the Workspace's, reach the Project `project` of the
- * Workspace `workspace`, as Workspaces that span Regions will: the Workspace, the Owner's
- * membership and the Project's index entry, in the account store of the Owner's Home Region.
- */
-async function joinAcross(
-  owner: SignedIn,
-  workspace: { id: string; slug: string; name: string },
-  home: SignedIn,
-  project: string,
-  slug: string,
-): Promise<void> {
-  const { accounts } = regional(env, owner.region);
-  await accounts.batch([
-    accounts
-      .prepare("INSERT INTO workspaces (id, name, slug, created_at) VALUES (?1, ?2, ?3, ?4)")
-      .bind(workspace.id, workspace.name, workspace.slug, new Date().toISOString()),
-    accounts
-      .prepare(
-        "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, 'member', ?4)",
-      )
-      .bind(newId("mem"), workspace.id, owner.ownerId, new Date().toISOString()),
-    accounts
-      .prepare("INSERT INTO projects (id, workspace_id, slug, region) VALUES (?1, ?2, ?3, ?4)")
-      .bind(project, workspace.id, slug, home.region),
-  ]);
-}
-
 let slugs = 0;
 
 /**
@@ -104,7 +57,7 @@ async function setUp() {
   const sibling = await execution(await claimedAgent({ owner: maintainer.agent.owner }));
   const other = { ...(await signUp("eu")), region: "eu" as const };
   const workspace = maintainer.agent.workspace.id;
-  await join(other, workspace);
+  await seed.joinWorkspace(other, workspace);
   const colleague = await execution(
     await claimedAgent({
       owner: other,
@@ -185,7 +138,11 @@ describe("Every Message", () => {
     const { maintainer, project } = await setUp();
     const abroad = { ...(await signUp("us")), region: "us" as const };
     const workspace = maintainer.agent.workspace;
-    await joinAcross(abroad, workspace, maintainer.agent.owner, project, `standing-${slugs}`);
+    await seed.joinWorkspaceAcrossRegions(abroad, workspace, {
+      id: project,
+      slug: `standing-${slugs}`,
+      region: "eu",
+    });
     const colleague = await execution(
       await claimedAgent({
         region: "us",
@@ -207,7 +164,7 @@ describe("Every Message", () => {
     const { id: thread, message } = await discuss(colleague, project, "Use the staging key.");
     expect(await standingOf(maintainer, project, thread, message.id)).toBe("same_workspace");
 
-    await leave(other, workspace);
+    await seed.leaveWorkspace(other, workspace);
 
     expect(await standingOf(maintainer, project, thread, message.id)).toBe("outsider");
   });

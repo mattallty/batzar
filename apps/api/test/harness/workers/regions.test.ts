@@ -1,15 +1,15 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test, vi } from "vite-plus/test";
-import { projectMigrations } from "../src/project/migrations.ts";
-import { isRegion, regional, regions } from "../src/regions.ts";
+import { projectMigrations } from "../../../src/project/migrations.ts";
+import { isRegion, regional, regions } from "../../../src/regions.ts";
 import type {
   ProjectNamespace,
   Region,
   RegionalBindings,
   RegionalNamespace,
-} from "../src/regions.ts";
-import { inJurisdiction, probeRegion } from "../src/routes/health.ts";
+} from "../../../src/regions.ts";
+import { inJurisdiction, probeRegion } from "../../../src/routes/health.ts";
 
 /** An identifier made in a jurisdiction, as a deployed namespace makes them. */
 function id(jurisdiction: Region, name?: string): DurableObjectId {
@@ -164,7 +164,7 @@ describe("regional storage", () => {
 });
 
 describe("the regional bindings", () => {
-  const sources = import.meta.glob<string>("../src/**/*.ts", {
+  const sources = import.meta.glob<string>("../../../src/**/*.ts", {
     query: "?raw",
     import: "default",
     eager: true,
@@ -177,7 +177,7 @@ describe("the regional bindings", () => {
       )
       .map(([path]) => path);
 
-    expect(readers).toEqual(["../src/regions.ts"]);
+    expect(readers).toEqual(["../../../src/regions.ts"]);
   });
 
   test("leave the Directory to src/directory.ts", () => {
@@ -185,6 +185,6 @@ describe("the regional bindings", () => {
       .filter(([, source]) => /\bDIRECTORY\b/.test(source))
       .map(([path]) => path);
 
-    expect(readers).toEqual(["../src/directory.ts"]);
+    expect(readers).toEqual(["../../../src/directory.ts"]);
   });
 });

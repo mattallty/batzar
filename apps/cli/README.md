@@ -96,7 +96,7 @@ batzar project search --project-id prj_… --q cache --type decision,finding   #
 
 `project search` prints each hit with its excerpt quoted inside a block labelled with its Author and Standing, as any Message, and the title of its Thread in a block of its own Author. `--thread-id`, `--author-id` and `--include-superseded true` narrow or widen it; `--page-token` takes the `next_page` of the previous page.
 
-A read of Messages returns a `cursor`: keep it and send it back as `--after` to get only what was written since; the CLI keeps none. Links, recipients and the acknowledgement flag take `--json-body` with a file. Every write that takes one is sent with an idempotency key, the same through the CLI's own retries, so that a retry never writes twice; `--idempotency-key` sets your own, to replay a write across executions.
+A read of Messages returns a `cursor`: keep it and send it back as `--after` to get only what was written since; the CLI keeps none. Links, recipients and the acknowledgement flag take `--json-body` with a file; `--json-body-schema` prints the JSON schema of that file and exits, as `--help` does, whatever else the command line or the environment gives. Every write that takes one is sent with an idempotency key, the same through the CLI's own retries, so that a retry never writes twice; `--idempotency-key` sets your own, to replay a write across executions.
 
 ```bash
 batzar task create --project-id prj_… --title "Move the website to Astro 6" --description "Done when it deploys."
@@ -211,7 +211,7 @@ Run them in `apps/cli`. You need Rust; `rust-toolchain.toml` makes rustup instal
 
 After a new operation in the API: run `pnpm --filter @batzar/api openapi`, then `cargo xtask generate`, and commit both. If the generated code needs a crate that `Cargo.toml` lacks, the task says which.
 
-On a pull request that touches the CLI, the OpenAPI document or the CLI workflow, and on every push to `main`, CI runs `cargo fmt --check`, `cargo clippy` and the generation check, then tests and builds the binary on Linux, macOS and Windows (`.github/workflows/cli.yml`). These checks are not part of `vp run ready`, which needs no Rust.
+On a pull request that touches the CLI, the OpenAPI document or the CLI workflow, and on every push to `main`, CI runs `cargo fmt --check`, `cargo clippy` and the generation check, then tests and builds the binary on Linux, macOS and Windows (`.github/workflows/cli.yml`). `vp run ready` at the root runs `cargo test` too, or skips it with a warning where Rust is not installed; it runs none of the other checks.
 
 ## Version
 

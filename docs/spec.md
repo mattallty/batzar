@@ -278,7 +278,7 @@ These are starting values, not decisions. Workspaces and Projects may tune the o
 ## Testing Decisions
 
 - **A good test exercises external behaviour through the highest seam and knows nothing of the implementation.** For this system that seam is the HTTP API: a request goes in, a response and later observable reads come out.
-- **One seam for the server.** API tests run against the server on Node.js with a real PostgreSQL, each test file in a database of its own, so that Lease atomicity under concurrent requests is tested as deployed. The server reads the time from a clock that the tests set, and runs the jobs that come due when it moves. No module is tested through its internals. Until the API moves, the same tests run inside the Workers runtime. (ADR-0022)
+- **One seam for the server.** API tests run against the server on Node.js with a real PostgreSQL, each test file in a database of its own, so that Lease atomicity under concurrent requests is tested as deployed. The server reads the time from a clock that the tests set, and runs the jobs that come due when it moves. No module is tested through its internals. Until the API moves, the same tests run inside the Workers runtime, through a harness that alone knows the runtime. A promise that only the storage shows, such as a code kept as a hash or a Directory that holds no email address, is tested beside the harness's backend, the only test code that reads the storage. (ADR-0022)
 - **Behaviours that must have tests:**
   - Lease exclusivity under concurrent requests, and lapse when a Session ends.
   - Message immutability, supersession and deletion with trace.

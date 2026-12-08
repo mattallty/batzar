@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
-import { Directory } from "../src/directory.ts";
-import { newId } from "../src/ids.ts";
+import { Directory } from "../../../src/directory.ts";
+import { newId } from "../../../src/ids.ts";
 
 const ownerId = () => newId("req").replace(/^req_/, "own_");
 

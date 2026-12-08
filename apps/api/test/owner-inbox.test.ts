@@ -1,10 +1,8 @@
-import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../src/regions.ts";
-import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
+import { clock } from "./harness/index.ts";
 
 // The Owner's Inbox, as the website reads and settles it: the items that await a signed-in Owner
 // across their Projects, how many there are, the acknowledgement of a Message addressed to them,
@@ -74,9 +72,9 @@ async function setUp(settings: { review_required?: boolean } = {}) {
   return { agent, other, owner: agent.owner, project };
 }
 
-/** Sends what the Project still has to tell the Inboxes, as its alarm does. */
-async function deliver(project: string, region: Region = "eu"): Promise<void> {
-  await runDurableObjectAlarm(regional(env, region).projects.getByName(project));
+/** Sends what the Projects still have to tell the Inboxes: their writes left it due at once. */
+function deliver(): Promise<void> {
+  return clock.runDue();
 }
 
 async function inbox(owner: SignedIn, query = ""): Promise<z.infer<typeof Page>> {
@@ -112,7 +110,7 @@ describe("The Owner's Inbox", () => {
     const { agent, owner, project } = await setUp();
     expect(await awaiting(owner)).toBe(0);
     const asked = await askOwner(agent, project);
-    await deliver(project);
+    await deliver();
 
     expect((await inbox(owner)).items).toEqual([
       expect.objectContaining({
@@ -128,7 +126,7 @@ describe("The Owner's Inbox", () => {
   test("is settled once the Owner acknowledges, which every reader of the Message sees", async () => {
     const { agent, other, owner, project } = await setUp();
     const asked = await askOwner(agent, project);
-    await deliver(project);
+    await deliver();
 
     const acknowledged = await asOwner(
       owner,
@@ -145,7 +143,7 @@ describe("The Owner's Inbox", () => {
     const [message] = Thread.parse(await read.json()).items;
     expect(message?.acknowledged_by).toEqual([mark]);
 
-    await deliver(project);
+    await deliver();
     expect((await inbox(owner)).items).toEqual([]);
     expect((await inbox(owner, "?handled=true")).items.map((item) => item.message_id)).toEqual([
       asked.message.id,
@@ -193,7 +191,7 @@ describe("The Owner's Inbox", () => {
       verified: "The site answers 200.",
     });
     expect(closed.status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect((await inbox(owner)).items).toEqual([
       expect.objectContaining({ kind: "review_requested", thread_id: task }),
     ]);
@@ -204,36 +202,24 @@ describe("The Owner's Inbox", () => {
       body: "Checked.",
     });
     expect(reviewed.status).toBe(200);
-    await deliver(project);
+    await deliver();
     expect((await inbox(owner)).items).toEqual([]);
     expect(await awaiting(owner)).toBe(0);
   });
 
   test("loses an item marked handled for good, even when its Project tells of it again", async () => {
     const { agent, owner, project } = await setUp();
-    const asked = await askOwner(agent, project);
-    await deliver(project);
+    await askOwner(agent, project);
+    await deliver();
     const [item] = (await inbox(owner)).items;
 
     const handled = await asOwner(owner, `/auth/inbox/${item?.id ?? ""}/handle`);
     expect(handled.status).toBe(200);
     expect(Item.parse(await handled.json()).handled_at).toBeDefined();
     expect((await inbox(owner)).items).toEqual([]);
-
-    // The same key delivered again, as the outbox does after a failure, adds nothing.
-    await runInDurableObject(regional(env, "eu").owners.getByName(owner.ownerId), (instance) => {
-      instance.deliver({
-        key: `message:${asked.message.id}`,
-        kind: "ack_required",
-        projectId: project,
-        projectRegion: "eu",
-        threadId: asked.id,
-        messageId: asked.message.id,
-        at: Date.now(),
-      });
-    });
-    expect((await inbox(owner)).items).toEqual([]);
     expect(await awaiting(owner)).toBe(0);
+    // The same key delivered again, as the outbox does after a failure, is checked in the store
+    // test: no request makes a delivery fail.
   });
 
   test("counts nothing for nobody signed in", async () => {
