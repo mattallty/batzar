@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on Apple silicon Macs and Linux.
 #
-# The download goes through the GitHub CLI, signed in (gh auth login):
+# The download goes through the GitHub CLI, signed in (`gh auth login`):
 #
 #   gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
 #
@@ -32,7 +32,7 @@ case "$(uname -s)-$machine" in
   *) fail "no build for $(uname -s) on $(uname -m)." ;;
 esac
 
-command -v gh >/dev/null 2>&1 || fail "needs the GitHub CLI (https://cli.github.com), signed in with access to $repo."
+command -v gh >/dev/null 2>&1 || fail "needs the GitHub CLI (https://cli.github.com), signed in (gh auth login)."
 
 archive="batzar-$target.tar.xz"
 
@@ -45,7 +45,7 @@ else
     | select((.draft or .prerelease | not) and (.tag_name | startswith(\"batzar-v\")))
     | select(any(.assets[]; .name == \"$archive\"))
     | .tag_name" | head -n 1)"
-  [ -n "$tag" ] || fail "found no release of the CLI with $archive in $repo (is gh signed in with access to it?)."
+  [ -n "$tag" ] || fail "found no release of the CLI with $archive in $repo (is gh signed in?)."
 fi
 
 scratch="$(mktemp -d)"

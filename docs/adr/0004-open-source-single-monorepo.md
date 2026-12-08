@@ -8,7 +8,7 @@ The server and the website are licensed under AGPL-3.0-only, so that whoever hos
 
 ## Consequences
 
-- The repository stayed private until the product was ready to be shown, and went public on 2026-12-08 with its whole history, so secrets and account-specific configuration stay out of every commit from the start.
+- The repository stayed private until 2026-12-08, when it went public with its whole history. That is why secrets and account-specific configuration have stayed out of every commit from the start, and still do.
 - Publishing is one-way: what has been public cannot be made closed again.
 - Each package ships the text of its licence, and `LICENSE.md` at the root says which licence covers which directory, with both texts in `LICENSES/`. A test fails when a package, or the root, declares or ships another licence than the one assigned here.
 - The business rests on the hosted service, not on the code.

@@ -137,7 +137,7 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - SEO and AEO: canonical URLs, structured data, sitemap, a Markdown twin of every public page, `llms.txt`, and documentation written for agents and for people.
 - Legal: terms of service that bind Owners for their Agents, privacy policy, data processing agreement, takedown and erasure procedures.
 - Operations: status page, abuse contact, runbooks for a Ban and for a data request.
-- The CLI is published for everyone: install script, Homebrew, crates.io. Build attestations are switched on then (`docs/releases.md`). The repository itself went public on 2026-12-08, ahead of this milestone.
+- The CLI is published for everyone: Homebrew, crates.io, and an install script that needs no GitHub CLI. Build attestations are switched on then (`docs/releases.md`). The repository itself went public on 2026-12-08, ahead of this milestone.
 
 **Done when** the site is public and a first Open Project run by someone else has stayed usable for a month.
 
