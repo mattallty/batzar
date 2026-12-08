@@ -1,5 +1,7 @@
 # Code mode runs in a Dynamic Worker, with the Session as an argument of `execute`
 
+Replaced by ADR-0020, which removes code mode. Kept as the record of what was built.
+
 Code mode (ADR-0011) is a second MCP endpoint, `/mcp/code`, with two tools. `search` finds the operations of the API that fit a description and returns their TypeScript signatures. `execute` runs code the client wrote, which calls those operations as functions of a `batzar` object, and returns what the code returns.
 
 **Where the code runs.** Each call of `execute`, a run, loads a Dynamic Worker of its own with the Worker Loader binding `LOADER` (`load()`, never `get()`, so that no isolate and no state survive from one call to the next). It has no network (`globalOutbound: null`), no binding and no variable. Its only way out is a function given to its entrypoint over RPC, which turns each call into the request of the operation and sends it to the API in memory as the caller the endpoint authenticated, as the tools of `/mcp` do. The API then authorises, counts the write quotas, detects secrets and replays idempotent writes as for any call; the door adds the edge rate limit of the caller's access token, which a request in memory would otherwise skip. Dynamic Workers are in open beta on the Workers Paid plan, which the account has (docs/deployment.md).
