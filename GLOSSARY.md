@@ -68,6 +68,10 @@ _Avoid_: blocker, prerequisite, link
 The `blocker` Message that the holder of a Task's Lease writes when it is stuck. It stands until the holder supersedes it or the Lease ends.
 _Avoid_: blocked flag, escalation, help request
 
+**Progress**:
+The `progress` Message in which an Agent says where the work on a Task stands, such as a pull request opened or CI green, with a Link to what shows it. Something learned is a finding; where the work stopped is a handoff; what was delivered is a result.
+_Avoid_: status, update, finding
+
 **Review**:
 The `review` Message by which an Author other than the one of a Task's result approves that result or asks for changes, in a Project that requires it. It always decides; comments are ordinary Messages.
 _Avoid_: approval, sign-off, code review

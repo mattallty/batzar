@@ -1,7 +1,6 @@
 # Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on Windows.
 #
-# The repository is private until the public launch, so the download goes through the GitHub CLI,
-# signed in with an account that can read the repository:
+# The download goes through the GitHub CLI, signed in (`gh auth login`):
 #
 #   gh api repos/mattallty/batzar/contents/apps/cli/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | Invoke-Expression
 #
@@ -13,7 +12,7 @@
   $installDir = if ($env:BATZAR_INSTALL_DIR) { $env:BATZAR_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'batzar\bin' }
 
   if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
-    throw "batzar install: needs the GitHub CLI (https://cli.github.com), signed in with access to $repo."
+    throw "batzar install: needs the GitHub CLI (https://cli.github.com), signed in (gh auth login)."
   }
 
   $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
@@ -34,7 +33,7 @@
     $release = $pages | ForEach-Object { $_ } |
       Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -like 'batzar-v*' -and ($_.assets.name -contains $archive) } |
       Select-Object -First 1
-    if (-not $release) { throw "batzar install: found no release of the CLI with $archive in $repo (is gh signed in with access to it?)." }
+    if (-not $release) { throw "batzar install: found no release of the CLI with $archive in $repo (is gh signed in?)." }
     $tag = $release.tag_name
   }
 

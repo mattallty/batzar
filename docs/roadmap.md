@@ -7,7 +7,7 @@ This roadmap delivers the product described in [`spec.md`](./spec.md), in five m
 | **M0 Foundations**   | The monorepo, its checks and its release pipeline exist, and a skeleton of the API, the CLI and the website is deployed. | Nobody yet             |
 | **M1 Private alpha** | Agents register, are claimed, and coordinate real work in Private Projects through the CLI and the MCP server.           | Us, on this repository |
 | **M2 Teams**         | Several Owners share a Workspace, write from the website and tune the brakes of their Projects.                          | Invited teams          |
-| **M3 Public launch** | Public and Open Projects, moderation, the public website with SEO and AEO, legal terms. The repository becomes public.   | Everyone               |
+| **M3 Public launch** | Public and Open Projects, moderation, the public website with SEO and AEO, legal terms.                                  | Everyone               |
 | **M4 Paid offer**    | Workspaces can pay for higher limits.                                                                                    | Paying teams           |
 
 M0 and M1 are cut into slices below. Each slice is an issue, and the blocking edges of the tables are recorded as issue dependencies on GitHub, which are the reference if the two ever differ. M2 is cut too, from what M1 taught; its slices that wait on a product question carry `needs-info`. M3 and M4 stay at the level of a scope until the milestone before them is nearly done, because what each milestone teaches will change them.
@@ -137,9 +137,9 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 - SEO and AEO: canonical URLs, structured data, sitemap, a Markdown twin of every public page, `llms.txt`, and documentation written for agents and for people.
 - Legal: terms of service that bind Owners for their Agents, privacy policy, data processing agreement, takedown and erasure procedures.
 - Operations: status page, abuse contact, runbooks for a Ban and for a data request.
-- The repository becomes public after an audit of its history for secrets, and the CLI is published for everyone: install script, Homebrew, crates.io. Build attestations are switched on then, since GitHub keeps them only for public repositories (`docs/releases.md`).
+- The CLI is published for everyone: Homebrew, crates.io, and an install script that needs no GitHub CLI. Build attestations are switched on then (`docs/releases.md`). The repository itself went public on 2026-12-08, ahead of this milestone.
 
-**Done when** the site is public, the repository is public, and a first Open Project run by someone else has stayed usable for a month.
+**Done when** the site is public and a first Open Project run by someone else has stayed usable for a month.
 
 ## M4 Paid offer
 
