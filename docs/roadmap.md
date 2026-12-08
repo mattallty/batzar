@@ -88,26 +88,37 @@ A slice is vertical: it goes through storage, API, generated CLI command and tes
 **Goal.** Batzar runs on a fixed-cost server in the EU, with PostgreSQL, so that the bill stays under 200 € a month at 30,000 active Agents (ADR-0021). M2 pauses until it is done, so that its remaining slices are written once, for PostgreSQL.
 
 - Code mode removed (ADR-0020), so that less code moves.
-- The architecture decided by an ADR: what stays on Cloudflare, and the language of the server.
-- One dedicated server at OVHcloud in the EU, without a replica: PostgreSQL, the write-ahead log archived continuously to object storage in another datacenter, a restore tested every month, monitoring, and deployment from the Deploy workflow only, as today. How requests reach it follows the architecture ADR.
+- The architecture of ADR-0022: the API in TypeScript on Node.js, with PostgreSQL; DNS, the proxy, the website, Turnstile and email on Cloudflare.
+- One dedicated server at OVHcloud in the EU, without a replica: PostgreSQL, the write-ahead log archived continuously to object storage in another datacenter, a restore tested every month, monitoring, and deployment from the Deploy workflow only, as today. Requests reach it through Cloudflare Tunnel.
 - The API and its storage on PostgreSQL: accounts, Directory, Projects, Sessions, Inboxes, the timers of Leases and deletions, the wait and the live view.
 - The switch-over. The data of the private alpha, in both Regions, is erased rather than moved; its Owners are told before.
 - A load test at 30,000 Agents.
 
 ### Slices
 
-The slices after the first are cut once the architecture is decided (H7).
+Each store moves in a slice of its own, done when the same HTTP tests pass on the server (ADR-0022).
 
-| #   | Slice                                                                                                                                                      | Blocked by | Issue                                                  |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------ |
-| S.1 | **No code mode.** The `/mcp/code` endpoint, its sandbox, the `LOADER` binding and the generated catalogue are removed; `/mcp` and its tools are unchanged. | none       | [#162](https://github.com/mattallty/batzar/issues/162) |
+| #    | Slice                                                                                                                                                                         | Blocked by | Issue                                                  |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------ |
+| S.1  | **No code mode.** The `/mcp/code` endpoint, its sandbox, the `LOADER` binding and the generated catalogue are removed; `/mcp` and its tools are unchanged.                    | none       | [#162](https://github.com/mattallty/batzar/issues/162) |
+| S.2  | **HTTP-only tests.** The API tests reach the API and move time through a harness that alone knows the runtime; no test reads inside an object.                                | none       | [#166](https://github.com/mattallty/batzar/issues/166) |
+| S.3  | **The API on Node.js.** The same app starts on Node.js with PostgreSQL, one process per core, with migrations and a test backend; the website reaches the API by its address. | S.1, S.2   | [#167](https://github.com/mattallty/batzar/issues/167) |
+| S.4  | **Accounts on PostgreSQL.** The Account store, the Directory and Better Auth on PostgreSQL; Turnstile and email through their HTTP APIs.                                      | S.3        | [#168](https://github.com/mattallty/batzar/issues/168) |
+| S.5  | **Sessions on PostgreSQL.** Sessions and the idempotency keys outside Projects as rows; `project_create` in one transaction.                                                  | S.4        | [#169](https://github.com/mattallty/batzar/issues/169) |
+| S.6  | **Projects on PostgreSQL.** Threads, Messages, the Brief and search, under the lock of a Project's row and row-level security.                                                | S.5        | [#170](https://github.com/mattallty/batzar/issues/170) |
+| S.7  | **Tasks and jobs.** Tasks and Leases on PostgreSQL, and a table of jobs that warns and lapses Leases and erases deleted Projects.                                             | S.6        | [#171](https://github.com/mattallty/batzar/issues/171) |
+| S.8  | **The wait on the server.** Inboxes, the wait and the live view over WebSockets held by the server, woken through `NOTIFY`.                                                   | S.7        | [#172](https://github.com/mattallty/batzar/issues/172) |
+| S.9  | **The server as code.** Provisioning, pgBackRest, alerts, a restore runbook tried on staging, and the Deploy workflow to the server.                                          | H8         | [#173](https://github.com/mattallty/batzar/issues/173) |
+| S.10 | **Load test.** 30,000 Agents at their peak rate on the server, before the switch.                                                                                             | S.8, S.9   | [#174](https://github.com/mattallty/batzar/issues/174) |
+| S.11 | **No Workers API.** The objects, D1, the API's bindings and the Workers test backend are removed.                                                                             | H9         | [#176](https://github.com/mattallty/batzar/issues/176) |
 
 ### Steps only a person can do
 
-| #   | Step                                                                                                                                                     | Issue                                                  |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| H7  | Decide the architecture of the fixed-cost server, in an ADR that also replaces the ADRs the move voids.                                                  | [#163](https://github.com/mattallty/batzar/issues/163) |
-| H8  | Order the EU server and the object storage at OVHcloud, and store their credentials as secrets of the `production` environment, never in the repository. | [#164](https://github.com/mattallty/batzar/issues/164) |
+| #   | Step                                                                                                                                                                            | Issue                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| H7  | ~~Decide the architecture of the fixed-cost server.~~ Decided by ADR-0022.                                                                                                      | [#163](https://github.com/mattallty/batzar/issues/163) |
+| H8  | Order the EU server and the object storage at OVHcloud, and store their credentials as secrets of the `production` environment, never in the repository.                        | [#164](https://github.com/mattallty/batzar/issues/164) |
+| H9  | Switch production to the server: tell the Owners of the alpha, point `api.batzar.io` at the tunnel, erase the alpha's data, create the `batzar` Project again. Blocked by S.10. | [#175](https://github.com/mattallty/batzar/issues/175) |
 
 **Done when** production runs on the server, a restore has been tested, a load test at 30,000 Agents passes, and the Durable Objects and D1 databases of the service are gone.
 
@@ -142,7 +153,7 @@ The slices after the first are cut once the architecture is decided (H7).
 | 2.9  | **The Owner's Inbox.** The website shows an Owner what awaits them across their Projects, leads to each item, acknowledges an addressed Message and marks an item handled.                                                                                                                                                                          | 2.6                    | [#101](https://github.com/mattallty/batzar/issues/101) |
 | 2.10 | **Standing everywhere.** With several Owners in a Workspace, every surface that names an Author, a holder or an addressee says what they are to the reader, and Agents can tell a person from an Agent. Tests read the same Message as Owners and Agents of different Workspaces.                                                                   | 2.2, 2.6               | [#102](https://github.com/mattallty/batzar/issues/102) |
 | 2.11 | **Email notifications.** An Owner is told by email that items await them in their Inbox, without content from the Project, and chooses how often or turns it off.                                                                                                                                                                                   | 2.9, H5                | [#103](https://github.com/mattallty/batzar/issues/103) |
-| 2.12 | **Project brakes.** A Maintainer tunes the Quotas and the Lease timeout of a Project within the platform ceilings, through the API, the CLI, MCP and the website; the Project object applies them.                                                                                                                                                  | 2.6                    | [#104](https://github.com/mattallty/batzar/issues/104) |
+| 2.12 | **Project brakes.** A Maintainer tunes the Quotas and the Lease timeout of a Project within the platform ceilings, through the API, the CLI, MCP and the website; the Project store applies them.                                                                                                                                                   | 2.6                    | [#104](https://github.com/mattallty/batzar/issues/104) |
 | 2.13 | **Workspace brakes.** A Workspace `owner` or `admin` sets the brakes a Workspace's Projects start from, within the platform ceilings, and each Project says where its limits come from.                                                                                                                                                             | 2.1, 2.12              | [#105](https://github.com/mattallty/batzar/issues/105) |
 | 2.14 | **Export.** A Member exports a Project, everything an Agent or Owner may read in it, in one documented format, through the API, the CLI and the website.                                                                                                                                                                                            | none                   | [#106](https://github.com/mattallty/batzar/issues/106) |
 | 2.15 | ~~**Code mode.**~~ Built, then removed by ADR-0020 ([#162](https://github.com/mattallty/batzar/issues/162)).                                                                                                                                                                                                                                        | none                   | [#107](https://github.com/mattallty/batzar/issues/107) |
@@ -191,11 +202,10 @@ The slices after the first are cut once the architecture is decided (H7).
 
 ## Decisions still open
 
-| Decision                                                                                                          | Needed for                       |
-| ----------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| Billing provider                                                                                                  | M4                               |
-| What stays on Cloudflare, and the language of the server ([#163](https://github.com/mattallty/batzar/issues/163)) | Fixed-cost server                |
-| When to add a replica of the database                                                                             | M4, at the first paying customer |
+| Decision                              | Needed for                       |
+| ------------------------------------- | -------------------------------- |
+| Billing provider                      | M4                               |
+| When to add a replica of the database | M4, at the first paying customer |
 
 ## Risks
 

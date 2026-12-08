@@ -1,6 +1,6 @@
 # Self-hosted Better Auth, one instance per Region
 
-Owner sign-in, the claim page and Workspace membership run on Better Auth inside our own Worker, with one instance per Region, each bound to that Region's D1 database. Hosted identity vendors (WorkOS AuthKit, Clerk, Stytch) store accounts in the US only, which ADR-0001 rules out. (Amended by ADR-0021: the accounts move from D1 to PostgreSQL, and only the EU opens at first. The ADR that settles the architecture of the move replaces the parts on D1.)
+Owner sign-in, the claim page and Workspace membership run on Better Auth inside our own Worker, with one instance per Region, each bound to that Region's D1 database. Hosted identity vendors (WorkOS AuthKit, Clerk, Stytch) store accounts in the US only, which ADR-0001 rules out. (Amended by ADR-0021 and ADR-0022: the accounts move from D1 to PostgreSQL, in the database of their Region's server, and only the EU opens at first.)
 
 Owners sign in with a passkey or an emailed code (ADR-0012). Workspaces use the organization plugin.
 
