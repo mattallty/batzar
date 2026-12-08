@@ -46,6 +46,9 @@ function limitField(name: TunableLimit, unit: string) {
     .optional();
 }
 
+const shapeOfLimits =
+  "Send a JSON object with one or more of writes_per_agent, writes_per_owner and lease_timeout_minutes, each a whole number or null.";
+
 const LimitChange = z
   .object({
     writes_per_agent: limitField("writesPerAgent", "writes an hour"),
@@ -57,7 +60,7 @@ const LimitChange = z
       change.writes_per_agent !== undefined ||
       change.writes_per_owner !== undefined ||
       change.lease_timeout_minutes !== undefined,
-    "Send a JSON object with one or more of writes_per_agent, writes_per_owner and lease_timeout_minutes, each a whole number or null.",
+    shapeOfLimits,
   );
 
 /**
@@ -67,8 +70,7 @@ const LimitChange = z
 async function limitChange(
   c: WorkspacesContext,
 ): Promise<{ ok: true; value: z.infer<typeof LimitChange> } | { ok: false; message: string }> {
-  const general =
-    "Send a JSON object with one or more of writes_per_agent, writes_per_owner and lease_timeout_minutes, each a whole number or null.";
+  const general = shapeOfLimits;
   if (!/^application\/json\b/i.test(c.req.header("content-type") ?? "")) {
     return { ok: false, message: general };
   }

@@ -14,7 +14,7 @@ type LimitRow = {
   lease_timeout_minutes: number | null;
 };
 
-type WorkspaceLimitRow = {
+type PushedLimitRow = {
   workspace_writes_per_agent: number | null;
   workspace_writes_per_owner: number | null;
   workspace_lease_timeout_minutes: number | null;
@@ -35,7 +35,7 @@ export function limitSettings(sql: SqlStorage): LimitSettings {
 /** The limits the Project's Workspace set, as last pushed here, `undefined` where it set none. */
 export function workspaceLimitSettings(sql: SqlStorage): LimitSettings {
   const [row] = sql
-    .exec<WorkspaceLimitRow>(
+    .exec<PushedLimitRow>(
       "SELECT workspace_writes_per_agent, workspace_writes_per_owner, workspace_lease_timeout_minutes FROM project",
     )
     .toArray();

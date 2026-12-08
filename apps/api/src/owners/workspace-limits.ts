@@ -3,7 +3,7 @@ import type { LimitSettings, TunableLimit } from "../limits.ts";
 import type { WorkspaceLimits } from "../project/object.ts";
 import { isRegion, regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
-import { mayRename, roleIn } from "./workspaces.ts";
+import { mayTune, roleIn } from "./workspaces.ts";
 
 /**
  * Workspace brakes (issue #105): the limits a Workspace's Projects start from. An `owner` or an
@@ -86,7 +86,7 @@ export async function tuneWorkspace(
   if (role === undefined) {
     return { outcome: "workspace_not_found" };
   }
-  if (!mayRename(role)) {
+  if (!mayTune(role)) {
     return { outcome: "role_required" };
   }
   const set = columns.filter(([name]) => changes[name] !== undefined);

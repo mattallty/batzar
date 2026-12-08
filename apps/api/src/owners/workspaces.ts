@@ -20,6 +20,9 @@ export function mayRename(role: string): boolean {
   return role === "owner" || role === "admin";
 }
 
+/** Whether a role lets its Member tune the brakes the Workspace's Projects start from. */
+export const mayTune = mayRename;
+
 /** Workspaces one Owner may create, their personal Workspace aside. */
 export const workspacesPerOwner = limits.workspacesPerOwner.default;
 

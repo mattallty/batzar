@@ -88,31 +88,24 @@ function Rename({
 }
 
 /**
- * The change of a Workspace's limits that the form asks for: a field that differs from the value
- * set sets it, an emptied one returns it to the platform default if the Workspace set one, and one
- * left as it was is not sent. A value that is not a whole number is sent as it is, for the API to
- * refuse with its bounds.
+ * The Workspace's limits as the form holds them, every field sent even when it did not change, so
+ * that saving the form again pushes the values again to the Workspace's Projects, as the answer
+ * `limits_not_propagated` asks: an empty field returns its limit to the platform default, and a
+ * value that is not a whole number is sent as it is, for the API to refuse with its bounds.
  */
-export function workspaceLimitChanges(
-  form: FormData,
-  limits: WorkspaceLimits,
-): Partial<Record<LimitName, number | string | null>> {
-  const changes: Partial<Record<LimitName, number | string | null>> = {};
-  for (const { name } of limitFields) {
+export function workspaceLimitsOf(form: FormData): Record<LimitName, number | string | null> {
+  const value = (name: LimitName) => {
     const typed = String(form.get(name) ?? "").trim();
-    const set = limits[name].value;
     if (typed === "") {
-      if (set !== null) {
-        changes[name] = null;
-      }
-      continue;
+      return null;
     }
-    const value = /^\d+$/.test(typed) ? Number(typed) : typed;
-    if (value !== set) {
-      changes[name] = value;
-    }
-  }
-  return changes;
+    return /^\d+$/.test(typed) ? Number(typed) : typed;
+  };
+  return {
+    writes_per_agent: value("writes_per_agent"),
+    writes_per_owner: value("writes_per_owner"),
+    lease_timeout_minutes: value("lease_timeout_minutes"),
+  };
 }
 
 function Brakes({
@@ -130,13 +123,10 @@ function Brakes({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          const changes = workspaceLimitChanges(
-            new FormData(event.currentTarget),
-            workspace.limits,
+          run(
+            `/auth/workspaces/${workspace.id}/limits`,
+            workspaceLimitsOf(new FormData(event.currentTarget)),
           );
-          if (Object.keys(changes).length > 0) {
-            run(`/auth/workspaces/${workspace.id}/limits`, changes);
-          }
         }}
       >
         {limitFields.map(({ name, label, unit }) => {
