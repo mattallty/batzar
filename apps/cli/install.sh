@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on macOS and Linux.
+# Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on Apple silicon Macs and Linux.
 #
 # The repository is private until the public launch, so the download goes through the GitHub CLI,
 # signed in with an account that can read the repository:
@@ -22,7 +22,9 @@ command -v gh >/dev/null 2>&1 || fail "needs the GitHub CLI (https://cli.github.
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) target="aarch64-apple-darwin" ;;
-  Darwin-x86_64) target="x86_64-apple-darwin" ;;
+  Darwin-x86_64)
+    fail "no prebuilt binary for Intel Macs, only for Apple silicon. Build it from source with Rust instead:
+  cargo install --locked --git https://github.com/$repo batzar" ;;
   Linux-x86_64 | Linux-amd64) target="x86_64-unknown-linux-gnu" ;;
   Linux-aarch64 | Linux-arm64) target="aarch64-unknown-linux-gnu" ;;
   *) fail "no build for $(uname -s) on $(uname -m)." ;;

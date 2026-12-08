@@ -147,6 +147,24 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(() => readFileSync(join(work, "home/bin/batzar"))).toThrow();
   });
 
+  test("sends an Intel Mac to a build from source, since no binary is built for it", () => {
+    writeFileSync(
+      join(bin, "uname"),
+      `#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo x86_64 ;; esac\n`,
+    );
+    chmodSync(join(bin, "uname"), 0o755);
+    fakeGh([{ tag: "batzar-v0.3.0" }]);
+
+    const result = install();
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("no prebuilt binary for Intel Macs");
+    expect(result.stderr).toContain(
+      "cargo install --locked --git https://github.com/mattallty/batzar batzar",
+    );
+    expect(() => readFileSync(join(work, "gh.log"))).toThrow();
+  });
+
   test("says what is missing when there is no CLI release yet", () => {
     fakeGh([{ tag: "@batzar/api@0.5.0" }]);
 
