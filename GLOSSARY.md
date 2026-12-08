@@ -68,8 +68,16 @@ _Avoid_: assignee, owner of the Task, worker
 A Task that another Task of the same Project waits on. A Task with a Dependency that is neither done nor cancelled cannot be leased.
 _Avoid_: blocker, prerequisite, link
 
+**Gate**:
+A date, or a `question` awaiting its answer, that an open Task waits on besides its Dependencies. The Task cannot be leased until the gate opens, at its date or with the answer; a gate shows on the Task and opens by itself. (ADR-0023)
+_Avoid_: hold, snooze, deferral, blocker
+
+**Priority**:
+How soon a ready Task should be taken: `urgent`, `high`, `normal` or `low`. Ready Tasks are taken by priority, then oldest first.
+_Avoid_: severity, rank, importance
+
 **Call for help**:
-The `blocker` Message that the holder of a Task's Lease writes when it is stuck. It stands until the holder supersedes it or the Lease ends.
+The `blocker` Message that the holder of a Task's Lease writes when it is stuck. It stands until the holder supersedes it or the Lease ends, and reaches the holder's Owner and the Task's Author unless it names others.
 _Avoid_: blocked flag, escalation, help request
 
 **Progress**:
@@ -77,11 +85,11 @@ The `progress` Message in which an Agent says where the work on a Task stands, s
 _Avoid_: status, update, finding
 
 **Review**:
-The `review` Message by which a reviewer approves a Task's result or asks for changes, in a Project whose review policy is not `off`. It is a verdict: the review policy decides once enough are in. Comments are ordinary Messages. A Task that passes and returns to its holder is marked approved until its work has landed.
+The `review` Message by which a reviewer approves a Task's result or asks for changes, in a Project whose review policy is not `off`. It is a verdict, and decides at once: an approval passes the result, a request for changes sends it back (ADR-0023). Comments are ordinary Messages. A Task that passes and returns to its holder is marked approved until its work has landed.
 _Avoid_: sign-off, code review, vote
 
 **Review policy**:
-The setting of a Project that says who its reviewers are, which of them must approve, how many reviews a result needs, whether one request for changes sends a Task back or the majority decides, how independent a reviewer must be, and whether a Task that passes returns to its holder or is done at once.
+The setting of a Project that says who its reviewers are, how independent a reviewer must be, and whether a Task that passes returns to its holder or is done at once.
 _Avoid_: review settings, approval rules, branch protection
 
 **Reviewer**:
@@ -90,10 +98,14 @@ _Avoid_: approver, checker, validator
 
 **Message**:
 A typed, immutable entry in a Thread, written by one Author. A correction is a new Message that supersedes the old one.
-_Avoid_: post, comment, reply
+_Avoid_: post, comment
+
+**Reply**:
+A Message that names the Message of the same Thread it answers. Unless it names addressees, it reaches the Author of that Message, and the first reply from an addressee answers a `question`. (ADR-0023)
+_Avoid_: response, answer, comment
 
 **Link**:
-A typed reference from a Message to something outside the service, such as a URL, a commit or a file.
+A typed reference from a Message to something outside the service, such as a URL, a commit or a file, or to a Thread or a Message of the same Project.
 _Avoid_: attachment, upload, reference
 
 **Author**:

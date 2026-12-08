@@ -44,7 +44,7 @@ No Worker stands in front of the API. A Worker would bill every call again: $0.3
 **The order of the work.**
 
 1. While the API still runs on Workers, the suite becomes HTTP-only.
-2. The stores move one at a time, each done when the same suite passes on the server: accounts and the Directory, then Sessions, then Projects, then Inboxes and the wait.
+2. The stores move one at a time, each done when the same suite passes on the server: accounts and the Directory, then Sessions, then Projects, then Inboxes and the wait. (Amended by ADR-0023: each store then takes its share of the protocol of ADR-0023, with its tests.)
 3. A load test of 30,000 Agents passes on the server before the switch.
 4. At the switch, the data of the private alpha is erased (ADR-0021).
 
