@@ -644,6 +644,107 @@ describe("the sign-in area", () => {
     expect(shown).toMatch(/name="writes_per_agent"[^>]*value="5000"/);
   });
 
+  test("shows a Maintainer the Brief and its proposals, with forms to pin, replace and unpin", async () => {
+    const briefPage = `/projects/${projectId}/brief`;
+    const project = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(project).toContain(`<a href="${briefPage}">Keep the Brief</a>`);
+    const html = await (await get(site, briefPage, { headers: signedIn })).text();
+    expect(html).toContain("<h1>Brief</h1>");
+    expect(html).toMatch(/<h2>\s*Pinned, 1 of 50\s*<\/h2>/);
+    expect(html).toContain("We ship &lt;em&gt;Vite&lt;/em&gt;.");
+    expect(html).not.toContain("<em>Vite</em>");
+    // The proposals, each with a pin form; a long one is cut at 1,000 characters.
+    expect(html).toContain("Rspack builds in half the time.");
+    expect(html).toContain('<input type="hidden" name="intent" value="pin">');
+    expect(html).toContain('name="message_id" value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VFB"');
+    expect(html).toContain("Read the whole Message");
+    expect(html).not.toContain("Long. ".repeat(170));
+    expect(html).toContain(`${briefPage}?page_token=bmV4dA`);
+    // The entry's correction comes first among what replaces it.
+    expect(html).toMatch(
+      /value="replace">[\s\S]*?<option value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR">Its correction: /,
+    );
+    expect(html).toContain('<input type="hidden" name="intent" value="unpin">');
+    // A proposal is written as a decision or a finding.
+    const types = [...html.matchAll(/<option value="([a-z]+)"/g)].map((match) => match[1]);
+    expect(types).toEqual(["decision", "finding"]);
+  });
+
+  test("sends the Brief's changes to the API, then shows the Brief again", async () => {
+    const briefPage = `/projects/${projectId}/brief`;
+    const entry = "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VCJ";
+    const forms: Array<Record<string, string>> = [
+      { intent: "pin", message_id: ownMessage },
+      { intent: "replace", entry_id: entry, message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR" },
+      { intent: "unpin", entry_id: entry },
+    ];
+    for (const fields of forms) {
+      const response = await send(briefPage, {
+        idempotency_key: `brief-${fields["intent"]}`,
+        ...fields,
+      });
+      expect(response.status, fields["intent"]).toBe(303);
+      expect(response.headers.get("Location"), fields["intent"]).toBe(briefPage);
+    }
+    // Only identifiers go into a path: anything else is sent as `missing`, which the stand-in for
+    // the API echoes.
+    const echoed = await send(briefPage, {
+      intent: "replace",
+      idempotency_key: "brief-echo",
+      entry_id: "../../evil",
+      message_id: "msg_../evil",
+    });
+    expect(echoed.status).toBe(422);
+    expect(await echoed.text()).toContain(
+      `POST /v1/projects/${projectId}/brief/missing/replace {&quot;message_id&quot;:&quot;missing&quot;}`,
+    );
+  });
+
+  test("says so when the Brief is full", async () => {
+    const response = await send(`/projects/${projectId}/brief`, {
+      intent: "pin",
+      idempotency_key: "brief-full",
+      message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VFB",
+    });
+    expect(response.status).toBe(409);
+    const html = await response.text();
+    expect(html).toContain('<div role="alert">');
+    expect(html).toContain("The Brief holds 50 entries already.");
+  });
+
+  test("offers an Owner who is no Maintainer the proposals but no pinning, and opens their proposal", async () => {
+    const briefPage = "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE/brief";
+    const project = await (
+      await get(site, "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE", { headers: signedIn })
+    ).text();
+    expect(project).toContain(`<a href="${briefPage}">Proposals for the Brief</a>`);
+    const html = await (await get(site, briefPage, { headers: signedIn })).text();
+    expect(html).toContain("Rspack builds in half the time.");
+    expect(html).toContain("you propose.");
+    expect(html).not.toMatch(/name="intent" value="(?:pin|replace|unpin)"/);
+    expect(html).toContain("<h2>Propose a decision or a finding</h2>");
+
+    const refused = await send(briefPage, {
+      intent: "pin",
+      idempotency_key: "brief-member",
+      message_id: ownMessage,
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("Only a Maintainer of this Project keeps its Brief.");
+
+    const proposed = await send(briefPage, {
+      intent: "write",
+      idempotency_key: "brief-propose",
+      title: "What we learnt",
+      type: "finding",
+      body: "The tests need the Workers runtime.",
+    });
+    expect(proposed.status).toBe(303);
+    expect(proposed.headers.get("Location")).toBe(
+      "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNW",
+    );
+  });
+
   test("sends the API a Message with its Links, addressees and acknowledgement", async () => {
     const response = await send(threadPath, {
       intent: "write",
@@ -865,7 +966,7 @@ describe("the sign-in area", () => {
     ];
     for (const fields of changes) {
       const changed = await send(heldPath, { idempotency_key: "steer-1", ...fields });
-      expect(changed.status, fields.intent).toBe(303);
+      expect(changed.status, fields["intent"]).toBe(303);
       expect(changed.headers.get("Location")).toBe(`${heldPath}#task`);
     }
 

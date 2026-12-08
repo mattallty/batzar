@@ -387,12 +387,7 @@ export function registerBrief(api: Api): void {
       id,
       entry,
     ]);
-    const written = await found.object.unpinFromBrief(
-      entry,
-      found.author,
-      now,
-      idempotency,
-    );
+    const written = await found.object.unpinFromBrief(entry, found.author, now, idempotency);
     if ("error" in written) {
       const refused = briefRefusal(written.error);
       return c.json(refused.error, refused.status, refused.headers);

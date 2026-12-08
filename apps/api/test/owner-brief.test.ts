@@ -174,9 +174,14 @@ describe("A Maintainer who is an Owner", () => {
     const replacement = BriefEntry.parse(await replaced.json());
     expect(replacement).toMatchObject({ message_id: third.id, replaces: kept.id });
 
-    const unpinned = await asOwner(owner, `/v1/projects/${project}/brief/${dropped.id}`, undefined, {
-      method: "DELETE",
-    });
+    const unpinned = await asOwner(
+      owner,
+      `/v1/projects/${project}/brief/${dropped.id}`,
+      undefined,
+      {
+        method: "DELETE",
+      },
+    );
     expect(unpinned.status).toBe(200);
     expect(BriefEntry.parse(await unpinned.json())).toMatchObject({ ended_by: owner.ownerId });
 

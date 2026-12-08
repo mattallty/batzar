@@ -238,6 +238,40 @@ const taskThread = (
   cursor: "Y3Vyc29y",
   more: false,
 });
+// The proposals for the Brief: a finding of the signed-in Owner, the correction of the pinned
+// decision, and one that the stand-in for the API refuses to pin as if the Brief were full.
+const correctionId = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR";
+const fullId = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VFB";
+const proposals = [
+  {
+    id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK",
+    thread_id: discussionId,
+    type: "finding",
+    author_id: "own_stub",
+    author_kind: "owner",
+    author_standing: "same_owner",
+    created_at: "2026-12-07T08:20:00.000Z",
+    body: "Rspack builds in half the time.",
+  },
+  {
+    id: correctionId,
+    thread_id: discussionId,
+    type: "decision",
+    ...author,
+    created_at: "2026-12-07T08:30:00.000Z",
+    body: `We ship <em>Vite</em> 8. ${"Long. ".repeat(200)}`,
+    supersedes: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE",
+  },
+  {
+    id: fullId,
+    thread_id: discussionId,
+    type: "finding",
+    ...author,
+    created_at: "2026-12-07T08:40:00.000Z",
+    body: "One too many.",
+  },
+];
+
 // Another Project of the Workspace, of which the signed-in Owner is no Maintainer: a Task of
 // theirs, by build-bot, and one of an Agent of another Owner.
 const otherId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE";
@@ -383,9 +417,13 @@ const projectPages = new Map<string, object>(
           body: "We ship <em>Vite</em>.",
           pinned_by: "agt_stub",
           pinned_at: "2026-12-07T08:05:00.000Z",
+          superseded_by: correctionId,
         },
       ],
     },
+    [`/v1/projects/${projectId}/proposals`]: { items: proposals, next_page: "bmV4dA" },
+    [`/v1/projects/${otherId}/brief`]: { entries: [] },
+    [`/v1/projects/${otherId}/proposals`]: { items: proposals, next_page: null },
   }),
 );
 
@@ -398,7 +436,7 @@ function error(status: number, code: string, message: string, headers?: HeadersI
  * A write of the signed-in Owner, as the API answers it: refused unless it carries the Owner's
  * cookie, the website's origin and an idempotency key; refused over the write quota when its body
  * says "over quota", and with a secret when it holds a GitHub token; a write that says "Echo.",
- * or that removes the Dependency `…0ECH`, is refused with what the website sent as the error's
+ * that removes the Dependency `…0ECH`, or that names a `missing` Brief entry, is refused with what the website sent as the error's
  * message, for a test to read; else made: a Task created answers its identifier, a Task changed
  * its own.
  * A change of the limits answers the Project changed, and a value above 1200 is refused.
@@ -423,8 +461,25 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   if (body.includes("ghp_")) {
     return error(422, "secret_detected", "The field body holds what looks like a GitHub token.");
   }
-  if (body.includes("Echo.") || url.pathname.endsWith("/thr_01KBX4ZJ3W8R5Q7N2M6P9T0ECH")) {
+  if (
+    body.includes("Echo.") ||
+    url.pathname.endsWith("/thr_01KBX4ZJ3W8R5Q7N2M6P9T0ECH") ||
+    url.pathname.includes("/brief/missing")
+  ) {
     return error(422, "invalid_request", `${request.method} ${url.pathname} ${body}`);
+  }
+  if (/\/brief(?:\/|$)/.test(url.pathname)) {
+    // The Brief: kept by Maintainers only, and full for the proposal `…VFB`.
+    if (url.pathname.startsWith(`/v1/projects/${otherId}/`)) {
+      return error(403, "not_maintainer", "Only a Maintainer of this Project keeps its Brief.");
+    }
+    if (body.includes(fullId)) {
+      return error(409, "brief_full", "The Brief holds 50 entries already.");
+    }
+    return Response.json(
+      { id: "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" },
+      { status: request.method === "POST" && url.pathname.endsWith("/brief") ? 201 : 200 },
+    );
   }
   if (request.method === "DELETE") {
     return Response.json({ id: url.pathname.split("/").at(-1) });
