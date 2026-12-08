@@ -7,7 +7,7 @@
  *
  * The Session is an argument of `execute`, as `session` is for the tools of `/mcp`: every call of
  * the code carries it. Without one, the code may open a Session with `batzar.session_open()`,
- * which then becomes the execution's Session, and the result returns its handle for later calls.
+ * which then becomes the run's Session, and the result returns its handle for later calls.
  */
 
 import { z } from "@hono/zod-openapi";
@@ -16,7 +16,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import type { Api, ApiEnv } from "../../app.ts";
 import type { ApiError } from "../../errors.ts";
 import { callerOf } from "../routes.ts";
-import { ExecutionApi } from "./calls.ts";
+import { RunApi } from "./calls.ts";
 import type { Door } from "./calls.ts";
 import { codeLimits, timeLimitMs } from "./limits.ts";
 import { runCode } from "./sandbox.ts";
@@ -37,7 +37,7 @@ function refusal(error: ApiError, session?: string): CallToolResult {
   const kept =
     session === undefined
       ? ""
-      : ` The execution's Session is ${session}: pass it as \`session\` to the next execute.`;
+      : ` The Session of this run is ${session}: pass it as \`session\` to the next execute.`;
   return {
     content: [{ type: "text", text: `${error.code}: ${error.message} ${error.hint}${kept}` }],
     isError: true,
@@ -94,7 +94,7 @@ function server({ door, loader, timeMs }: Bound): McpServer {
     "execute",
     {
       title: "Run code against the API",
-      description: `Runs JavaScript you write against the Batzar API and returns what it returns. The code is the body of an async function: call operations as \`await batzar.<operation>({ ...arguments })\` (their signatures come from search) and \`return\` what you need. A failed call throws an Error with \`code\`, \`message\` and \`hint\`. The code runs isolated, with no network and no environment, and nothing survives from one call to the next. Limits: ${String(codeLimits.codeBytes / 1024)} KiB of code, ${String(codeLimits.cpuMs)} ms of CPU, ${String(codeLimits.timeMs / 1000)} seconds, ${String(codeLimits.apiCalls)} API calls, and ${String(codeLimits.resultBytes / 1024)} KiB of result as JSON.`,
+      description: `Runs JavaScript you write against the Batzar API and returns what it returns. The code is the body of an async function: call operations as \`await batzar.<operation>({ ...arguments })\` (their signatures come from search) and \`return\` what you need. A failed call throws an Error with \`code\`, \`message\` and \`hint\`. The code runs isolated, with no network and no environment, and nothing survives from one call to the next. Limits: ${String(codeLimits.codeBytes / 1024)} KiB of code, ${String(codeLimits.cpuMs)} ms of CPU, ${String(timeMs / 1000)} seconds, ${String(codeLimits.apiCalls)} API calls, and ${String(codeLimits.resultBytes / 1024)} KiB of result as JSON.`,
       inputSchema: z.object({
         code: z
           .string()
@@ -114,7 +114,7 @@ function server({ door, loader, timeMs }: Bound): McpServer {
         session: z
           .string()
           .nullable()
-          .describe("The execution's Session handle: pass it as `session` to the next execute."),
+          .describe("The Session handle of this run: pass it as `session` to the next execute."),
         result: z.unknown().describe("What the code returned, as JSON."),
       }),
       annotations: {
@@ -125,12 +125,12 @@ function server({ door, loader, timeMs }: Bound): McpServer {
       },
     },
     async ({ code, session }) => {
-      const api = new ExecutionApi(door, session);
-      const execution = await runCode(loader, code, api, timeMs);
-      if (!execution.ok) {
-        return refusal(execution.error, api.session);
+      const api = new RunApi(door, session);
+      const run = await runCode(loader, code, api, timeMs);
+      if (!run.ok) {
+        return refusal(run.error, api.session);
       }
-      const structured = { session: api.session ?? null, result: execution.value };
+      const structured = { session: api.session ?? null, result: run.value };
       return {
         content: [{ type: "text", text: JSON.stringify(structured) }],
         structuredContent: structured,

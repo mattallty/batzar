@@ -201,7 +201,12 @@ export function codeCatalogue(input: unknown): CodeCatalogue {
       if (!isObject(value) || !forAgents(value)) {
         continue;
       }
-      const id = stringAt(value, "operationId") ?? `${method}_${path}`;
+      const id = stringAt(value, "operationId");
+      if (id === undefined || !/^[a-z][a-z0-9_]*$/.test(id)) {
+        throw new Error(
+          `${method.toUpperCase()} ${path} has no operationId that names a function.`,
+        );
+      }
       const refs = new Set<string>();
       const parameters = arrayAt(value, "parameters").map((each) => parameterOf(each, components));
       const pathParams: Array<string> = [];

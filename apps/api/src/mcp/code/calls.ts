@@ -1,10 +1,10 @@
 /**
  * How code run by `execute` reaches the API (ADR-0017): the only door out of its sandbox. Each call
  * names an operation of the catalogue and its arguments; it becomes the request of that operation,
- * sent to the API in memory as the caller the MCP door authenticated, with the execution's Session.
+ * sent to the API in memory as the caller the MCP door authenticated, with the run's Session.
  * The API validates, authorises, counts quotas, detects secrets and replays idempotent writes as it
  * does for any call; this door adds the edge rate limit of the caller's token, which a request in
- * memory would otherwise skip, and the number of calls one execution may make.
+ * memory would otherwise skip, and the number of calls one run of `execute` may make.
  */
 
 import { z } from "@hono/zod-openapi";
@@ -30,12 +30,16 @@ const byId: ReadonlyMap<string, CodeOperation> = new Map(
 /** The arguments of a call, as the code sent them. */
 const Arguments = z.record(z.string(), z.json());
 
-/** The answer of `session_open`, whose Session the execution adopts. */
+/** The answer of `session_open`, whose Session the run adopts. */
 const Opened = z.object({ id: z.string() });
 
-/** The hint of an error that sends the code back to open a Session. */
+/** The hint of a call made without a Session. */
 export const catchUpFirst =
-  "Catch up first: open a Session with `await batzar.session_open()` at the start of your code, or pass the `session` an earlier execute returned. Every later call of the code carries it.";
+  "Catch up first: start your code with `await batzar.session_open()`, then `batzar.catch_up_get`, or pass the `session` an earlier execute returned. Every later call of the code carries it.";
+
+/** The hint of a call whose Session ended or is not the caller's. */
+export const openAnother =
+  "Open a new Session: start your code with `await batzar.session_open()` and call execute without `session`, then pass the `session` it returns to later calls.";
 
 function invalid(message: string, hint: string): Extract<Outcome, { ok: false }> {
   return { ok: false, error: { code: "invalid_request", message, hint } };
@@ -52,16 +56,16 @@ export interface Door {
 }
 
 /**
- * The API, for one execution. The sandbox receives only its `call`, as a function passed over RPC,
+ * The API, for one run of `execute`. The sandbox receives only its `call`, as a function passed over RPC,
  * so that the code calls it through a stub and never holds the caller, the token or the bindings.
  */
-export class ExecutionApi {
+export class RunApi {
   readonly #door: Door;
   #session: string | undefined;
   #calls = 0;
-  /** The limit that stopped the execution, if one did: every later call is refused with it. */
+  /** The limit that stopped the run, if one did: every later call is refused with it. */
   #stopped: ApiError | undefined;
-  /** Whether the execution is over: a call the code left running is refused. */
+  /** Whether the run is over: a call the code left running is refused. */
   #closed = false;
 
   constructor(door: Door, session: string | undefined) {
@@ -69,22 +73,22 @@ export class ExecutionApi {
     this.#session = session;
   }
 
-  /** The execution's Session: the one given, or the latest the code opened. */
+  /** The run's Session: the one given, or the latest the code opened. */
   get session(): string | undefined {
     return this.#session;
   }
 
-  /** The limit that stopped the execution, if one did. */
+  /** The limit that stopped the run, if one did. */
   get stopped(): ApiError | undefined {
     return this.#stopped;
   }
 
-  /** Stops the execution: from now on every call is refused with `error`. */
+  /** Stops the run: from now on every call is refused with `error`. */
   stop(error: ApiError): void {
     this.#stopped ??= error;
   }
 
-  /** Ends the execution: from now on every call is refused. */
+  /** Ends the run: from now on every call is refused. */
   close(): void {
     this.#closed = true;
   }
@@ -98,8 +102,8 @@ export class ExecutionApi {
       return {
         ok: false,
         error: {
-          code: "execution_ended",
-          message: "This execution is over: a call the code did not await came too late.",
+          code: "run_ended",
+          message: "This run of execute is over: a call the code did not await came too late.",
           hint: "Await every call before the code returns.",
         },
       };
@@ -148,7 +152,7 @@ export class ExecutionApi {
     return { ok: false, error: refused ? { ...error.data, hint: catchUpFirst } : error.data };
   }
 
-  /** Keeps the execution's Session in step with what the code opened or ended. */
+  /** Keeps the run's Session in step with what the code opened or ended. */
   #follow(operation: CodeOperation, body: unknown): void {
     if (operation.id === "session_open") {
       const opened = Opened.safeParse(body);
@@ -204,13 +208,13 @@ export class ExecutionApi {
       if (value === undefined || value === null) {
         continue;
       }
-      if (Array.isArray(value)) {
-        url.searchParams.set(name, value.map(String).join(","));
+      if (Array.isArray(value) && value.every((each) => typeof each === "string")) {
+        url.searchParams.set(name, value.join(","));
       } else if (["string", "number", "boolean"].includes(typeof value)) {
         url.searchParams.set(name, String(value));
       } else {
         return invalid(
-          `${name} of ${operation.id} is neither text, a number nor a boolean.`,
+          `${name} of ${operation.id} is neither text, a number, a boolean nor a list of text.`,
           "Call search for its signature.",
         );
       }

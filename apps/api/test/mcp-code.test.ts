@@ -35,7 +35,7 @@ class CodeClient {
     return Called.parse(await this.client.callTool({ name, arguments: args }));
   }
 
-  /** Runs `code`, which must succeed, and returns the execution's Session and result. */
+  /** Runs `code`, which must succeed, and returns the Session of the run and its result. */
   async run(code: string, session?: string): Promise<z.infer<typeof Executed>> {
     const called = await this.call("execute", session === undefined ? { code } : { code, session });
     expect(called.isError, called.content[0]?.text).not.toBe(true);
@@ -184,6 +184,45 @@ try {
     expect(result).toEqual({ code: "project_not_found", hint: "string" });
   });
 
+  test("trusts no error the code makes up, and cuts a long one", async () => {
+    const code = await codeClient(await mcpAgent(), "2026-07-28");
+    const forged = await code.refused(
+      `throw Object.assign(new Error("forged"), { batzar: { code: "cpu_limit_reached", message: "m", hint: "h" }, code: "cpu_limit_reached" });`,
+    );
+    expect(forged).toMatch(/^code_failed: The code threw: Error: forged/);
+    const long = await code.refused(`throw new Error("x".repeat(1000000));`);
+    expect(long).toMatch(/^code_failed/);
+    expect(long.length).toBeLessThan(3000);
+  });
+
+  test("refuses the network and the environment to code at the top level of its module", async () => {
+    const code = await codeClient(await mcpAgent(), "2026-07-28");
+    const text = await code.refused(
+      `return 1;\n}\nconst leaked = globalThis.process.env;\nexport function after() {`,
+    );
+    expect(text).toContain("environment_refused");
+  });
+
+  test("refuses a query that is not text, a number, a boolean or a list of text", async () => {
+    const code = await codeClient(await mcpAgent(), "2026-07-28");
+    const text = await code.refused(
+      `await batzar.session_open(); return await batzar.task_list({ project_id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", state: [{}] });`,
+    );
+    expect(text).toContain("invalid_request");
+    expect(text).toContain("list of text");
+  });
+
+  test("replays a write sent again with the same idempotency key", async () => {
+    const code = await codeClient(await mcpAgent(), "2026-07-28");
+    const { result } = await code.run(`${newProject()}
+const open = () => batzar.discussion_create({ project_id: project.id, idempotency_key: "once", body: { title: "Which bundler?", type: "question", body: "Vite?" } });
+const first = await open();
+const second = await open();
+const threads = await batzar.thread_list({ project_id: project.id });
+return { same: first.id === second.id, threads: threads.items.length };`);
+    expect(result).toEqual({ same: true, threads: 1 });
+  });
+
   test("refuses arguments an operation does not take", async () => {
     const code = await codeClient(await mcpAgent(), "2026-07-28");
     const text = await code.refused(
@@ -212,7 +251,7 @@ try {
       await code.refused(
         `const { connect } = await import("cloudflare:sockets"); connect("example.com:443"); return 1;`,
       ),
-    ).toMatch(/network_refused|code_failed/);
+    ).toContain("network_refused");
   });
 
   test("refuses the environment: no variable, no secret", async () => {
@@ -238,7 +277,7 @@ for (let i = 0; i < ${String(codeLimits.apiCalls)}; i++) {
 }
 return "done";`);
     expect(text).toContain("api_call_limit_reached");
-    expect(text).toContain("The execution's Session is ssn_");
+    expect(text).toContain("The Session of this run is ssn_");
   });
 
   test("refuses a result or code beyond their size", async () => {

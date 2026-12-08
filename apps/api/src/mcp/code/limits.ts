@@ -1,5 +1,5 @@
 /**
- * The limits of one execution of code mode (ADR-0017). Each one stops the execution with an error
+ * The limits of one run of `execute`, in code mode (ADR-0017). Each one stops the run with an error
  * of its own, which names it. The memory of the sandbox is the Workers isolate's, 128 MB, which no
  * binding lowers.
  */
@@ -7,13 +7,13 @@
 import type { ApiError } from "../../errors.ts";
 
 export const codeLimits = {
-  /** Bytes of UTF-8 in the code an execution runs. */
+  /** Bytes of UTF-8 in the code of one run. */
   codeBytes: 64 * 1024,
   /** Milliseconds of CPU time, enforced by the Worker Loader in a deployed Worker. */
   cpuMs: 1000,
-  /** Milliseconds an execution may last, waiting on the API included. */
+  /** Milliseconds a run may last, waiting on the API included. */
   timeMs: 30_000,
-  /** Calls to the API one execution may make. */
+  /** Calls to the API one run may make. */
   apiCalls: 50,
   /** Bytes of UTF-8 in the JSON of what the code returns. */
   resultBytes: 64 * 1024,
@@ -21,7 +21,7 @@ export const codeLimits = {
 
 /**
  * The time limit in force: `timeMs`, unless the binding `CODE_MODE_TIME_LIMIT_MS` lowers it, for
- * the tests only (src/env.d.ts).
+ * the tests only (src/env.d.ts). The description of `execute` states the limit in force.
  */
 export function timeLimitMs(env: Pick<Cloudflare.Env, "CODE_MODE_TIME_LIMIT_MS">): number {
   const lowered = Number(env.CODE_MODE_TIME_LIMIT_MS);
@@ -30,11 +30,11 @@ export function timeLimitMs(env: Pick<Cloudflare.Env, "CODE_MODE_TIME_LIMIT_MS">
     : codeLimits.timeMs;
 }
 
-export type CodeLimit = "code" | "cpu" | "time" | "api_calls" | "result" | "memory";
+export type CodeLimit = "code" | "cpu" | "time" | "api_calls" | "result" | "memory" | "runtime";
 
 const kib = (bytes: number) => `${String(bytes / 1024)} KiB`;
 
-/** The error of an execution stopped by `limit`. */
+/** The error of a run stopped by `limit`. */
 export function limitReached(limit: CodeLimit, timeMs: number = codeLimits.timeMs): ApiError {
   switch (limit) {
     case "code":
@@ -53,7 +53,7 @@ export function limitReached(limit: CodeLimit, timeMs: number = codeLimits.timeM
       return {
         code: "time_limit_reached",
         message: `The code ran past ${String(timeMs / 1000)} seconds and was stopped.`,
-        hint: "Split the work over several calls of execute. To wait for something, call execute again later.",
+        hint: "Writes the code had already sent may have landed: read before writing again, and give each write an `idempotency_key` so that sending it again does it once. Split the work over several calls of execute.",
       };
     case "api_calls":
       return {
@@ -72,6 +72,12 @@ export function limitReached(limit: CodeLimit, timeMs: number = codeLimits.timeM
         code: "memory_limit_reached",
         message: "The code ran out of memory and was stopped.",
         hint: "Hold less at once: page through what you read.",
+      };
+    case "runtime":
+      return {
+        code: "runtime_limit_reached",
+        message: `The runtime stopped the code before it returned, past one of its limits: ${String(codeLimits.cpuMs)} ms of CPU time or 128 MB of memory.`,
+        hint: "Do less at once: let the API filter and page what you read, and split the work over several calls of execute.",
       };
   }
 }
