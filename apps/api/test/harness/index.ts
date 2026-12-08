@@ -1,4 +1,4 @@
-import { now, shiftBy, stop } from "./clock.ts";
+import { now, shiftBy, stop } from "../../src/server/clock.ts";
 import {
   accept as acceptSocket,
   answer,
@@ -12,12 +12,14 @@ import {
   sentEmails,
   setting as settingOf,
   turnstile as turnstileKeys,
-} from "./workers/runtime.ts";
-import type { Email } from "./workers/runtime.ts";
+} from "#harness-backend";
+import type { Email } from "./backend.ts";
 
 // The harness: how the API tests reach the API, move its clock and read what it sent out. It is
 // the only code of those tests that knows where the API runs (ADR-0022): a test imports this
-// module, never the runtime. Today the API runs in the Workers runtime (./workers/runtime.ts).
+// module, never a backend. vite.config.ts gives each project of tests its backend as
+// `#harness-backend`: the Workers runtime (./workers/runtime.ts) or the server on Node.js with
+// PostgreSQL (./node/runtime.ts).
 
 export type {
   Answer,
@@ -28,7 +30,7 @@ export type {
   Settings,
   Socket,
   WorkspaceRole,
-} from "./workers/runtime.ts";
+} from "./backend.ts";
 
 /**
  * Sends a request to the API, as the network delivers it, from where `network` says the caller

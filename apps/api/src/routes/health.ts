@@ -4,6 +4,7 @@ import type { ApiError } from "../errors.ts";
 import type { Api } from "../app.ts";
 import { regional, regions } from "../regions.ts";
 import type { Region, RegionalBindings, RegionalStorage } from "../regions.ts";
+import type { HealthStore, PartStatus, RegionProbe } from "../stores.ts";
 
 /** How long a probe may take before its part counts as not answering. */
 const probeTimeoutMs = 5000;
@@ -58,14 +59,8 @@ export const healthGet = createRoute({
   },
 });
 
-export type PartStatus = "ok" | "unavailable";
-
-export interface RegionProbe {
-  account_store: PartStatus;
-  project_object: PartStatus;
-}
-
-async function answers(probe: () => Promise<boolean>): Promise<PartStatus> {
+/** Whether `probe` answers true within `probeTimeoutMs`: a probe that throws does not answer. */
+export async function answers(probe: () => Promise<boolean>): Promise<PartStatus> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<false>((resolve) => {
     timer = setTimeout(() => resolve(false), probeTimeoutMs);
@@ -90,7 +85,7 @@ export function inJurisdiction(
   return storage.placement === "emulated" || reported === storage.region;
 }
 
-/** Probes the account store and a Project object of one Region. */
+/** Probes the account store and a Project object of one Region, in the Workers runtime. */
 export async function probeRegion(
   bindings: RegionalBindings,
   region: Region,
@@ -109,10 +104,15 @@ export async function probeRegion(
   return { account_store: accountStore, project_object: projectObject };
 }
 
+/** The health of the storage of the Workers runtime: D1 databases and Project objects. */
+export function workersHealth(bindings: RegionalBindings): HealthStore {
+  return { probe: (region) => probeRegion(bindings, region) };
+}
+
 type Report = { ok: true; health: Health } | { ok: false; error: ApiError };
 
-async function report(bindings: RegionalBindings): Promise<Report> {
-  const [eu, us] = await Promise.all([probeRegion(bindings, "eu"), probeRegion(bindings, "us")]);
+async function report(store: HealthStore): Promise<Report> {
+  const [eu, us] = await Promise.all([store.probe("eu"), store.probe("us")]);
   const probes = { eu, us };
   const failing = regions.flatMap((region) =>
     Object.entries(probes[region])
@@ -133,7 +133,7 @@ export function registerHealth(api: Api): void {
   api.openapi(healthGet, async (c) => {
     const now = Date.now();
     if (cached === undefined || cached.until <= now) {
-      cached = { report: report(c.env), until: now + reportTtlMs };
+      cached = { report: report(c.get("stores").health), until: now + reportTtlMs };
     }
     const result = await cached.report;
     if (!result.ok) {

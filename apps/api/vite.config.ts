@@ -1,7 +1,10 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { defineConfig } from "vite-plus";
 import { newSigningKey } from "./scripts/signing-key.ts";
+import { testDatabaseUrl, testDatabaseVariable } from "./test/harness/node/database.ts";
+import { pendingOnTheServer } from "./test/harness/node/pending.ts";
 
 /** The Workers runtime of the tests, with `extra` bindings on top of those every test has. */
 function workers(extra: Record<string, string> = {}) {
@@ -29,17 +32,59 @@ function workers(extra: Record<string, string> = {}) {
 // The harness readies the storage and the clock of every test file (test/harness/README.md).
 const setupFiles = ["./test/harness/setup.ts"];
 
+/** The backend of the harness that a project's tests reach the API through. */
+function backend(path: string) {
+  return {
+    alias: { "#harness-backend": join(import.meta.dirname, path) },
+  };
+}
+
+/** The tests of the API that wait for their store on the server (test/harness/node/pending.ts). */
+const pending = Object.values(pendingOnTheServer).flatMap(({ files }) =>
+  files.map((file) => `test/${file}`),
+);
+
+/**
+ * The API on the server, on Node.js with PostgreSQL (ADR-0022), where the PostgreSQL of the tests
+ * is configured: CI starts one. Without it, these tests are skipped, with a warning.
+ */
+function server() {
+  if (testDatabaseUrl() === undefined) {
+    // The one line vite.config.ts writes: why a project of tests does not run.
+    // oxlint-disable-next-line no-console
+    console.warn(
+      `${testDatabaseVariable} is not set: the API tests on the server are skipped (apps/api/README.md).`,
+    );
+    return [];
+  }
+  return [
+    {
+      resolve: backend("./test/harness/node/runtime.ts"),
+      test: {
+        name: "api-server",
+        include: ["test/*.test.ts", "test/harness/node/**/*.test.ts"],
+        exclude: pending,
+        globalSetup: ["./test/harness/node/global-setup.ts"],
+        setupFiles,
+      },
+    },
+  ];
+}
+
 export default defineConfig({
   test: {
     projects: [
       {
         plugins: [workers()],
+        resolve: backend("./test/harness/workers/runtime.ts"),
         test: {
           name: "api",
           include: ["test/**/*.test.ts"],
+          exclude: ["test/harness/node/**"],
           setupFiles,
         },
       },
+      ...server(),
     ],
   },
 });

@@ -12,6 +12,20 @@ pnpm --filter @batzar/api dev
 
 `wrangler dev` serves the Worker on <http://localhost:8787>; try `curl localhost:8787/v1/health`. It needs no Cloudflare account. Apply the D1 migrations to the local databases first with `pnpm --filter @batzar/api migrate`. `dev` first writes the secrets of the local Worker (token signing keys, `AUTH_SECRET`) to `.dev.vars` (`pnpm --filter @batzar/api keys`), unless they are there.
 
+## Run it on Node.js
+
+The API is moving to a server of its own, on Node.js with PostgreSQL (ADR-0022), one store at a time: on Node.js today, `GET /v1/health` answers from PostgreSQL, and the operations whose store has not moved answer 500. [`src/server/`](src/server) is the entry point:
+
+```bash
+DATABASE_URL=postgres://… pnpm --filter @batzar/api server:migrate
+```
+
+```bash
+DATABASE_URL=postgres://… SITE_ORIGIN=http://localhost:4321 API_ORIGIN=http://localhost:8787 TURNSTILE_SITE_KEY=… TURNSTILE_SECRET_KEY=… TOKEN_SIGNING_KEY_EU=… TOKEN_SIGNING_KEY_US=… AUTH_SECRET=… pnpm --filter @batzar/api server
+```
+
+`server:migrate` applies the SQL files of [`migrations/postgres`](migrations/postgres) that the database has not recorded, once. `server` starts `PROCESSES` processes (one per core by default) on `HOST:PORT` (`127.0.0.1:8787` by default), each with `DATABASE_POOL_SIZE` connections (10 by default), and stops them cleanly on `SIGTERM`. The other variables are the settings that `wrangler.jsonc` gives the Worker, under the same names; [`src/server/config.ts`](src/server/config.ts) lists them all. A variable that is missing or wrong stops it with exit code 78, and a log line that names the variable without its value.
+
 ## Commands
 
 | Command                                | What it does                                                                                  |
@@ -22,7 +36,9 @@ pnpm --filter @batzar/api dev
 | `pnpm --filter @batzar/api run deploy` | Deploys the Worker to the environment named by `CLOUDFLARE_ENV`. The Deploy workflow runs it. |
 | `pnpm --filter @batzar/api types`      | Regenerates `worker-configuration.d.ts` from the bindings in `wrangler.jsonc`.                |
 | `pnpm --filter @batzar/api openapi`    | Regenerates the OpenAPI document committed in [`packages/openapi`](../../packages/openapi).   |
-| `pnpm --filter @batzar/api test`       | Runs the tests inside the Workers runtime, with `@cloudflare/vitest-plugin`.                  |
+| `pnpm --filter @batzar/api test`       | Runs the tests inside the Workers runtime, with `@cloudflare/vitest-plugin`, and on the server where `BATZAR_TEST_DATABASE_URL` names a PostgreSQL. |
+| `pnpm --filter @batzar/api server`     | Starts the API on Node.js (above).                                                            |
+| `pnpm --filter @batzar/api server:migrate` | Applies the migrations of the server's database.                                          |
 
 ## Adding an operation
 

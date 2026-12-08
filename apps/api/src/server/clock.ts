@@ -1,7 +1,9 @@
-// The clock that the API reads in the tests: the real clock, shifted or stopped by the tests. The
-// API, Better Auth and jose read the time from `Date`, in the same isolate as the tests, so the
-// clock is the `Date` of the isolate: the real `Date`, but for the current time. Elsewhere the
-// real clock runs. A server in a process of its own reads a clock that its backend sets (#167).
+// The clock of the server: the time that the API, Better Auth and jose read, all three through
+// `Date`. It is the real clock until something moves it, and only the test harness does
+// (test/harness/README.md): then `Date` becomes the real `Date` but for the current time, in the
+// process of the server. Nothing in the server moves it, so a deployed server runs on the real
+// clock. In the Workers runtime the harness moves the `Date` of the isolate that the API runs in,
+// through this same module.
 
 const RealDate = Date;
 

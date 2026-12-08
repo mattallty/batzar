@@ -88,3 +88,21 @@ export function logProjectEvent(entry: ProjectEvent): void {
     ),
   );
 }
+
+/**
+ * What the server's processes do as they start and stop (src/server/). Identifiers only, as in
+ * RequestLog: a process id, a port, a count, an exit code, the names of variables of the
+ * environment, never their values.
+ */
+export type ServerEvent =
+  | { event: "server_listening"; pid: number; port: number }
+  | { event: "server_stopping" | "server_stopped"; pid: number }
+  | { event: "process_exited"; pid: number; code: number | null; signal: string | null }
+  | { event: "processes_starting"; pid: number; processes: number }
+  | { event: "configuration_invalid"; pid: number; variables: ReadonlyArray<string> }
+  | { event: "migrations_applied"; pid: number; migrations: ReadonlyArray<string> };
+
+export function logServerEvent(entry: ServerEvent): void {
+  // Each event is checked by its type above, and holds no field that takes content.
+  console.log(JSON.stringify(entry));
+}

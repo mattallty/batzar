@@ -1,7 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"],
+    // The backend of the harness, which vite.config.ts names for each project of tests: here the
+    // Workers runtime's; tsconfig.node.json checks the harness against the server's.
+    "paths": { "#harness-backend": ["./test/harness/workers/runtime.ts"] }
   },
-  "include": ["worker-configuration.d.ts", "src", "test"]
+  "include": ["worker-configuration.d.ts", "src", "test"],
+  // The server and its backend of the harness run on Node.js: tsconfig.node.json checks them.
+  "exclude": ["src/server", "test/harness/node"]
 }
