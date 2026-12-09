@@ -5,4 +5,7 @@ The schema of the server's PostgreSQL database (ADR-0022), as plain SQL files na
 once and in a transaction of its own, and records each in `schema_migrations`. A file that was
 applied is never changed: a change of the schema is a new file.
 
-Each store brings its tables when it moves to the server (docs/roadmap.md, S.4 to S.8).
+Each store brings its tables when it moves to the server (docs/roadmap.md, S.4 to S.8):
+`0001_accounts.sql` holds the account store of the server's Region, its Better Auth tables, the
+email budget and the Directory. A time is a `timestamptz` and a flag a `boolean`, where D1 kept
+integers and text.

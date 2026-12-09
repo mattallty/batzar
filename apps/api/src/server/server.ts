@@ -2,6 +2,8 @@ import { createServer } from "node:http";
 import { getRequestListener } from "@hono/node-server";
 import { Pool } from "pg";
 import { createApi } from "../app.ts";
+import { purgeExpiredRegistrations } from "../identity/purge.ts";
+import { purgeExpiredSignIns } from "../owners/purge.ts";
 import { logServerEvent } from "../request-log.ts";
 import { serverBindings } from "./bindings.ts";
 import type { ServerConfig } from "./config.ts";
@@ -11,6 +13,11 @@ import { serverStores } from "./stores.ts";
 export interface RunningServer {
   /** The port it listens on, which the configuration chose, or the system when it asked for 0. */
   readonly port: number;
+  /**
+   * Deletes what has expired, as the cron trigger of the Worker does every 15 minutes: the
+   * registrations, sign-in codes, sessions and counts past their time.
+   */
+  purge(): Promise<void>;
   /**
    * Stops it: it takes no new connection, finishes the requests under way and what they left to
    * do after answering, then closes its connections to PostgreSQL.
@@ -38,9 +45,19 @@ class AfterAnswers {
   }
 }
 
-/** Starts one process of the server: its pool of connections to PostgreSQL, and the API on HTTP. */
+/** How often each process deletes what has expired, as often as the Worker's cron trigger. */
+export const purgeIntervalMs = 15 * 60 * 1000;
+
+/**
+ * Starts one process of the server: its pool of connections to PostgreSQL, and the API on HTTP.
+ * With `purgeEveryMs`, it deletes what has expired at that interval, which every process does:
+ * the deletions are idempotent. The harness leaves it out, and purges as its clock moves.
+ */
 export async function startServer(
-  config: Pick<ServerConfig, "databaseUrl" | "poolSize" | "port" | "host" | "settings">,
+  config: Pick<
+    ServerConfig,
+    "databaseUrl" | "poolSize" | "processes" | "port" | "host" | "settings"
+  > & { readonly purgeEveryMs?: number },
 ): Promise<RunningServer> {
   const pool = new Pool({ connectionString: config.databaseUrl, max: config.poolSize });
   // An idle connection that PostgreSQL drops is replaced by the pool on the next query; the log
@@ -49,7 +66,7 @@ export async function startServer(
     logServerEvent({ event: "database_connection_lost", pid: process.pid });
   });
   const api = createApi();
-  const env = serverBindings(config.settings, serverStores(pool));
+  const env = serverBindings(config.settings, serverStores(pool), config.processes);
   const after = new AfterAnswers();
   const listener = getRequestListener((request) => api.fetch(request, env, after), {
     overrideGlobalObjects: false,
@@ -78,12 +95,29 @@ export async function startServer(
   const { port } = address;
   logServerEvent({ event: "server_listening", pid: process.pid, port });
 
+  const purge = async () => {
+    const now = Date.now();
+    await Promise.all([purgeExpiredRegistrations(env, now), purgeExpiredSignIns(env, now)]);
+  };
+  const purges =
+    config.purgeEveryMs === undefined
+      ? undefined
+      : setInterval(() => {
+          after.waitUntil(
+            purge().catch(() => {
+              logServerEvent({ event: "purge_failed", pid: process.pid });
+            }),
+          );
+        }, config.purgeEveryMs).unref();
+
   let stopped: Promise<void> | undefined;
   return {
     port,
+    purge,
     stop() {
       stopped ??= (async () => {
         logServerEvent({ event: "server_stopping", pid: process.pid });
+        clearInterval(purges);
         const closed = new Promise<void>((resolve) => {
           server.close(() => {
             resolve();

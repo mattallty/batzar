@@ -9,7 +9,7 @@ import { mcpAuthorisationPlugins } from "../identity/oauth/plugins.ts";
 import type { Email } from "../email.ts";
 import { newId } from "../ids.ts";
 import type { IdKind } from "../ids.ts";
-import { regional, regions } from "../regions.ts";
+import { openRegions, regional } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { noticeEmail } from "./messages.ts";
 import { addToCount } from "./counters.ts";
@@ -139,7 +139,7 @@ async function claimSignUp(
   const { accounts } = regional(env, region);
   const now = Date.now();
   await accounts.owners.claimSignUp(email, now + claimSeconds * 1000);
-  for (const other of regions.filter((candidate) => candidate !== region)) {
+  for (const other of openRegions(env).filter((candidate) => candidate !== region)) {
     if (await regional(env, other).accounts.owners.holdsSignUp(email, now)) {
       await accounts.owners.releaseSignUp(email);
       return false;

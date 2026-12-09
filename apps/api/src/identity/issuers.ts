@@ -1,4 +1,4 @@
-import { isRegion, regions } from "../regions.ts";
+import { isRegion } from "../regions.ts";
 import type { Region } from "../regions.ts";
 
 /**
@@ -75,9 +75,9 @@ export function regionOfIssuer(origin: string, iss: string): Region | undefined 
   return isRegion(region) ? region : undefined;
 }
 
-/** The Regions, the given one first. */
-export function regionsFrom(first: Region): Array<Region> {
-  return [first, ...regions.filter((region) => region !== first)];
+/** The open Regions, the given one first. */
+export function regionsFrom(first: Region, open: ReadonlyArray<Region>): Array<Region> {
+  return [first, ...open.filter((region) => region !== first)];
 }
 
 /** The origin a request reached, such as `https://api.batzar.io`. */

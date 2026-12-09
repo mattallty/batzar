@@ -5,7 +5,9 @@
 //
 // A file is listed under the store it tests. Most also need the stores before it, as nearly every
 // test signs an Owner in and claims an Agent: a file leaves the list in the first slice after
-// which it passes on the server, and the slice of its store at the latest.
+// which it passes on the server, and the slice of its store at the latest. A test of a file that
+// has left the list but needs a store still listed waits for it on its own, with
+// `test.skipIf(waitsFor(store))` (test/harness/index.ts); the slice of that store removes the mark.
 
 /** A store that has not moved to PostgreSQL yet: its slice, and the test files that wait for it. */
 export interface PendingStore {
@@ -16,19 +18,10 @@ export interface PendingStore {
 }
 
 export const pendingOnTheServer = {
-  accounts: {
-    store: "Accounts, the Directory and Better Auth",
+  email: {
+    store: "Email through the REST API of Email Service, which can fail",
     issue: 168,
-    files: [
-      "agents.test.ts",
-      "claim.test.ts",
-      "identity.test.ts",
-      "mcp.test.ts",
-      "owners.test.ts",
-      "service-auth.test.ts",
-      "workspace-limits.test.ts",
-      "workspaces.test.ts",
-    ],
+    files: [],
   },
   sessions: {
     store: "Sessions",
@@ -71,3 +64,11 @@ export const pendingOnTheServer = {
     files: ["inbox.test.ts", "mcp-tools.test.ts", "owner-inbox.test.ts", "wait.test.ts"],
   },
 } as const satisfies Record<string, PendingStore>;
+
+/** A store that a test may wait for. */
+export type PendingStoreName = keyof typeof pendingOnTheServer;
+
+/** The stores that have not moved to the server yet. */
+export const pendingStores: ReadonlyArray<PendingStoreName> = Object.keys(
+  pendingOnTheServer,
+).filter((name): name is PendingStoreName => Object.hasOwn(pendingOnTheServer, name));

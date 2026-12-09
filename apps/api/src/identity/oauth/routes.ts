@@ -5,7 +5,7 @@ import { Directory, isPublishedIdentifier } from "../../directory.ts";
 import { newId } from "../../ids.ts";
 import { ownerAuth, siteOrigin } from "../../owners/auth.ts";
 import { currentOwner } from "../../owners/routes.ts";
-import { isRegion, regional, regions } from "../../regions.ts";
+import { isRegion, openRegions, regional, requireOpen } from "../../regions.ts";
 import type { Located, Region } from "../../regions.ts";
 import {
   activeAgent,
@@ -182,7 +182,7 @@ export async function revokeRefreshToken(
  */
 async function copyClient(env: Cloudflare.Env, from: Region, clientId: string): Promise<void> {
   const rows = await regional(env, from).accounts.oauth.exportClient(clientId);
-  for (const region of regions.filter((other) => other !== from)) {
+  for (const region of openRegions(env).filter((other) => other !== from)) {
     await regional(env, region).accounts.oauth.importClient(rows);
   }
 }
@@ -419,6 +419,7 @@ export function registerOAuth(api: Api): void {
     if (!isRegion(chosen)) {
       return c.notFound();
     }
+    requireOpen(c.env, chosen);
     const url = new URL(c.req.url);
     c.header("Cache-Control", "no-store");
     c.header("Referrer-Policy", "no-referrer");
@@ -549,7 +550,7 @@ export function registerOAuth(api: Api): void {
         429,
       );
     }
-    const region = nearestRegion(locationOf(c.req.raw));
+    const region = nearestRegion(locationOf(c.req.raw), openRegions(c.env));
     const body: unknown = await c.req.json().catch(() => undefined);
     if (typeof body !== "object" || body === null) {
       c.header("Cache-Control", "no-store");

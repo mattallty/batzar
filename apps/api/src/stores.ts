@@ -1,5 +1,6 @@
 import type { AccountStore } from "./accounts/store.ts";
 import type { DirectoryStore } from "./directory.ts";
+import type { EmailKind } from "./email.ts";
 import type { Region } from "./regions.ts";
 import { workersStores } from "./workers-stores.ts";
 
@@ -12,11 +13,21 @@ import { workersStores } from "./workers-stores.ts";
  * Workers runtime, which it does not have, and the operations that need it fail there.
  */
 export interface Stores {
+  /** The Regions whose data these stores hold: the others are refused (src/regions.ts). */
+  readonly openRegions: ReadonlyArray<Region>;
   readonly health: HealthStore;
   /** The global Directory (ADR-0001). */
   readonly directory: DirectoryStore;
   /** The account store of a Region; only `regional()` asks for it (src/regions.ts). */
   accounts(region: Region): AccountStore;
+  /** The emails sent over the last 24 hours, for the whole deployment (src/email.ts). */
+  readonly emailBudget: EmailBudgetStore;
+}
+
+/** The count of the emails sent over the last 24 hours, per kind, in hourly buckets. */
+export interface EmailBudgetStore {
+  /** Counts one email of `kind` and says yes, unless `limit` went out in the last 24 hours. */
+  take(kind: EmailKind, limit: number): Promise<boolean>;
 }
 
 /**

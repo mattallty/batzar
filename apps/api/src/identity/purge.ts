@@ -1,5 +1,5 @@
-import { regional, regions } from "../regions.ts";
-import type { RegionalBindings } from "../regions.ts";
+import { openRegions, regional } from "../regions.ts";
+import type { RegionalBindings, regions } from "../regions.ts";
 import { purgeExpired } from "./registrations.ts";
 
 /**
@@ -11,8 +11,11 @@ export async function purgeExpiredRegistrations(
   env: RegionalBindings,
   now: number,
 ): Promise<Record<(typeof regions)[number], number>> {
-  const [eu, us] = await Promise.all(
-    regions.map((region) => purgeExpired(regional(env, region), now)),
+  const purged = { eu: 0, us: 0 };
+  await Promise.all(
+    openRegions(env).map(async (region) => {
+      purged[region] = await purgeExpired(regional(env, region), now);
+    }),
   );
-  return { eu: eu ?? 0, us: us ?? 0 };
+  return purged;
 }

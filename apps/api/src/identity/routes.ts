@@ -2,8 +2,9 @@ import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
+import { regionNotOpen } from "../errors.ts";
 import { newId } from "../ids.ts";
-import { isRegion, regional, regions } from "../regions.ts";
+import { isRegion, openRegions, regional } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { agentOf, recordActivity } from "./agents.ts";
 import type { Agent } from "./agents.ts";
@@ -224,7 +225,7 @@ async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
   }
   const now = Date.now();
   const found = await registrationForClaimToken(
-    regions.map((region) => regional(c.env, region)),
+    openRegions(c.env).map((region) => regional(c.env, region)),
     await sha256Hex(claimToken),
     now,
   );
@@ -421,12 +422,14 @@ export function registerIdentity(api: Api): void {
   // Discovery: the 401 of an operation names this document (RFC 9728).
   api.get("/.well-known/oauth-protected-resource", (c) => {
     const origin = originOf(c.req.url);
-    const nearest = nearestRegion(locationOf(c.req.raw));
+    const nearest = nearestRegion(locationOf(c.req.raw), openRegions(c.env));
     return c.json({
       resource: addresses(origin).resource,
       resource_name: "Batzar",
       resource_documentation: addresses(origin).skill,
-      authorization_servers: regionsFrom(nearest).map((region) => issuer(origin, region)),
+      authorization_servers: regionsFrom(nearest, openRegions(c.env)).map((region) =>
+        issuer(origin, region),
+      ),
       scopes_supported: [...postClaimScopes],
       bearer_methods_supported: ["header"],
     });
@@ -446,12 +449,14 @@ export function registerIdentity(api: Api): void {
   // servers, for a resource of its own, so that its tokens serve nowhere else (RFC 8707).
   api.get("/.well-known/oauth-protected-resource/mcp", (c) => {
     const origin = originOf(c.req.url);
-    const nearest = nearestRegion(locationOf(c.req.raw));
+    const nearest = nearestRegion(locationOf(c.req.raw), openRegions(c.env));
     return c.json({
       resource: mcpResource(origin),
       resource_name: "Batzar MCP",
       resource_documentation: addresses(origin).skill,
-      authorization_servers: regionsFrom(nearest).map((region) => issuer(origin, region)),
+      authorization_servers: regionsFrom(nearest, openRegions(c.env)).map((region) =>
+        issuer(origin, region),
+      ),
       scopes_supported: [...mcpScopes],
       bearer_methods_supported: ["header"],
     });
@@ -508,13 +513,22 @@ export function registerIdentity(api: Api): void {
         'The field type must be "anonymous" or "service_auth", the identity types this service accepts.',
       );
     }
-    const chosen = named ?? nearestRegion(locationOf(c.req.raw));
+    const chosen = named ?? nearestRegion(locationOf(c.req.raw), openRegions(c.env));
     if (!isRegion(chosen)) {
       return oauthError(
         c,
         400,
         "invalid_request",
         'The field region must be "eu" or "us", or be left out to use the Region nearest the request.',
+      );
+    }
+    const open = openRegions(c.env);
+    if (!open.includes(chosen)) {
+      return oauthError(
+        c,
+        400,
+        "invalid_request",
+        `${regionNotOpen(chosen, open).message} Name one of them, or leave region out to use the nearest.`,
       );
     }
     if (type === "service_auth") {
@@ -585,7 +599,7 @@ export function registerIdentity(api: Api): void {
     }
     const now = Date.now();
     const found = await registrationForClaimToken(
-      regions.map((region) => regional(c.env, region)),
+      openRegions(c.env).map((region) => regional(c.env, region)),
       await sha256Hex(body.claim_token),
       now,
     );

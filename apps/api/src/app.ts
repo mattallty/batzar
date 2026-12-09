@@ -1,7 +1,14 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import { edgeRateLimit, refuseSecrets } from "./brakes.ts";
-import { internalError, invalidRequest, malformedRequest, routeNotFound } from "./errors.ts";
+import {
+  internalError,
+  invalidRequest,
+  malformedRequest,
+  regionNotOpen,
+  routeNotFound,
+} from "./errors.ts";
+import { isRegionNotOpen } from "./regions.ts";
 import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
@@ -75,6 +82,10 @@ export function createApi(): Api {
   api.onError((error, c) => {
     if (error instanceof HTTPException && error.status < 500) {
       return c.json(malformedRequest(), 400);
+    }
+    // A Region named in a request that this deployment does not open, wherever it was read.
+    if (isRegionNotOpen(error)) {
+      return c.json(regionNotOpen(error.region, error.open), 400);
     }
     return c.json(internalError(c.get("requestId")), 500);
   });

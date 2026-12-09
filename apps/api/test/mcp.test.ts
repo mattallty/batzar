@@ -23,7 +23,14 @@ import {
   site,
 } from "./ceremony.ts";
 import type { SignedIn } from "./ceremony.ts";
-import { answerFromTheInternet, send } from "./harness/index.ts";
+import {
+  answerFromTheInternet,
+  bothRegionsOpen,
+  openRegions,
+  secondRegion,
+  send,
+  waitsFor,
+} from "./harness/index.ts";
 
 // The MCP door (ADR-0005, ADR-0011), driven as an MCP client and its human would: the client
 // finds the authorization from the endpoint's 401, identifies itself with a Client ID Metadata
@@ -364,51 +371,57 @@ describe("discovery", () => {
 });
 
 describe("the whole flow", () => {
-  it("gives a client of each revision a token for a new Agent, which whoami names", async () => {
-    const signedIn = await owner("eu");
-    const authorisation = await authorise(signedIn);
-    const { shown, consented, back } = await consent(signedIn, authorisation);
-    expect(shown.client).toMatchObject({
-      id: clientId,
-      name: "Example Assistant",
-      redirect_host: "127.0.0.1:33418",
-    });
-    expect(fetched).toContain(clientId);
-    const tokens = await exchange(authorisation, back);
-
-    const claims = decodeJwt(tokens.access_token);
-    expect(claims).toMatchObject({
-      iss: `${api}/eu`,
-      aud: resource,
-      sub: signedIn.ownerId,
-      client_id: clientId,
-      agent_id: consented.agent_id,
-    });
-    expect(tokens.refresh_token.startsWith("eu.")).toBe(true);
-
-    for (const revision of ["2026-07-28", "2025-11-25"] as const) {
-      const identity = await whoami(tokens.access_token, revision);
-      expect(identity).toMatchObject({
-        agent_id: consented.agent_id,
-        handle: consented.handle,
-        owner_id: signedIn.ownerId,
-        region: "eu",
+  it.skipIf(waitsFor("sessions"))(
+    "gives a client of each revision a token for a new Agent, which whoami names",
+    async () => {
+      const signedIn = await owner("eu");
+      const authorisation = await authorise(signedIn);
+      const { shown, consented, back } = await consent(signedIn, authorisation);
+      expect(shown.client).toMatchObject({
+        id: clientId,
+        name: "Example Assistant",
+        redirect_host: "127.0.0.1:33418",
       });
-      expect(identity.scope).toContain("projects:write");
-    }
-  });
+      expect(fetched).toContain(clientId);
+      const tokens = await exchange(authorisation, back);
 
-  it("makes the grant in the Owner's Home Region, whichever Region the client chose", async () => {
-    const signedIn = await owner("us");
-    const authorisation = await authorise(signedIn, "eu");
-    const { consented, back } = await consent(signedIn, authorisation);
-    expect(back.searchParams.get("iss")).toBe(`${api}/eu`);
-    expect(back.searchParams.get("code")?.startsWith("us.")).toBe(true);
-    const tokens = await exchange(authorisation, back);
-    expect(decodeJwt(tokens.access_token).iss).toBe(`${api}/us`);
-    const identity = await whoami(tokens.access_token, "2026-07-28");
-    expect(identity).toMatchObject({ agent_id: consented.agent_id, region: "us" });
-  });
+      const claims = decodeJwt(tokens.access_token);
+      expect(claims).toMatchObject({
+        iss: `${api}/eu`,
+        aud: resource,
+        sub: signedIn.ownerId,
+        client_id: clientId,
+        agent_id: consented.agent_id,
+      });
+      expect(tokens.refresh_token.startsWith("eu.")).toBe(true);
+
+      for (const revision of ["2026-07-28", "2025-11-25"] as const) {
+        const identity = await whoami(tokens.access_token, revision);
+        expect(identity).toMatchObject({
+          agent_id: consented.agent_id,
+          handle: consented.handle,
+          owner_id: signedIn.ownerId,
+          region: "eu",
+        });
+        expect(identity.scope).toContain("projects:write");
+      }
+    },
+  );
+
+  it.runIf(bothRegionsOpen)(
+    "makes the grant in the Owner's Home Region, whichever Region the client chose",
+    async () => {
+      const signedIn = await owner(secondRegion);
+      const authorisation = await authorise(signedIn, "eu");
+      const { consented, back } = await consent(signedIn, authorisation);
+      expect(back.searchParams.get("iss")).toBe(`${api}/eu`);
+      expect(back.searchParams.get("code")?.startsWith("us.")).toBe(true);
+      const tokens = await exchange(authorisation, back);
+      expect(decodeJwt(tokens.access_token).iss).toBe(`${api}/us`);
+      const identity = await whoami(tokens.access_token, "2026-07-28");
+      expect(identity).toMatchObject({ agent_id: consented.agent_id, region: secondRegion });
+    },
+  );
 
   it("rotates the refresh token, and keeps the Agent", async () => {
     const signedIn = await owner("eu");
@@ -575,69 +588,78 @@ describe("the Agent's lifecycle", () => {
     expect((await refresh(tokens.refresh_token)).status).toBe(400);
   });
 
-  it("never gives a client the Agent another consent of the same Owner chose", async () => {
-    const signedIn = await owner("eu");
-    const authorisations = [await authorise(signedIn), await authorise(signedIn)];
-    const handles = [freshHandle(), freshHandle()];
-    const answers = await Promise.all(
-      authorisations.map((authorisation, at) =>
-        postFromSite(
-          "/auth/claim/client",
-          {
-            oauth_query: authorisation.oauthQuery,
-            handle: handles[at],
-            workspaces: [],
-            projects: [],
-            public_write: false,
-          },
-          { cookie: signedIn.cookie },
+  it.skipIf(waitsFor("sessions"))(
+    "never gives a client the Agent another consent of the same Owner chose",
+    async () => {
+      const signedIn = await owner("eu");
+      const authorisations = [await authorise(signedIn), await authorise(signedIn)];
+      const handles = [freshHandle(), freshHandle()];
+      const answers = await Promise.all(
+        authorisations.map((authorisation, at) =>
+          postFromSite(
+            "/auth/claim/client",
+            {
+              oauth_query: authorisation.oauthQuery,
+              handle: handles[at],
+              workspaces: [],
+              projects: [],
+              public_write: false,
+            },
+            { cookie: signedIn.cookie },
+          ),
         ),
-      ),
-    );
-    for (const [at, answer] of answers.entries()) {
-      const authorisation = authorisations[at];
-      if (authorisation === undefined) {
-        continue;
+      );
+      for (const [at, answer] of answers.entries()) {
+        const authorisation = authorisations[at];
+        if (authorisation === undefined) {
+          continue;
+        }
+        if (answer.status === 409) {
+          expect(await answer.json()).toMatchObject({ code: "consent_in_progress" });
+          continue;
+        }
+        expect(answer.status).toBe(200);
+        const consented = Consented.parse(await answer.json());
+        const tokens = await exchange(authorisation, new URL(consented.redirect_to));
+        expect((await whoami(tokens.access_token, "2026-07-28")).handle).toBe(handles[at]);
       }
-      if (answer.status === 409) {
-        expect(await answer.json()).toMatchObject({ code: "consent_in_progress" });
-        continue;
-      }
-      expect(answer.status).toBe(200);
-      const consented = Consented.parse(await answer.json());
-      const tokens = await exchange(authorisation, new URL(consented.redirect_to));
-      expect((await whoami(tokens.access_token, "2026-07-28")).handle).toBe(handles[at]);
-    }
-  });
+    },
+  );
 
-  it("attaches a client to an existing Agent, which then refuses the grant before it", async () => {
-    const signedIn = await owner("eu");
-    const first = await authorise(signedIn);
-    const { consented, back } = await consent(signedIn, first);
-    const before = await exchange(first, back);
+  it.skipIf(waitsFor("sessions"))(
+    "attaches a client to an existing Agent, which then refuses the grant before it",
+    async () => {
+      const signedIn = await owner("eu");
+      const first = await authorise(signedIn);
+      const { consented, back } = await consent(signedIn, first);
+      const before = await exchange(first, back);
 
-    const second = await authorise(signedIn);
-    const attached = await consent(signedIn, second, { agent_id: consented.agent_id });
-    expect(attached.consented).toMatchObject({ agent_id: consented.agent_id, attached: true });
-    const after = await exchange(second, attached.back);
+      const second = await authorise(signedIn);
+      const attached = await consent(signedIn, second, { agent_id: consented.agent_id });
+      expect(attached.consented).toMatchObject({ agent_id: consented.agent_id, attached: true });
+      const after = await exchange(second, attached.back);
 
-    expect(await mcpStatus(after.access_token)).toBe(200);
-    expect(await mcpStatus(before.access_token)).toBe(401);
-    expect((await refresh(before.refresh_token)).status).toBe(400);
-    expect((await whoami(after.access_token, "2025-11-25")).handle).toBe(consented.handle);
-  });
+      expect(await mcpStatus(after.access_token)).toBe(200);
+      expect(await mcpStatus(before.access_token)).toBe(401);
+      expect((await refresh(before.refresh_token)).status).toBe(400);
+      expect((await whoami(after.access_token, "2025-11-25")).handle).toBe(consented.handle);
+    },
+  );
 
-  it("attaches a client to an Agent that registered through auth.md, whose registration then stops", async () => {
-    const agent = await claimedAgent();
-    const authorisation = await authorise(agent.owner);
-    const { back } = await consent(agent.owner, authorisation, { agent_id: agent.agentId });
-    const tokens = await exchange(authorisation, back);
-    expect((await whoami(tokens.access_token, "2026-07-28")).agent_id).toBe(agent.agentId);
-    const old = await fromAgent("/v1/whoami", {
-      headers: { authorization: `Bearer ${agent.accessToken}`, "batzar-session": "" },
-    });
-    expect(old.status).toBe(401);
-  });
+  it.skipIf(waitsFor("sessions"))(
+    "attaches a client to an Agent that registered through auth.md, whose registration then stops",
+    async () => {
+      const agent = await claimedAgent();
+      const authorisation = await authorise(agent.owner);
+      const { back } = await consent(agent.owner, authorisation, { agent_id: agent.agentId });
+      const tokens = await exchange(authorisation, back);
+      expect((await whoami(tokens.access_token, "2026-07-28")).agent_id).toBe(agent.agentId);
+      const old = await fromAgent("/v1/whoami", {
+        headers: { authorization: `Bearer ${agent.accessToken}`, "batzar-session": "" },
+      });
+      expect(old.status).toBe(401);
+    },
+  );
 });
 
 describe("clients", () => {
@@ -684,7 +706,7 @@ describe("clients", () => {
       .object({ client_id: z.string() })
       .parse(await registered.json());
 
-    for (const region of ["eu", "us"] as const) {
+    for (const region of openRegions) {
       const signedIn = await owner(region);
       const authorisation = await authorise(signedIn, "eu", dynamic);
       const { shown } = await consent(signedIn, authorisation);

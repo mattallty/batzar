@@ -1,38 +1,35 @@
 import type { Pool } from "pg";
-import type { AccountStore } from "../accounts/store.ts";
-import type { DirectoryStore } from "../directory.ts";
 import { answers } from "../routes/health.ts";
+import { RegionNotOpen } from "../regions.ts";
+import type { Region } from "../regions.ts";
 import type { HealthStore, Stores } from "../stores.ts";
-import { NotOnTheServer } from "./bindings.ts";
+import { serverAccountStore } from "./accounts.ts";
+import { serverDirectory } from "./directory.ts";
+import { serverEmailBudget } from "./email-budget.ts";
+
+/** The one Region of the server's database: the EU opens alone (ADR-0022). */
+export const serverRegion: Region = "eu";
 
 /**
- * The stores of the server, on PostgreSQL. Each store moves here in a slice of its own (ADR-0022,
- * docs/roadmap.md); until then the server has a stand-in that throws when it is used, so that the
- * operations that need it fail. test/harness/node/pending.ts lists the tests that wait for each
- * one.
+ * The stores of the server, on PostgreSQL (ADR-0022): the account store of its one open Region and
+ * the Directory, in one database. What has not moved yet is a binding of the Workers runtime that
+ * throws on the server (src/server/bindings.ts); test/harness/node/pending.ts lists the tests that
+ * wait for it.
  */
 export function serverStores(pool: Pool): Stores {
-  const accounts = notMoved<AccountStore>("The account store");
+  const accounts = serverAccountStore(pool, serverRegion);
   return {
+    openRegions: [serverRegion],
     health: serverHealth(pool),
-    directory: notMoved<DirectoryStore>("The Directory"),
-    accounts: () => accounts,
-  };
-}
-
-/** A store that has not moved to the server: using any part of it throws. */
-function notMoved<T extends object>(store: string): T {
-  // Every property of the stand-in throws, as the Proxy says.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return new Proxy({} as T, {
-    get(_target, property) {
-      // `then` is read by `await`, which must find no thenable here.
-      if (typeof property !== "string" || property === "then") {
-        return undefined;
+    directory: serverDirectory(pool),
+    accounts(region) {
+      if (region !== serverRegion) {
+        throw new RegionNotOpen(region, [serverRegion]);
       }
-      throw new NotOnTheServer(store);
+      return accounts;
     },
-  });
+    emailBudget: serverEmailBudget(pool),
+  };
 }
 
 /**

@@ -10,7 +10,8 @@ the requests it sent out.
 Each runtime is a backend of the harness, which `vite.config.ts` gives a project of tests as
 `#harness-backend`: `./workers/runtime.ts` for the project `api`, `./node/runtime.ts` for the
 project `api-server`. Both run every test of `test/`, but those that wait on the server for their
-store to move, which `./node/pending.ts` lists by store.
+store to move, which `./node/pending.ts` lists by store, and the tests marked to wait for one
+(`waitsFor`, below).
 
 What it gives a test:
 
@@ -32,15 +33,24 @@ What it gives a test:
 - **`accept`**, the WebSocket of an answer to an upgrade.
 - **`seed`**, the states that no operation of the API creates yet, such as a membership of a
   Workspace. Each goes once the API has the operation.
+- **`openRegions`**, the Regions the API opens: both in the Workers runtime, the EU alone on the
+  server, which refuses the other with `region_not_open`. **`secondRegion`** is the last of them,
+  the US where both are open: a test names it where it puts something in another Region than the
+  EU if it can. A test of what crosses the two Regions runs with `test.runIf(bothRegionsOpen)`.
+- **`waitsFor(store)`**, whether the API runs where a store of `./node/pending.ts` has not moved
+  yet. A test that needs it, in a file that runs on the server, is marked
+  `test.skipIf(waitsFor(store))`, and the slice of that store removes the mark.
 
 What comes due when the clock moves: in the Workers runtime, the alarm of each Project object (the
 warning and the lapse of Leases, the delivery of Inbox items, the erasure of a deleted Project)
-and the cron trigger; on the server, its jobs, which come with Tasks and jobs (#171). The clock is
+and the cron trigger; on the server, the purges every 15 minutes of the clock, as that trigger,
+and its jobs, which come with Tasks and jobs (#171). The clock is
 `src/server/clock.ts`: the `Date` that the API, Better Auth and jose all read, moved in the
 process that runs the API. That process is the one of the tests in both backends: the Workers
 runtime runs the API in the isolate of the tests, and the server's backend starts one process of
 the server in the process of each test file. Cloudflare's rate limiters do not follow the clock: a
-test that needs a fresh limit sends from a fresh network address.
+test that needs a fresh limit sends from a fresh network address. The server's do, as they read
+the same `Date`.
 
 ## The tests on the server
 
@@ -58,8 +68,9 @@ wait for their store. Each test file then copies a database of its own from the 
 starts the server over it on a port of the loopback. `send` reaches it over HTTP as Cloudflare
 Tunnel does, with the address the caller used in `Host` and its scheme in `X-Forwarded-Proto`, and
 where the network says the caller is in Cloudflare's visitor location headers. What the server
-does not do yet throws, naming the slice that brings it: the states of `seed` and a failing email
-service with the accounts (#168), the WebSocket of `wait` with the wait (#172).
+does not do yet throws, naming the slice that brings it: a failing email service with email
+through the REST API of Email Service (#168), a Workspace across Regions, which one open Region
+has none of, and the WebSocket of `wait` with the wait (#172).
 
 ## The tests of the stores
 
@@ -72,4 +83,6 @@ read the storage, and go with it.
 `./node/` holds the backend of the server and its own tests: the migrations applied once, the
 entry point in several processes that stops cleanly, the clock that the API, jose and Better Auth
 read in the server's process, and the list of pending tests. Each store that moves brings here the
-tests of what it keeps.
+tests of what it keeps: for the accounts, a Directory that holds no email address, hashed or not,
+times as `timestamptz` and flags as booleans, and the share of the coarse limits each process
+counts.

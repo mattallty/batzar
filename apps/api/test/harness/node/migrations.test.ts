@@ -93,3 +93,55 @@ describe("the migrations of the server", () => {
     await rm(misnamed, { recursive: true, force: true });
   });
 });
+
+/** The columns of the public schema of `type`, as `table.column`. */
+async function columnsOf(...types: ReadonlyArray<string>): Promise<ReadonlyArray<string>> {
+  const { rows } = await pool.query<{ name: string }>(
+    `SELECT table_name || '.' || column_name AS name FROM information_schema.columns
+     WHERE table_schema = 'public' AND data_type = ANY($1::text[]) AND table_name <> 'schema_migrations'
+     ORDER BY 1`,
+    [types],
+  );
+  return rows.map((row) => row.name);
+}
+
+describe("the account tables", () => {
+  test("keep every time as a timestamptz, which D1 kept as an integer or as text", async () => {
+    const { rows } = await pool.query<{ name: string; type: string }>(
+      `SELECT table_name || '.' || column_name AS name, data_type AS type
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND (column_name LIKE '%\\_at' OR column_name = 'hour')`,
+    );
+    expect(rows.length).toBeGreaterThan(40);
+    expect(rows.filter((row) => row.type !== "timestamp with time zone")).toEqual([]);
+  });
+
+  test("keep their flags as booleans, and integers for counts and limits only", async () => {
+    expect(await columnsOf("boolean")).toEqual([
+      "oauth_clients.backchannel_logout_session_required",
+      "oauth_clients.disabled",
+      "oauth_clients.dpop_bound_access_tokens",
+      "oauth_clients.enable_end_session",
+      "oauth_clients.require_pkce",
+      "oauth_clients.skip_consent",
+      "oauth_resources.disabled",
+      "oauth_resources.dpop_bound_access_tokens_required",
+      "owners.email_verified",
+      "passkeys.backed_up",
+    ]);
+    // A time or a flag kept as a number would appear here.
+    expect(await columnsOf("smallint", "integer", "bigint")).toEqual([
+      "claim_attempts.wrong_codes",
+      "counters.value",
+      "email_budget.sent",
+      "oauth_resources.access_token_ttl",
+      "oauth_resources.policy_version",
+      "oauth_resources.refresh_token_ttl",
+      "passkeys.counter",
+      "workspaces.lease_timeout_minutes",
+      "workspaces.limits_version",
+      "workspaces.writes_per_agent",
+      "workspaces.writes_per_owner",
+    ]);
+  });
+});

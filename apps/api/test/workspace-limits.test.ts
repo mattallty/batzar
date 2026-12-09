@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, seed } from "./harness/index.ts";
+import { clock, seed, waitsFor } from "./harness/index.ts";
 
 // Workspace brakes (issue #105): an `owner` or an `admin` of a Workspace sets the limits its
 // Projects start from, between the same floors and platform ceilings as a Project's. A Project
@@ -131,7 +131,8 @@ function note(actor: Actor, id: string, thread: string) {
   });
 }
 
-describe("The brakes of a Workspace", () => {
+// Each test writes to a Project, which waits for Projects on the server.
+describe.skipIf(waitsFor("projects"))("The brakes of a Workspace", () => {
   test("are those of the platform until it sets its own, and a Project says so", async () => {
     const { actor } = await setUp();
     const id = await project(actor);

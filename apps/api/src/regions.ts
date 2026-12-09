@@ -76,6 +76,40 @@ export function d1Accounts(
   return d1AccountStore(region === "eu" ? env.ACCOUNTS_EU : env.ACCOUNTS_US, region);
 }
 
+/**
+ * The Regions this deployment opens: both on the Workers runtime; on the server, the one Region of
+ * its database (ADR-0022). An Account, an Agent or a Project lives only in an open Region.
+ */
+export function openRegions(env: Pick<Cloudflare.Env, "STORES">): ReadonlyArray<Region> {
+  return env.STORES?.openRegions ?? regions;
+}
+
+/** A request named a Region that this deployment does not open. */
+export class RegionNotOpen extends Error {
+  readonly region: Region;
+  readonly open: ReadonlyArray<Region>;
+
+  constructor(region: Region, open: ReadonlyArray<Region>) {
+    super(`The Region ${region} is not open here.`);
+    this.name = "RegionNotOpen";
+    this.region = region;
+    this.open = open;
+  }
+}
+
+/** Whether `error` is a RegionNotOpen, wherever it was thrown. */
+export function isRegionNotOpen(error: unknown): error is RegionNotOpen {
+  return error instanceof Error && error.name === "RegionNotOpen";
+}
+
+/** Throws RegionNotOpen, which the API answers with `region_not_open`, unless `region` is open. */
+export function requireOpen(env: Pick<Cloudflare.Env, "STORES">, region: Region): void {
+  const open = openRegions(env);
+  if (!open.includes(region)) {
+    throw new RegionNotOpen(region, open);
+  }
+}
+
 export function isRegion(value: unknown): value is Region {
   return typeof value === "string" && (regions as ReadonlyArray<string>).includes(value);
 }
@@ -91,7 +125,28 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
   if (!isRegion(region)) {
     throw new RangeError(`Unknown Region: ${String(region)}.`);
   }
-  const accounts = env.STORES?.accounts(region) ?? d1Accounts(env, region);
+  if (env.STORES !== undefined && !env.STORES.openRegions.includes(region)) {
+    throw new RegionNotOpen(region, env.STORES.openRegions);
+  }
+  if (env.STORES !== undefined) {
+    // On the server, whose namespaces of objects throw when read until their stores move: they
+    // are read only by what uses them.
+    return {
+      region,
+      accounts: env.STORES.accounts(region),
+      get projects() {
+        return env.PROJECTS.jurisdiction(region);
+      },
+      get agents() {
+        return env.AGENTS.jurisdiction(region);
+      },
+      get owners() {
+        return env.OWNERS.jurisdiction(region);
+      },
+      placement: "jurisdiction",
+    };
+  }
+  const accounts = d1Accounts(env, region);
   try {
     return {
       region,

@@ -6,7 +6,7 @@ import type { Api, ApiEnv } from "../app.ts";
 import { locationOf, nearestRegion } from "../identity/nearest.ts";
 import { rateLimitKey } from "../identity/rate-limit.ts";
 import { sendEmail, takeFromBudget } from "../email.ts";
-import { isRegion, regional, regions } from "../regions.ts";
+import { isRegion, openRegions, regional, requireOpen, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { basePath, cookiePrefix, ownerAuth, passkeyChallengeCookie, siteOrigin } from "./auth.ts";
 import type { AccountStore } from "../accounts/store.ts";
@@ -96,7 +96,7 @@ async function regionHolding(
   holds: (accounts: AccountStore) => Promise<boolean>,
 ): Promise<Region | undefined> {
   const found = await Promise.all(
-    regions.map(async (region) => ({
+    openRegions(env).map(async (region) => ({
       region,
       held: await holds(regional(env, region).accounts),
     })),
@@ -211,11 +211,11 @@ async function passkeyChallenges(c: OwnerContext): Promise<Array<string>> {
   return tokens.filter((token) => token !== undefined);
 }
 
-/** Deletes the challenge of a passkey ceremony, and its copy, in both Regions. */
+/** Deletes the challenge of a passkey ceremony, and its copy, in every open Region. */
 async function forgetChallenges(env: Cloudflare.Env, tokens: Array<string>): Promise<void> {
   await Promise.all(
     tokens.flatMap((token) =>
-      regions.map((region) =>
+      openRegions(env).map((region) =>
         regional(env, region).accounts.verifications.deleteAuthenticationChallenge(token),
       ),
     ),
@@ -231,7 +231,7 @@ async function codeRegion(c: OwnerContext, email: string): Promise<Region | unde
   const existing = await regionHolding(c.env, (accounts) => accounts.owners.hasEmail(email));
   const pending = (
     await Promise.all(
-      regions.map(async (region) => {
+      openRegions(c.env).map(async (region) => {
         const code = await regional(c.env, region).accounts.verifications.find(
           `sign-in-otp-${email}`,
         );
@@ -272,6 +272,9 @@ export function registerOwners(api: Api): void {
         "The field region must be eu or us.",
         "Choose the Region where a new account is stored. It cannot be changed later.",
       );
+    }
+    if (named !== undefined) {
+      requireOpen(c.env, named);
     }
     if (turnstileSiteKey(c.env) === undefined) {
       return failure(
@@ -322,7 +325,7 @@ export function registerOwners(api: Api): void {
     // nearest. The answer is the same either way, so it tells nobody whether the address has
     // an account.
     const existing = await regionHolding(c.env, (accounts) => accounts.owners.hasEmail(email));
-    const chosen = named ?? nearestRegion(locationOf(c.req.raw));
+    const chosen = named ?? nearestRegion(locationOf(c.req.raw), openRegions(c.env));
     const region = existing ?? chosen;
     if (!(await takeFromBudget(c.env, "code"))) {
       c.header("Retry-After", "3600");
@@ -436,7 +439,7 @@ export function registerOwners(api: Api): void {
       region,
       await signOutOf(
         c,
-        regions.filter((other) => other !== region),
+        openRegions(c.env).filter((other) => other !== region),
       ),
     );
     const secure = secureCookies(c);
@@ -464,7 +467,7 @@ export function registerOwners(api: Api): void {
         "Wait a minute, then try again.",
       );
     }
-    const region = nearestRegion(locationOf(c.req.raw));
+    const region = nearestRegion(locationOf(c.req.raw), openRegions(c.env));
     const options = await forward(c, region, "passkey/generate-authenticate-options", {
       method: "GET",
       cookie: null,
@@ -493,7 +496,7 @@ export function registerOwners(api: Api): void {
       );
     }
     await Promise.all(
-      regions
+      openRegions(c.env)
         .filter((other) => other !== region)
         .map((other) => regional(c.env, other).accounts.verifications.insert(challenge)),
     );
@@ -563,14 +566,14 @@ export function registerOwners(api: Api): void {
       region,
       await signOutOf(
         c,
-        regions.filter((other) => other !== region),
+        openRegions(c.env).filter((other) => other !== region),
       ),
     );
   });
 
   // Signs out of every Region this browser holds a session in.
   api.post("/auth/sign-out", async (c) => {
-    const expired = await signOutOf(c, [...regions]);
+    const expired = await signOutOf(c, [...openRegions(c.env)]);
     const answer = Response.json(
       { signed_out: true },
       { headers: { "Cache-Control": "no-store" } },
@@ -585,7 +588,7 @@ export function registerOwners(api: Api): void {
     const jar = cookies(c.req.header("cookie"));
     const found = await signedInOwner(
       c,
-      regions.filter((candidate) => jar.has(cookieName(c, candidate, "session_token"))),
+      openRegions(c.env).filter((candidate) => jar.has(cookieName(c, candidate, "session_token"))),
     );
     if (found === undefined) {
       return failure(c, 401, "not_signed_in", "Nobody is signed in.", "Sign in at /sign-in.");
@@ -631,6 +634,7 @@ export function registerOwners(api: Api): void {
         "See apps/api/README.md.",
       );
     }
+    requireOpen(c.env, region);
     return ownerAuth(c.env, region).handler(c.req.raw);
   });
 }
@@ -653,7 +657,7 @@ export async function currentOwner(c: OwnerRequest): Promise<
   const jar = cookies(c.req.header("cookie"));
   const found = await signedInOwner(
     c,
-    regions.filter((candidate) => jar.has(cookieName(c, candidate, "session_token"))),
+    openRegions(c.env).filter((candidate) => jar.has(cookieName(c, candidate, "session_token"))),
   );
   return (
     found && {

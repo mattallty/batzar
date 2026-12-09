@@ -1,3 +1,5 @@
+import { regions } from "../../src/regions.ts";
+import type { Region } from "../../src/regions.ts";
 import { now, shiftBy, stop } from "../../src/server/clock.ts";
 import {
   accept as acceptSocket,
@@ -6,6 +8,8 @@ import {
   joinWorkspace,
   joinWorkspaceAcrossRegions,
   leaveWorkspace,
+  openRegions as backendRegions,
+  pendingStores,
   runDue,
   send as sendRequest,
   sendWith as sendRequestWith,
@@ -14,6 +18,7 @@ import {
   turnstile as turnstileKeys,
 } from "#harness-backend";
 import type { Email } from "./backend.ts";
+import type { PendingStoreName } from "./node/pending.ts";
 
 // The harness: how the API tests reach the API, move its clock and read what it sent out. It is
 // the only code of those tests that knows where the API runs (ADR-0022): a test imports this
@@ -37,6 +42,29 @@ export type {
  * is, if it says.
  */
 export const send = sendRequest;
+
+/**
+ * The Regions the API opens: both in the Workers runtime, the EU alone on the server (ADR-0022). A
+ * request that names another is refused with `region_not_open`.
+ */
+export const openRegions = backendRegions;
+
+/** Whether both Regions are open: a test of what crosses them runs only then, with `test.runIf`. */
+export const bothRegionsOpen = regions.every((region) => openRegions.includes(region));
+
+/**
+ * The last open Region: the US where both are open, the EU on the server. A test that puts
+ * something in another Region than the EU where it can names this one.
+ */
+export const secondRegion: Region = openRegions.at(-1) ?? "eu";
+
+/**
+ * Whether the API runs where `store` has not moved yet (./node/pending.ts): a test that needs it
+ * waits, with `test.skipIf(waitsFor(store))`, until the slice of that store removes the mark.
+ */
+export function waitsFor(store: PendingStoreName): boolean {
+  return pendingStores.includes(store);
+}
 
 /** Sends a request to the API run with other settings of its deployment, such as a lower cap. */
 export const sendWith = sendRequestWith;

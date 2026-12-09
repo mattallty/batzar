@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { seed } from "./harness/index.ts";
+import { openRegions, secondRegion, seed, waitsFor } from "./harness/index.ts";
 
 // Team Workspaces (issue #93): a signed-in Owner creates a Workspace beside their personal one, in
 // their Home Region, with a slug the Directory keeps unique across both Regions; lists their
@@ -83,7 +83,7 @@ async function failureCode(response: Response): Promise<string> {
 
 /** Checks that a Workspace holds `slug`: an Owner of either Region is refused it. */
 async function expectTaken(slug: string) {
-  for (const region of ["eu", "us"] as const) {
+  for (const region of openRegions) {
     const refused = await create(await owner(region), { name: "Late", slug });
     expect(refused.status, region).toBe(409);
     expect(await failureCode(refused)).toBe("workspace_slug_taken");
@@ -101,7 +101,7 @@ function asAgent(agent: ClaimedAgent, path: string, body?: unknown) {
 
 describe("creating a Workspace", () => {
   test("makes the signed-in Owner its first Member, as owner, in their Home Region", async () => {
-    for (const region of ["eu", "us"] as const) {
+    for (const region of openRegions) {
       const ada = await owner(region);
       const made = await created(ada, "  Platform team  ");
       expect(made.name).toBe("Platform team");
@@ -124,9 +124,9 @@ describe("creating a Workspace", () => {
   });
 
   test("records its identifier, Region and slug in the Directory, and nothing else", async () => {
-    const ada = await owner("us");
+    const ada = await owner(secondRegion);
     const made = await created(ada);
-    expect(made.region).toBe("us");
+    expect(made.region).toBe(secondRegion);
     // The slug of a Workspace of the US is held in both Regions.
     await expectTaken(made.slug);
   });
@@ -134,7 +134,7 @@ describe("creating a Workspace", () => {
   test("refuses a slug another Workspace holds, in either Region, with workspace_slug_taken", async () => {
     const slug = freshSlug();
     await created(await owner("eu"), "First", slug);
-    for (const region of ["eu", "us"] as const) {
+    for (const region of openRegions) {
       const late = await owner(region);
       const refused = await create(late, { name: "Second", slug });
       expect(refused.status).toBe(409);
@@ -146,7 +146,7 @@ describe("creating a Workspace", () => {
   test("refuses the slug of a personal Workspace", async () => {
     const ada = await owner();
     const [personal] = (await list(ada)).workspaces;
-    const refused = await create(await owner("us"), { name: "Mine", slug: personal?.slug });
+    const refused = await create(await owner(secondRegion), { name: "Mine", slug: personal?.slug });
     expect(await failureCode(refused)).toBe("workspace_slug_taken");
   });
 
@@ -188,7 +188,7 @@ describe("creating a Workspace", () => {
     expect(body.code).toBe("workspace_limit_reached");
     expect(body.message).toContain("5 Workspaces");
     // The slug stays free for someone else.
-    await created(await owner("us"), "Taker", slug);
+    await created(await owner(secondRegion), "Taker", slug);
     const listed = await list(ada);
     expect(listed.created).toBe(limit);
     expect(listed.workspaces).toHaveLength(limit + 1);
@@ -205,46 +205,49 @@ describe("creating a Workspace", () => {
 });
 
 describe("the list of an Owner's Workspaces", () => {
-  test("gives each one with its Members, their roles and its Projects", async () => {
-    const agent = await claimedAgent();
-    const ada = agent.owner;
-    const team = await created(ada, "Platform team");
-    const bob = await owner();
-    await seed.joinWorkspace(bob, team.id, "member");
-    const project = await asAgent(agent, "/v1/projects", {
-      name: "Website",
-      slug: freshSlug(),
-      region: "us",
-    });
-    expect(project.status).toBe(201);
-    const listed = await list(ada);
-    expect(listed.created).toBe(1);
-    const [personal, mine] = listed.workspaces;
-    expect(personal).toMatchObject({ id: agent.workspace.id, personal: true, role: "owner" });
-    expect(personal?.projects.map(({ name, region }) => ({ name, region }))).toEqual([
-      { name: "Website", region: "us" },
-    ]);
-    expect(mine).toMatchObject({
-      id: team.id,
-      slug: team.slug,
-      name: "Platform team",
-      personal: false,
-      role: "owner",
-      projects: [],
-    });
-    expect(mine?.members.map(({ owner_id, role }) => ({ owner_id, role }))).toEqual([
-      { owner_id: ada.ownerId, role: "owner" },
-      { owner_id: bob.ownerId, role: "member" },
-    ]);
-    // Bob sees it too, as a member, beside his own personal Workspace; no email address shows.
-    const seen = await list(bob);
-    expect(seen.workspaces.map(({ id, role }) => ({ id, role }))).toContainEqual({
-      id: team.id,
-      role: "member",
-    });
-    expect(seen.created).toBe(0);
-    expect(JSON.stringify(seen)).not.toContain("@");
-  });
+  test.skipIf(waitsFor("projects"))(
+    "gives each one with its Members, their roles and its Projects",
+    async () => {
+      const agent = await claimedAgent();
+      const ada = agent.owner;
+      const team = await created(ada, "Platform team");
+      const bob = await owner();
+      await seed.joinWorkspace(bob, team.id, "member");
+      const project = await asAgent(agent, "/v1/projects", {
+        name: "Website",
+        slug: freshSlug(),
+        region: secondRegion,
+      });
+      expect(project.status).toBe(201);
+      const listed = await list(ada);
+      expect(listed.created).toBe(1);
+      const [personal, mine] = listed.workspaces;
+      expect(personal).toMatchObject({ id: agent.workspace.id, personal: true, role: "owner" });
+      expect(personal?.projects.map(({ name, region }) => ({ name, region }))).toEqual([
+        { name: "Website", region: secondRegion },
+      ]);
+      expect(mine).toMatchObject({
+        id: team.id,
+        slug: team.slug,
+        name: "Platform team",
+        personal: false,
+        role: "owner",
+        projects: [],
+      });
+      expect(mine?.members.map(({ owner_id, role }) => ({ owner_id, role }))).toEqual([
+        { owner_id: ada.ownerId, role: "owner" },
+        { owner_id: bob.ownerId, role: "member" },
+      ]);
+      // Bob sees it too, as a member, beside his own personal Workspace; no email address shows.
+      const seen = await list(bob);
+      expect(seen.workspaces.map(({ id, role }) => ({ id, role }))).toContainEqual({
+        id: team.id,
+        role: "member",
+      });
+      expect(seen.created).toBe(0);
+      expect(JSON.stringify(seen)).not.toContain("@");
+    },
+  );
 });
 
 describe("renaming a Workspace and changing its slug", () => {
@@ -257,7 +260,7 @@ describe("renaming a Workspace and changing its slug", () => {
     expect(await changed.json()).toEqual({ id: team.id, slug, name: "Core team" });
     // The new slug is held in both Regions, and the old one is free again.
     await expectTaken(slug);
-    await created(await owner("us"), "Taker", team.slug);
+    await created(await owner(secondRegion), "Taker", team.slug);
     const [, listed] = (await list(ada)).workspaces;
     expect(listed).toMatchObject({ slug, name: "Core team" });
   });
@@ -291,7 +294,7 @@ describe("renaming a Workspace and changing its slug", () => {
   test("refuses a slug taken elsewhere, a Workspace of others, and an empty change", async () => {
     const ada = await owner();
     const team = await created(ada);
-    const other = await created(await owner("us"));
+    const other = await created(await owner(secondRegion));
     const taken = await change(ada, team.id, { slug: other.slug });
     expect(taken.status).toBe(409);
     expect(await failureCode(taken)).toBe("workspace_slug_taken");
@@ -306,106 +309,114 @@ describe("renaming a Workspace and changing its slug", () => {
 });
 
 describe("an Agent in a team Workspace", () => {
-  test("creates, lists and reads a Project there once its Owner grants it write", async () => {
-    const agent = await claimedAgent();
-    const team = await created(agent.owner);
-    // Not granted yet: the Project cannot be made there.
-    const early = await asAgent(agent, "/v1/projects", {
-      name: "Team site",
-      slug: freshSlug(),
-      region: "eu",
-      workspace_id: team.id,
-    });
-    expect(early.status).toBe(403);
-    const granted = await postFromSite(
-      `/auth/agents/${agent.agentId}/scope`,
-      {
-        workspaces: [
-          { id: agent.workspace.id, access: "write" },
-          { id: team.id, access: "write" },
-        ],
-        projects: [],
-        public_write: false,
-      },
-      { cookie: agent.owner.cookie },
-    );
-    expect(granted.status).toBe(200);
-    const made = await asAgent(agent, "/v1/projects", {
-      name: "Team site",
-      slug: freshSlug(),
-      region: "eu",
-      workspace_id: team.id,
-    });
-    expect(made.status).toBe(201);
-    const project = z.object({ id: z.string(), workspace_id: z.string() }).parse(await made.json());
-    expect(project.workspace_id).toBe(team.id);
-    const listed = z
-      .object({ items: z.array(z.object({ id: z.string() })) })
-      .parse(await (await asAgent(agent, "/v1/projects")).json());
-    expect(listed.items.map(({ id }) => id)).toContain(project.id);
-    expect((await asAgent(agent, `/v1/projects/${project.id}`)).status).toBe(200);
-    // The Owner sees it among the Projects of the Workspace.
-    const [, mine] = (await list(agent.owner)).workspaces;
-    expect(mine?.projects.map(({ id }) => id)).toEqual([project.id]);
+  test.skipIf(waitsFor("projects"))(
+    "creates, lists and reads a Project there once its Owner grants it write",
+    async () => {
+      const agent = await claimedAgent();
+      const team = await created(agent.owner);
+      // Not granted yet: the Project cannot be made there.
+      const early = await asAgent(agent, "/v1/projects", {
+        name: "Team site",
+        slug: freshSlug(),
+        region: "eu",
+        workspace_id: team.id,
+      });
+      expect(early.status).toBe(403);
+      const granted = await postFromSite(
+        `/auth/agents/${agent.agentId}/scope`,
+        {
+          workspaces: [
+            { id: agent.workspace.id, access: "write" },
+            { id: team.id, access: "write" },
+          ],
+          projects: [],
+          public_write: false,
+        },
+        { cookie: agent.owner.cookie },
+      );
+      expect(granted.status).toBe(200);
+      const made = await asAgent(agent, "/v1/projects", {
+        name: "Team site",
+        slug: freshSlug(),
+        region: "eu",
+        workspace_id: team.id,
+      });
+      expect(made.status).toBe(201);
+      const project = z
+        .object({ id: z.string(), workspace_id: z.string() })
+        .parse(await made.json());
+      expect(project.workspace_id).toBe(team.id);
+      const listed = z
+        .object({ items: z.array(z.object({ id: z.string() })) })
+        .parse(await (await asAgent(agent, "/v1/projects")).json());
+      expect(listed.items.map(({ id }) => id)).toContain(project.id);
+      expect((await asAgent(agent, `/v1/projects/${project.id}`)).status).toBe(200);
+      // The Owner sees it among the Projects of the Workspace.
+      const [, mine] = (await list(agent.owner)).workspaces;
+      expect(mine?.projects.map(({ id }) => id)).toEqual([project.id]);
 
-    // whoami names the Workspaces the Agent may reach, with its access in each.
-    const who = z
-      .object({
-        grants: z.object({
-          workspaces: z.array(
-            z.object({
-              id: z.string(),
-              slug: z.string().nullable(),
-              name: z.string().nullable(),
-              access: z.string(),
-            }),
-          ),
+      // whoami names the Workspaces the Agent may reach, with its access in each.
+      const who = z
+        .object({
+          grants: z.object({
+            workspaces: z.array(
+              z.object({
+                id: z.string(),
+                slug: z.string().nullable(),
+                name: z.string().nullable(),
+                access: z.string(),
+              }),
+            ),
+          }),
+        })
+        .parse(await (await asAgent(agent, "/v1/whoami")).json());
+      expect(who.grants.workspaces).toContainEqual({
+        id: team.id,
+        slug: team.slug,
+        name: team.name,
+        access: "write",
+      });
+
+      // Another Owner's Agent, without a grant, reaches neither the Workspace nor the Project.
+      const stranger = await claimedAgent();
+      const refused = await asAgent(stranger, "/v1/projects", {
+        name: "Intruder",
+        slug: freshSlug(),
+        region: "eu",
+        workspace_id: team.id,
+      });
+      expect(refused.status).toBe(404);
+      expect(await apiError(refused)).toBe("workspace_not_found");
+      const unseen = await asAgent(stranger, `/v1/projects/${project.id}`);
+      expect(unseen.status).toBe(404);
+      expect(await apiError(unseen)).toBe("project_not_found");
+    },
+  );
+
+  test.skipIf(waitsFor("sessions"))(
+    "is offered at Claim and on the Agents page, so that an Owner grants an Agent the Workspace",
+    async () => {
+      const ada = await owner();
+      const team = await created(ada);
+      const offered = z
+        .object({ workspaces: z.array(z.object({ id: z.string() })) })
+        .parse(await (await fromSite("/auth/agents", { cookie: ada.cookie })).json());
+      expect(offered.workspaces.map(({ id }) => id)).toContain(team.id);
+      const agent = await claimedAgent({
+        owner: ada,
+        scope: () => ({
+          workspaces: [{ id: team.id, access: "write" }],
+          projects: [],
+          public_write: false,
         }),
-      })
-      .parse(await (await asAgent(agent, "/v1/whoami")).json());
-    expect(who.grants.workspaces).toContainEqual({
-      id: team.id,
-      slug: team.slug,
-      name: team.name,
-      access: "write",
-    });
-
-    // Another Owner's Agent, without a grant, reaches neither the Workspace nor the Project.
-    const stranger = await claimedAgent();
-    const refused = await asAgent(stranger, "/v1/projects", {
-      name: "Intruder",
-      slug: freshSlug(),
-      region: "eu",
-      workspace_id: team.id,
-    });
-    expect(refused.status).toBe(404);
-    expect(await apiError(refused)).toBe("workspace_not_found");
-    const unseen = await asAgent(stranger, `/v1/projects/${project.id}`);
-    expect(unseen.status).toBe(404);
-    expect(await apiError(unseen)).toBe("project_not_found");
-  });
-
-  test("is offered at Claim and on the Agents page, so that an Owner grants an Agent the Workspace", async () => {
-    const ada = await owner();
-    const team = await created(ada);
-    const offered = z
-      .object({ workspaces: z.array(z.object({ id: z.string() })) })
-      .parse(await (await fromSite("/auth/agents", { cookie: ada.cookie })).json());
-    expect(offered.workspaces.map(({ id }) => id)).toContain(team.id);
-    const agent = await claimedAgent({
-      owner: ada,
-      scope: () => ({
-        workspaces: [{ id: team.id, access: "write" }],
-        projects: [],
-        public_write: false,
-      }),
-    });
-    const made = await asAgent(agent, "/v1/projects", {
-      name: "Claimed into it",
-      slug: freshSlug(),
-      region: "eu",
-      workspace_id: team.id,
-    });
-    expect(made.status).toBe(201);
-  });
+      });
+      const made = await asAgent(agent, "/v1/projects", {
+        name: "Claimed into it",
+        slug: freshSlug(),
+        region: "eu",
+        workspace_id: team.id,
+      });
+      expect(made.status).toBe(201);
+    },
+  );
 });

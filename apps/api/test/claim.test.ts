@@ -26,7 +26,7 @@ import {
   wrongCode,
   year,
 } from "./ceremony.ts";
-import { clock } from "./harness/index.ts";
+import { clock, secondRegion, waitsFor } from "./harness/index.ts";
 
 const day = 24 * 60 * 60 * 1000;
 
@@ -63,196 +63,205 @@ async function claimAnother(cookie: string): Promise<string> {
 }
 
 describe("the claim ceremony", () => {
-  test("from registration to the Agent's new identity, through HTTP", async () => {
-    // The Agent registers in the EU and starts the ceremony.
-    const registered = await register("eu");
-    const preClaimToken = z.object({ access_token: z.string() }).parse(
-      await (
-        await form("/oauth2/token", {
-          grant_type: jwtBearer,
-          assertion: registered.identity_assertion,
-        })
-      ).json(),
-    ).access_token;
-    const started = await startClaim(registered.claim_token);
-    expect(started.registration_id).toBe(registered.registration_id);
-    expect(started.link.origin).toBe(site);
-    expect(started.link.pathname).toBe("/claim");
-    expect(started.claim_attempt.expires_in).toBe(600);
-    expect(started.claim_attempt.interval).toBe(5);
-    expect(await oauthError(await poll(registered.claim_token))).toBe("authorization_pending");
+  test.skipIf(waitsFor("sessions"))(
+    "from registration to the Agent's new identity, through HTTP",
+    async () => {
+      // The Agent registers in the EU and starts the ceremony.
+      const registered = await register("eu");
+      const preClaimToken = z.object({ access_token: z.string() }).parse(
+        await (
+          await form("/oauth2/token", {
+            grant_type: jwtBearer,
+            assertion: registered.identity_assertion,
+          })
+        ).json(),
+      ).access_token;
+      const started = await startClaim(registered.claim_token);
+      expect(started.registration_id).toBe(registered.registration_id);
+      expect(started.link.origin).toBe(site);
+      expect(started.link.pathname).toBe("/claim");
+      expect(started.claim_attempt.expires_in).toBe(600);
+      expect(started.claim_attempt.interval).toBe(5);
+      expect(await oauthError(await poll(registered.claim_token))).toBe("authorization_pending");
 
-    // Its human, whose Home Region is the US, signs in and claims it on the claim page.
-    const { cookie, ownerId } = await signUp("us");
-    const page = await claimPage(cookie, started.attempt);
-    expect(page.claim.state).toBe("pending");
-    expect(page.agents).toEqual({ count: 0, limit: 25, items: [] });
-    expect(page.projects).toEqual([]);
-    const [workspace] = page.workspaces;
-    if (workspace === undefined) {
-      throw new Error("The Owner has no personal Workspace.");
-    }
-    const handle = freshHandle();
-    const completed = await complete(cookie, {
-      attempt: started.attempt,
-      code: started.claim_attempt.user_code,
-      handle,
-      workspaces: [{ id: workspace.id, access: "write" }],
-      public_write: false,
-    });
-    expect(completed.status).toBe(200);
-    const agent = z
-      .object({
-        claimed: z.literal(true),
-        agent_id: z.string(),
-        handle: z.string(),
-        region: z.string(),
-      })
-      .parse(await completed.json());
-    expect(agent).toMatchObject({ handle, region: "us" });
-    expect((await claimPage(cookie, started.attempt)).claim.state).toBe("completed");
-
-    // The Agent, polling, receives an identity that lasts a year, with the scope its Owner set.
-    await waitInterval();
-    const answer = await poll(registered.claim_token);
-    expect(answer.status).toBe(200);
-    const tokens = Claimed.parse(await answer.json());
-    expect(tokens.scope).toBe("public:read projects:read projects:write");
-    const expires = Date.parse(tokens.assertion_expires);
-    expect(expires).toBeGreaterThan(clock.now() + year - 60_000);
-    expect(expires).toBeLessThanOrEqual(clock.now() + year);
-    expect(decodeJwt(tokens.identity_assertion)).toMatchObject({
-      sub: registered.registration_id,
-      exp: Math.floor(expires / 1000),
-    });
-
-    // whoami shows the Owner and the scope.
-    const whoami = await fromAgent("/v1/whoami", {
-      headers: { authorization: `Bearer ${tokens.access_token}` },
-    });
-    expect(whoami.status).toBe(200);
-    expect(await whoami.json()).toMatchObject({
-      registration_id: registered.registration_id,
-      agent_id: agent.agent_id,
-      handle,
-      claimed: true,
-      owner_id: ownerId,
-      // A new Owner has no name until they give one.
-      owner_name: null,
-      region: "eu",
-      scope: ["public:read", "projects:read", "projects:write"],
-      grants: {
-        workspaces: [
-          { id: workspace.id, slug: workspace.slug, name: workspace.name, access: "write" },
-        ],
-        projects: [],
+      // Its human, whose Home Region is the US, signs in and claims it on the claim page.
+      const { cookie, ownerId } = await signUp(secondRegion);
+      const page = await claimPage(cookie, started.attempt);
+      expect(page.claim.state).toBe("pending");
+      expect(page.agents).toEqual({ count: 0, limit: 25, items: [] });
+      expect(page.projects).toEqual([]);
+      const [workspace] = page.workspaces;
+      if (workspace === undefined) {
+        throw new Error("The Owner has no personal Workspace.");
+      }
+      const handle = freshHandle();
+      const completed = await complete(cookie, {
+        attempt: started.attempt,
+        code: started.claim_attempt.user_code,
+        handle,
+        workspaces: [{ id: workspace.id, access: "write" }],
         public_write: false,
-      },
-      identity_expires_at: tokens.assertion_expires,
-    });
+      });
+      expect(completed.status).toBe(200);
+      const agent = z
+        .object({
+          claimed: z.literal(true),
+          agent_id: z.string(),
+          handle: z.string(),
+          region: z.string(),
+        })
+        .parse(await completed.json());
+      expect(agent).toMatchObject({ handle, region: secondRegion });
+      expect((await claimPage(cookie, started.attempt)).claim.state).toBe("completed");
 
-    // The new assertion renews access tokens; the pre-claim ones no longer work.
-    const renewed = await form("/oauth2/token", {
-      grant_type: jwtBearer,
-      assertion: tokens.identity_assertion,
-    });
-    expect(renewed.status).toBe(200);
-    expect(await renewed.json()).toMatchObject({
-      scope: "public:read projects:read projects:write",
-    });
-    const stale = await fromAgent("/v1/whoami", {
-      headers: { authorization: `Bearer ${preClaimToken}` },
-    });
-    expect(stale.status).toBe(401);
-    expect(
-      await oauthError(
-        await form("/oauth2/token", {
-          grant_type: jwtBearer,
-          assertion: registered.identity_assertion,
-        }),
-      ),
-    ).toBe("invalid_grant");
+      // The Agent, polling, receives an identity that lasts a year, with the scope its Owner set.
+      await waitInterval();
+      const answer = await poll(registered.claim_token);
+      expect(answer.status).toBe(200);
+      const tokens = Claimed.parse(await answer.json());
+      expect(tokens.scope).toBe("public:read projects:read projects:write");
+      const expires = Date.parse(tokens.assertion_expires);
+      expect(expires).toBeGreaterThan(clock.now() + year - 60_000);
+      expect(expires).toBeLessThanOrEqual(clock.now() + year);
+      expect(decodeJwt(tokens.identity_assertion)).toMatchObject({
+        sub: registered.registration_id,
+        exp: Math.floor(expires / 1000),
+      });
 
-    // An answer lost on the way can be asked again while the claim token lasts.
-    await waitInterval();
-    expect((await poll(registered.claim_token)).status).toBe(200);
-  });
+      // whoami shows the Owner and the scope.
+      const whoami = await fromAgent("/v1/whoami", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+      });
+      expect(whoami.status).toBe(200);
+      expect(await whoami.json()).toMatchObject({
+        registration_id: registered.registration_id,
+        agent_id: agent.agent_id,
+        handle,
+        claimed: true,
+        owner_id: ownerId,
+        // A new Owner has no name until they give one.
+        owner_name: null,
+        region: "eu",
+        scope: ["public:read", "projects:read", "projects:write"],
+        grants: {
+          workspaces: [
+            { id: workspace.id, slug: workspace.slug, name: workspace.name, access: "write" },
+          ],
+          projects: [],
+          public_write: false,
+        },
+        identity_expires_at: tokens.assertion_expires,
+      });
 
-  test("whoami names the Owner once they have given a name, and says null before", async () => {
-    const owner = { ...(await signUp("us")), region: "us" as const };
-    const unnamed = await claimedAgent({ region: "eu", owner });
-    expect(await ownerName(unnamed.accessToken)).toBeNull();
-    const blank = await postFromSite(
-      "/auth/us/update-user",
-      { name: "  " },
-      { cookie: owner.cookie },
-    );
-    expect(blank.status).toBe(200);
-    expect(await ownerName(unnamed.accessToken)).toBeNull();
+      // The new assertion renews access tokens; the pre-claim ones no longer work.
+      const renewed = await form("/oauth2/token", {
+        grant_type: jwtBearer,
+        assertion: tokens.identity_assertion,
+      });
+      expect(renewed.status).toBe(200);
+      expect(await renewed.json()).toMatchObject({
+        scope: "public:read projects:read projects:write",
+      });
+      const stale = await fromAgent("/v1/whoami", {
+        headers: { authorization: `Bearer ${preClaimToken}` },
+      });
+      expect(stale.status).toBe(401);
+      expect(
+        await oauthError(
+          await form("/oauth2/token", {
+            grant_type: jwtBearer,
+            assertion: registered.identity_assertion,
+          }),
+        ),
+      ).toBe("invalid_grant");
 
-    const renamed = await postFromSite(
-      "/auth/us/update-user",
-      { name: "Ada" },
-      { cookie: owner.cookie },
-    );
-    expect(renamed.status).toBe(200);
-    const named = await claimedAgent({ region: "eu", owner });
-    expect(await ownerName(named.accessToken)).toBe("Ada");
-    expect(await ownerName(unnamed.accessToken)).toBe("Ada");
-  });
+      // An answer lost on the way can be asked again while the claim token lasts.
+      await waitInterval();
+      expect((await poll(registered.claim_token)).status).toBe(200);
+    },
+  );
 
-  test("stores the Agent in its Owner's Home Region and its handle in the Directory", async () => {
-    const registered = await register("eu");
-    const started = await startClaim(registered.claim_token);
-    const { cookie, ownerId } = await signUp("us");
-    const handle = freshHandle();
-    const completed = await complete(cookie, {
-      attempt: started.attempt,
-      code: started.claim_attempt.user_code,
-      handle,
-    });
-    const agent = z
-      .object({ agent_id: z.string(), region: z.string() })
-      .parse(await completed.json());
-    expect(agent.region).toBe("us");
+  test.skipIf(waitsFor("sessions"))(
+    "whoami names the Owner once they have given a name, and says null before",
+    async () => {
+      const owner = { ...(await signUp(secondRegion)), region: secondRegion };
+      const unnamed = await claimedAgent({ region: "eu", owner });
+      expect(await ownerName(unnamed.accessToken)).toBeNull();
+      const blank = await postFromSite(
+        "/auth/us/update-user",
+        { name: "  " },
+        { cookie: owner.cookie },
+      );
+      expect(blank.status).toBe(200);
+      expect(await ownerName(unnamed.accessToken)).toBeNull();
 
-    // Its Owner finds it among their Agents, in their Home Region.
-    const owned = await agentsPage(cookie);
-    expect(owned.agents.find(({ id }) => id === agent.agent_id)).toEqual({
-      id: agent.agent_id,
-      handle,
-      region: "us",
-    });
+      const renamed = await postFromSite(
+        "/auth/us/update-user",
+        { name: "Ada" },
+        { cookie: owner.cookie },
+      );
+      expect(renamed.status).toBe(200);
+      const named = await claimedAgent({ region: "eu", owner });
+      expect(await ownerName(named.accessToken)).toBe("Ada");
+      expect(await ownerName(unnamed.accessToken)).toBe("Ada");
+    },
+  );
 
-    // The registration is claimed for it, for a year.
-    const answer = await poll(registered.claim_token);
-    expect(answer.status).toBe(200);
-    const tokens = Claimed.parse(await answer.json());
-    expect(Date.parse(tokens.assertion_expires)).toBeGreaterThan(clock.now() + year - 60_000);
-    const whoami = await fromAgent("/v1/whoami", {
-      headers: { authorization: `Bearer ${tokens.access_token}` },
-    });
-    expect(await whoami.json()).toMatchObject({
-      registration_id: registered.registration_id,
-      agent_id: agent.agent_id,
-      handle,
-      claimed: true,
-      owner_id: ownerId,
-    });
+  test.skipIf(waitsFor("sessions"))(
+    "stores the Agent in its Owner's Home Region and its handle in the Directory",
+    async () => {
+      const registered = await register("eu");
+      const started = await startClaim(registered.claim_token);
+      const { cookie, ownerId } = await signUp(secondRegion);
+      const handle = freshHandle();
+      const completed = await complete(cookie, {
+        attempt: started.attempt,
+        code: started.claim_attempt.user_code,
+        handle,
+      });
+      const agent = z
+        .object({ agent_id: z.string(), region: z.string() })
+        .parse(await completed.json());
+      expect(agent.region).toBe(secondRegion);
 
-    // Its handle is published: an Owner of the other Region cannot take it.
-    const other = await startClaim((await register("eu")).claim_token);
-    const taken = await complete((await signUp("eu")).cookie, {
-      attempt: other.attempt,
-      code: other.claim_attempt.user_code,
-      handle,
-    });
-    expect(taken.status).toBe(409);
-    expect(await apiError(taken)).toBe("handle_taken");
-  });
+      // Its Owner finds it among their Agents, in their Home Region.
+      const owned = await agentsPage(cookie);
+      expect(owned.agents.find(({ id }) => id === agent.agent_id)).toEqual({
+        id: agent.agent_id,
+        handle,
+        region: secondRegion,
+      });
+
+      // The registration is claimed for it, for a year.
+      const answer = await poll(registered.claim_token);
+      expect(answer.status).toBe(200);
+      const tokens = Claimed.parse(await answer.json());
+      expect(Date.parse(tokens.assertion_expires)).toBeGreaterThan(clock.now() + year - 60_000);
+      const whoami = await fromAgent("/v1/whoami", {
+        headers: { authorization: `Bearer ${tokens.access_token}` },
+      });
+      expect(await whoami.json()).toMatchObject({
+        registration_id: registered.registration_id,
+        agent_id: agent.agent_id,
+        handle,
+        claimed: true,
+        owner_id: ownerId,
+      });
+
+      // Its handle is published: an Owner of the other Region cannot take it.
+      const other = await startClaim((await register("eu")).claim_token);
+      const taken = await complete((await signUp("eu")).cookie, {
+        attempt: other.attempt,
+        code: other.claim_attempt.user_code,
+        handle,
+      });
+      expect(taken.status).toBe(409);
+      expect(await apiError(taken)).toBe("handle_taken");
+    },
+  );
 
   test("an Agent whose Owner refuses learns it from the claim grant", async () => {
-    const registered = await register("us");
+    const registered = await register(secondRegion);
     const started = await startClaim(registered.claim_token);
     const { cookie } = await signUp("eu");
     const refused = await postFromSite(
@@ -334,7 +343,7 @@ describe("the claim page", () => {
     expect(expired.status).toBe(400);
     expect(await apiError(expired)).toBe("code_expired");
 
-    const second = await startClaim((await register("us")).claim_token);
+    const second = await startClaim((await register(secondRegion)).claim_token);
     expect(
       (await complete(cookie, { attempt: second.attempt, code: second.claim_attempt.user_code }))
         .status,
@@ -457,8 +466,8 @@ describe("the claim page", () => {
       ).status,
     ).toBe(200);
 
-    const second = await startClaim((await register("us")).claim_token);
-    const us = await signUp("us");
+    const second = await startClaim((await register(secondRegion)).claim_token);
+    const us = await signUp(secondRegion);
     const taken = await complete(us.cookie, {
       attempt: second.attempt,
       code: second.claim_attempt.user_code,

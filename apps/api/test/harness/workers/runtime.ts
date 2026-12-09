@@ -14,6 +14,7 @@ import { captured } from "../../../src/email.ts";
 import { newId } from "../../../src/ids.ts";
 import worker from "../../../src/index.ts";
 import { resume } from "../../../src/server/clock.ts";
+import { regions } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import type {
   Email,
@@ -33,6 +34,12 @@ import { captureLog, releaseLog } from "../log.ts";
 // src/server/clock.ts moves.
 
 export { answer, captureLog, turnstile };
+
+/** Both Regions are open in the Workers runtime. */
+export const openRegions: ReadonlyArray<Region> = regions;
+
+/** Every store is in the Workers runtime: no test waits for one. */
+export const pendingStores: ReadonlyArray<string> = [];
 
 export function setting(name: SettingName): string | undefined {
   return env[name];
