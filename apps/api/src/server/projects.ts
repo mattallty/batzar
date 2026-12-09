@@ -257,24 +257,14 @@ async function inProject<T>(
   mode: "read" | "write",
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query(
-      mode === "read" ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN",
-    );
-    await client.query("SELECT set_config('batzar.project_id', $1, true)", [id]);
-    const result = await work(client);
-    await client.query("COMMIT");
-    client.release();
-    return result;
-  } catch (error) {
-    // A connection whose rollback failed is closed rather than given back to the pool.
-    await client.query("ROLLBACK").then(
-      () => client.release(),
-      (error_: unknown) => client.release(error_ instanceof Error ? error_ : true),
-    );
-    throw error;
-  }
+  return inTransaction(
+    pool,
+    async (client) => {
+      await client.query("SELECT set_config('batzar.project_id', $1, true)", [id]);
+      return work(client);
+    },
+    mode === "read" ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN",
+  );
 }
 
 /**
@@ -335,42 +325,10 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
     // The rows of every Project are in the server's one Region (ADR-0022).
     probe: async () => ({ jurisdiction: serverRegion, schemaVersion: 0 }),
 
-    create: (project, workspace) =>
-      inProject(pool, id, "write", async (client) => {
-        if (project.id !== id) {
-          throw new Error("A Project is made under its own identifier.");
-        }
-        const made = await client.query(
-          `INSERT INTO project_records (id, workspace_id, slug, name, region, visibility,
-             created_at, review_policy)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb) ON CONFLICT (id) DO NOTHING`,
-          [
-            id,
-            project.workspaceId,
-            project.slug,
-            project.name,
-            project.region,
-            project.visibility,
-            new Date(project.createdAt),
-            storedPolicy(project.review),
-          ],
-        );
-        if (made.rowCount === 1) {
-          for (const [rank, maintainer] of project.maintainers.entries()) {
-            await client.query(
-              `INSERT INTO project_maintainers (project_id, id, added_at, rank)
-               VALUES ($1, $2, $3, $4)`,
-              [id, maintainer, new Date(project.createdAt), rank],
-            );
-          }
-        }
-        await recordWorkspaceLimits(client, id, workspace);
-        const found = await stored(client, id, false);
-        if (found === undefined) {
-          throw new Error("The Project was not made.");
-        }
-        return found.project;
-      }),
+    // The store makes a Project on the server, in one transaction with its Directory and index.
+    create: async () => {
+      throw new Error("On the server, a Project is made by its store: ProjectStore.create.");
+    },
 
     read: () =>
       read(async (client) => {

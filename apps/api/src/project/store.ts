@@ -334,7 +334,8 @@ export interface ProjectStore {
    * Makes a Project in one transaction: its identifier and slug in the Directory, the Project, and
    * its entry in its Workspace's index, with the limits its Workspace set, and the idempotency key
    * kept by `identityId` (ADR-0022). `undefined` where the store cannot, on the Workers runtime,
-   * whose `project_create` reserves its key in the Agent object (ADR-0014).
+   * whose `project_create` reserves its key in the Agent object (ADR-0014). That second path goes
+   * with the Workers runtime, at the switch to the server (#175).
    */
   readonly create?: (
     made: ProjectToMake,

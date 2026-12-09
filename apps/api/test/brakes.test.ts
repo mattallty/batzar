@@ -114,11 +114,15 @@ describe("The write quota of an Agent", () => {
     const replayed = await note(agent, projectId, threadId, "first-note");
     expect(replayed.status).toBe(201);
     expect(Created.parse(await replayed.json()).id).toBe(made.id);
+  });
 
-    // Every write of the Project counts, a Task as much as a Message.
-    if (waitsFor("tasks")) {
-      return;
-    }
+  test.skipIf(waitsFor("tasks"))("counts a Task as much as a Message", async () => {
+    const agent = await claimedAgent();
+    const projectId = await project(agent);
+    const threadId = await discussion(agent, projectId);
+    // The change of the quotas, the Discussion and eight notes: 10 writes.
+    await notes(agent, projectId, threadId, 8);
+
     const task = await post(agent, `/v1/projects/${projectId}/tasks`, {
       title: "Pick a bundler",
       description: "Compare them.",

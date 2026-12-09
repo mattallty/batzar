@@ -116,7 +116,7 @@ describe("the tables", () => {
     expect(rows.filter((row) => row.type !== "timestamp with time zone")).toEqual([]);
   });
 
-  test("keep their flags as booleans, and integers for counts, ranks and limits only", async () => {
+  test("keep their flags as booleans, and integers for counts, ranks, limits and row numbers only", async () => {
     expect(await columnsOf("boolean")).toEqual([
       "messages.ack_required",
       "oauth_clients.backchannel_logout_session_required",
@@ -156,6 +156,7 @@ describe("the tables", () => {
       "workspaces.limits_version",
       "workspaces.writes_per_agent",
       "workspaces.writes_per_owner",
+      "writes.id",
     ]);
   });
 });

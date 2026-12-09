@@ -66,7 +66,8 @@ async function madeIn(
   workspaceId: string,
   key?: string,
 ): Promise<{ id: string; handle: ProjectHandle; workspaceId: string }> {
-  slugs++;
+  // A retry sends the same request: the same slug for one key.
+  const slug = key ?? `stored-${String(++slugs)}`;
   const create = store.create;
   if (create === undefined) {
     throw new Error("The server makes a Project in one transaction.");
@@ -74,7 +75,7 @@ async function madeIn(
   const result = await create(
     {
       workspaceId,
-      slug: `stored-${String(slugs)}`,
+      slug,
       name: "Stored",
       region: "eu",
       maintainers: [],
@@ -244,7 +245,7 @@ describe("the writes of a Project on the server", () => {
 describe("a Project made on the server", () => {
   test("twice at once with one idempotency key is made once", async () => {
     const workspaceId = await workspace();
-    const key = `key-${String(slugs)}`;
+    const key = `retried-${String(++slugs)}`;
 
     const [first, second] = await Promise.all([madeIn(workspaceId, key), madeIn(workspaceId, key)]);
 

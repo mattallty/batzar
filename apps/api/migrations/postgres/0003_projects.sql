@@ -176,9 +176,11 @@ CREATE TABLE idempotency_keys (
 -- The writes of the last hour, for the quotas of an Agent and of an Owner's Agents (ADR-0008).
 CREATE TABLE writes (
   project_id text NOT NULL REFERENCES project_records (id) ON DELETE CASCADE,
+  id bigint GENERATED ALWAYS AS IDENTITY,
   author_id text NOT NULL,
   owner_id text NOT NULL,
-  at timestamptz NOT NULL
+  at timestamptz NOT NULL,
+  PRIMARY KEY (project_id, id)
 );
 
 CREATE INDEX writes_by_author ON writes (project_id, author_id, at);
@@ -230,14 +232,6 @@ CREATE TABLE inbox_items (
 
 CREATE INDEX inbox_items_by_project ON inbox_items (project_id) WHERE handled_at IS NULL;
 
--- The API's role reads and writes every table, and owns none.
-GRANT USAGE ON SCHEMA public TO batzar_api;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO batzar_api;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO batzar_api;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO batzar_api;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO batzar_api;
-
 -- The idempotency keys of `project_create`, by identity (the Agent, or its registration), kept 24
 -- hours (ADR-0014): the fingerprint of the request and the Project it made. The key is written in
 -- the transaction that makes the Project, so it needs no reservation.
@@ -250,4 +244,12 @@ CREATE TABLE project_keys (
   PRIMARY KEY (identity_id, key)
 );
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON project_keys TO batzar_api;
+-- The API's role reads and writes every table, and owns none.
+GRANT USAGE ON SCHEMA public TO batzar_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO batzar_api;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO batzar_api;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO batzar_api;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO batzar_api;
+-- Except the record of the migrations, which only the migrations write.
+REVOKE INSERT, UPDATE, DELETE ON schema_migrations FROM batzar_api;

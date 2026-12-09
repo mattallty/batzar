@@ -3,15 +3,16 @@ import type { Pool, PoolClient } from "pg";
 /**
  * Runs `work` in a transaction on one connection of `pool`: committed when it returns, rolled back
  * when it throws, with its own error thrown whatever the rollback meets. It stands where D1 runs a
- * batch of statements as one.
+ * batch of statements as one. `begin` opens it, with its isolation level if it names one.
  */
 export async function inTransaction<T>(
   pool: Pool,
   work: (client: PoolClient) => Promise<T>,
+  begin = "BEGIN",
 ): Promise<T> {
   const client = await pool.connect();
   try {
-    await client.query("BEGIN");
+    await client.query(begin);
     const result = await work(client);
     await client.query("COMMIT");
     client.release();
