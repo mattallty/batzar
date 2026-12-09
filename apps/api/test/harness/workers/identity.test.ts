@@ -1,8 +1,7 @@
-import { env } from "cloudflare:workers";
+import { accountsDatabase } from "./accounts.ts";
 import { decodeJwt } from "jose";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import { form, freshAddress, fromAgent, json, jwtBearer, oauthError } from "../../ceremony.ts";
 import { clock, send } from "../index.ts";
@@ -48,8 +47,8 @@ function whoami(token: string): Promise<Response> {
  * operation of the API creates, since nothing it issues outlives its registration.
  */
 async function expireRegistration(region: Region, id: string): Promise<void> {
-  await regional(env, region)
-    .accounts.prepare(
+  await accountsDatabase(region)
+    .prepare(
       "UPDATE agent_registrations SET created_at = created_at - 100000000, expires_at = ?2 WHERE id = ?1",
     )
     .bind(id, clock.now() - 1000)
@@ -57,7 +56,7 @@ async function expireRegistration(region: Region, id: string): Promise<void> {
 }
 
 async function count(region: Region, sql: string, id: string): Promise<number | undefined> {
-  const row = await regional(env, region).accounts.prepare(sql).bind(id).first<{ n: number }>();
+  const row = await accountsDatabase(region).prepare(sql).bind(id).first<{ n: number }>();
   return row?.n;
 }
 
@@ -67,8 +66,8 @@ const revokedTokens = "SELECT count(*) AS n FROM revoked_access_tokens WHERE reg
 describe("POST /agent/identity", () => {
   test("an anonymous registration holds no personal data, and keeps only the hash of the claim token", async () => {
     const body = await registered("eu");
-    const columns = await regional(env, "eu")
-      .accounts.prepare("SELECT name FROM pragma_table_info('agent_registrations') ORDER BY cid")
+    const columns = await accountsDatabase("eu")
+      .prepare("SELECT name FROM pragma_table_info('agent_registrations') ORDER BY cid")
       .all<{ name: string }>();
     // Once claimed, it names its Agent and the Agent's Region, nothing about the Owner. Only a
     // service_auth registration names an address, until its Claim.
@@ -86,8 +85,8 @@ describe("POST /agent/identity", () => {
       "expires_at",
     ]);
 
-    const row = await regional(env, "eu")
-      .accounts.prepare("SELECT claim_token_hash FROM agent_registrations WHERE id = ?1")
+    const row = await accountsDatabase("eu")
+      .prepare("SELECT claim_token_hash FROM agent_registrations WHERE id = ?1")
       .bind(body.registration_id)
       .first<{ claim_token_hash: string }>();
     expect(row?.claim_token_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -96,8 +95,8 @@ describe("POST /agent/identity", () => {
     const byHash = await json("/agent/identity/claim", { claim_token: row?.claim_token_hash });
     expect(byHash.status).toBe(410);
     expect(await oauthError(byHash)).toBe("claim_expired");
-    const stored = await regional(env, "eu")
-      .accounts.prepare("SELECT owner_email FROM agent_registrations WHERE id = ?1")
+    const stored = await accountsDatabase("eu")
+      .prepare("SELECT owner_email FROM agent_registrations WHERE id = ?1")
       .bind(body.registration_id)
       .first<{ owner_email: string | null }>();
     expect(stored?.owner_email).toBeNull();
@@ -149,8 +148,8 @@ describe("the purge of expired registrations", () => {
     for (const { identity_assertion: assertion } of [expired, live]) {
       await revoke(await accessToken(assertion));
     }
-    const revocation = await regional(env, "eu")
-      .accounts.prepare("SELECT expires_at FROM revoked_access_tokens WHERE registration_id = ?1")
+    const revocation = await accountsDatabase("eu")
+      .prepare("SELECT expires_at FROM revoked_access_tokens WHERE registration_id = ?1")
       .bind(expired.registration_id)
       .first<{ expires_at: number }>();
     await expireRegistration("eu", expired.registration_id);

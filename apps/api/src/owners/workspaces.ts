@@ -1,3 +1,4 @@
+import type { AccountStore, WorkspaceName } from "../accounts/store.ts";
 import { Directory, isPublishedIdentifier } from "../directory.ts";
 import type { PublishedName } from "../directory.ts";
 import { newId } from "../ids.ts";
@@ -15,6 +16,10 @@ import { shownLimits } from "./workspace-limits.ts";
  */
 export type WorkspaceRole = "owner" | "admin" | "member";
 
+function isRole(role: string | undefined): role is WorkspaceRole {
+  return role === "owner" || role === "admin" || role === "member";
+}
+
 /** Whether a role lets its Member rename the Workspace, change its slug and tune its brakes. */
 export function mayRename(role: string): boolean {
   return role === "owner" || role === "admin";
@@ -26,23 +31,14 @@ export const mayTune = mayRename;
 /** Workspaces one Owner may create, their personal Workspace aside. */
 export const workspacesPerOwner = limits.workspacesPerOwner.default;
 
-interface WorkspaceName {
-  id: string;
-  slug: string;
-  name: string;
-}
-
 type PersonalWorkspace = WorkspaceName;
 
 /** The personal Workspace of an Owner, if it exists. */
 export async function personalWorkspace(
-  accounts: D1Database,
+  accounts: AccountStore,
   ownerId: string,
 ): Promise<PersonalWorkspace | null> {
-  return accounts
-    .prepare("SELECT id, slug, name FROM workspaces WHERE personal_owner_id = ?1")
-    .bind(ownerId)
-    .first<PersonalWorkspace>();
+  return (await accounts.workspaces.personal(ownerId)) ?? null;
 }
 
 /** Whether an Owner is a Member of a Workspace stored in `storage`. */
@@ -51,7 +47,7 @@ export async function isMemberOf(
   ownerId: string,
   workspaceId: string,
 ): Promise<boolean> {
-  return (await roleIn(storage, ownerId, workspaceId)) !== undefined;
+  return (await storage.accounts.workspaces.roleOf(ownerId, workspaceId)) !== undefined;
 }
 
 /**
@@ -70,25 +66,9 @@ export async function ensurePersonalWorkspace(
   await directory.record({ id: ownerId, region });
   let workspace = await personalWorkspace(accounts, ownerId);
   if (workspace === null) {
-    const owner = await accounts
-      .prepare("SELECT name FROM owners WHERE id = ?1")
-      .bind(ownerId)
-      .first<{ name: string }>();
-    const made = newPersonalWorkspace(owner?.name ?? "");
-    const now = new Date().toISOString();
+    const made = newPersonalWorkspace((await accounts.owners.nameOf(ownerId)) ?? "");
     try {
-      await accounts.batch([
-        accounts
-          .prepare(
-            "INSERT INTO workspaces (id, name, slug, created_at, metadata, personal_owner_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-          )
-          .bind(made.id, made.name, made.slug, now, JSON.stringify({ personal: true }), ownerId),
-        accounts
-          .prepare(
-            "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, 'owner', ?4)",
-          )
-          .bind(newId("mem"), made.id, ownerId, now),
-      ]);
+      await accounts.workspaces.createPersonal(made, ownerId, newId("mem"), Date.now());
       workspace = made;
     } catch (error) {
       // Another sign-in of the same Owner made it in the meantime.
@@ -146,10 +126,7 @@ async function publishSlug(
     slug = personalSlug();
   }
   if (slug !== workspace.slug) {
-    await regional(env, region)
-      .accounts.prepare("UPDATE workspaces SET slug = ?1 WHERE id = ?2")
-      .bind(slug, workspace.id)
-      .run();
+    await regional(env, region).accounts.workspaces.setSlug(workspace.id, slug);
   }
 }
 
@@ -178,64 +155,29 @@ export async function workspacesOfOwner(
   ownerId: string,
 ): Promise<Array<ListedWorkspace>> {
   const [workspaces, members, projects] = await Promise.all([
-    home.accounts
-      .prepare(
-        `SELECT workspaces.id AS id, slug, name, workspaces.created_at AS created_at,
-                personal_owner_id, role, writes_per_agent, writes_per_owner, lease_timeout_minutes
-         FROM workspace_members JOIN workspaces ON workspaces.id = workspace_members.workspace_id
-         WHERE workspace_members.owner_id = ?1
-         ORDER BY workspaces.created_at, workspaces.id`,
-      )
-      .bind(ownerId)
-      .all<{
-        id: string;
-        slug: string;
-        name: string;
-        created_at: string;
-        personal_owner_id: string | null;
-        role: string;
-        writes_per_agent: number | null;
-        writes_per_owner: number | null;
-        lease_timeout_minutes: number | null;
-      }>(),
-    home.accounts
-      .prepare(
-        `SELECT workspace_members.workspace_id AS workspace_id, owner_id, owners.name AS name,
-                role, workspace_members.created_at AS joined_at
-         FROM workspace_members JOIN owners ON owners.id = workspace_members.owner_id
-         WHERE workspace_members.workspace_id IN (
-           SELECT workspace_id FROM workspace_members WHERE owner_id = ?1
-         )
-         ORDER BY workspace_members.created_at, workspace_members.id`,
-      )
-      .bind(ownerId)
-      .all<{
-        workspace_id: string;
-        owner_id: string;
-        name: string;
-        role: string;
-        joined_at: string;
-      }>(),
+    home.accounts.workspaces.ofOwner(ownerId),
+    home.accounts.workspaces.membersAlongside(ownerId),
     projectsByWorkspace(env, home, ownerId),
   ]);
-  return workspaces.results.map((workspace) => ({
+  return workspaces.map((workspace) => ({
     id: workspace.id,
     slug: workspace.slug,
     name: workspace.name,
-    personal: workspace.personal_owner_id !== null,
-    created_at: workspace.created_at,
+    personal: workspace.personal,
+    created_at: workspace.createdAt,
     role: workspace.role,
-    members: members.results
-      .filter((member) => member.workspace_id === workspace.id)
-      .map(({ owner_id, name, role, joined_at }) => ({ owner_id, name, role, joined_at })),
+    members: members
+      .filter((member) => member.workspaceId === workspace.id)
+      .map((member) => ({
+        owner_id: member.ownerId,
+        name: member.name,
+        role: member.role,
+        joined_at: member.joinedAt,
+      })),
     projects: projects
       .filter((project) => project.workspace_id === workspace.id)
       .map(({ id, slug, name, region }) => ({ id, slug, name, region })),
-    limits: shownLimits({
-      writesPerAgent: workspace.writes_per_agent ?? undefined,
-      writesPerOwner: workspace.writes_per_owner ?? undefined,
-      leaseTimeoutMinutes: workspace.lease_timeout_minutes ?? undefined,
-    }),
+    limits: shownLimits(workspace.limits),
   }));
 }
 
@@ -244,11 +186,7 @@ export async function countCreatedWorkspaces(
   home: RegionalStorage,
   ownerId: string,
 ): Promise<number> {
-  const row = await home.accounts
-    .prepare("SELECT count(*) AS n FROM workspaces WHERE created_by = ?1")
-    .bind(ownerId)
-    .first<{ n: number }>();
-  return row?.n ?? 0;
+  return home.accounts.workspaces.countCreated(ownerId);
 }
 
 /** The longest name a Workspace may have, in characters. */
@@ -272,15 +210,6 @@ export function invalidChoice(choice: WorkspaceChoice): string | undefined {
     return "A Workspace's slug holds lowercase letters, digits and inner hyphens, at most 30 characters.";
   }
   return undefined;
-}
-
-/**
- * Whether a write failed on the account store's own uniqueness of slugs: a slug that a Workspace
- * of this Region bears although the Directory does not hold it, such as a personal Workspace whose
- * first sign-in stopped before publishing it.
- */
-function slugTakenInRegion(error: unknown): boolean {
-  return error instanceof Error && /UNIQUE constraint failed: workspaces\.slug/.test(error.message);
 }
 
 function slugName(value: string): PublishedName {
@@ -311,35 +240,25 @@ export async function createWorkspace(
     await directory.withdraw(slugName(made.slug), made.id);
     return "slug_taken";
   }
-  const now = new Date().toISOString();
+  let outcome: Awaited<ReturnType<AccountStore["workspaces"]["create"]>>;
   try {
-    const [inserted] = await home.accounts.batch([
-      home.accounts
-        .prepare(
-          `INSERT INTO workspaces (id, name, slug, created_at, created_by)
-           SELECT ?1, ?2, ?3, ?4, ?5
-           WHERE (SELECT count(*) FROM workspaces WHERE created_by = ?5) < ?6`,
-        )
-        .bind(made.id, made.name, made.slug, now, ownerId, workspacesPerOwner),
-      home.accounts
-        .prepare(
-          `INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at)
-           SELECT ?1, ?2, ?3, 'owner', ?4 WHERE EXISTS (SELECT 1 FROM workspaces WHERE id = ?2)`,
-        )
-        .bind(newId("mem"), made.id, ownerId, now),
-    ]);
-    if (inserted?.meta.changes !== 1) {
-      await directory.withdraw(slugName(made.slug), made.id);
-      return "limit_reached";
-    }
-    return made;
+    outcome = await home.accounts.workspaces.create(
+      made,
+      ownerId,
+      newId("mem"),
+      Date.now(),
+      workspacesPerOwner,
+    );
   } catch (error) {
     await directory.withdraw(slugName(made.slug), made.id).catch(() => undefined);
-    if (slugTakenInRegion(error)) {
-      return "slug_taken";
-    }
     throw error;
   }
+  if (outcome !== "created") {
+    const withdrawn = directory.withdraw(slugName(made.slug), made.id);
+    await (outcome === "slug_taken" ? withdrawn.catch(() => undefined) : withdrawn);
+    return outcome;
+  }
+  return made;
 }
 
 /** The role of an Owner in a Workspace of their Home Region, or `undefined` if not a Member. */
@@ -348,11 +267,8 @@ export async function roleIn(
   ownerId: string,
   workspaceId: string,
 ): Promise<WorkspaceRole | undefined> {
-  const row = await home.accounts
-    .prepare("SELECT role FROM workspace_members WHERE workspace_id = ?1 AND owner_id = ?2")
-    .bind(workspaceId, ownerId)
-    .first<{ role: WorkspaceRole }>();
-  return row?.role;
+  const role = await home.accounts.workspaces.roleOf(ownerId, workspaceId);
+  return isRole(role) ? role : undefined;
 }
 
 /**
@@ -379,11 +295,8 @@ export async function changeWorkspace(
   if (!mayRename(role)) {
     return "role_required";
   }
-  const current = await home.accounts
-    .prepare("SELECT id, slug, name FROM workspaces WHERE id = ?1")
-    .bind(workspaceId)
-    .first<WorkspaceName>();
-  if (current === null) {
+  const current = await home.accounts.workspaces.find(workspaceId);
+  if (current === undefined) {
     return "workspace_not_found";
   }
   const changed = {
@@ -400,31 +313,21 @@ export async function changeWorkspace(
       return "slug_taken";
     }
   }
+  let outcome: Awaited<ReturnType<AccountStore["workspaces"]["rename"]>>;
   try {
-    const updated = await home.accounts
-      .prepare(
-        `UPDATE workspaces SET name = ?1, slug = ?2
-         WHERE id = ?3 AND slug = ?4 AND EXISTS (
-           SELECT 1 FROM workspace_members
-           WHERE workspace_id = ?3 AND owner_id = ?5 AND role IN ('owner', 'admin')
-         )`,
-      )
-      .bind(changed.name, changed.slug, current.id, current.slug, ownerId)
-      .run();
-    if (updated.meta.changes !== 1) {
-      if (newSlug) {
-        await directory.withdraw(slugName(changed.slug), current.id);
-      }
-      return "changed_meanwhile";
-    }
+    outcome = await home.accounts.workspaces.rename(changed, current.slug, ownerId);
   } catch (error) {
     if (newSlug) {
       await directory.withdraw(slugName(changed.slug), current.id).catch(() => undefined);
     }
-    if (slugTakenInRegion(error)) {
-      return "slug_taken";
-    }
     throw error;
+  }
+  if (outcome !== "renamed") {
+    if (newSlug) {
+      const withdrawn = directory.withdraw(slugName(changed.slug), current.id);
+      await (outcome === "slug_taken" ? withdrawn.catch(() => undefined) : withdrawn);
+    }
+    return outcome;
   }
   if (newSlug) {
     // The change is made: a failure here leaves the old slug pointing at this Workspace, which

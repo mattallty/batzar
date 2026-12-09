@@ -106,13 +106,6 @@ describe("regional storage, as deployed", () => {
   });
 });
 
-async function regionMarker(region: Region) {
-  const { results } = await regional(env, region)
-    .accounts.prepare("SELECT name FROM sqlite_master WHERE name = 'region_marker'")
-    .all();
-  return results;
-}
-
 describe("regional storage", () => {
   test("knows two Regions only", () => {
     expect(regions).toEqual(["eu", "us"]);
@@ -135,10 +128,15 @@ describe("regional storage", () => {
   });
 
   test("each Region has its own account store", async () => {
-    await regional(env, "eu").accounts.exec("CREATE TABLE region_marker (region TEXT)");
+    const now = Date.now();
+    await regional(env, "eu").accounts.owners.claimSignUp("marker@batzar.test", now + 60_000);
 
-    expect(await regionMarker("eu")).toHaveLength(1);
-    expect(await regionMarker("us")).toHaveLength(0);
+    expect(await regional(env, "eu").accounts.owners.holdsSignUp("marker@batzar.test", now)).toBe(
+      true,
+    );
+    expect(await regional(env, "us").accounts.owners.holdsSignUp("marker@batzar.test", now)).toBe(
+      false,
+    );
   });
 
   test("the same name reaches a different Project object in each Region", () => {
@@ -180,11 +178,11 @@ describe("the regional bindings", () => {
     expect(readers).toEqual(["../../../src/regions.ts"]);
   });
 
-  test("leave the Directory to src/directory.ts", () => {
+  test("leave the Directory to the stores of the Workers runtime", () => {
     const readers = Object.entries(sources)
       .filter(([, source]) => /\bDIRECTORY\b/.test(source))
       .map(([path]) => path);
 
-    expect(readers).toEqual(["../../../src/directory.ts"]);
+    expect(readers).toEqual(["../../../src/workers-stores.ts"]);
   });
 });

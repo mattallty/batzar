@@ -1,9 +1,9 @@
+import { accountsDatabase } from "./accounts.ts";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { Directory } from "../../../src/directory.ts";
 import { newId } from "../../../src/ids.ts";
-import { regional } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import { postFromSite, signUp } from "../../ceremony.ts";
 import type { SignedIn } from "../../ceremony.ts";
@@ -50,8 +50,8 @@ describe("creating a Workspace", () => {
     for (const region of ["eu", "us"] as const) {
       const ada = await owner(region);
       const made = await created(ada, "  Platform team  ");
-      const stored = await regional(env, region)
-        .accounts.prepare("SELECT name, slug, created_by FROM workspaces WHERE id = ?1")
+      const stored = await accountsDatabase(region)
+        .prepare("SELECT name, slug, created_by FROM workspaces WHERE id = ?1")
         .bind(made.id)
         .first();
       expect(stored).toEqual({ name: "Platform team", slug: made.slug, created_by: ada.ownerId });
@@ -78,8 +78,8 @@ describe("creating a Workspace", () => {
   test("refuses a slug a Workspace of the Region bears although the Directory does not hold it", async () => {
     const slug = freshSlug();
     // As a personal Workspace whose first sign-in stopped before publishing its slug.
-    await regional(env, "eu")
-      .accounts.prepare(
+    await accountsDatabase("eu")
+      .prepare(
         "INSERT INTO workspaces (id, name, slug, created_at) VALUES (?1, 'Unpublished', ?2, ?3)",
       )
       .bind(newId("ws"), slug, new Date().toISOString())

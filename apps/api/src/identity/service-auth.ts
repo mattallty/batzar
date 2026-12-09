@@ -23,13 +23,10 @@ export async function homeRegionOf(
   const found = await Promise.all(
     regions.map(async (region) => ({
       region,
-      row: await regional(env, region)
-        .accounts.prepare("SELECT 1 FROM owners WHERE email = ?1")
-        .bind(email)
-        .first(),
+      held: await regional(env, region).accounts.owners.hasEmail(email),
     })),
   );
-  return found.find(({ row }) => row !== null)?.region;
+  return found.find(({ held }) => held)?.region;
 }
 
 /**

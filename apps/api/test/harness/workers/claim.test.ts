@@ -1,7 +1,7 @@
+import { accountsDatabase } from "./accounts.ts";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../../../src/regions.ts";
 import { complete, freshHandle, register, signUp, startClaim, year } from "../../ceremony.ts";
 import { clock } from "../index.ts";
 
@@ -22,8 +22,8 @@ describe("the claim ceremony", () => {
     const { agent_id: agentId } = z.object({ agent_id: z.string() }).parse(await completed.json());
 
     // The registration names its Agent and the Agent's Region, and lasts a year from the Claim.
-    const registration = await regional(env, "eu")
-      .accounts.prepare(
+    const registration = await accountsDatabase("eu")
+      .prepare(
         "SELECT status, agent_id, agent_region, expires_at FROM agent_registrations WHERE id = ?1",
       )
       .bind(registered.registration_id)

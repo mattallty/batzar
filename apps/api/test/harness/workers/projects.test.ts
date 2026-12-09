@@ -1,3 +1,4 @@
+import { accountsDatabase } from "./accounts.ts";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
@@ -65,8 +66,8 @@ describe("where a Project is stored", () => {
     expect(response.status).toBe(201);
     const project = Created.parse(await response.json());
 
-    const indexed = await regional(env, "eu")
-      .accounts.prepare("SELECT * FROM projects WHERE id = ?1")
+    const indexed = await accountsDatabase("eu")
+      .prepare("SELECT * FROM projects WHERE id = ?1")
       .bind(project.id)
       .all();
     expect(indexed.results).toEqual([
@@ -79,8 +80,8 @@ describe("a creation that fails halfway", () => {
   test("withdraws its slug from the Directory, and no list shows it", async () => {
     const agent = await claimedAgent({ region: "eu" });
     // The Workspace's index already holds the slug, as if the Directory had lost it.
-    await regional(env, "eu")
-      .accounts.prepare(
+    await accountsDatabase("eu")
+      .prepare(
         "INSERT INTO projects (id, workspace_id, slug, region) VALUES ('prj_00000000000000000000000000', ?1, 'stale', 'eu')",
       )
       .bind(agent.workspace.id)

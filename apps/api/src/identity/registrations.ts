@@ -1,4 +1,3 @@
-import { isRegion } from "../regions.ts";
 import type { Located, RegionalStorage } from "../regions.ts";
 
 /**
@@ -23,37 +22,6 @@ export interface Registration {
   readonly expiresAt: number;
 }
 
-interface RegistrationRow {
-  id: string;
-  type: RegistrationType;
-  status: "unclaimed" | "claimed";
-  agent_id: string | null;
-  agent_region: string | null;
-  claimed_at: number | null;
-  claim_token_expires_at: number | null;
-  created_at: number;
-  expires_at: number;
-}
-
-const columns =
-  "id, type, status, agent_id, agent_region, claimed_at, claim_token_expires_at, created_at, expires_at";
-
-function fromRow(row: RegistrationRow): Registration {
-  return {
-    id: row.id,
-    type: row.type,
-    status: row.status,
-    agent:
-      row.agent_id !== null && isRegion(row.agent_region)
-        ? { id: row.agent_id, region: row.agent_region }
-        : undefined,
-    claimedAt: row.claimed_at ?? undefined,
-    claimTokenExpiresAt: row.claim_token_expires_at ?? row.expires_at,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-  };
-}
-
 /**
  * Whether a token names the Agent its registration is claimed for. Tokens issued before the
  * Claim name none, and stop working at the Claim, as auth.md says it revokes them; tokens issued
@@ -75,19 +43,10 @@ export async function createRegistration(
     expiresAt: number;
   },
 ): Promise<void> {
-  await storage.accounts
-    .prepare(
-      "INSERT INTO agent_registrations (id, type, status, claim_token_hash, claim_token_expires_at, created_at, expires_at, owner_email) VALUES (?1, ?2, 'unclaimed', ?3, ?5, ?4, ?5, ?6)",
-    )
-    .bind(
-      registration.id,
-      registration.type,
-      registration.claimTokenHash,
-      registration.createdAt,
-      registration.expiresAt,
-      registration.ownerEmail ?? null,
-    )
-    .run();
+  await storage.accounts.registrations.create({
+    ...registration,
+    ownerEmail: registration.ownerEmail,
+  });
 }
 
 /**
@@ -98,18 +57,7 @@ export async function createOAuthRegistration(
   storage: RegionalStorage,
   registration: { id: string; agent: Located; createdAt: number; expiresAt: number },
 ): Promise<void> {
-  await storage.accounts
-    .prepare(
-      "INSERT INTO agent_registrations (id, type, status, agent_id, agent_region, claimed_at, created_at, expires_at) VALUES (?1, 'oauth', 'claimed', ?2, ?3, ?4, ?4, ?5)",
-    )
-    .bind(
-      registration.id,
-      registration.agent.id,
-      registration.agent.region,
-      registration.createdAt,
-      registration.expiresAt,
-    )
-    .run();
+  await storage.accounts.registrations.createClaimed(registration);
 }
 
 /** A registration that is claimed and has not expired at `now`. */
@@ -118,18 +66,12 @@ export async function claimedRegistration(
   id: string,
   now: number,
 ): Promise<Registration | undefined> {
-  const row = await storage.accounts
-    .prepare(
-      `SELECT ${columns} FROM agent_registrations WHERE id = ?1 AND status = 'claimed' AND expires_at > ?2`,
-    )
-    .bind(id, now)
-    .first<RegistrationRow>();
-  return row === null ? undefined : fromRow(row);
+  return storage.accounts.registrations.find(id, now, "claimed");
 }
 
 /** Deletes a registration that was never told to anyone, with its claim ceremonies. */
 export async function deleteRegistration(storage: RegionalStorage, id: string): Promise<void> {
-  await storage.accounts.prepare("DELETE FROM agent_registrations WHERE id = ?1").bind(id).run();
+  await storage.accounts.registrations.delete(id);
 }
 
 /**
@@ -141,11 +83,7 @@ export async function liveRegistration(
   assertion: { registrationId: string; agentId: string | undefined },
   now: number,
 ): Promise<Registration | undefined> {
-  const row = await storage.accounts
-    .prepare(`SELECT ${columns} FROM agent_registrations WHERE id = ?1 AND expires_at > ?2`)
-    .bind(assertion.registrationId, now)
-    .first<RegistrationRow>();
-  const registration = row === null ? undefined : fromRow(row);
+  const registration = await storage.accounts.registrations.find(assertion.registrationId, now);
   return registration && namesItsAgent(registration, assertion.agentId) ? registration : undefined;
 }
 
@@ -159,13 +97,11 @@ export async function registrationForToken(
   token: { registrationId: string; jti: string; agentId: string | undefined },
   now: number,
 ): Promise<Registration | undefined> {
-  const row = await storage.accounts
-    .prepare(
-      `SELECT ${columns} FROM agent_registrations WHERE id = ?1 AND expires_at > ?2 AND NOT EXISTS (SELECT 1 FROM revoked_access_tokens WHERE jti = ?3)`,
-    )
-    .bind(token.registrationId, now, token.jti)
-    .first<RegistrationRow>();
-  const registration = row === null ? undefined : fromRow(row);
+  const registration = await storage.accounts.registrations.findForToken(
+    token.registrationId,
+    token.jti,
+    now,
+  );
   return registration && namesItsAgent(registration, token.agentId) ? registration : undefined;
 }
 
@@ -174,12 +110,7 @@ export async function revokeAccessToken(
   storage: RegionalStorage,
   token: { registrationId: string; jti: string; expiresAt: number },
 ): Promise<void> {
-  await storage.accounts
-    .prepare(
-      "INSERT INTO revoked_access_tokens (jti, registration_id, expires_at) SELECT ?1, id, ?3 FROM agent_registrations WHERE id = ?2 ON CONFLICT (jti) DO NOTHING",
-    )
-    .bind(token.jti, token.registrationId, token.expiresAt)
-    .run();
+  await storage.accounts.registrations.revokeToken(token);
 }
 
 /**
@@ -193,13 +124,11 @@ export async function registrationForClaimToken(
 ): Promise<{ storage: RegionalStorage; registration: Registration } | undefined> {
   const found = await Promise.all(
     stores.map(async (storage) => {
-      const row = await storage.accounts
-        .prepare(
-          `SELECT ${columns} FROM agent_registrations WHERE claim_token_hash = ?1 AND expires_at > ?2 AND coalesce(claim_token_expires_at, expires_at) > ?2`,
-        )
-        .bind(claimTokenHash, now)
-        .first<RegistrationRow>();
-      return row === null ? undefined : { storage, registration: fromRow(row) };
+      const registration = await storage.accounts.registrations.findByClaimToken(
+        claimTokenHash,
+        now,
+      );
+      return registration === undefined ? undefined : { storage, registration };
     }),
   );
   return found.find((entry) => entry !== undefined);
@@ -213,11 +142,7 @@ export async function ownerEmailOf(
   storage: RegionalStorage,
   registrationId: string,
 ): Promise<string | undefined> {
-  const row = await storage.accounts
-    .prepare("SELECT owner_email FROM agent_registrations WHERE id = ?1")
-    .bind(registrationId)
-    .first<{ owner_email: string | null }>();
-  return row?.owner_email ?? undefined;
+  return storage.accounts.registrations.ownerEmailOf(registrationId);
 }
 
 /**
@@ -232,13 +157,7 @@ export async function markClaimed(
   now: number,
   expiresAt: number,
 ): Promise<boolean> {
-  const result = await storage.accounts
-    .prepare(
-      "UPDATE agent_registrations SET status = 'claimed', agent_id = ?2, agent_region = ?3, claimed_at = ?4, expires_at = ?5, owner_email = NULL WHERE id = ?1 AND status = 'unclaimed'",
-    )
-    .bind(registrationId, agent.id, agent.region, now, expiresAt)
-    .run();
-  return result.meta.changes === 1;
+  return storage.accounts.registrations.markClaimed(registrationId, agent, now, expiresAt);
 }
 
 /**
@@ -246,13 +165,5 @@ export async function markClaimed(
  * their expiry or belong to them. Returns how many registrations were deleted.
  */
 export async function purgeExpired(storage: RegionalStorage, now: number): Promise<number> {
-  const [, deleted] = await storage.accounts.batch([
-    storage.accounts
-      .prepare(
-        "DELETE FROM revoked_access_tokens WHERE expires_at <= ?1 OR registration_id IN (SELECT id FROM agent_registrations WHERE expires_at <= ?1)",
-      )
-      .bind(now),
-    storage.accounts.prepare("DELETE FROM agent_registrations WHERE expires_at <= ?1").bind(now),
-  ]);
-  return deleted?.meta.changes ?? 0;
+  return storage.accounts.registrations.purgeExpired(now);
 }

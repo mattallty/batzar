@@ -1,6 +1,5 @@
-import { env } from "cloudflare:workers";
+import { accountsDatabase } from "./accounts.ts";
 import { describe, expect, test } from "vite-plus/test";
-import { regional } from "../../../src/regions.ts";
 import {
   claimedAgent,
   complete,
@@ -35,8 +34,8 @@ describe("attaching a new registration to an existing Agent", () => {
     expect(notTheirs.status).toBe(404);
 
     // The ceremony is still open: nothing was decided.
-    const stored = await regional(env, "eu")
-      .accounts.prepare("SELECT status FROM claim_attempts WHERE id = ?1")
+    const stored = await accountsDatabase("eu")
+      .prepare("SELECT status FROM claim_attempts WHERE id = ?1")
       .bind(started.claim_attempt_id)
       .first<{ status: string }>();
     expect(stored?.status).toBe("initiated");
@@ -47,8 +46,8 @@ describe("an Agent claimed before attaching existed", () => {
   test("keeps working with the one registration it had", async () => {
     const agent = await claimedAgent();
     // Before attaching, an Agent named no registration of its own.
-    await regional(env, "eu")
-      .accounts.prepare("UPDATE agents SET registration_id = NULL WHERE id = ?1")
+    await accountsDatabase("eu")
+      .prepare("UPDATE agents SET registration_id = NULL WHERE id = ?1")
       .bind(agent.agentId)
       .run();
     const whoami = await fromAgent("/v1/whoami", {

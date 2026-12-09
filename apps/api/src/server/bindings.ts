@@ -1,9 +1,10 @@
+import type { Stores } from "../stores.ts";
 import type { ApiSettings } from "./config.ts";
 
 /**
- * What the server gives the API in place of the Worker's bindings: its settings, and stand-ins
- * for the rate limiters at the edge. Every other binding is of a store that has not moved to
- * PostgreSQL yet (src/server/stores.ts): reading one throws, and the operation answers 500.
+ * What the server gives the API in place of the Worker's bindings: its settings, its stores, and
+ * stand-ins for the rate limiters at the edge. Every other binding is of a store that has not
+ * moved to PostgreSQL yet (src/server/stores.ts): reading one throws, and the operation answers 500.
  */
 
 /**
@@ -14,12 +15,10 @@ const unlimited: RateLimit = {
   limit: () => Promise.resolve({ success: true }),
 };
 
-/** A binding that the server does not have, read by an operation whose store has not moved. */
+/** A binding or a store that the server does not have, used by an operation whose store has not moved. */
 export class NotOnTheServer extends Error {
-  constructor(binding: string) {
-    super(
-      `The binding ${binding} is of the Workers runtime: its store has not moved to the server.`,
-    );
+  constructor(what: string) {
+    super(`${what} is of the Workers runtime: its store has not moved to the server.`);
     this.name = "NotOnTheServer";
   }
 }
@@ -27,9 +26,10 @@ export class NotOnTheServer extends Error {
 const bindingName = /^[A-Z][A-Z0-9_]*$/;
 
 /** The bindings of the API on the server. */
-export function serverBindings(settings: ApiSettings): Cloudflare.Env {
+export function serverBindings(settings: ApiSettings, stores: Stores): Cloudflare.Env {
   const given = {
     ...settings,
+    STORES: stores,
     API_TOKEN_RATE_LIMIT: unlimited,
     API_NETWORK_RATE_LIMIT: unlimited,
   } satisfies Partial<Cloudflare.Env>;
@@ -44,7 +44,7 @@ export function serverBindings(settings: ApiSettings): Cloudflare.Env {
       }
       // A binding's name is in capitals; anything else, such as `then`, is no binding.
       if (bindingName.test(property)) {
-        throw new NotOnTheServer(property);
+        throw new NotOnTheServer(`The binding ${property}`);
       }
       return undefined;
     },

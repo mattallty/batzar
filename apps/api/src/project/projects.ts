@@ -1,9 +1,10 @@
+import type { IndexedProject } from "../accounts/store.ts";
 import { Directory } from "../directory.ts";
 import type { PublishedName } from "../directory.ts";
 import { newId } from "../ids.ts";
 import type { Agent } from "../identity/agents.ts";
 import type { Access, AgentScope } from "../identity/scope.ts";
-import { isRegion, regional } from "../regions.ts";
+import { regional } from "../regions.ts";
 import type { Located, Region, RegionalStorage } from "../regions.ts";
 import { workspaceLimits } from "../owners/workspace-limits.ts";
 import type { ProjectRecord, WorkspaceLimits } from "./object.ts";
@@ -16,10 +17,7 @@ import type { ReviewPolicy } from "./review-policy.ts";
  */
 
 /** A Project as the index knows it: identifiers only. */
-export interface IndexedProject extends Located {
-  readonly workspaceId: string;
-  readonly slug: string;
-}
+export type { IndexedProject };
 
 /** A Project an Agent or an Owner may reach, with what they may do there. */
 export interface ReachedProject {
@@ -54,20 +52,6 @@ export function accessTo(
   ]);
 }
 
-interface IndexRow {
-  id: string;
-  workspace_id: string;
-  slug: string;
-  region: string;
-}
-
-function fromRow(row: IndexRow): IndexedProject {
-  if (!isRegion(row.region)) {
-    throw new Error(`The Project ${row.id} is indexed in a Region this service does not know.`);
-  }
-  return { id: row.id, workspaceId: row.workspace_id, slug: row.slug, region: row.region };
-}
-
 /**
  * The Projects of the Workspaces an Owner belongs to, ordered by identifier: those after `after`,
  * the one named `id`, at most `limit`, and, given a scope, only those it names by Workspace or by
@@ -79,35 +63,18 @@ export async function indexed(
   ownerId: string,
   filter: { scope?: AgentScope; after?: string; id?: string; limit?: number } = {},
 ): Promise<Array<IndexedProject>> {
-  const { results } = await home.accounts
-    .prepare(
-      `SELECT id, workspace_id, slug, region FROM projects
-       WHERE EXISTS (
-           SELECT 1 FROM workspace_members
-           WHERE workspace_members.workspace_id = projects.workspace_id AND workspace_members.owner_id = ?1
-         )
-         AND (
-           ?2 IS NULL
-           OR workspace_id IN (SELECT value FROM json_each(?2))
-           OR id IN (SELECT value FROM json_each(?3))
-         )
-         AND id > ?4
-         AND (?5 IS NULL OR id = ?5)
-       ORDER BY id
-       LIMIT ?6`,
-    )
-    .bind(
-      ownerId,
+  return home.accounts.projects.ofOwner(ownerId, {
+    scope:
       filter.scope === undefined
-        ? null
-        : JSON.stringify(filter.scope.workspaces.map(({ id }) => id)),
-      JSON.stringify(filter.scope?.projects.map(({ id }) => id) ?? []),
-      filter.after ?? "",
-      filter.id ?? null,
-      filter.limit ?? -1,
-    )
-    .all<IndexRow>();
-  return results.map(fromRow);
+        ? undefined
+        : {
+            workspaceIds: filter.scope.workspaces.map(({ id }) => id),
+            projectIds: filter.scope.projects.map(({ id }) => id),
+          },
+    after: filter.after ?? "",
+    id: filter.id,
+    limit: filter.limit,
+  });
 }
 
 /** Reads each Project from its object, in its Region; one whose object holds none is left out. */
@@ -259,11 +226,7 @@ export interface NewProject {
 
 /** Whether the index of `made`'s Workspace gives its slug to the Project `id`. */
 async function isIndexedAs(made: NewProject, id: string): Promise<boolean> {
-  const row = await made.home.accounts
-    .prepare("SELECT id FROM projects WHERE workspace_id = ?1 AND slug = ?2")
-    .bind(made.workspaceId, made.slug)
-    .first<{ id: string }>();
-  return row?.id === id;
+  return (await made.home.accounts.projects.idBySlug(made.workspaceId, made.slug)) === id;
 }
 
 /**
@@ -321,13 +284,13 @@ export async function createProject(
       },
       workspace,
     );
-    const indexed = await made.home.accounts
-      .prepare(
-        "INSERT INTO projects (id, workspace_id, slug, region) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (workspace_id, slug) DO NOTHING",
-      )
-      .bind(id, made.workspaceId, made.slug, made.region)
-      .run();
-    if (indexed.meta.changes !== 1 && !(await isIndexedAs(made, id))) {
+    const indexed = await made.home.accounts.projects.add({
+      id,
+      workspaceId: made.workspaceId,
+      slug: made.slug,
+      region: made.region,
+    });
+    if (!indexed && !(await isIndexedAs(made, id))) {
       await undo();
       return "slug_taken";
     }

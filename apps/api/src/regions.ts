@@ -1,3 +1,5 @@
+import { d1AccountStore } from "./accounts/d1.ts";
+import type { AccountStore } from "./accounts/store.ts";
 import type { ProjectObject } from "./project/object.ts";
 import type { AgentObject } from "./sessions/object.ts";
 import type { OwnerObject } from "./inbox/owner-object.ts";
@@ -34,8 +36,11 @@ export type OwnerNamespace = RegionalNamespace<OwnerObject>;
 /** The storage of one Region: its account store and its Project, Agent and Owner objects. */
 export interface RegionalStorage {
   readonly region: Region;
-  /** The account store of the Region, a D1 database provisioned in its jurisdiction. */
-  readonly accounts: D1Database;
+  /**
+   * The account store of the Region: the server's, or else a D1 database provisioned in the
+   * Region's jurisdiction.
+   */
+  readonly accounts: AccountStore;
   /** The Project objects of the Region: every object this namespace reaches is in its jurisdiction. */
   readonly projects: ProjectNamespace;
   /** The Agent objects of the Region, one per Agent whose Home Region it is: their Sessions. */
@@ -51,13 +56,24 @@ export interface RegionalStorage {
 
 /**
  * The bindings this module reads. No other module reads `ACCOUNTS_EU`, `ACCOUNTS_US`, `PROJECTS`
- * `AGENTS` or `OWNERS`.
+ * `AGENTS` or `OWNERS`, nor the account stores of `STORES`.
  */
-export interface RegionalBindings extends Pick<Cloudflare.Env, "ACCOUNTS_EU" | "ACCOUNTS_US"> {
+export interface RegionalBindings extends Pick<
+  Cloudflare.Env,
+  "ACCOUNTS_EU" | "ACCOUNTS_US" | "STORES"
+> {
   /** The whole namespace, of which each Region uses its own jurisdiction. */
   readonly PROJECTS: ProjectNamespace & { jurisdiction(jurisdiction: Region): ProjectNamespace };
   readonly AGENTS: AgentNamespace & { jurisdiction(jurisdiction: Region): AgentNamespace };
   readonly OWNERS: OwnerNamespace & { jurisdiction(jurisdiction: Region): OwnerNamespace };
+}
+
+/** The account store of a Region on the Workers runtime: its D1 database. */
+export function d1Accounts(
+  env: Pick<RegionalBindings, "ACCOUNTS_EU" | "ACCOUNTS_US">,
+  region: Region,
+): AccountStore {
+  return d1AccountStore(region === "eu" ? env.ACCOUNTS_EU : env.ACCOUNTS_US, region);
 }
 
 export function isRegion(value: unknown): value is Region {
@@ -75,7 +91,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
   if (!isRegion(region)) {
     throw new RangeError(`Unknown Region: ${String(region)}.`);
   }
-  const accounts = region === "eu" ? env.ACCOUNTS_EU : env.ACCOUNTS_US;
+  const accounts = env.STORES?.accounts(region) ?? d1Accounts(env, region);
   try {
     return {
       region,

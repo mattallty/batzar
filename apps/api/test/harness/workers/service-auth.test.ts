@@ -1,7 +1,7 @@
+import { accountsDatabase } from "./accounts.ts";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import {
   api,
@@ -48,8 +48,8 @@ function registerWith(settings: Settings, email: string): Promise<Response> {
 
 /** What a Region's account store keeps of a registration. */
 async function storedIn(region: Region, registrationId: string) {
-  return regional(env, region)
-    .accounts.prepare("SELECT type, status, owner_email FROM agent_registrations WHERE id = ?1")
+  return accountsDatabase(region)
+    .prepare("SELECT type, status, owner_email FROM agent_registrations WHERE id = ?1")
     .bind(registrationId)
     .first<{ type: string; status: string; owner_email: string | null }>();
 }
@@ -69,8 +69,8 @@ async function directoryDump(): Promise<string> {
 async function registrationsFor(email: string): Promise<number> {
   let count = 0;
   for (const region of ["eu", "us"] as const) {
-    const row = await regional(env, region)
-      .accounts.prepare("SELECT count(*) AS n FROM agent_registrations WHERE owner_email = ?1")
+    const row = await accountsDatabase(region)
+      .prepare("SELECT count(*) AS n FROM agent_registrations WHERE owner_email = ?1")
       .bind(email)
       .first<{ n: number }>();
     count += row?.n ?? 0;

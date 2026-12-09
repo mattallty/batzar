@@ -48,8 +48,8 @@ export async function startServer(
   pool.on("error", () => {
     logServerEvent({ event: "database_connection_lost", pid: process.pid });
   });
-  const api = createApi(serverStores(pool));
-  const env = serverBindings(config.settings);
+  const api = createApi();
+  const env = serverBindings(config.settings, serverStores(pool));
   const after = new AfterAnswers();
   const listener = getRequestListener((request) => api.fetch(request, env, after), {
     overrideGlobalObjects: false,

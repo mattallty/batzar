@@ -1,8 +1,24 @@
+import { d1Directory } from "./accounts/d1-directory.ts";
+import { d1Accounts } from "./regions.ts";
 import { workersHealth } from "./routes/health.ts";
-import type { StoresOf } from "./stores.ts";
+import type { Stores } from "./stores.ts";
+
+// The stores of each set of bindings, kept for the life of the isolate.
+const made = new WeakMap<object, Stores>();
 
 /**
  * The stores of the Workers runtime: Durable Objects and D1 databases, until the switch to the
  * server (ADR-0022).
  */
-export const workersStores: StoresOf = (env) => ({ health: workersHealth(env) });
+export function workersStores(env: Cloudflare.Env): Stores {
+  let stores = made.get(env);
+  if (stores === undefined) {
+    stores = {
+      health: workersHealth(env),
+      directory: d1Directory(env.DIRECTORY),
+      accounts: (region) => d1Accounts(env, region),
+    };
+    made.set(env, stores);
+  }
+  return stores;
+}

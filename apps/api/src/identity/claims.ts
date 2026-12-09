@@ -23,28 +23,6 @@ export interface ClaimAttempt {
   readonly expiresAt: number;
 }
 
-interface ClaimAttemptRow {
-  id: string;
-  registration_id: string;
-  status: ClaimStatus;
-  wrong_codes: number;
-  created_at: number;
-  expires_at: number;
-}
-
-const columns = "id, registration_id, status, wrong_codes, created_at, expires_at";
-
-function fromRow(row: ClaimAttemptRow): ClaimAttempt {
-  return {
-    id: row.id,
-    registrationId: row.registration_id,
-    status: row.status,
-    wrongCodes: row.wrong_codes,
-    createdAt: row.created_at,
-    expiresAt: row.expires_at,
-  };
-}
-
 /** Six random digits, without modulo bias. */
 function newUserCode(): string {
   // 4 294 000 000 is the largest multiple of a million under 2^32.
@@ -87,25 +65,14 @@ export async function startClaim(
   const expiresAt = Math.min(now + claimCodeLifetimeMs, registration.claimTokenExpiresAt);
   const started = { id, userCode, linkToken, expiresAt };
   await deliver?.(started);
-  await storage.accounts.batch([
-    storage.accounts
-      .prepare(
-        "UPDATE claim_attempts SET status = 'superseded', decided_at = ?2 WHERE registration_id = ?1 AND status = 'initiated'",
-      )
-      .bind(registration.id, now),
-    storage.accounts
-      .prepare(
-        "INSERT INTO claim_attempts (id, registration_id, link_token_hash, code_hash, status, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, 'initiated', ?5, ?6)",
-      )
-      .bind(
-        id,
-        registration.id,
-        await sha256Hex(linkToken),
-        await codeHash(env, id, userCode),
-        now,
-        expiresAt,
-      ),
-  ]);
+  await storage.accounts.claims.start({
+    id,
+    registrationId: registration.id,
+    linkTokenHash: await sha256Hex(linkToken),
+    codeHash: await codeHash(env, id, userCode),
+    createdAt: now,
+    expiresAt,
+  });
   return started;
 }
 
@@ -118,11 +85,8 @@ export async function attemptForLink(
   const found = await Promise.all(
     regions.map(async (region) => {
       const storage = regional(env, region);
-      const row = await storage.accounts
-        .prepare(`SELECT ${columns} FROM claim_attempts WHERE link_token_hash = ?1`)
-        .bind(hash)
-        .first<ClaimAttemptRow>();
-      return row === null ? undefined : { storage, attempt: fromRow(row) };
+      const attempt = await storage.accounts.claims.findByLinkToken(hash);
+      return attempt === undefined ? undefined : { storage, attempt };
     }),
   );
   return found.find((entry) => entry !== undefined);
@@ -133,13 +97,7 @@ export async function latestAttempt(
   storage: RegionalStorage,
   registrationId: string,
 ): Promise<ClaimAttempt | undefined> {
-  const row = await storage.accounts
-    .prepare(
-      `SELECT ${columns} FROM claim_attempts WHERE registration_id = ?1 AND status != 'superseded' ORDER BY created_at DESC, id DESC LIMIT 1`,
-    )
-    .bind(registrationId)
-    .first<ClaimAttemptRow>();
-  return row === null ? undefined : fromRow(row);
+  return storage.accounts.claims.latest(registrationId);
 }
 
 /**
@@ -151,13 +109,11 @@ export async function recordPoll(
   attemptId: string,
   now: number,
 ): Promise<boolean> {
-  const result = await storage.accounts
-    .prepare(
-      "UPDATE claim_attempts SET last_polled_at = ?2 WHERE id = ?1 AND (last_polled_at IS NULL OR last_polled_at <= ?3)",
-    )
-    .bind(attemptId, now, now - (claimPollIntervalSeconds - 1) * 1000)
-    .run();
-  return result.meta.changes === 1;
+  return storage.accounts.claims.recordPoll(
+    attemptId,
+    now,
+    now - (claimPollIntervalSeconds - 1) * 1000,
+  );
 }
 
 /** Whether `code` is the ceremony's code. */
@@ -167,11 +123,8 @@ export async function isCode(
   attemptId: string,
   code: string,
 ): Promise<boolean> {
-  const row = await storage.accounts
-    .prepare("SELECT code_hash FROM claim_attempts WHERE id = ?1")
-    .bind(attemptId)
-    .first<{ code_hash: string }>();
-  return row !== null && row.code_hash === (await codeHash(env, attemptId, code));
+  const stored = await storage.accounts.claims.codeHash(attemptId);
+  return stored !== undefined && stored === (await codeHash(env, attemptId, code));
 }
 
 /**
@@ -181,23 +134,12 @@ export async function isCode(
  * attempt that turns out right is given back.
  */
 export async function takeAttempt(storage: RegionalStorage, attemptId: string): Promise<boolean> {
-  const result = await storage.accounts
-    .prepare(
-      "UPDATE claim_attempts SET wrong_codes = wrong_codes + 1 WHERE id = ?1 AND wrong_codes < ?2",
-    )
-    .bind(attemptId, wrongCodesPerClaim)
-    .run();
-  return result.meta.changes === 1;
+  return storage.accounts.claims.takeAttempt(attemptId, wrongCodesPerClaim);
 }
 
 /** Gives back an attempt counted by `takeAttempt` whose code was right. */
 export async function giveBackAttempt(storage: RegionalStorage, attemptId: string): Promise<void> {
-  await storage.accounts
-    .prepare(
-      "UPDATE claim_attempts SET wrong_codes = wrong_codes - 1 WHERE id = ?1 AND wrong_codes > 0",
-    )
-    .bind(attemptId)
-    .run();
+  await storage.accounts.claims.giveBackAttempt(attemptId);
 }
 
 /**
@@ -210,21 +152,10 @@ export async function decide(
   status: "completed" | "refused",
   now: number,
 ): Promise<boolean> {
-  const result = await storage.accounts
-    .prepare(
-      "UPDATE claim_attempts SET status = ?2, decided_at = ?3 WHERE id = ?1 AND status = 'initiated' AND expires_at > ?3",
-    )
-    .bind(attemptId, status, now)
-    .run();
-  return result.meta.changes === 1;
+  return storage.accounts.claims.decide(attemptId, status, now);
 }
 
 /** Puts back in progress a ceremony whose completion failed after it was decided. */
 export async function undecide(storage: RegionalStorage, attemptId: string): Promise<void> {
-  await storage.accounts
-    .prepare(
-      "UPDATE claim_attempts SET status = 'initiated', decided_at = NULL WHERE id = ?1 AND status = 'completed'",
-    )
-    .bind(attemptId)
-    .run();
+  await storage.accounts.claims.undecide(attemptId);
 }

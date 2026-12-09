@@ -176,38 +176,14 @@ export async function revokeRefreshToken(
   return noStore(answer);
 }
 
-/** A row of the OAuth tables as D1 returns it: text, numbers and nulls only. */
-type StoredRow = Readonly<Record<string, string | number | null>>;
-
 /**
  * Copies a client registered dynamically in one Region to the others, with the resources it is
  * linked to: it registered before anyone knew which Region would hold its grant.
  */
 async function copyClient(env: Cloudflare.Env, from: Region, clientId: string): Promise<void> {
-  const source = regional(env, from).accounts;
-  const read = async (sql: string, value: string) =>
-    (await source.prepare(sql).bind(value).all<StoredRow>()).results;
-  const client = await read("SELECT * FROM oauth_clients WHERE client_id = ?1", clientId);
-  const links = await read("SELECT * FROM oauth_client_resources WHERE client_id = ?1", clientId);
-  const resources = await read(
-    "SELECT * FROM oauth_resources WHERE identifier IN (SELECT resource_id FROM oauth_client_resources WHERE client_id = ?1)",
-    clientId,
-  );
+  const rows = await regional(env, from).accounts.oauth.exportClient(clientId);
   for (const region of regions.filter((other) => other !== from)) {
-    const target = regional(env, region).accounts;
-    const insert = (table: string, row: StoredRow) => {
-      const names = Object.keys(row);
-      return target
-        .prepare(
-          `INSERT OR IGNORE INTO ${table} (${names.join(", ")}) VALUES (${names.map((_, at) => `?${at + 1}`).join(", ")})`,
-        )
-        .bind(...names.map((name) => row[name] ?? null));
-    };
-    await target.batch([
-      ...resources.map((row) => insert("oauth_resources", row)),
-      ...client.map((row) => insert("oauth_clients", row)),
-      ...links.map((row) => insert("oauth_client_resources", row)),
-    ]);
+    await regional(env, region).accounts.oauth.importClient(rows);
   }
 }
 
@@ -485,14 +461,9 @@ export function registerOAuth(api: Api): void {
     }
     const query = new URLSearchParams(new URL(c.req.url).search);
     const clientId = query.get("client_id") ?? "";
-    const client = await regional(c.env, owner.region)
-      .accounts.prepare(
-        "SELECT client_id, name, uri, icon FROM oauth_clients WHERE client_id = ?1 AND (disabled IS NULL OR disabled = 0)",
-      )
-      .bind(clientId)
-      .first<{ client_id: string; name: string | null; uri: string | null; icon: string | null }>();
+    const client = await regional(c.env, owner.region).accounts.oauth.client(clientId);
     const redirect = query.get("redirect_uri");
-    if (client === null || redirect === null || !URL.canParse(redirect) || !query.has("sig")) {
+    if (client === undefined || redirect === null || !URL.canParse(redirect) || !query.has("sig")) {
       return failure(
         c,
         404,
@@ -504,7 +475,7 @@ export function registerOAuth(api: Api): void {
     c.header("Cache-Control", "no-store");
     return c.json({
       client: {
-        id: client.client_id,
+        id: client.clientId,
         name: client.name,
         uri: client.uri,
         // Where the browser goes back to: what the Owner should recognise.

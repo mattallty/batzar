@@ -93,8 +93,7 @@ export async function probeRegion(
   const storage = regional(bindings, region);
   const [accountStore, projectObject] = await Promise.all([
     answers(async () => {
-      const row = await storage.accounts.prepare("SELECT 1 AS answer").first<{ answer: number }>();
-      return row?.answer === 1;
+      return storage.accounts.answers();
     }),
     answers(async () => {
       const probe = await storage.projects.getByName(probeObjectName).probe();

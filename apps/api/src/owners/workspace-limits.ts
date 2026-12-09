@@ -1,7 +1,7 @@
 import { tunable } from "../limits.ts";
 import type { LimitSettings, TunableLimit } from "../limits.ts";
 import type { WorkspaceLimits } from "../project/object.ts";
-import { isRegion, regional } from "../regions.ts";
+import { regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
 import { mayTune, roleIn } from "./workspaces.ts";
 
@@ -16,42 +16,18 @@ import { mayTune, roleIn } from "./workspaces.ts";
  * grows at each change so that each Project keeps the newest.
  */
 
-type WorkspaceLimitRow = {
-  writes_per_agent: number | null;
-  writes_per_owner: number | null;
-  lease_timeout_minutes: number | null;
-  limits_version: number;
-};
-
-const columns = [
-  ["writesPerAgent", "writes_per_agent"],
-  ["writesPerOwner", "writes_per_owner"],
-  ["leaseTimeoutMinutes", "lease_timeout_minutes"],
-] as const satisfies ReadonlyArray<readonly [TunableLimit, string]>;
-
-function fromRow(row: WorkspaceLimitRow): WorkspaceLimits {
-  return {
-    limits: {
-      writesPerAgent: row.writes_per_agent ?? undefined,
-      writesPerOwner: row.writes_per_owner ?? undefined,
-      leaseTimeoutMinutes: row.lease_timeout_minutes ?? undefined,
-    },
-    version: row.limits_version,
-  };
-}
+const tunables = [
+  "writesPerAgent",
+  "writesPerOwner",
+  "leaseTimeoutMinutes",
+] as const satisfies ReadonlyArray<TunableLimit>;
 
 /** The limits the Workspace `workspaceId` set for its Projects, or none if it does not exist. */
 export async function workspaceLimits(
   home: RegionalStorage,
   workspaceId: string,
 ): Promise<WorkspaceLimits | undefined> {
-  const row = await home.accounts
-    .prepare(
-      "SELECT writes_per_agent, writes_per_owner, lease_timeout_minutes, limits_version FROM workspaces WHERE id = ?1",
-    )
-    .bind(workspaceId)
-    .first<WorkspaceLimitRow>();
-  return row === null ? undefined : fromRow(row);
+  return home.accounts.workspaces.limits(workspaceId);
 }
 
 /** The limits of a Workspace that its `owner`s and `admin`s change; `null` returns one to the default. */
@@ -89,25 +65,14 @@ export async function tuneWorkspace(
   if (!mayTune(role)) {
     return { outcome: "role_required" };
   }
-  const set = columns.filter(([name]) => changes[name] !== undefined);
-  const row = await home.accounts
-    .prepare(
-      `UPDATE workspaces SET ${[
-        ...set.map(([, column], index) => `${column} = ?${String(index + 3)}`),
-        "limits_version = limits_version + 1",
-      ].join(", ")}
-       WHERE id = ?1 AND EXISTS (
-         SELECT 1 FROM workspace_members
-         WHERE workspace_id = ?1 AND owner_id = ?2 AND role IN ('owner', 'admin')
-       )
-       RETURNING writes_per_agent, writes_per_owner, lease_timeout_minutes, limits_version`,
-    )
-    .bind(workspaceId, ownerId, ...set.map(([name]) => changes[name] ?? null))
-    .first<WorkspaceLimitRow>();
-  if (row === null) {
+  const set = tunables.flatMap((name) => {
+    const value = changes[name];
+    return value === undefined ? [] : [[name, value] as const];
+  });
+  const limits = await home.accounts.workspaces.tune(workspaceId, ownerId, set);
+  if (limits === undefined) {
     return { outcome: "role_required" };
   }
-  const limits = fromRow(row);
   return (await pushToProjects(env, home, workspaceId, limits))
     ? { outcome: "tuned", limits }
     : { outcome: "not_propagated", limits };
@@ -123,16 +88,10 @@ async function pushToProjects(
   workspaceId: string,
   limits: WorkspaceLimits,
 ): Promise<boolean> {
-  const { results } = await home.accounts
-    .prepare("SELECT id, region FROM projects WHERE workspace_id = ?1")
-    .bind(workspaceId)
-    .all<{ id: string; region: string }>();
+  const projects = await home.accounts.projects.ofWorkspace(workspaceId);
   const pushed = await Promise.allSettled(
-    results.map(async ({ id, region }) => {
-      if (!isRegion(region)) {
-        throw new Error(`The Project ${id} is indexed in a Region this service does not know.`);
-      }
-      await regional(env, { id, region }).projects.getByName(id).followWorkspace(limits);
+    projects.map(async (project) => {
+      await regional(env, project).projects.getByName(project.id).followWorkspace(limits);
     }),
   );
   return pushed.every((result) => result.status === "fulfilled");
