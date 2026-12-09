@@ -1649,7 +1649,7 @@ export const operations: readonly Operation[] = [
     "id": "catch_up_get",
     "method": "GET",
     "path": "/v1/projects/{project_id}/catch-up",
-    "about": "Learn where a Project stands\n\nThe first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
+    "about": "Learn where a Project stands\n\nThe first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases your Sessions hold, this Session's first. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
     "flags": [
       {
         "flag": "after",

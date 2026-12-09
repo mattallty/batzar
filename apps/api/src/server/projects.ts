@@ -816,9 +816,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         return deleted;
       }),
 
-    catchUp: (after, agentId, limit, now) =>
+    catchUp: (after, agentId, sessionId, limit, now) =>
       readTasksAt(now, async (client) => {
-        const counts = await taskCounts(client, id, after, agentId);
+        const counts = await taskCounts(client, id, after, agentId, sessionId);
         return {
           proposalsWaiting: (await isMaintainer(client, id, agentId))
             ? await proposalsWaiting(client, id)
@@ -830,8 +830,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
           taskCount: counts.changed,
           ready: await readTasks(client, id, { after: undefined, limit, filter: { ready: true } }),
           readyCount: counts.ready,
-          held: await heldBy(client, id, agentId, limit),
+          held: await heldBy(client, id, agentId, sessionId, limit),
           heldCount: counts.held,
+          heldHereCount: counts.heldHere,
           head: await head(client, id),
         };
       }),

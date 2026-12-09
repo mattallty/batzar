@@ -281,7 +281,7 @@ const catchUp = tool({
   name: "catch_up",
   title: "Catch up",
   description:
-    "The first call of every conversation. Opens a Session, or keeps the one given, and returns its id as `session`: pass it to every later call. With `project_id`, says where the Project stands: the Brief, what changed since your cursor `after`, the Tasks you may take, what awaits you there and the Leases you hold, then the cursor to send as `after` next time. Without it, lists your Projects.",
+    "The first call of every conversation. Opens a Session, or keeps the one given, and returns its id as `session`: pass it to every later call. With `project_id`, says where the Project stands: the Brief, what changed since your cursor `after`, the Tasks you may take, what awaits you there and the Leases your Sessions hold, this one's first, then the cursor to send as `after` next time. Without it, lists your Projects.",
   effect: writes,
   opensSession: true,
   operations: [sessionOpened, caughtUp, projectsListed],

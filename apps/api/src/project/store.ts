@@ -137,8 +137,12 @@ export interface CatchUpRecord {
   readonly taskCount: number;
   readonly ready: TaskPage;
   readonly readyCount: number;
+  /** The Tasks a Session of the Agent holds, the reading Session's first. */
   readonly held: TaskPage;
+  /** How many Leases the Sessions of the Agent hold in the Project. */
   readonly heldCount: number;
+  /** How many of those the reading Session holds (issue #115). */
+  readonly heldHereCount: number;
   /** The position past everything read. */
   readonly head: number;
   /** For a Maintainer, how many proposals for the Brief wait to be judged (ADR-0023; the server). */
@@ -376,7 +380,13 @@ export interface ProjectHandle {
     idempotency: Idempotency | undefined,
   ): Promise<Written<MessageRecord>>;
   /** Where the Project stands for the Agent `agentId`, all read at `now` in one go. */
-  catchUp(after: number, agentId: string, limit: number, now: number): Promise<CatchUpRecord>;
+  catchUp(
+    after: number,
+    agentId: string,
+    sessionId: string,
+    limit: number,
+    now: number,
+  ): Promise<CatchUpRecord>;
   /** One page of what the full-text query `match` finds, the most relevant first. */
   search(
     match: string,
