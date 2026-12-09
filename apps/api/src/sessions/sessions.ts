@@ -4,7 +4,7 @@ import type { CallerVariables, Caller } from "../identity/authenticate.ts";
 import { regional } from "../regions.ts";
 import type { Located } from "../regions.ts";
 import type { Idempotency } from "../idempotency.ts";
-import type { EndedSession, Keyed, SessionRecord } from "./object.ts";
+import type { EndedSession, Keyed, SessionRecord } from "./store.ts";
 import { sessionHeader } from "./policy.ts";
 
 /** A Session's identifier: `ssn_`, then 26 characters of Crockford's base 32. */
@@ -15,23 +15,40 @@ export const sessionIdPattern = /^ssn_[0-9A-HJKMNP-TV-Z]{26}$/;
  * registration, in the Region of its token. A Claim therefore starts the Agent's Sessions afresh,
  * as it stops the tokens issued before it.
  */
-export function sessionHolder(caller: Caller): Located {
+export function sessionIdentity(caller: Caller): Located {
   return caller.registration.agent ?? { id: caller.registration.id, region: caller.region };
 }
 
-/** The Agent object of `holder`, in the jurisdiction of its Region (ADR-0013). */
-export function agentObject(env: Cloudflare.Env, holder: Located) {
-  return regional(env, holder).agents.getByName(holder.id);
+/**
+ * The Agent object of `identity`, in the jurisdiction of its Region (ADR-0013): its Inbox and the
+ * keys of its `project_create`, until they move to the server. Its Sessions are in `sessionsOf`.
+ */
+export function agentObject(env: Cloudflare.Env, identity: Located) {
+  return regional(env, identity).agents.getByName(identity.id);
 }
 
-/** Opens a Session for the caller; see `AgentObject.open` for what a replay of `idempotency` does. */
+/** The Sessions of the caller, in the store of its identity's Region. */
+export function sessionsOf(env: Cloudflare.Env, caller: Caller) {
+  const identity = sessionIdentity(caller);
+  const store = regional(env, identity).sessions;
+  return {
+    open: (now: number, idempotency?: Idempotency) => store.open(identity.id, now, idempotency),
+    touch: (id: string, now: number, project?: Located) =>
+      store.touch(identity.id, id, now, project),
+    end: (id: string, now: number, idempotency?: Idempotency) =>
+      store.end(identity.id, id, now, idempotency),
+    ended: (id: string) => store.ended(identity.id, id),
+  };
+}
+
+/** Opens a Session for the caller; see `SessionStore.open` for what a replay of `idempotency` does. */
 export async function openSession(
   env: Cloudflare.Env,
   caller: Caller,
   now: number,
   idempotency?: Idempotency,
 ): Promise<Keyed<SessionRecord | undefined>> {
-  return agentObject(env, sessionHolder(caller)).open(now, idempotency);
+  return sessionsOf(env, caller).open(now, idempotency);
 }
 
 /**
@@ -47,7 +64,7 @@ export async function endSession(
   now: number,
   idempotency?: Idempotency,
 ): Promise<Keyed<EndedSession | undefined>> {
-  const ended = await agentObject(env, sessionHolder(caller)).end(id, now, idempotency);
+  const ended = await sessionsOf(env, caller).end(id, now, idempotency);
   if (ended === "idempotency_key_reused" || ended === undefined) {
     return ended;
   }
@@ -60,10 +77,10 @@ export async function endSession(
 }
 
 /**
- * Records that the caller's Session acted in `project`: the Agent object remembers the Project,
+ * Records that the caller's Session acted in `project`: its store remembers the Project,
  * to tell it when the Session ends, then the Project lists the Session as active. In that order,
  * and only while the Session is open, so that a Session ended meanwhile is never listed: either
- * the Agent object already knew the Project and told it, or the Session is no longer open here.
+ * the store already knew the Project and the end told it, or the Session is no longer open there.
  */
 export async function recordInProject(
   env: Cloudflare.Env,
@@ -73,7 +90,7 @@ export async function recordInProject(
   project: Located,
   now: number,
 ): Promise<void> {
-  const open = await agentObject(env, sessionHolder(caller)).touch(session.id, now, project);
+  const open = await sessionsOf(env, caller).touch(session.id, now, project);
   if (open === undefined) {
     return;
   }
@@ -96,7 +113,7 @@ export const withSession = createMiddleware<{
     return c.json(sessionRequired(), 400);
   }
   const session = sessionIdPattern.test(id)
-    ? await agentObject(c.env, sessionHolder(c.get("caller"))).touch(id, Date.now())
+    ? await sessionsOf(c.env, c.get("caller")).touch(id, Date.now())
     : undefined;
   if (session === undefined) {
     return c.json(sessionEnded(), 410);

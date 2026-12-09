@@ -9,7 +9,7 @@ import type { Api } from "../app.ts";
 import { errorResponses, invalidCursor } from "../errors.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { InboxPage, inboxPageOf } from "../inbox/routes.ts";
-import { agentObject, sessionHolder, withSession } from "../sessions/sessions.ts";
+import { agentObject, sessionIdentity, withSession } from "../sessions/sessions.ts";
 import { BriefEntry, renderEntry } from "./brief-routes.ts";
 import { Task, TaskPage, renderTask, taskPageOf } from "./task-routes.ts";
 import {
@@ -135,7 +135,7 @@ export function registerCatchUp(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const agent = agentObject(c.env, sessionHolder(c.get("caller")));
+    const agent = agentObject(c.env, sessionIdentity(c.get("caller")));
     const [stands, inbox, awaiting] = await Promise.all([
       found.object.catchUp(after, found.agent.id, catchUpLimit, now),
       agent.inbox({

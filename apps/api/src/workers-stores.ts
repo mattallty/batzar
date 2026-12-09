@@ -1,5 +1,5 @@
 import { d1Directory } from "./accounts/d1-directory.ts";
-import { d1Accounts, regions } from "./regions.ts";
+import { d1Accounts, regional, regions } from "./regions.ts";
 import { workersHealth } from "./routes/health.ts";
 import type { Stores } from "./stores.ts";
 
@@ -18,6 +18,7 @@ export function workersStores(env: Cloudflare.Env): Stores {
       health: workersHealth(env),
       directory: d1Directory(env.DIRECTORY),
       accounts: (region) => d1Accounts(env, region),
+      sessions: (region) => regional(env, region).sessions,
       emailBudget: {
         take: (kind, limit) =>
           env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget")).take(kind, limit),

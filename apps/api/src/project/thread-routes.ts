@@ -50,7 +50,7 @@ import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { limits } from "../limits.ts";
 import { regional } from "../regions.ts";
-import type { SessionRecord } from "../sessions/object.ts";
+import type { SessionRecord } from "../sessions/store.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
 import type { Reader } from "../identity/reader.ts";

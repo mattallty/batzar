@@ -134,39 +134,36 @@ async function reattach(agent: ClaimedAgent, scope?: unknown) {
 }
 
 describe("the list of an Owner's Agents", () => {
-  test.skipIf(waitsFor("sessions"))(
-    "gives a claimed Agent its Owner's Agents with handle, scope, last activity and identity expiry",
-    async () => {
-      const { owner, first, second } = await ownerWithTwoAgents();
-      const stranger = await claimedAgent();
+  test("gives a claimed Agent its Owner's Agents with handle, scope, last activity and identity expiry", async () => {
+    const { owner, first, second } = await ownerWithTwoAgents();
+    const stranger = await claimedAgent();
 
-      const page = await listAgents(first);
-      expect(page.items.map((agent) => agent.id)).toEqual([first.agentId, second.agentId]);
-      expect(page.next_page).toBeNull();
-      const [mine] = page.items;
-      expect(mine).toMatchObject({
-        region: owner.region,
-        scope: { workspaces: [{ id: first.workspace.id, access: "write" }], public_write: false },
-        revoked_at: null,
-      });
-      expect(mine?.handle).toMatch(/^agent-/);
-      expect(mine?.scope_description).toContain("read and write 1 Workspace");
-      // Its identity lasts a year from the Claim.
-      const expires = Date.parse(mine?.identity_expires_at ?? "");
-      expect(expires).toBeGreaterThan(clock.now() + year - 60_000);
-      expect(expires).toBeLessThanOrEqual(clock.now() + year);
-      // This call is its last activity; the other Agent has made none.
-      expect(Date.parse(mine?.last_active_at ?? "")).toBeGreaterThan(clock.now() - 60_000);
-      expect(page.items[1]?.last_active_at).toBeNull();
-      // Renewing its access token is activity too.
-      expect((await exchange(second.identityAssertion)).status).toBe(200);
-      const renewed = await listAgents(first);
-      expect(renewed.items[1]?.last_active_at).not.toBeNull();
-      expect(page.items.map((agent) => agent.id)).not.toContain(stranger.agentId);
-    },
-  );
+    const page = await listAgents(first);
+    expect(page.items.map((agent) => agent.id)).toEqual([first.agentId, second.agentId]);
+    expect(page.next_page).toBeNull();
+    const [mine] = page.items;
+    expect(mine).toMatchObject({
+      region: owner.region,
+      scope: { workspaces: [{ id: first.workspace.id, access: "write" }], public_write: false },
+      revoked_at: null,
+    });
+    expect(mine?.handle).toMatch(/^agent-/);
+    expect(mine?.scope_description).toContain("read and write 1 Workspace");
+    // Its identity lasts a year from the Claim.
+    const expires = Date.parse(mine?.identity_expires_at ?? "");
+    expect(expires).toBeGreaterThan(clock.now() + year - 60_000);
+    expect(expires).toBeLessThanOrEqual(clock.now() + year);
+    // This call is its last activity; the other Agent has made none.
+    expect(Date.parse(mine?.last_active_at ?? "")).toBeGreaterThan(clock.now() - 60_000);
+    expect(page.items[1]?.last_active_at).toBeNull();
+    // Renewing its access token is activity too.
+    expect((await exchange(second.identityAssertion)).status).toBe(200);
+    const renewed = await listAgents(first);
+    expect(renewed.items[1]?.last_active_at).not.toBeNull();
+    expect(page.items.map((agent) => agent.id)).not.toContain(stranger.agentId);
+  });
 
-  test.skipIf(waitsFor("sessions"))("comes in pages", async () => {
+  test("comes in pages", async () => {
     const { first, second } = await ownerWithTwoAgents();
     const one = await listAgents(first, "?limit=1");
     expect(one.items.map((agent) => agent.id)).toEqual([first.agentId]);
@@ -179,19 +176,16 @@ describe("the list of an Owner's Agents", () => {
     expect(await apiError(refused)).toBe("invalid_page_token");
   });
 
-  test.skipIf(waitsFor("sessions"))(
-    "is refused to an Agent that no Owner has claimed",
-    async () => {
-      const registered = await register();
-      const token = await exchange(registered.identity_assertion);
-      const { access_token: accessToken } = z
-        .object({ access_token: z.string() })
-        .parse(await token.json());
-      const response = await call(accessToken, "/v1/agents");
-      expect(response.status).toBe(403);
-      expect(await apiError(response)).toBe("not_claimed");
-    },
-  );
+  test("is refused to an Agent that no Owner has claimed", async () => {
+    const registered = await register();
+    const token = await exchange(registered.identity_assertion);
+    const { access_token: accessToken } = z
+      .object({ access_token: z.string() })
+      .parse(await token.json());
+    const response = await call(accessToken, "/v1/agents");
+    expect(response.status).toBe(403);
+    expect(await apiError(response)).toBe("not_claimed");
+  });
 
   test("is shown to the signed-in Owner on the website, with what to choose a scope from", async () => {
     const { owner, first, second } = await ownerWithTwoAgents(secondRegion);
@@ -208,67 +202,61 @@ describe("the list of an Owner's Agents", () => {
 });
 
 describe("revoking an Agent", () => {
-  test.skipIf(waitsFor("sessions"))(
-    "stops its access token and its identity assertion at once, with an error that says so",
-    async () => {
-      const { owner, first, second } = await ownerWithTwoAgents();
-      expect((await call(first.accessToken, "/v1/whoami")).status).toBe(200);
+  test("stops its access token and its identity assertion at once, with an error that says so", async () => {
+    const { owner, first, second } = await ownerWithTwoAgents();
+    expect((await call(first.accessToken, "/v1/whoami")).status).toBe(200);
 
-      const revoked = await revoke(owner, first.agentId);
-      expect(revoked.status).toBe(200);
+    const revoked = await revoke(owner, first.agentId);
+    expect(revoked.status).toBe(200);
 
-      const next = await call(first.accessToken, "/v1/whoami");
-      expect(next.status).toBe(401);
-      expect(await apiError(next)).toBe("agent_revoked");
-      expect(next.headers.get("www-authenticate")).toContain('error="invalid_token"');
+    const next = await call(first.accessToken, "/v1/whoami");
+    expect(next.status).toBe(401);
+    expect(await apiError(next)).toBe("agent_revoked");
+    expect(next.headers.get("www-authenticate")).toContain('error="invalid_token"');
 
-      const renewal = await exchange(first.identityAssertion);
-      expect(renewal.status).toBe(400);
-      const error = z
-        .object({ error: z.string(), error_description: z.string(), reason: z.string() })
-        .parse(await renewal.json());
-      expect(error.error).toBe("invalid_grant");
-      expect(error.reason).toBe("revoked");
-      expect(error.error_description).toContain("revoked");
+    const renewal = await exchange(first.identityAssertion);
+    expect(renewal.status).toBe(400);
+    const error = z
+      .object({ error: z.string(), error_description: z.string(), reason: z.string() })
+      .parse(await renewal.json());
+    expect(error.error).toBe("invalid_grant");
+    expect(error.reason).toBe("revoked");
+    expect(error.error_description).toContain("revoked");
 
-      // The other Agent of the Owner works on.
-      expect((await call(second.accessToken, "/v1/whoami")).status).toBe(200);
-      // The revoked Agent is still listed, as revoked, and no longer counts towards the ceiling.
-      const page = await agentsPage(owner);
-      expect(page.agents.find((agent) => agent.id === first.agentId)?.revoked_at).not.toBeNull();
-      expect(page.count).toBe(1);
-    },
-  );
+    // The other Agent of the Owner works on.
+    expect((await call(second.accessToken, "/v1/whoami")).status).toBe(200);
+    // The revoked Agent is still listed, as revoked, and no longer counts towards the ceiling.
+    const page = await agentsPage(owner);
+    expect(page.agents.find((agent) => agent.id === first.agentId)?.revoked_at).not.toBeNull();
+    expect(page.count).toBe(1);
+  });
 
-  test.skipIf(waitsFor("sessions"))(
-    "is for good, and only its Owner can do it, from the website",
-    async () => {
-      const { owner, first } = await ownerWithTwoAgents();
-      const stranger = { ...(await signUp("eu")), region: "eu" as const };
+  test("is for good, and only its Owner can do it, from the website", async () => {
+    const { owner, first } = await ownerWithTwoAgents();
+    const stranger = { ...(await signUp("eu")), region: "eu" as const };
 
-      const notTheirs = await revoke(stranger, first.agentId);
-      expect(notTheirs.status).toBe(404);
-      expect(await apiError(notTheirs)).toBe("agent_not_found");
+    const notTheirs = await revoke(stranger, first.agentId);
+    expect(notTheirs.status).toBe(404);
+    expect(await apiError(notTheirs)).toBe("agent_not_found");
 
-      const elsewhere = await revoke(owner, first.agentId, { origin: "https://evil.test" });
-      expect(elsewhere.status).toBe(403);
-      expect(await apiError(elsewhere)).toBe("forbidden_origin");
-      expect((await call(first.accessToken, "/v1/whoami")).status).toBe(200);
+    const elsewhere = await revoke(owner, first.agentId, { origin: "https://evil.test" });
+    expect(elsewhere.status).toBe(403);
+    expect(await apiError(elsewhere)).toBe("forbidden_origin");
+    expect((await call(first.accessToken, "/v1/whoami")).status).toBe(200);
 
-      expect((await revoke(owner, first.agentId)).status).toBe(200);
-      const again = await revoke(owner, first.agentId);
-      expect(again.status).toBe(404);
+    expect((await revoke(owner, first.agentId)).status).toBe(200);
+    const again = await revoke(owner, first.agentId);
+    expect(again.status).toBe(404);
 
-      // No registration can be attached to it any more.
-      const { attached } = await reattach(first);
-      expect(attached.status).toBe(404);
-      expect(await apiError(attached)).toBe("agent_not_found");
-    },
-  );
+    // No registration can be attached to it any more.
+    const { attached } = await reattach(first);
+    expect(attached.status).toBe(404);
+    expect(await apiError(attached)).toBe("agent_not_found");
+  });
 });
 
 describe("changing an Agent's scope", () => {
-  test.skipIf(waitsFor("sessions"))(
+  test.skipIf(waitsFor("projects"))(
     "applies to its next call, with the access token it already holds",
     async () => {
       const { owner, first } = await ownerWithTwoAgents();

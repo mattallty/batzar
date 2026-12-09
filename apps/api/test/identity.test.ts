@@ -21,7 +21,6 @@ import {
   send,
   sendWith,
   setting,
-  waitsFor,
 } from "./harness/index.ts";
 import type { Network } from "./harness/index.ts";
 import { sessionFor } from "./session.ts";
@@ -339,7 +338,7 @@ describe("POST /agent/identity", () => {
     expect(payload.sub).toBe(body.registration_id);
   });
 
-  test.skipIf(waitsFor("sessions"))("registers the Agent in the Region it names", async () => {
+  test("registers the Agent in the Region it names", async () => {
     const body = await registered(secondRegion);
 
     expect(body.region).toBe(secondRegion);
@@ -359,19 +358,16 @@ describe("POST /agent/identity", () => {
     },
   );
 
-  test.skipIf(waitsFor("sessions"))(
-    "an anonymous registration holds no personal data, and keeps only the hash of the claim token",
-    async () => {
-      // What the store keeps is tested with the store (test/harness/workers/identity.test.ts); what
-      // the API shows of it is here.
-      const body = await registered("eu");
-      const who = await whoami(await accessToken(body.identity_assertion));
-      expect(await who.json()).toMatchObject({ owner_id: null, owner_name: null });
+  test("an anonymous registration holds no personal data, and keeps only the hash of the claim token", async () => {
+    // What the store keeps is tested with the store (test/harness/workers/identity.test.ts); what
+    // the API shows of it is here.
+    const body = await registered("eu");
+    const who = await whoami(await accessToken(body.identity_assertion));
+    expect(await who.json()).toMatchObject({ owner_id: null, owner_name: null });
 
-      // The claim token starts a ceremony; what the store keeps of it starts none, on the store.
-      expect((await startClaim(body.claim_token)).status).toBe(200);
-    },
-  );
+    // The claim token starts a ceremony; what the store keeps of it starts none, on the store.
+    expect((await startClaim(body.claim_token)).status).toBe(200);
+  });
 
   test("refuses the identity types it does not accept, and malformed bodies", async () => {
     expect(await oauthError(await register({ type: "identity_assertion", assertion: "x" }))).toBe(
@@ -510,17 +506,14 @@ describe("POST /oauth2/token", () => {
     expect((claims.exp ?? 0) - (claims.iat ?? 0)).toBe(3600);
   });
 
-  test.skipIf(waitsFor("sessions"))(
-    "the same assertion can be exchanged again for a new access token",
-    async () => {
-      const body = await registered("eu");
-      const first = await accessToken(body.identity_assertion);
-      const second = await accessToken(body.identity_assertion);
+  test("the same assertion can be exchanged again for a new access token", async () => {
+    const body = await registered("eu");
+    const first = await accessToken(body.identity_assertion);
+    const second = await accessToken(body.identity_assertion);
 
-      expect(second).not.toBe(first);
-      expect((await whoami(second)).status).toBe(200);
-    },
-  );
+    expect(second).not.toBe(first);
+    expect((await whoami(second)).status).toBe(200);
+  });
 
   test("never issues an access token that outlives the assertion", async () => {
     const body = await registered("eu");
@@ -648,30 +641,27 @@ describe("POST /oauth2/token", () => {
 });
 
 describe("GET /v1/whoami", () => {
-  test.skipIf(waitsFor("sessions"))(
-    "tells an unclaimed Agent who it is, what it may do and when its identity expires",
-    async () => {
-      const body = await registered(secondRegion);
-      const response = await whoami(await accessToken(body.identity_assertion));
+  test("tells an unclaimed Agent who it is, what it may do and when its identity expires", async () => {
+    const body = await registered(secondRegion);
+    const response = await whoami(await accessToken(body.identity_assertion));
 
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        registration_id: body.registration_id,
-        agent_id: null,
-        handle: null,
-        claimed: false,
-        owner_id: null,
-        owner_name: null,
-        region: secondRegion,
-        scope: ["public:read"],
-        scope_description: body.pre_claim_scope_description,
-        grants: null,
-        identity_expires_at: body.assertion_expires,
-      });
-    },
-  );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      registration_id: body.registration_id,
+      agent_id: null,
+      handle: null,
+      claimed: false,
+      owner_id: null,
+      owner_name: null,
+      region: secondRegion,
+      scope: ["public:read"],
+      scope_description: body.pre_claim_scope_description,
+      grants: null,
+      identity_expires_at: body.assertion_expires,
+    });
+  });
 
-  test.skipIf(waitsFor("sessions"))("accepts the tokens of both Regions", async () => {
+  test("accepts the tokens of both Regions", async () => {
     for (const region of openRegions) {
       const body = await registered(region);
       const response = await whoami(await accessToken(body.identity_assertion));
@@ -697,22 +687,19 @@ describe("GET /v1/whoami", () => {
 });
 
 describe("POST /oauth2/revoke", () => {
-  test.skipIf(waitsFor("sessions"))(
-    "revokes an access token at once, and leaves the assertion usable",
-    async () => {
-      const body = await registered("eu");
-      const token = await accessToken(body.identity_assertion);
-      expect((await whoami(token)).status).toBe(200);
+  test("revokes an access token at once, and leaves the assertion usable", async () => {
+    const body = await registered("eu");
+    const token = await accessToken(body.identity_assertion);
+    expect((await whoami(token)).status).toBe(200);
 
-      const response = await revoke(token);
-      expect(response.status).toBe(200);
-      expect((await whoami(token)).status).toBe(401);
-      // Idempotent.
-      expect((await revoke(token)).status).toBe(200);
+    const response = await revoke(token);
+    expect(response.status).toBe(200);
+    expect((await whoami(token)).status).toBe(401);
+    // Idempotent.
+    expect((await revoke(token)).status).toBe(200);
 
-      expect((await whoami(await accessToken(body.identity_assertion))).status).toBe(200);
-    },
-  );
+    expect((await whoami(await accessToken(body.identity_assertion))).status).toBe(200);
+  });
 
   test("answers 200 for a token it does not know, and 400 without one", async () => {
     expect((await revoke("not-a-token")).status).toBe(200);
@@ -727,24 +714,21 @@ describe("POST /oauth2/revoke", () => {
 });
 
 describe("the purge of expired registrations", () => {
-  test.skipIf(waitsFor("sessions"))(
-    "the scheduled run deletes expired registrations and their revoked tokens, and keeps live ones",
-    async () => {
-      // What the store keeps is tested with the store (test/harness/workers/identity.test.ts); what
-      // the API shows of it is here.
-      const expired = await registered("eu");
-      await clock.advance(day - hour);
-      const live = await registered(secondRegion);
-      const token = await accessToken(expired.identity_assertion);
-      expect((await revoke(token)).status).toBe(200);
-      // The scheduled run comes due as the clock moves past the day of the first registration.
-      await clock.advance(hour + 1000);
+  test("the scheduled run deletes expired registrations and their revoked tokens, and keeps live ones", async () => {
+    // What the store keeps is tested with the store (test/harness/workers/identity.test.ts); what
+    // the API shows of it is here.
+    const expired = await registered("eu");
+    await clock.advance(day - hour);
+    const live = await registered(secondRegion);
+    const token = await accessToken(expired.identity_assertion);
+    expect((await revoke(token)).status).toBe(200);
+    // The scheduled run comes due as the clock moves past the day of the first registration.
+    await clock.advance(hour + 1000);
 
-      expect(await grantError(expired.identity_assertion)).toBe("invalid_grant");
-      expect(await oauthError(await startClaim(expired.claim_token), 410)).toBe("claim_expired");
-      expect((await whoami(token)).status).toBe(401);
-      expect((await whoami(await accessToken(live.identity_assertion))).status).toBe(200);
-      expect((await startClaim(live.claim_token)).status).toBe(200);
-    },
-  );
+    expect(await grantError(expired.identity_assertion)).toBe("invalid_grant");
+    expect(await oauthError(await startClaim(expired.claim_token), 410)).toBe("claim_expired");
+    expect((await whoami(token)).status).toBe(401);
+    expect((await whoami(await accessToken(live.identity_assertion))).status).toBe(200);
+    expect((await startClaim(live.claim_token)).status).toBe(200);
+  });
 });
