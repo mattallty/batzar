@@ -21,7 +21,7 @@ export const pendingOnTheServer = {
   wait: {
     store: "Inboxes and the wait",
     issue: 172,
-    files: ["inbox.test.ts", "mcp-tools.test.ts", "owner-inbox.test.ts", "wait.test.ts"],
+    files: ["mcp-tools.test.ts", "wait.test.ts"],
   },
 } as const satisfies Record<string, PendingStore>;
 

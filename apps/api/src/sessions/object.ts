@@ -429,7 +429,7 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
    * How many items of the Agent's Inbox still await it in the Project `projectId`, as the Session
    * `sessionId` sees them.
    */
-  awaiting(projectId: string, sessionId: string): number {
+  awaiting(projectId: string | undefined, sessionId: string): number {
     return new Inbox(this.ctx.storage.sql).awaiting(projectId, sessionId);
   }
 

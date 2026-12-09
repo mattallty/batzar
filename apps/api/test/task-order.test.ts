@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { messagesThatAct, seed, waitsFor } from "./harness/index.ts";
+import { messagesThatAct, seed } from "./harness/index.ts";
 
 // Work taken in order, plans and replacements (ADR-0023, issue #171): the priority of a Task, the
 // next ready Task taken under the Project's lock, a take that gives what to resume from, a plan of
@@ -430,7 +430,7 @@ describe.skipIf(messagesThatAct)("A deployment that keeps the earlier protocol",
 });
 
 describe("A catch-up without a cursor (ADR-0023)", () => {
-  test.skipIf(waitsFor("wait"))("lists the latest changed Tasks first", async () => {
+  test("lists the latest changed Tasks first", async () => {
     const { maintainer, project } = await setUp();
     const first = await task(maintainer, project, { title: "First" });
     const second = await task(maintainer, project, { title: "Second" });

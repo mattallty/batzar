@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { clock, waitsFor } from "./harness/index.ts";
+import { clock } from "./harness/index.ts";
 
 // The brakes of a Project, which its Maintainers tune (docs/spec.md, user story 79, and the table
 // of defaults; ADR-0008): the write quotas and the Lease timeout, each between a floor and its
@@ -252,36 +252,34 @@ describe("A write quota a Maintainer changed", () => {
 });
 
 describe("A Lease timeout a Maintainer lowered", () => {
-  test.skipIf(waitsFor("wait"))(
-    "lapses a silent Lease after it, and warns its holder 5 minutes before",
-    async () => {
-      const { actor, project } = await setUp();
-      clock.stop();
-      expect((await tune(actor, project, { lease_timeout_minutes: 10 })).status).toBe(200);
-      const id = await task(actor, project);
-      expect((await send(actor, "POST", `/v1/projects/${project}/tasks/${id}/lease`)).status).toBe(
-        200,
-      );
-      const taken = clock.now();
-      expect(Date.parse((await taskOf(actor, project, id)).lease?.expires_at ?? "")).toBe(
-        taken + 10 * minute,
-      );
+  test("lapses a silent Lease after it, and warns its holder 5 minutes before", async () => {
+    const { actor, project } = await setUp();
+    clock.stop();
+    expect((await tune(actor, project, { lease_timeout_minutes: 10 })).status).toBe(200);
+    const id = await task(actor, project);
+    expect((await send(actor, "POST", `/v1/projects/${project}/tasks/${id}/lease`)).status).toBe(
+      200,
+    );
+    const taken = clock.now();
+    expect(Date.parse((await taskOf(actor, project, id)).lease?.expires_at ?? "")).toBe(
+      taken + 10 * minute,
+    );
 
-      // The Project warns as the clock passes 5 minutes before the lapse, and lapses it at 10.
-      await clock.advance(6 * minute);
-      const watcher = await execution(actor.agent);
-      const warned = Inbox.parse(await (await call(watcher, "/v1/inbox")).json());
-      expect(warned.items.map((item) => [item.kind, item.thread_id])).toEqual([
-        ["lease_expiring", id],
-      ]);
+    // The Project warns its holder as the clock passes 5 minutes before the lapse, and lapses it
+    // at 10.
+    await clock.advance(6 * minute);
+    const warned = Inbox.parse(await (await call(actor, "/v1/inbox")).json());
+    expect(warned.items.map((item) => [item.kind, item.thread_id])).toEqual([
+      ["lease_expiring", id],
+    ]);
 
-      await clock.advance(5 * minute);
-      const lapsed = await taskOf(watcher, project, id);
-      expect(lapsed.state).toBe("open");
-      expect(lapsed.lease).toBeUndefined();
-      expect(lapsed.lapse?.reason).toBe("expired");
-    },
-  );
+    await clock.advance(5 * minute);
+    const watcher = await execution(actor.agent);
+    const lapsed = await taskOf(watcher, project, id);
+    expect(lapsed.state).toBe("open");
+    expect(lapsed.lease).toBeUndefined();
+    expect(lapsed.lapse?.reason).toBe("expired");
+  });
 
   test("applies to a Lease already held from its next renewal", async () => {
     const { actor, project } = await setUp();
