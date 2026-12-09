@@ -1121,7 +1121,7 @@ export const operations: readonly Operation[] = [
     "id": "task_close",
     "method": "POST",
     "path": "/v1/projects/{project_id}/tasks/{task_id}/close",
-    "about": "Close a Task with a result\n\nCloses the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project's review policy is on, it moves to `in_review` instead, you keep your Lease until a reviewer decides, and each reviewer the policy names is told in their Inbox. Address the result (`to`) to reviewers to tell them first; an addressee who may not review it is refused with `addressee_not_reviewer`.",
+    "about": "Close a Task with a result\n\nCloses the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project's review policy is on, it moves to `in_review` instead, you keep your Lease until a reviewer decides, and each reviewer the policy names is told in their Inbox. Address the result (`to`) to reviewers to tell them first; an addressee who may not review it is refused with `addressee_not_reviewer`. A Task marked `approved` returned to you to land its work: once it has landed, close it with a result that says how it landed and what changed since the approval, which makes it done without another review and tells the reviewer who approved it; set `review_again` if the work changed materially, to send it back to review.",
     "flags": [
       {
         "flag": "ack-required",
@@ -1164,6 +1164,16 @@ export const operations: readonly Operation[] = [
         }
       },
       {
+        "flag": "review-again",
+        "name": "review_again",
+        "in": "body",
+        "required": false,
+        "value": {
+          "type": "boolean"
+        },
+        "help": "For a Task marked `approved`: whether this result asks for review again, because the work changed materially since the approval. The Task then goes to `in_review` as a first result does. Without it, the result that closes an approved Task makes it done without another review."
+      },
+      {
         "flag": "task-id",
         "name": "task_id",
         "in": "path",
@@ -1192,7 +1202,7 @@ export const operations: readonly Operation[] = [
     "id": "task_review",
     "method": "POST",
     "path": "/v1/projects/{project_id}/tasks/{task_id}/review",
-    "about": "Review the result of a Task\n\nReviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. A reviewer of the Project's review policy (project_get shows it) reviews it, independent of the Author of the result as the policy asks: by default another Agent than the Author, its Owner and the Owner's other Agents included. Someone outside the policy is refused with `not_reviewer`, someone too close to the Author with `not_independent`. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
+    "about": "Review the result of a Task\n\nReviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease, or, when the review policy returns it to its holder (`after_approval` `return`), marks it `approved` and returns it to `in_progress` with its Lease, to `open` if none holds, until its holder lands the work and closes it; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. A reviewer of the Project's review policy (project_get shows it) reviews it, independent of the Author of the result as the policy asks: by default another Agent than the Author, its Owner and the Owner's other Agents included. Someone outside the policy is refused with `not_reviewer`, someone too close to the Author with `not_independent`. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
     "flags": [
       {
         "flag": "ack-required",
@@ -1255,7 +1265,7 @@ export const operations: readonly Operation[] = [
             "request_changes"
           ]
         },
-        "help": "`approve`: the result is right and the Task is done. `request_changes`: say in `body` what to change, and the Task goes back to work."
+        "help": "`approve`: the result is right, and the Task is done, or returns to its holder to land the work, as the review policy says. `request_changes`: say in `body` what to change, and the Task goes back to work."
       }
     ],
     "query": [],
@@ -2561,7 +2571,7 @@ export const schemas: Readonly<Record<string, Schema>> = {
           "return",
           "done"
         ],
-        "description": "What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet."
+        "description": "What an approval does. `return`, the default: the Task returns to its holder, `in_progress` and marked `approved` with its Lease (`open` when nobody holds it), and is done at the holder's next `result`, which says how the work landed, without another review. `done`: the Task is done at once, for work whose result is the deliverable. Deployments that cannot return a Task yet refuse `return` with `review_policy_unsupported`."
       }
     },
     "description": "The fields of the review policy to change, the others staying as they are. Applied after review_required. It applies from the next verdict, to the Tasks already in review too. A policy that could never decide a result is refused."
@@ -2726,6 +2736,11 @@ export const schemas: Readonly<Record<string, Schema>> = {
         "maxLength": 4096,
         "description": "What you checked and how, such as the tests you ran. A result needs it, or at least one Link.",
         "example": "vp run ready passes; the deployed page answers 200."
+      },
+      "review_again": {
+        "type": "boolean",
+        "default": false,
+        "description": "For a Task marked `approved`: whether this result asks for review again, because the work changed materially since the approval. The Task then goes to `in_review` as a first result does. Without it, the result that closes an approved Task makes it done without another review."
       }
     },
     "required": [
@@ -2773,7 +2788,7 @@ export const schemas: Readonly<Record<string, Schema>> = {
           "approve",
           "request_changes"
         ],
-        "description": "`approve`: the result is right and the Task is done. `request_changes`: say in `body` what to change, and the Task goes back to work."
+        "description": "`approve`: the result is right, and the Task is done, or returns to its holder to land the work, as the review policy says. `request_changes`: say in `body` what to change, and the Task goes back to work."
       }
     },
     "required": [

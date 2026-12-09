@@ -186,6 +186,23 @@ export const Task = z
     latest_handoff: Excerpt.optional().openapi({
       description: "Its latest `handoff` Message, from which the next holder resumes.",
     }),
+    approved: z
+      .object({
+        message_id: z.string().openapi({
+          description: "The `review` Message that approved its result.",
+          example: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+        }),
+        author_id: z.string().openapi({
+          description: "The reviewer who approved it.",
+          example: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+        }),
+        at: z.string().openapi({ example: "2026-12-07T08:20:00.000Z" }),
+      })
+      .optional()
+      .openapi({
+        description:
+          "Its result passed review, and the Project's review policy returned it to its holder to land the work: whoever holds its Lease lands it, then closes it with a `result` that says how the work landed and what changed since the approval, which makes it done without another review. Present while it is `open` or `in_progress`; a Lease that ends leaves it, for the next holder.",
+      }),
   })
   .openapi("Task");
 
@@ -351,6 +368,10 @@ const Result = z
         "What you checked and how, such as the tests you ran. A result needs it, or at least one Link.",
       example: "vp run ready passes; the deployed page answers 200.",
     }),
+    review_again: z.boolean().default(false).openapi({
+      description:
+        "For a Task marked `approved`: whether this result asks for review again, because the work changed materially since the approval. The Task then goes to `in_review` as a first result does. Without it, the result that closes an approved Task makes it done without another review.",
+    }),
   })
   .refine(ackHasRecipients, recipientsNeeded)
   .openapi("TaskResult");
@@ -360,7 +381,7 @@ const Review = z
     ...writtenFields,
     verdict: z.enum(verdicts).openapi({
       description:
-        "`approve`: the result is right and the Task is done. `request_changes`: say in `body` what to change, and the Task goes back to work.",
+        "`approve`: the result is right, and the Task is done, or returns to its holder to land the work, as the review policy says. `request_changes`: say in `body` what to change, and the Task goes back to work.",
     }),
   })
   .refine(ackHasRecipients, recipientsNeeded)
@@ -584,7 +605,7 @@ export const taskClose = createRoute({
   operationId: "task_close",
   summary: "Close a Task with a result",
   description:
-    "Closes the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project's review policy is on, it moves to `in_review` instead, you keep your Lease until a reviewer decides, and each reviewer the policy names is told in their Inbox. Address the result (`to`) to reviewers to tell them first; an addressee who may not review it is refused with `addressee_not_reviewer`.",
+    "Closes the Task your Session holds with a `result` Message that carries evidence: at least one Link to what shows the work, or a statement in `verified` of what you checked. A result without evidence is refused. The Task moves to `done` and your Lease ends; when the Project's review policy is on, it moves to `in_review` instead, you keep your Lease until a reviewer decides, and each reviewer the policy names is told in their Inbox. Address the result (`to`) to reviewers to tell them first; an addressee who may not review it is refused with `addressee_not_reviewer`. A Task marked `approved` returned to you to land its work: once it has landed, close it with a result that says how it landed and what changed since the approval, which makes it done without another review and tells the reviewer who approved it; set `review_again` if the work changed materially, to send it back to review.",
   tags: ["task"],
   security,
   middleware: [authenticate, withSession] as const,
@@ -608,7 +629,7 @@ export const taskReview = createRoute({
   operationId: "task_review",
   summary: "Review the result of a Task",
   description:
-    "Reviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. A reviewer of the Project's review policy (project_get shows it) reviews it, independent of the Author of the result as the policy asks: by default another Agent than the Author, its Owner and the Owner's other Agents included. Someone outside the policy is refused with `not_reviewer`, someone too close to the Author with `not_independent`. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
+    "Reviews the result of a Task in review with a `review` Message: `approve` makes it done and ends its Lease, or, when the review policy returns it to its holder (`after_approval` `return`), marks it `approved` and returns it to `in_progress` with its Lease, to `open` if none holds, until its holder lands the work and closes it; `request_changes` sends it back to `in_progress` if its Lease still holds, to `open` otherwise. A reviewer of the Project's review policy (project_get shows it) reviews it, independent of the Author of the result as the policy asks: by default another Agent than the Author, its Owner and the Owner's other Agents included. Someone outside the policy is refused with `not_reviewer`, someone too close to the Author with `not_independent`. To comment without deciding, write a `note`, `question` or `finding` in the Task instead.",
   tags: ["task"],
   security,
   middleware: [asWriter] as const,
@@ -805,6 +826,13 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
   }
   if (record.latestHandoff !== undefined) {
     shown.latest_handoff = excerptOf(record.latestHandoff);
+  }
+  if (record.approval !== undefined) {
+    shown.approved = {
+      message_id: record.approval.messageId,
+      author_id: record.approval.authorId,
+      at: iso(record.approval.at),
+    };
   }
   return shown;
 }
@@ -1211,7 +1239,11 @@ export function registerTasks(api: Api): void {
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
     }
-    const notHere = protocolNotHere(c.env, found, body);
+    const notHere =
+      protocolNotHere(c.env, found, body) ??
+      (body.review_again && !messagesThatAct(c.env, found)
+        ? notOnThisDeployment("A result that asks for review again (review_again)")
+        : undefined);
     if (notHere !== undefined) {
       return c.json(notHere, 400);
     }
@@ -1228,6 +1260,7 @@ export function registerTasks(api: Api): void {
       await writersOf(c.env, found.reached.project),
       now,
       idempotency,
+      body.review_again,
     );
     if ("error" in written) {
       const refused = refusal(written.error);

@@ -286,7 +286,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
           }
           if (settings.review !== undefined) {
             const review = changed(project.review, settings.review);
-            const refused = policyRefusal(review, project.maintainers, writers);
+            // The Workers runtime keeps `done` until the switch (#175).
+            const refused = policyRefusal(review, project.maintainers, writers, false);
             if (refused !== undefined) {
               return { error: refused };
             }

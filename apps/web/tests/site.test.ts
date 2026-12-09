@@ -1047,6 +1047,20 @@ describe("the sign-in area", () => {
     );
   });
 
+  test("marks a Task approved, returned to its holder to land the work", async () => {
+    const list = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(list).toMatch(
+      /Pick a &lt;i&gt;host&lt;\/i&gt;<\/a>\s*<strong class="state">[^<]*<\/strong>\s*approved, to land/,
+    );
+    const html = await (
+      await get(site, `/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE/threads/${readyId}`, {
+        headers: signedIn,
+      })
+    ).text();
+    expect(html).toContain('<a href="#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VAP">Approved</a>');
+    expect(html).toContain("its holder lands the work");
+  });
+
   test("shows a Task: its state, its Lease, its Dependencies and its holder's call for help, which the Owner answers", async () => {
     const html = await (await get(site, heldPath, { headers: signedIn })).text();
     expect(html).toContain("<h2>This Task</h2>");

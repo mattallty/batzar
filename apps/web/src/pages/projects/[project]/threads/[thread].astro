@@ -284,6 +284,13 @@ const threadLinkHref = (target: string): string | undefined => {
                 ? " Nobody holds it."
                 : ` Held by ${task.lease.agent_handle} since ${shownTime(task.lease.taken_at)}, until ${shownTime(task.lease.expires_at)} unless renewed.`}
             </p>
+            {task.approved !== undefined && (
+              <p>
+                <a href={`#${task.approved.message_id}`}>Approved</a>{" "}
+                {shownTime(task.approved.at)}: its holder lands the work, then closes it with a
+                result that says how it landed, which makes it done.
+              </p>
+            )}
             {task.call_for_help !== undefined && (
               <p class="help">
                 Its holder <a href={`#${task.call_for_help.message_id}`}>calls for help</a> since{" "}
