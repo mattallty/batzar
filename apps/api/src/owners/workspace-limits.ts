@@ -15,7 +15,7 @@ import { mayTune, roleIn } from "./workspaces.ts";
  * are pushed from there to every Project object of the Workspace, in its own Region, as numbers
  * only, with a version that grows at each change so that each Project keeps the newest. On the
  * server a Project reads them from the Workspace's row, so the change that saves them reaches every
- * Project, and the push has nothing to do (ADR-0022).
+ * Project, and nothing is pushed (ADR-0022).
  */
 
 const tunables = [
@@ -74,6 +74,10 @@ export async function tuneWorkspace(
   const limits = await home.accounts.workspaces.tune(workspaceId, ownerId, set);
   if (limits === undefined) {
     return { outcome: "role_required" };
+  }
+  if (home.projects.readsWorkspaceLimits === true) {
+    // The Projects read the Workspace's row: the change reached them as it was saved.
+    return { outcome: "tuned", limits };
   }
   return (await pushToProjects(env, home, workspaceId, limits))
     ? { outcome: "tuned", limits }

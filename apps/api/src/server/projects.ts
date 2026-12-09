@@ -53,6 +53,7 @@ import type { ProjectTransaction } from "./threads.ts";
 export function serverProjects(pool: Pool): ProjectStore {
   return {
     of: (id) => serverProject(pool, id),
+    readsWorkspaceLimits: true,
     create: (made, identityId, idempotency, now) =>
       createProject(pool, made, identityId, idempotency, now),
   };
@@ -178,6 +179,10 @@ type ProjectRow = {
 
 // The limits of the Project's Workspace are read from the Workspace's row, in the same snapshot, so
 // that a change of them reaches every Project of the Workspace in the transaction that makes it.
+// That holds while a Project and its Workspace share one database, as they do while the server
+// opens one Region (ADR-0022); a second Region would need another way. The columns
+// `workspace_*` of `project_records` are no longer read or written: a later migration drops them,
+// once no process of the previous code runs (ADR-0022, Deploy).
 const projectColumns = `p.id, p.workspace_id, p.slug, p.name, p.region, p.visibility, p.created_at,
   p.review_policy::text AS review_policy, p.writes_per_agent, p.writes_per_owner,
   p.lease_timeout_minutes, w.writes_per_agent AS workspace_writes_per_agent,

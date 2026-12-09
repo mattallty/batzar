@@ -331,6 +331,12 @@ export type ProjectMade =
 export interface ProjectStore {
   of(id: string): ProjectHandle;
   /**
+   * Whether a Project reads its Workspace's limits from the Workspace itself, so that a change of
+   * them needs no push (the server, ADR-0022). On the Workers runtime each Project object keeps a
+   * copy, which `followWorkspace` updates.
+   */
+  readonly readsWorkspaceLimits?: true;
+  /**
    * Makes a Project in one transaction: its identifier and slug in the Directory, the Project, and
    * its entry in its Workspace's index, with the limits its Workspace set, and the idempotency key
    * kept by `identityId` (ADR-0022). `undefined` where the store cannot, on the Workers runtime,
