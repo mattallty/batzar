@@ -90,8 +90,8 @@ type TaskRow = {
   handoff_truncated: boolean | null;
 };
 
-/** The rank of a priority, 0 the most urgent, as the column `priority` keeps it. */
-function rankOf(priority: Priority): number {
+/** A priority as the column `priority` keeps it: 0 the most urgent, 3 the least. */
+function storedPriority(priority: Priority): number {
   return priorities.indexOf(priority);
 }
 
@@ -586,7 +586,7 @@ async function insertTask(
       actor.ownerId,
       await nextPosition(client, project.id),
       new Date(now),
-      rankOf(made.priority ?? "normal"),
+      storedPriority(made.priority ?? "normal"),
       planId ?? null,
     ],
   );
@@ -903,7 +903,7 @@ export async function updateTask(
     if (change.priority !== undefined && change.priority !== found.priority) {
       await client.query(
         "UPDATE tasks SET priority = $3 WHERE project_id = $1 AND thread_id = $2",
-        [project.id, id, rankOf(change.priority)],
+        [project.id, id, storedPriority(change.priority)],
       );
       await move(transaction, id, found.state, now);
     }
@@ -1041,7 +1041,7 @@ export async function reviewTask(
  * Cancels the Task `id` with a reason, written as a `note` Message, and ends its Lease. Its Author,
  * its Author's Owner and that Owner's other Agents, and the Maintainers may; its Lease holder hands
  * it off instead. It may name the Task `replacedBy` that replaces it: the Tasks that waited on it
- * then wait on that one, unless that closes a cycle or passes their limit. Without one, the answer
+ * then wait on that one, unless that closes a cycle. Without one, the answer
  * lists the Tasks it released (ADR-0023).
  */
 export async function cancelTask(
@@ -1130,8 +1130,8 @@ export async function cancelTask(
 }
 
 /**
- * Makes the Tasks that wait on the Task `id` wait on `replacement` instead, or says why not: a
- * replacement that is not another Task of the Project, a cycle, or a Task past its limit.
+ * Makes the Tasks still to do that wait on the Task `id` wait on `replacement` instead, or says why
+ * not: a replacement that is not another Task of the Project still to do, or a cycle.
  */
 async function replace(
   transaction: ProjectTransaction,
@@ -1143,16 +1143,24 @@ async function replace(
   if (replacement === id) {
     return { code: "not_allowed", reason: "A Task cannot replace itself: name another Task." };
   }
-  if (!(await exists(client, project.id, replacement))) {
+  const named = await readTask(client, project.id, replacement);
+  if (named === undefined) {
     return { code: "task_not_found" };
   }
-  const { rows } = await client.query<{ task_id: string; count: number; has: boolean }>(
+  if (named.state === "done" || named.state === "cancelled") {
+    return {
+      code: "not_allowed",
+      reason: `The replacement is ${named.state}: name a Task still to do, or cancel without a replacement, which releases the Tasks that waited.`,
+    };
+  }
+  // The Tasks still to do that wait on it; one that is closed keeps the Dependency it had.
+  const { rows } = await client.query<{ task_id: string; has: boolean }>(
     `SELECT d.task_id,
-       (SELECT count(*)::integer FROM dependencies AS c
-        WHERE c.project_id = d.project_id AND c.task_id = d.task_id) AS count,
        EXISTS (SELECT 1 FROM dependencies AS r WHERE r.project_id = d.project_id
          AND r.task_id = d.task_id AND r.depends_on = $3) AS has
-     FROM dependencies AS d WHERE d.project_id = $1 AND d.depends_on = $2
+     FROM dependencies AS d JOIN tasks AS t
+       ON t.project_id = d.project_id AND t.thread_id = d.task_id
+     WHERE d.project_id = $1 AND d.depends_on = $2 AND t.state NOT IN ('done', 'cancelled')
      ORDER BY d.task_id COLLATE "C"`,
     [project.id, id, replacement],
   );
@@ -1160,10 +1168,8 @@ async function replace(
     if (row.task_id === replacement) {
       continue;
     }
-    // Its Dependency on the cancelled Task becomes one on the replacement, unless it has one.
-    if (!row.has && row.count > maxDependencies) {
-      return { code: "too_many_dependencies", max: maxDependencies };
-    }
+    // Its Dependency on the cancelled Task becomes one on the replacement, in its place, so it
+    // never waits on more Tasks than before: only a cycle refuses it.
     const cycle = await path(client, project.id, replacement, row.task_id);
     if (cycle !== undefined) {
       return { code: "dependency_cycle", path: [row.task_id, ...cycle] };

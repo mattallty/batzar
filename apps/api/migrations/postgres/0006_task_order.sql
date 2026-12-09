@@ -1,6 +1,6 @@
--- Work taken in order, plans and replacements (ADR-0023, #171). `priority` ranks a Task among the
--- ready ones, 0 `urgent` to 3 `low`, `normal` unless set; the ready Tasks are taken by priority,
--- then oldest first. `plan_id` names the first Task of the plan that made it, so that the key of
+-- Work taken in order, plans and replacements (ADR-0023, #171). `priority` is how soon a Task
+-- should be taken, 0 `urgent` to 3 `low`, `normal` unless set; the ready Tasks are taken by
+-- priority, then oldest first. `plan_id` names the first Task of the plan that made it, so that the key of
 -- the plan replays it whole. `replaced_by` is the Task that a cancelled one names as its
 -- replacement.
 ALTER TABLE tasks

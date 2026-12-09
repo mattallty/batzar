@@ -388,14 +388,22 @@ async function overQuota(
     const count = rows[0]?.count ?? 0;
     if (count + weight > limit) {
       // Room for `weight` more writes comes when all but `limit - weight` of those counted have
-      // left; never, for more writes than the limit.
+      // left. A write of more than the limit, a plan larger than the Quota, never fits: it is
+      // told to retry after the whole window, and its hint says to split it.
       const oldest = await client.query<{ at: Date }>(
         `SELECT at FROM writes WHERE project_id = $1 AND ${column} = $2
          ORDER BY at LIMIT 1 OFFSET $3`,
         [project.id, id, Math.max(0, count + weight - limit - 1)],
       );
       const at = oldest.rows[0]?.at.getTime() ?? now;
-      return { code: "quota_exceeded", scope, limit, retryAt: at + quotaWindowMs, byOwner };
+      return {
+        code: "quota_exceeded",
+        scope,
+        limit,
+        retryAt: at + quotaWindowMs,
+        byOwner,
+        writes: weight > 1 ? weight : undefined,
+      };
     }
   }
   return undefined;

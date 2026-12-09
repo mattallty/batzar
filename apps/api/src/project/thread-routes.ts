@@ -693,7 +693,13 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: idempotencyKeyReused(), status: 422 };
     case "quota_exceeded":
       return {
-        error: quotaExceeded(refused.scope, refused.limit, refused.retryAt, refused.byOwner),
+        error: quotaExceeded(
+          refused.scope,
+          refused.limit,
+          refused.retryAt,
+          refused.byOwner,
+          refused.writes,
+        ),
         status: 429,
         headers: { "retry-after": retryAfterSeconds(refused.retryAt, Date.now()) },
       };

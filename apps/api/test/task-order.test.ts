@@ -336,6 +336,21 @@ describe.runIf(messagesThatAct)("A cancellation (ADR-0023)", () => {
     const duplicate = await task(maintainer, project, { title: "Duplicate" });
     const replacement = await task(maintainer, project, { title: "Original" });
     const waiting = await task(maintainer, project, { title: "Ship", depends_on: [duplicate.id] });
+    const dropped = await task(maintainer, project, { title: "Drop", depends_on: [duplicate.id] });
+    await call(maintainer, `/v1/projects/${project}/tasks/${dropped.id}/cancel`, { reason: "No." });
+    const gone = await task(maintainer, project, { title: "Gone" });
+    await call(maintainer, `/v1/projects/${project}/tasks/${gone.id}/cancel`, { reason: "No." });
+
+    const byClosed = await call(
+      maintainer,
+      `/v1/projects/${project}/tasks/${duplicate.id}/cancel`,
+      {
+        reason: "A duplicate.",
+        replaced_by: gone.id,
+      },
+    );
+    expect(byClosed.status).toBe(403);
+    expect(await apiError(byClosed)).toBe("not_allowed");
 
     const cancelled = await json(
       await call(maintainer, `/v1/projects/${project}/tasks/${duplicate.id}/cancel`, {
@@ -350,6 +365,10 @@ describe.runIf(messagesThatAct)("A cancellation (ADR-0023)", () => {
     const after = await read(maintainer, project, waiting.id);
     expect(after.depends_on).toEqual([{ task_id: replacement.id, state: "open" }]);
     expect(after.ready).toBe(false);
+    // A Task already closed keeps the Dependency it had.
+    expect((await read(maintainer, project, dropped.id)).depends_on).toEqual([
+      { task_id: duplicate.id, state: "cancelled" },
+    ]);
   });
 
   test("without one lists the Tasks it released, and a replacement that closes a cycle is refused", async () => {

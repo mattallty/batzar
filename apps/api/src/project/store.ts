@@ -26,7 +26,6 @@ export interface ProjectObjectProbe {
   schemaVersion: number;
 }
 
-/** A Project as its object holds it. Times are milliseconds since the epoch. */
 /** A Task as a take answers it: on the server, with its description (ADR-0023). */
 export type TakenTask = TaskRecord & { readonly description?: MessageRecord | undefined };
 
@@ -40,6 +39,7 @@ export interface PlannedTask {
   readonly dependsOn: ReadonlyArray<string>;
 }
 
+/** A Project as its object holds it. Times are milliseconds since the epoch. */
 export interface ProjectRecord {
   readonly id: string;
   readonly workspaceId: string;

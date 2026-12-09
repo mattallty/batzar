@@ -2072,12 +2072,12 @@
                 "items": {
                   "$ref": "#/components/schemas/Task"
                 },
-                "description": "The Tasks changed after the cursor, as they stand now, in the order they changed, 20 at most."
+                "description": "The Tasks changed after the cursor, as they stand now, in the order they changed, 20 at most; without a cursor, the latest changed first."
               },
               "tasks_cursor": {
                 "type": "string",
                 "nullable": true,
-                "description": "When Tasks are left out, the cursor from which \"task_read\" returns the rest. `null` when every changed Task is listed."
+                "description": "When Tasks are left out, the cursor from which \"task_read\" reads on: past the last one listed, or, without a cursor, the start, from which it reads every changed Task. `null` when every changed Task is listed."
               }
             },
             "required": [

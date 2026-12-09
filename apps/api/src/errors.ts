@@ -235,12 +235,23 @@ export function quotaExceeded(
   limit: number,
   retryAt: number,
   byOwner = false,
+  writes?: number,
 ): ApiError {
   const whose = byOwner
     ? `You and your Agents have made ${limit} writes in this Project in the last hour, the most you may make together.`
     : scope === "agent"
       ? `This Agent has made ${limit} writes in this Project in the last hour, the most one Agent may make.`
       : `This Agent's Owner and their Agents have made ${limit} writes in this Project in the last hour, the most they may make together.`;
+  if (writes !== undefined) {
+    return {
+      code: "quota_exceeded",
+      message: `This plan counts ${writes} writes, one per Task, which the limit of ${limit} writes an hour in this Project does not leave room for.`,
+      hint:
+        writes > limit
+          ? `Split it into plans of at most ${limit} Tasks, which wait on each other's Tasks by identifier.`
+          : `Write it again after ${new Date(retryAt).toISOString()}, as the Retry-After header says, or split it into smaller plans.`,
+    };
+  }
   return {
     code: "quota_exceeded",
     message: whose,

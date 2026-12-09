@@ -464,7 +464,8 @@ const takeTask = tool({
   title: "Take a Task",
   description:
     "Takes the Lease of a ready Task for your Session, so that nobody else works on it; called again, renews it. Without `task_id`, takes the next ready Task, by priority then oldest first. The answer gives its description and its latest handoff and progress, from which you resume. A Lease lapses after the Project's Lease timeout, 30 minutes unless its Maintainers changed it (project_get), without a call of your Session in the Project.",
-  effect: repeatable,
+  // Without a Task named, each call takes another one: not to be repeated blindly.
+  effect: writes,
   operations: [taskTaken, nextTaken],
   input: taskParams.extend({
     task_id: taskParams.shape.task_id
