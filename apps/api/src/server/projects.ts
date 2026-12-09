@@ -572,7 +572,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
               }
               if (settings.review !== undefined) {
                 const review = changed(project.review, settings.review);
-                const refused = policyRefusal(review, project.maintainers, writers, true);
+                const refused = policyRefusal(review, project.maintainers, writers, {
+                  returns: true,
+                });
                 if (refused !== undefined) {
                   return { error: refused };
                 }

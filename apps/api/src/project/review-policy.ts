@@ -77,16 +77,16 @@ export type PolicyRefusal =
 /**
  * What refuses `policy` when its Maintainers set it, given the Maintainers and, when the policy
  * names anyone, who may write in the Project: a return to the holder where the store cannot return
- * a Task (`returns`, the Workers runtime until #175), a policy with nobody to review, or a named
+ * a Task (`store.returns`, the Workers runtime until #175), a policy with nobody to review, or a named
  * reviewer who may not write in the Project.
  */
 export function refusal(
   policy: ReviewPolicy,
   maintainers: ReadonlyArray<string>,
   writers: ReadonlyArray<Reviewer> | undefined,
-  returns: boolean,
+  store: { readonly returns: boolean },
 ): PolicyRefusal | undefined {
-  if (policy.afterApproval === "return" && !returns) {
+  if (policy.afterApproval === "return" && !store.returns) {
     return {
       code: "review_policy_unsupported",
       field: "after_approval",

@@ -478,7 +478,9 @@ const takeTask = tool({
         ? await api.call(nextTaken, { params: { project_id }, session: handle })
         : await api.call(taskTaken, { params: { project_id, task_id }, session: handle }),
       (task) =>
-        `You hold the Lease of ${task.id}. Report a result with task_report, or release it with a handoff with task_release.`,
+        task.approved === undefined
+          ? `You hold the Lease of ${task.id}. Report a result with task_report, or release it with a handoff with task_release.`
+          : `You hold the Lease of ${task.id}, whose result was approved: land the work, then report how it landed with task_report, which makes it done.`,
     ),
 });
 
@@ -529,7 +531,7 @@ const reviewResult = tool({
       (task) =>
         task.approved === undefined
           ? `Reviewed ${task.id}, now ${task.state}.`
-          : `Approved ${task.id}, now ${task.state}: its holder lands the work, then closes it, and you are told.`,
+          : `Approved ${task.id}, now ${task.state}: whoever holds its Lease lands the work, then closes it, and you are told.`,
     ),
 });
 

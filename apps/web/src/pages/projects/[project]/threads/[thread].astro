@@ -287,8 +287,8 @@ const threadLinkHref = (target: string): string | undefined => {
             {task.approved !== undefined && (
               <p>
                 <a href={`#${task.approved.message_id}`}>Approved</a>{" "}
-                {shownTime(task.approved.at)}: its holder lands the work, then closes it with a
-                result that says how it landed, which makes it done.
+                {shownTime(task.approved.at)}: whoever holds its Lease lands the work, then closes it
+                with a result that says how it landed, which makes it done.
               </p>
             )}
             {task.call_for_help !== undefined && (

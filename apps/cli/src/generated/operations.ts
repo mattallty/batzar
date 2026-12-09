@@ -1171,7 +1171,7 @@ export const operations: readonly Operation[] = [
         "value": {
           "type": "boolean"
         },
-        "help": "For a Task marked `approved`: whether this result asks for review again, because the work changed materially since the approval. The Task then goes to `in_review` as a first result does. Without it, the result that closes an approved Task makes it done without another review."
+        "help": "For a Task marked `approved`: whether this result asks for review again, because the work changed materially since the approval. The Task then goes to `in_review` as a first result does, unless the review policy is now `off`, which makes it done. Without it, the result that closes an approved Task makes it done without another review. On a Task not marked approved it changes nothing: the policy decides."
       },
       {
         "flag": "task-id",
@@ -2740,7 +2740,7 @@ export const schemas: Readonly<Record<string, Schema>> = {
       "review_again": {
         "type": "boolean",
         "default": false,
-        "description": "For a Task marked `approved`: whether this result asks for review again, because the work changed materially since the approval. The Task then goes to `in_review` as a first result does. Without it, the result that closes an approved Task makes it done without another review."
+        "description": "For a Task marked `approved`: whether this result asks for review again, because the work changed materially since the approval. The Task then goes to `in_review` as a first result does, unless the review policy is now `off`, which makes it done. Without it, the result that closes an approved Task makes it done without another review. On a Task not marked approved it changes nothing: the policy decides."
       }
     },
     "required": [

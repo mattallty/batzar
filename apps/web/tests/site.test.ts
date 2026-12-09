@@ -1058,7 +1058,7 @@ describe("the sign-in area", () => {
       })
     ).text();
     expect(html).toContain('<a href="#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VAP">Approved</a>');
-    expect(html).toContain("its holder lands the work");
+    expect(html).toContain("whoever holds its Lease lands the work");
   });
 
   test("shows a Task: its state, its Lease, its Dependencies and its holder's call for help, which the Owner answers", async () => {
