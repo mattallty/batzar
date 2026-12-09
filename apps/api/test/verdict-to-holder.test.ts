@@ -249,6 +249,20 @@ describe.runIf(messagesThatAct)("A decisive verdict", () => {
     expect(await settled(holder, task)).toEqual(["task_reviewed"]);
   });
 
+  test("is settled by the end of the Lease, when the Task is cancelled", async () => {
+    const { maker, holder, reviewer, project } = await setUp();
+    const task = await inReview(holder, project);
+    expect((await review(reviewer, project, task, "request_changes")).status).toBe(200);
+
+    const cancelled = await send(maker, `/v1/projects/${project}/tasks/${task}/cancel`, {
+      reason: "Superseded by the new design.",
+    });
+    expect(cancelled.status).toBe(200);
+
+    expect(await awaiting(holder, task)).toEqual([]);
+    expect(await settled(holder, task)).toEqual(["task_reviewed"]);
+  });
+
   test("is settled by the end of the Lease, when it lapses", async () => {
     clock.stop();
     const { holder, reviewer, project } = await setUp();
@@ -287,6 +301,9 @@ describe.runIf(messagesThatAct)("A decisive verdict", () => {
     const approved = await json(await review(reviewer, project, task, "approve"), Written);
 
     expect(approved.state).toBe("done");
+    // The verdict ended the Lease: the item reaches every Session of the holder's Agent.
     expect((await awaiting(holder, task)).map((item) => item.kind)).toEqual(["task_reviewed"]);
+    const other = await execution(holder.agent);
+    expect((await awaiting(other, task)).map((item) => item.kind)).toEqual(["task_reviewed"]);
   });
 });

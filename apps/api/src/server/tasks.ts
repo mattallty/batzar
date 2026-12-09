@@ -1293,8 +1293,11 @@ export async function reviewTask(
     } else {
       await change(transaction, id, found.lease === undefined ? "open" : "in_progress", now);
     }
-    // The verdict decided: the Session that holds the Task learns of it (ADR-0019).
+    // The verdict decided: the Session that holds the Task learns of it (ADR-0019). A verdict that
+    // made the Task done ended the Lease: its item reaches the holder's Agent, every Session of
+    // it, and asks nothing more, as for the items of a holder nobody follows.
     if (found.lease !== undefined && reviewed !== undefined) {
+      const held = (await readTask(client, project.id, id))?.lease !== undefined;
       await deliver(
         transaction,
         {
@@ -1303,7 +1306,7 @@ export async function reviewTask(
           kind: "task_reviewed",
           threadId: id,
           messageId: review.messageId,
-          sessionId: found.lease.sessionId,
+          sessionId: held ? found.lease.sessionId : undefined,
         },
         now,
       );
@@ -1684,9 +1687,9 @@ async function end(
       actor,
       now,
     );
-    // Its holder acted on the verdict it was given, with a result or a release.
-    await settleVerdicts(transaction, id, actor.id, now);
     if (state === "in_review") {
+      // Its holder acted on the verdict it was given with a new result; otherwise `drop` settles it.
+      await settleVerdicts(transaction, id, actor.id, now);
       await inReview();
     } else {
       await drop(transaction, id, now);
@@ -1851,8 +1854,8 @@ function settled(found: TaskRecord): TaskRefusal | undefined {
 }
 
 /**
- * Ends the Lease on the Task `id`, settles the warning its holder was given, if any, and gives the
- * items for the holder to the Agent of that holder.
+ * Ends the Lease on the Task `id`, settles the warning its holder was given, if any, and the
+ * verdicts it was told of, and gives the items for the holder to the Agent of that holder.
  */
 async function drop(transaction: ProjectTransaction, id: string, now: number): Promise<void> {
   const { client, project } = transaction;
