@@ -42,7 +42,40 @@ async function answerTurnstile(
   });
 }
 
-/** What the test answers in place of the Internet, tried in order, then Turnstile's stand-in. */
+/** The tokens of Email Service's REST API that its stand-in, below, tells apart. */
+export const emailService = {
+  /** A token with which every message is refused, as when the sending quota is spent. */
+  downToken: "email-service-down",
+} as const;
+
+const emailSending =
+  /^https:\/\/api\.cloudflare\.com\/client\/v4\/accounts\/[^/]+\/email\/sending\/send$/;
+
+/** Answers the REST API of Email Service in place of Cloudflare: it sends, but with `downToken`. */
+function answerEmailService(request: Request): Response | undefined {
+  if (request.method !== "POST" || !emailSending.test(request.url)) {
+    return undefined;
+  }
+  if (request.headers.get("authorization") === `Bearer ${emailService.downToken}`) {
+    return Response.json(
+      {
+        success: false,
+        errors: [{ code: 10_203, message: "email.sending.error.sending_disabled" }],
+        messages: [],
+        result: null,
+      },
+      { status: 403 },
+    );
+  }
+  return Response.json({
+    success: true,
+    errors: [],
+    messages: [],
+    result: { message_id: "test-message", delivered: [], queued: [], permanent_bounces: [] },
+  });
+}
+
+/** What the test answers in place of the Internet, tried in order, then the stand-ins. */
 const answers: Array<Answer> = [];
 
 /** Answers the requests the API sends out with `handler`, until the test ends. */
@@ -72,6 +105,6 @@ export function standInForTheInternet(secretKey: () => string | undefined): void
       }
     }
     const verified = await answerTurnstile(request.clone(), secretKey());
-    return verified ?? realFetch(request);
+    return verified ?? answerEmailService(request) ?? realFetch(request);
   };
 }

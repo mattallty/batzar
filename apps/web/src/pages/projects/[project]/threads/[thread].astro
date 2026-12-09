@@ -51,7 +51,7 @@ import Page from "../../../../layouts/Page.astro";
 // rules let them; they take no Lease and write no result, which are an Agent's.
 export const prerender = false;
 
-const signedIn = await readSession(apiOf(env), Astro.request);
+const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
@@ -83,7 +83,7 @@ if (form !== undefined) {
   const here = `/projects/${projectId}/threads/${threadId}`;
   if (steering) {
     const typed = steerValuesOf(form);
-    const changed = await writeAsOwner(apiOf(env), Astro.request, {
+    const changed = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
       ...steerWrite(form, typed, projectId ?? "", threadId ?? ""),
       key: keyOf(form),
     });
@@ -97,7 +97,7 @@ if (form !== undefined) {
     // Only an identifier goes into the path, so that no value of the form leads elsewhere.
     const message = form.get("message_id");
     const target = typeof message === "string" && isIdentifier(message) ? message : "missing";
-    const changed = await writeAsOwner(apiOf(env), Astro.request, {
+    const changed = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
       method: deleting ? "DELETE" : "POST",
       path: `/v1/projects/${projectId}/messages/${target}${deleting ? "" : "/ack"}`,
       key: keyOf(form),
@@ -110,7 +110,7 @@ if (form !== undefined) {
     const typed = valuesOf(form);
     const corrects = form.get("supersedes");
     supersedes = typeof corrects === "string" && isIdentifier(corrects) ? corrects : undefined;
-    const written = await writeAsOwner(apiOf(env), Astro.request, {
+    const written = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
       method: "POST",
       path: `/v1/projects/${projectId}/threads/${threadId}/messages`,
       key: idempotencyKey,
@@ -138,9 +138,9 @@ if (after !== null) {
 const [project, thread] =
   isIdentifier(projectId) && isIdentifier(threadId)
     ? await Promise.all([
-        readAsOwner(apiOf(env), Astro.request, `/v1/projects/${projectId}`, Project),
+        readAsOwner(apiOf(env, Astro.request), Astro.request, `/v1/projects/${projectId}`, Project),
         readAsOwner(
-          apiOf(env),
+          apiOf(env, Astro.request),
           Astro.request,
           `/v1/projects/${projectId}/threads/${threadId}?${query}`,
           ThreadWithMessages,
@@ -155,8 +155,8 @@ if (project === undefined || thread === undefined) {
 const [task, tasks] =
   thread?.kind === "task"
     ? await Promise.all([
-        readAsOwner(apiOf(env), Astro.request, `/v1/projects/${projectId}/tasks/${threadId}`, Task),
-        readAsOwner(apiOf(env), Astro.request, `/v1/projects/${projectId}/tasks?limit=100`, TaskPage),
+        readAsOwner(apiOf(env, Astro.request), Astro.request, `/v1/projects/${projectId}/tasks/${threadId}`, Task),
+        readAsOwner(apiOf(env, Astro.request), Astro.request, `/v1/projects/${projectId}/tasks?limit=100`, TaskPage),
       ])
     : [undefined, undefined];
 const steerable = task !== undefined && project !== undefined && maySteer(task, project, ownerId);

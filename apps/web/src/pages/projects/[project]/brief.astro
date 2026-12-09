@@ -34,7 +34,7 @@ import Page from "../../../layouts/Page.astro";
 // `decision` or a `finding`. Bodies are written by Authors and shown as untrusted text, escaped.
 export const prerender = false;
 
-const signedIn = await readSession(apiOf(env), Astro.request);
+const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
@@ -53,7 +53,7 @@ let values: MessageValues = { ...emptyValues, type: "decision" };
 let refused: WriteRefused | undefined;
 let keepRefused: WriteRefused | undefined;
 if (form !== undefined && id !== undefined && keepsBrief(form)) {
-  const written = await writeAsOwner(apiOf(env), Astro.request, {
+  const written = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
     ...briefWrite(form, id),
     key: idempotencyKey,
   });
@@ -64,7 +64,7 @@ if (form !== undefined && id !== undefined && keepsBrief(form)) {
   Astro.response.status = keepRefused.status;
 } else if (form !== undefined) {
   const typed = valuesOf(form);
-  const written = await writeAsOwner(apiOf(env), Astro.request, {
+  const written = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
     method: "POST",
     path: `${base}/discussions`,
     key: idempotencyKey,
@@ -79,7 +79,7 @@ if (form !== undefined && id !== undefined && keepsBrief(form)) {
 }
 
 const project = isIdentifier(id)
-  ? await readAsOwner(apiOf(env), Astro.request, base, Project)
+  ? await readAsOwner(apiOf(env, Astro.request), Astro.request, base, Project)
   : undefined;
 if (project === undefined) {
   Astro.response.status = 404;
@@ -94,8 +94,8 @@ const [brief, proposals] =
   project === undefined
     ? [undefined, undefined]
     : await Promise.all([
-        readAsOwner(apiOf(env), Astro.request, `${base}/brief`, Brief),
-        readAsOwner(apiOf(env), Astro.request, `${base}/proposals?${proposalQuery}`, ProposalPage),
+        readAsOwner(apiOf(env, Astro.request), Astro.request, `${base}/brief`, Brief),
+        readAsOwner(apiOf(env, Astro.request), Astro.request, `${base}/proposals?${proposalQuery}`, ProposalPage),
       ]);
 const entries = brief?.entries ?? [];
 const proposed = proposals?.items ?? [];

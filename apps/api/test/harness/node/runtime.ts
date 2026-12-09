@@ -20,7 +20,13 @@ import type {
   Socket,
   WorkspaceRole,
 } from "../backend.ts";
-import { answer, forgetAnswers, standInForTheInternet, turnstile } from "../internet.ts";
+import {
+  answer,
+  emailService,
+  forgetAnswers,
+  standInForTheInternet,
+  turnstile,
+} from "../internet.ts";
 import { captureLog, releaseLog } from "../log.ts";
 import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./database.ts";
 import { pendingStores } from "./pending.ts";
@@ -179,9 +185,15 @@ export async function sendWith(
   init?: RequestInit,
 ): Promise<Response> {
   const { emailServiceDown, ...variables } = overrides;
-  if (emailServiceDown === true) {
-    throw notYet("Email through the HTTP API of Email Service", "Accounts on PostgreSQL (#168)");
-  }
+  // Email goes out through the REST API, whose stand-in (../internet.ts) refuses this token.
+  const email: Partial<ApiSettings> =
+    emailServiceDown === true
+      ? {
+          EMAIL_DELIVERY: "send",
+          EMAIL_ACCOUNT_ID: "test-account",
+          EMAIL_API_TOKEN: emailService.downToken,
+        }
+      : {};
   if (database === undefined) {
     throw new Error("The database of this test file is not ready.");
   }
@@ -192,7 +204,7 @@ export async function sendWith(
     processes: 1,
     port: 0,
     host: "127.0.0.1",
-    settings: { ...settings, ...variables },
+    settings: { ...settings, ...variables, ...email },
   });
   try {
     return await overTheTunnel(other.port, new Request(input, init));

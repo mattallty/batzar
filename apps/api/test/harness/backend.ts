@@ -23,6 +23,11 @@ export interface Settings {
   readonly TURNSTILE_SECRET_KEY?: string;
   readonly TOKEN_SIGNING_KEY_EU?: string;
   readonly TOKEN_SIGNING_KEY_US?: string;
+  /** The Cloudflare account and API token with which the API sends email through the REST API. */
+  readonly EMAIL_ACCOUNT_ID?: string;
+  readonly EMAIL_API_TOKEN?: string;
+  /** The website's secret, with which the API hears the visitor's address the website passes on. */
+  readonly SITE_SECRET?: string;
   /** The email service refuses every message, as when its sending quota is spent. */
   readonly emailServiceDown?: boolean;
 }

@@ -1,3 +1,4 @@
+import { callerAddress } from "../caller-address.ts";
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -475,7 +476,7 @@ export function registerIdentity(api: Api): void {
   // Registration (auth.md "type: anonymous" and "type: service_auth"). Rate-limited per network
   // address first; the address goes to Cloudflare's rate limiter and is stored nowhere.
   api.post("/agent/identity", async (c) => {
-    const key = rateLimitKey(c.req.header("cf-connecting-ip"));
+    const key = rateLimitKey(callerAddress(c.env, c.req.raw));
     const { success } = await c.env.REGISTRATION_RATE_LIMIT.limit({ key });
     if (!success) {
       c.header("Retry-After", "60");
@@ -577,7 +578,7 @@ export function registerIdentity(api: Api): void {
   // The start of a claim ceremony: a code and a link for the Agent's human, who claims it on the
   // website. The Agent then polls the claim grant at the token endpoint.
   api.post("/agent/identity/claim", async (c) => {
-    const key = `claim:${rateLimitKey(c.req.header("cf-connecting-ip"))}`;
+    const key = `claim:${rateLimitKey(callerAddress(c.env, c.req.raw))}`;
     const { success } = await c.env.REGISTRATION_RATE_LIMIT.limit({ key });
     if (!success) {
       c.header("Retry-After", "60");

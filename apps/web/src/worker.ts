@@ -17,7 +17,7 @@ export default {
   async fetch(request, env, context) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/auth/")) {
-      return applyIndexing(await apiOf(env).fetch(request), "refused");
+      return applyIndexing(await apiOf(env, request).fetch(request), "refused");
     }
     const indexing = readIndexing(env.INDEXING);
     const twin = twinPath(url.pathname);

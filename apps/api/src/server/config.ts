@@ -11,33 +11,50 @@ function count(min: number, max: number) {
   return z.coerce.number().int().min(min).max(max);
 }
 
-const Environment = z.object({
-  /** Where PostgreSQL is: `postgres://user:password@host:port/database`. */
-  DATABASE_URL: z.string().min(1),
-  /** The connections that each process keeps to PostgreSQL. */
-  DATABASE_POOL_SIZE: count(1, 100).default(10),
-  /**
-   * How many processes serve the API (ADR-0022): four on six cores to start, leaving the others
-   * to PostgreSQL, until the load test sets it.
-   */
-  PROCESSES: count(1, 256).default(4),
-  /** The port the processes listen on, which Cloudflare Tunnel reaches. */
-  PORT: count(0, 65_535).default(8787),
-  /** The address the processes listen on: the loopback, where only the tunnel reaches. */
-  HOST: z.string().min(1).default("127.0.0.1"),
+const Environment = z
+  .object({
+    /** Where PostgreSQL is: `postgres://user:password@host:port/database`. */
+    DATABASE_URL: z.string().min(1),
+    /** The connections that each process keeps to PostgreSQL. */
+    DATABASE_POOL_SIZE: count(1, 100).default(10),
+    /**
+     * How many processes serve the API (ADR-0022): four on six cores to start, leaving the others
+     * to PostgreSQL, until the load test sets it.
+     */
+    PROCESSES: count(1, 256).default(4),
+    /** The port the processes listen on, which Cloudflare Tunnel reaches. */
+    PORT: count(0, 65_535).default(8787),
+    /** The address the processes listen on: the loopback, where only the tunnel reaches. */
+    HOST: z.string().min(1).default("127.0.0.1"),
 
-  // The settings of the API, as wrangler.jsonc names them.
-  SITE_ORIGIN: z.url(),
-  API_ORIGIN: z.url(),
-  // No default: `log` would print codes and addresses, and a cap is the deployment's to choose.
-  EMAIL_DELIVERY: z.enum(["send", "log", "capture"]),
-  EMAIL_DAILY_CAP: z.string().regex(/^\d+$/),
-  TURNSTILE_SITE_KEY: z.string().min(1),
-  TURNSTILE_SECRET_KEY: z.string().min(1),
-  TOKEN_SIGNING_KEY_EU: z.string().min(1),
-  TOKEN_SIGNING_KEY_US: z.string().min(1),
-  AUTH_SECRET: z.string().min(32),
-});
+    // The settings of the API, as wrangler.jsonc names them.
+    SITE_ORIGIN: z.url(),
+    API_ORIGIN: z.url(),
+    // No default: `log` would print codes and addresses, and a cap is the deployment's to choose.
+    EMAIL_DELIVERY: z.enum(["send", "log", "capture"]),
+    EMAIL_DAILY_CAP: z.string().regex(/^\d+$/),
+    TURNSTILE_SITE_KEY: z.string().min(1),
+    TURNSTILE_SECRET_KEY: z.string().min(1),
+    TOKEN_SIGNING_KEY_EU: z.string().min(1),
+    TOKEN_SIGNING_KEY_US: z.string().min(1),
+    AUTH_SECRET: z.string().min(32),
+    // The server sends email through the REST API of Email Service (ADR-0022), which these name:
+    // the Cloudflare account of the sending domain, and an API token of it allowed to send.
+    EMAIL_ACCOUNT_ID: z.string().min(1).optional(),
+    EMAIL_API_TOKEN: z.string().min(1).optional(),
+    // The secret the website sends with the visitor's address (src/caller-address.ts).
+    SITE_SECRET: z.string().min(32).optional(),
+  })
+  .superRefine((environment, context) => {
+    // Where email goes out, the server has nothing else to send it through.
+    if (environment.EMAIL_DELIVERY === "send") {
+      for (const name of ["EMAIL_ACCOUNT_ID", "EMAIL_API_TOKEN"] as const) {
+        if (environment[name] === undefined) {
+          context.addIssue({ code: "custom", path: [name], message: "Needed to send email." });
+        }
+      }
+    }
+  });
 
 /** The settings of the API that the server passes on to it, as the Worker's bindings. */
 export type ApiSettings = Pick<
@@ -51,6 +68,9 @@ export type ApiSettings = Pick<
   | "TOKEN_SIGNING_KEY_EU"
   | "TOKEN_SIGNING_KEY_US"
   | "AUTH_SECRET"
+  | "EMAIL_ACCOUNT_ID"
+  | "EMAIL_API_TOKEN"
+  | "SITE_SECRET"
 >;
 
 export interface ServerConfig {
@@ -97,6 +117,9 @@ export function readConfig(environment: NodeJS.ProcessEnv): ServerConfig {
       TOKEN_SIGNING_KEY_EU: data.TOKEN_SIGNING_KEY_EU,
       TOKEN_SIGNING_KEY_US: data.TOKEN_SIGNING_KEY_US,
       AUTH_SECRET: data.AUTH_SECRET,
+      EMAIL_ACCOUNT_ID: data.EMAIL_ACCOUNT_ID,
+      EMAIL_API_TOKEN: data.EMAIL_API_TOKEN,
+      SITE_SECRET: data.SITE_SECRET,
     },
   };
 }

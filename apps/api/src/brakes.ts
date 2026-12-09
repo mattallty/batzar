@@ -1,3 +1,4 @@
+import { callerAddress } from "./caller-address.ts";
 import { createMiddleware } from "hono/factory";
 import { rateLimited, secretDetected } from "./errors.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
@@ -43,7 +44,7 @@ export const edgeRateLimit = createMiddleware<{
   }
   const refused = () => c.json(rateLimited(), 429, { "retry-after": "60" });
   const byAddress = () =>
-    c.env.API_NETWORK_RATE_LIMIT.limit({ key: rateLimitKey(c.req.header("cf-connecting-ip")) });
+    c.env.API_NETWORK_RATE_LIMIT.limit({ key: rateLimitKey(callerAddress(c.env, c.req.raw)) });
   const token = bearerOf(c.req.raw);
   if (token === undefined) {
     if (!(await byAddress()).success) {

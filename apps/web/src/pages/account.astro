@@ -8,7 +8,7 @@ import Page from "../layouts/Page.astro";
 // Rendered for each request: it shows the signed-in Owner.
 export const prerender = false;
 
-const signedIn = await readSession(apiOf(env), Astro.request);
+const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect("/sign-in", 303);
 }

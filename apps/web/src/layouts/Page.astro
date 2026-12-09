@@ -13,7 +13,7 @@ const { title, description, signedIn = false } = Astro.props;
 // A page of the signed-in area tells how many items await the Owner in their Inbox. The binding
 // is imported only then, so that the pages built ahead of time never reach for it.
 const awaiting = signedIn
-  ? await import("cloudflare:workers").then(({ env }) => awaitingOf(apiOf(env), Astro.request))
+  ? await import("cloudflare:workers").then(({ env }) => awaitingOf(apiOf(env, Astro.request), Astro.request))
   : undefined;
 ---
 

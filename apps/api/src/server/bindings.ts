@@ -28,6 +28,10 @@ export function serverBindings(
   // The limits on registrations and codes are counted in the account store of the server's Region.
   const counters = () => stores.accounts(serverRegion).counters;
   const given = {
+    // The settings a deployment may leave out read as unset, as on the Workers runtime.
+    EMAIL_ACCOUNT_ID: undefined,
+    EMAIL_API_TOKEN: undefined,
+    SITE_SECRET: undefined,
     ...settings,
     STORES: stores,
     API_TOKEN_RATE_LIMIT: inMemory(coarseLimits.API_TOKEN_RATE_LIMIT, processes),
