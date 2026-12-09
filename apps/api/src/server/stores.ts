@@ -12,10 +12,10 @@ import { NotOnTheServer } from "./bindings.ts";
  * one.
  */
 export function serverStores(pool: Pool): Stores {
-  const accounts = notMoved<AccountStore>("the account store");
+  const accounts = notMoved<AccountStore>("The account store");
   return {
     health: serverHealth(pool),
-    directory: notMoved<DirectoryStore>("the Directory"),
+    directory: notMoved<DirectoryStore>("The Directory"),
     accounts: () => accounts,
   };
 }

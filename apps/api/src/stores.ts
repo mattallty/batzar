@@ -8,8 +8,8 @@ import { workersStores } from "./workers-stores.ts";
  * implementations until the switch to the server: the Durable Objects and D1 databases behind
  * the Workers entry point (src/index.ts), and PostgreSQL behind the Node.js entry point
  * (src/server/). A store moves to PostgreSQL in a slice of its own, with the same tests; until it
- * has, the Node.js entry point reaches it through the bindings of the Workers runtime, which it
- * does not have, and the operations that need it fail there.
+ * has, the Node.js entry point gives a stand-in for it, or reaches it through the bindings of the
+ * Workers runtime, which it does not have, and the operations that need it fail there.
  */
 export interface Stores {
   readonly health: HealthStore;

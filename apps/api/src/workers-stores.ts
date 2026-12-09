@@ -1,5 +1,5 @@
 import { d1Directory } from "./accounts/d1-directory.ts";
-import { regional } from "./regions.ts";
+import { d1Accounts } from "./regions.ts";
 import { workersHealth } from "./routes/health.ts";
 import type { Stores } from "./stores.ts";
 
@@ -16,7 +16,7 @@ export function workersStores(env: Cloudflare.Env): Stores {
     stores = {
       health: workersHealth(env),
       directory: d1Directory(env.DIRECTORY),
-      accounts: (region) => regional(env, region).accounts,
+      accounts: (region) => d1Accounts(env, region),
     };
     made.set(env, stores);
   }

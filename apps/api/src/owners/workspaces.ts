@@ -47,7 +47,7 @@ export async function isMemberOf(
   ownerId: string,
   workspaceId: string,
 ): Promise<boolean> {
-  return (await roleIn(storage, ownerId, workspaceId)) !== undefined;
+  return (await storage.accounts.workspaces.roleOf(ownerId, workspaceId)) !== undefined;
 }
 
 /**

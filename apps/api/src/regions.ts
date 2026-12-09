@@ -68,6 +68,14 @@ export interface RegionalBindings extends Pick<
   readonly OWNERS: OwnerNamespace & { jurisdiction(jurisdiction: Region): OwnerNamespace };
 }
 
+/** The account store of a Region on the Workers runtime: its D1 database. */
+export function d1Accounts(
+  env: Pick<RegionalBindings, "ACCOUNTS_EU" | "ACCOUNTS_US">,
+  region: Region,
+): AccountStore {
+  return d1AccountStore(region === "eu" ? env.ACCOUNTS_EU : env.ACCOUNTS_US, region);
+}
+
 export function isRegion(value: unknown): value is Region {
   return typeof value === "string" && (regions as ReadonlyArray<string>).includes(value);
 }
@@ -83,9 +91,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
   if (!isRegion(region)) {
     throw new RangeError(`Unknown Region: ${String(region)}.`);
   }
-  const accounts =
-    env.STORES?.accounts(region) ??
-    d1AccountStore(region === "eu" ? env.ACCOUNTS_EU : env.ACCOUNTS_US, region);
+  const accounts = env.STORES?.accounts(region) ?? d1Accounts(env, region);
   try {
     return {
       region,
