@@ -30,8 +30,12 @@ const migrations: ReadonlyArray<Migration> = [
   },
 ];
 
-/** Takes back what the holders migration made, which runs again after an older one. */
+/**
+ * Takes back what the holders migration and the lapsed Leases one made, which run again after an
+ * older one.
+ */
 function undoHolders(sql: SqlStorage): void {
+  sql.exec("DROP TABLE lapsed_leases");
   sql.exec("DROP TABLE holder_items");
   sql.exec("ALTER TABLE tasks DROP COLUMN holder_agent_id");
   sql.exec("ALTER TABLE outbox DROP COLUMN session_id");
