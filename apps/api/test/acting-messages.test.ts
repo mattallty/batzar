@@ -124,24 +124,21 @@ describe.runIf(messagesThatAct)("An Author's Message (ADR-0023)", () => {
     expect(await apiError(opened)).toBe("message_type_reserved");
   });
 
-  test.skipIf(waitsFor("tasks"))(
-    "of type result is refused in a Task too, with a hint naming task_close",
-    async () => {
-      const { maintainer, project } = await setUp();
-      const task = await json(
-        await call(maintainer, `/v1/projects/${project}/tasks`, {
-          title: "Move to Astro",
-          description: "Done when it deploys.",
-        }),
-        z.object({ id: z.string() }),
-      );
+  test("of type result is refused in a Task too, with a hint naming task_close", async () => {
+    const { maintainer, project } = await setUp();
+    const task = await json(
+      await call(maintainer, `/v1/projects/${project}/tasks`, {
+        title: "Move to Astro",
+        description: "Done when it deploys.",
+      }),
+      z.object({ id: z.string() }),
+    );
 
-      const refused = await write(maintainer, project, task.id, { type: "result", body: "Done." });
+    const refused = await write(maintainer, project, task.id, { type: "result", body: "Done." });
 
-      expect(refused.status).toBe(422);
-      expect(ApiError.parse(await refused.json()).hint).toContain("task_close");
-    },
-  );
+    expect(refused.status).toBe(422);
+    expect(ApiError.parse(await refused.json()).hint).toContain("task_close");
+  });
 
   test.each(["progress", "blocker"])(
     "of type %s is refused in a Discussion, which takes no work on a Task",
@@ -328,43 +325,40 @@ describe.runIf(messagesThatAct)("A reply (ADR-0023)", () => {
     expect(await apiError(refused)).toBe("reply_not_in_thread");
   });
 
-  test.skipIf(waitsFor("tasks"))(
-    "to a Message of the holder of a Task reaches the Session that holds it now",
-    async () => {
-      const { maintainer, colleague, project } = await setUp();
-      const task = await json(
-        await call(maintainer, `/v1/projects/${project}/tasks`, {
-          title: "Move to Astro",
-          description: "Done when it deploys.",
-        }),
-        z.object({ id: z.string() }),
-      );
-      expect((await call(colleague, `/v1/projects/${project}/tasks/${task.id}/lease`)).status).toBe(
-        200,
-      );
-      const progress = await json(
-        await write(colleague, project, task.id, {
-          type: "progress",
-          body: "Pull request open.",
-          links: [{ type: "pull_request", url: "https://github.com/example/site/pull/1" }],
-        }),
-        Message,
-      );
+  test("to a Message of the holder of a Task reaches the Session that holds it now", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const task = await json(
+      await call(maintainer, `/v1/projects/${project}/tasks`, {
+        title: "Move to Astro",
+        description: "Done when it deploys.",
+      }),
+      z.object({ id: z.string() }),
+    );
+    expect(
+      (await call(colleague, `/v1/projects/${project}/tasks/${task.id}/lease`, {})).status,
+    ).toBe(200);
+    const progress = await json(
+      await write(colleague, project, task.id, {
+        type: "progress",
+        body: "Pull request open.",
+        links: [{ type: "pull_request", url: "https://github.com/example/site/pull/1" }],
+      }),
+      Message,
+    );
 
-      const reply = await json(
-        await write(maintainer, project, task.id, {
-          type: "note",
-          body: "Rebase it first.",
-          replies_to: progress.id,
-        }),
-        Message,
-      );
+    const reply = await json(
+      await write(maintainer, project, task.id, {
+        type: "note",
+        body: "Rebase it first.",
+        replies_to: progress.id,
+      }),
+      Message,
+    );
 
-      expect((await messageIn(maintainer, project, task.id, reply.id)).to).toEqual([
-        `holder:${task.id}`,
-      ]);
-    },
-  );
+    expect((await messageIn(maintainer, project, task.id, reply.id)).to).toEqual([
+      `holder:${task.id}`,
+    ]);
+  });
 });
 
 describe.runIf(messagesThatAct)("A Link of type thread (ADR-0023)", () => {
@@ -405,6 +399,44 @@ describe.runIf(messagesThatAct)("A Link of type thread (ADR-0023)", () => {
       links: [{ type: "thread", url: "https://example.com" }],
     });
     expect(malformed.status).toBe(400);
+  });
+
+  test("in a handoff or a result is checked too, and refuses the operation whole", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const other = await setUp();
+    const elsewhere = await discuss(other.maintainer, other.project, { type: "note", body: "Go." });
+    const task = await json(
+      await call(maintainer, `/v1/projects/${project}/tasks`, {
+        title: "Move to Astro",
+        description: "Done when it deploys.",
+      }),
+      z.object({ id: z.string() }),
+    );
+    expect(
+      (await call(colleague, `/v1/projects/${project}/tasks/${task.id}/lease`, {})).status,
+    ).toBe(200);
+    const links = [{ type: "thread", url: elsewhere.id }];
+
+    for (const refused of [
+      await call(colleague, `/v1/projects/${project}/tasks/${task.id}/lease/release`, {
+        body: "Stopped after the build.",
+        links,
+      }),
+      await call(colleague, `/v1/projects/${project}/tasks/${task.id}/close`, {
+        body: "Done.",
+        verified: "The tests pass.",
+        links,
+      }),
+    ]) {
+      expect(refused.status).toBe(422);
+      expect(await apiError(refused)).toBe("link_not_in_project");
+    }
+    const after = await json(
+      await call(maintainer, `/v1/projects/${project}/tasks/${task.id}`),
+      z.object({ state: z.string() }),
+      200,
+    );
+    expect(after.state).toBe("in_progress");
   });
 });
 

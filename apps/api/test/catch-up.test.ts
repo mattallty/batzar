@@ -123,7 +123,7 @@ async function catchUp(actor: Actor, id: string, after?: string) {
 }
 
 describe("A catch-up", () => {
-  test.skipIf(waitsFor("tasks") || waitsFor("wait"))(
+  test.skipIf(waitsFor("wait"))(
     "tells a new execution the Brief, what was written, the ready Tasks, its Inbox and its Leases",
     async () => {
       const earlier = await execution(await claimedAgent());
@@ -245,7 +245,7 @@ describe("A catch-up", () => {
     },
   );
 
-  test.skipIf(waitsFor("tasks") || waitsFor("wait"))(
+  test.skipIf(waitsFor("wait"))(
     "is bounded: past 20 of a part, it gives counts and where to read on",
     async () => {
       const actor = await execution(await claimedAgent());

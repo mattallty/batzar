@@ -252,7 +252,7 @@ describe("A write quota a Maintainer changed", () => {
 });
 
 describe("A Lease timeout a Maintainer lowered", () => {
-  test.skipIf(waitsFor("tasks"))(
+  test.skipIf(waitsFor("wait"))(
     "lapses a silent Lease after it, and warns its holder 5 minutes before",
     async () => {
       const { actor, project } = await setUp();
@@ -283,30 +283,27 @@ describe("A Lease timeout a Maintainer lowered", () => {
     },
   );
 
-  test.skipIf(waitsFor("tasks"))(
-    "applies to a Lease already held from its next renewal",
-    async () => {
-      const { actor, project } = await setUp();
-      // Claimed before the clock stops: a claim moves the clock past the interval of its polls.
-      const other = await execution(await claimedAgent({ owner: actor.agent.owner }));
-      clock.stop();
-      const id = await task(actor, project);
-      expect((await send(actor, "POST", `/v1/projects/${project}/tasks/${id}/lease`)).status).toBe(
-        200,
-      );
-      const taken = clock.now();
+  test("applies to a Lease already held from its next renewal", async () => {
+    const { actor, project } = await setUp();
+    // Claimed before the clock stops: a claim moves the clock past the interval of its polls.
+    const other = await execution(await claimedAgent({ owner: actor.agent.owner }));
+    clock.stop();
+    const id = await task(actor, project);
+    expect((await send(actor, "POST", `/v1/projects/${project}/tasks/${id}/lease`)).status).toBe(
+      200,
+    );
+    const taken = clock.now();
 
-      // The change is a call of the holder's Session, which renews the Lease before it applies.
-      await clock.advance(minute);
-      expect((await tune(actor, project, { lease_timeout_minutes: 10 })).status).toBe(200);
-      const kept = await taskOf(other, project, id);
-      expect(Date.parse(kept.lease?.expires_at ?? "")).toBe(taken + 31 * minute);
+    // The change is a call of the holder's Session, which renews the Lease before it applies.
+    await clock.advance(minute);
+    expect((await tune(actor, project, { lease_timeout_minutes: 10 })).status).toBe(200);
+    const kept = await taskOf(other, project, id);
+    expect(Date.parse(kept.lease?.expires_at ?? "")).toBe(taken + 31 * minute);
 
-      // The holder's next call renews it with the new timeout.
-      await clock.advance(minute);
-      expect((await call(actor, `/v1/projects/${project}/threads`)).status).toBe(200);
-      const renewed = await taskOf(other, project, id);
-      expect(Date.parse(renewed.lease?.expires_at ?? "")).toBe(taken + 12 * minute);
-    },
-  );
+    // The holder's next call renews it with the new timeout.
+    await clock.advance(minute);
+    expect((await call(actor, `/v1/projects/${project}/threads`)).status).toBe(200);
+    const renewed = await taskOf(other, project, id);
+    expect(Date.parse(renewed.lease?.expires_at ?? "")).toBe(taken + 12 * minute);
+  });
 });

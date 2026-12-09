@@ -6,6 +6,8 @@ import { purgeExpiredRegistrations } from "../identity/purge.ts";
 import { purgeExpiredSignIns } from "../owners/purge.ts";
 import { logServerEvent } from "../request-log.ts";
 import { serverBindings } from "./bindings.ts";
+import { runDueJobs } from "./jobs.ts";
+import { projectJobs } from "./projects.ts";
 import type { ServerConfig } from "./config.ts";
 import { serverStores } from "./stores.ts";
 
@@ -18,6 +20,12 @@ export interface RunningServer {
    * registrations, sign-in codes, sessions and counts past their time.
    */
   purge(): Promise<void>;
+  /**
+   * Runs the jobs due on the clock (src/server/jobs.ts): the warnings and lapses of Leases, and the
+   * erasure of deleted Projects. Every process runs them at an interval; the harness runs them as
+   * its clock moves.
+   */
+  runJobs(): Promise<void>;
   /**
    * Stops it: it takes no new connection, finishes the requests under way and what they left to
    * do after answering, then closes its connections to PostgreSQL.
@@ -49,15 +57,23 @@ class AfterAnswers {
 export const purgeIntervalMs = 15 * 60 * 1000;
 
 /**
+ * How often each process runs the jobs that came due: a Lease is warned of and lapses within this
+ * much of its time.
+ */
+export const jobsIntervalMs = 5 * 1000;
+
+/**
  * Starts one process of the server: its pool of connections to PostgreSQL, and the API on HTTP.
  * With `purgeEveryMs`, it deletes what has expired at that interval, which every process does:
- * the deletions are idempotent. The harness leaves it out, and purges as its clock moves.
+ * the deletions are idempotent. With `jobsEveryMs`, it runs the jobs due at that interval, which
+ * every process does too, each claiming its own. The harness leaves both out, and runs them as its
+ * clock moves.
  */
 export async function startServer(
   config: Pick<
     ServerConfig,
     "databaseUrl" | "poolSize" | "processes" | "port" | "host" | "settings"
-  > & { readonly purgeEveryMs?: number },
+  > & { readonly purgeEveryMs?: number; readonly jobsEveryMs?: number },
 ): Promise<RunningServer> {
   // The API acts as a role that owns no table, so that the policies of row-level security hold
   // for it (ADR-0022): the one the deployment logs in as, or that a superuser takes, as in tests.
@@ -116,14 +132,37 @@ export async function startServer(
           );
         }, config.purgeEveryMs).unref();
 
+  const jobs = projectJobs();
+  const runJobs = () => runDueJobs(pool, Date.now(), jobs);
+  // One run at a time in a process: a run that lasts longer than the interval skips the next.
+  let running: Promise<void> | undefined;
+  const jobRuns =
+    config.jobsEveryMs === undefined
+      ? undefined
+      : setInterval(() => {
+          if (running !== undefined) {
+            return;
+          }
+          running = runJobs()
+            .catch(() => {
+              logServerEvent({ event: "jobs_failed", pid: process.pid });
+            })
+            .finally(() => {
+              running = undefined;
+            });
+          after.waitUntil(running);
+        }, config.jobsEveryMs).unref();
+
   let stopped: Promise<void> | undefined;
   return {
     port,
     purge,
+    runJobs,
     stop() {
       stopped ??= (async () => {
         logServerEvent({ event: "server_stopping", pid: process.pid });
         clearInterval(purges);
+        clearInterval(jobRuns);
         const closed = new Promise<void>((resolve) => {
           server.close(() => {
             resolve();

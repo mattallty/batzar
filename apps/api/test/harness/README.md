@@ -48,8 +48,9 @@ What it gives a test:
 
 What comes due when the clock moves: in the Workers runtime, the alarm of each Project object (the
 warning and the lapse of Leases, the delivery of Inbox items, the erasure of a deleted Project)
-and the cron trigger; on the server, the purges every 15 minutes of the clock, as that trigger,
-and its jobs, which come with Tasks and jobs (#171). The clock is
+and the cron trigger; on the server, its jobs (the warning and the lapse of Leases, the erasure of
+a deleted Project: `src/server/jobs.ts`), and the purges every 15 minutes of the clock, as that
+trigger. The clock is
 `src/server/clock.ts`: the `Date` that the API, Better Auth and jose all read, moved in the
 process that runs the API. That process is the one of the tests in both backends: the Workers
 runtime runs the API in the isolate of the tests, and the server's backend starts one process of

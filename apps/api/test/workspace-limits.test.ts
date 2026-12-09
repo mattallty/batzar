@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, openRegions, secondRegion, seed, waitsFor } from "./harness/index.ts";
+import { clock, openRegions, secondRegion, seed } from "./harness/index.ts";
 
 // Workspace brakes (issue #105): an `owner` or an `admin` of a Workspace sets the limits its
 // Projects start from, between the same floors and platform ceilings as a Project's. A Project
@@ -223,29 +223,26 @@ describe("The brakes of a Workspace", () => {
     expect(inForce.lease_timeout_minutes).toMatchObject({ value: 20, source: "workspace" });
   });
 
-  test.skipIf(waitsFor("tasks"))(
-    "give a Lease of its Projects the Workspace's timeout from its next renewal",
-    async () => {
-      const { actor, owner, workspace } = await setUp();
-      const id = await project(actor, secondRegion);
-      clock.stop();
-      await tuned(owner, workspace, { lease_timeout_minutes: 10 });
-      const task = await send(actor, "POST", `/v1/projects/${id}/tasks`, {
-        title: "Move the website to Astro 6",
-        description: "Done when it deploys.",
-      });
-      const taskId = Created.parse(await task.json()).id;
+  test("give a Lease of its Projects the Workspace's timeout from its next renewal", async () => {
+    const { actor, owner, workspace } = await setUp();
+    const id = await project(actor, secondRegion);
+    clock.stop();
+    await tuned(owner, workspace, { lease_timeout_minutes: 10 });
+    const task = await send(actor, "POST", `/v1/projects/${id}/tasks`, {
+      title: "Move the website to Astro 6",
+      description: "Done when it deploys.",
+    });
+    const taskId = Created.parse(await task.json()).id;
 
-      expect((await send(actor, "POST", `/v1/projects/${id}/tasks/${taskId}/lease`)).status).toBe(
-        200,
-      );
+    expect((await send(actor, "POST", `/v1/projects/${id}/tasks/${taskId}/lease`)).status).toBe(
+      200,
+    );
 
-      const taken = clock.now();
-      const read = await call(actor, `/v1/projects/${id}/tasks/${taskId}`);
-      const lease = Task.parse(await read.json()).lease;
-      expect(Date.parse(lease?.expires_at ?? "")).toBe(taken + 10 * minute);
-    },
-  );
+    const taken = clock.now();
+    const read = await call(actor, `/v1/projects/${id}/tasks/${taskId}`);
+    const lease = Task.parse(await read.json()).lease;
+    expect(Date.parse(lease?.expires_at ?? "")).toBe(taken + 10 * minute);
+  });
 
   test("are set by an admin, and refused to a member and to an Owner outside it", async () => {
     const { actor, owner, workspace } = await setUp();

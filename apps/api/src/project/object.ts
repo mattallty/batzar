@@ -180,6 +180,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       new Tasks(this.ctx.storage).endAll(now);
       sql.exec("UPDATE project SET deleted_at = ?, erase_at = ?", now, eraseAt);
       settleEverywhere(sql, now);
+      // The items for a Task's holder are settled too: none follows a Lease after a restore.
+      sql.exec("DELETE FROM holder_items");
       return undefined;
     });
     if (refused !== undefined) {
@@ -255,7 +257,9 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
 
   /**
    * Changes the settings of the Project for `writer`, one of its Maintainers, and returns it as it stands
-   * then. A replay of the same key changes nothing more and answers the Project as it stands.
+   * then. A replay of the same key changes nothing more and answers the Project as it stands. A
+   * change of the review policy tells the reviewers of the Tasks in review, and sets the alarm that
+   * sends it.
    */
   update(
     settings: ProjectSettings,
@@ -265,7 +269,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     idempotency: Idempotency | undefined,
   ): Written<ProjectRecord> {
     const { sql } = this.ctx.storage;
-    return keyed<ProjectRecord, "project">(
+    const written = keyed<ProjectRecord, "project">(
       this.ctx.storage,
       writer,
       now,
@@ -297,6 +301,9 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
         return { ok: updated, made: { kind: "project", projectId: project.id } };
       },
     );
+    // A change of the review policy queues notices for the reviewers: the alarm sends them (#183).
+    this.#schedule();
+    return written;
   }
 
   /**

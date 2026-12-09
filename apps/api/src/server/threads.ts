@@ -2,12 +2,12 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
-import { newId } from "../ids.ts";
-import type { ItemKind } from "../inbox/inbox.ts";
 import { limitsInForce, quotaWindowMs, workspaceDefaults } from "../limits.ts";
-import { holderTask, inboxRecipients } from "../project/holders.ts";
+import { inboxRecipients } from "../project/holders.ts";
 import type { ProjectRecord } from "../project/store.ts";
 import { byOperationOnly, linkTypes, messageKey } from "../project/threads.ts";
+import { addressHolders, holderless, holdsItemOf, settleHolders } from "./holders.ts";
+import { deliver, settle } from "./inbox-items.ts";
 import type {
   Author,
   MadeKind,
@@ -509,73 +509,13 @@ export async function replayed(
   return kept.message_id === null ? undefined : readMessage(client, projectId, kept.message_id);
 }
 
-/**
- * Puts an item in the Inbox of `recipient`, in the transaction of the change that makes it
- * (ADR-0022). An Inbox takes a key once: delivering it again adds nothing, unless the item followed
- * a Lease away and comes back. An identifier the Directory does not know has no Inbox.
- */
-export async function deliver(
-  { client, project }: ProjectTransaction,
-  item: {
-    readonly recipient: string;
-    readonly key: string;
-    readonly kind: ItemKind;
-    readonly threadId: string;
-    readonly messageId: string | undefined;
-    readonly sessionId?: string | undefined;
-  },
-  now: number,
-): Promise<void> {
-  await client.query(
-    `INSERT INTO inbox_items (recipient_id, key, id, kind, project_id, project_region, thread_id,
-       message_id, session_id, created_at)
-     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-     WHERE EXISTS (SELECT 1 FROM identifiers WHERE id = $1)
-     ON CONFLICT (recipient_id, key) DO UPDATE SET id = excluded.id,
-       session_id = excluded.session_id, created_at = excluded.created_at, handled_at = NULL,
-       moved_at = NULL
-     WHERE inbox_items.moved_at IS NOT NULL`,
-    [
-      item.recipient,
-      item.key,
-      newId("itm", now),
-      item.kind,
-      project.id,
-      project.region,
-      item.threadId,
-      item.messageId ?? null,
-      item.sessionId ?? null,
-      new Date(now),
-    ],
-  );
-}
-
-/** Marks handled the item of `key` in the Inbox of `recipient`, which no longer awaits anything. */
-export async function settle(
-  client: PoolClient,
-  recipient: string,
-  key: string,
-  now: number,
-): Promise<void> {
-  await client.query(
-    `UPDATE inbox_items SET handled_at = $3
-     WHERE recipient_id = $1 AND key = $2 AND handled_at IS NULL`,
-    [recipient, key, new Date(now)],
-  );
-}
-
-/**
- * What refuses a Message addressed to the holder of a Task, if anything: on the server, Tasks come
- * with #171, so no Task has a holder yet.
- */
-function holderRefusal(to: ReadonlyArray<string>): WriteRefusal | undefined {
-  for (const addressee of to) {
-    const taskId = holderTask(addressee);
-    if (taskId !== undefined) {
-      return { code: "holder_not_found", taskId };
-    }
-  }
-  return undefined;
+/** What refuses a Message addressed to the holder of a Task that never had one, if anything. */
+async function holderRefusal(
+  transaction: ProjectTransaction,
+  to: ReadonlyArray<string>,
+): Promise<WriteRefusal | undefined> {
+  const taskId = await holderless(transaction, to);
+  return taskId === undefined ? undefined : { code: "holder_not_found", taskId };
 }
 
 /**
@@ -602,7 +542,7 @@ export async function insertMessage(
   const content =
     replied === undefined
       ? made.content
-      : { ...made.content, to: replyAddressees(made.content, replied, author) };
+      : { ...made.content, to: await replyAddressees(transaction, made.content, replied, author) };
   await client.query(
     `INSERT INTO messages (project_id, id, position, thread_id, type, author_id, author_handle,
        session_id, body, links, verified, verdict, recipients, ack_required, supersedes, created_at,
@@ -645,6 +585,7 @@ export async function insertMessage(
         await settle(client, recipient, messageKey(made.supersedes), now);
       }
     }
+    await settleHolders(transaction, made.supersedes, now);
   }
   for (const recipient of inboxRecipients(content.to)) {
     if (recipient !== author.id) {
@@ -661,23 +602,60 @@ export async function insertMessage(
       );
     }
   }
+  await addressHolders(
+    transaction,
+    {
+      messageId: made.messageId,
+      threadId: made.threadId,
+      kind: content.ackRequired ? "ack_required" : "addressed",
+    },
+    content.to,
+    author,
+    now,
+  );
 }
 
 /**
  * Those a reply is addressed to (ADR-0023): those it names, or else the Author of the Message it
- * answers, unless that is its own Author. When that Message was written by the Session holding
- * the Lease of its Task, the reply goes to the holder of the Task instead: Tasks come to the server
- * with #171, which adds that case here.
+ * answers, unless that is its own Author. When that Message was written by the Session that holds
+ * the Lease of its Task, the reply goes to the holder of the Task instead.
  */
-function replyAddressees(
+async function replyAddressees(
+  { client, project }: ProjectTransaction,
   content: MessageContent,
   replied: MessageRecord,
   author: Author,
-): ReadonlyArray<string> {
+): Promise<ReadonlyArray<string>> {
   if (content.to.length > 0) {
     return content.to;
   }
+  const { rows } = await client.query(
+    `SELECT 1 FROM messages AS m JOIN leases AS l
+       ON l.project_id = m.project_id AND l.task_id = m.thread_id AND l.session_id = m.session_id
+     WHERE m.project_id = $1 AND m.id = $2`,
+    [project.id, replied.id],
+  );
+  if (rows.length > 0) {
+    return author.sessionId !== undefined &&
+      (await holdsLease(client, project.id, replied.threadId, author.sessionId))
+      ? []
+      : [`holder:${replied.threadId}`];
+  }
   return replied.authorId === author.id ? [] : [replied.authorId];
+}
+
+/** Whether the Session `sessionId` holds the Lease of the Task `taskId`. */
+async function holdsLease(
+  client: PoolClient,
+  projectId: string,
+  taskId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const { rows } = await client.query(
+    "SELECT 1 FROM leases WHERE project_id = $1 AND task_id = $2 AND session_id = $3",
+    [projectId, taskId, sessionId],
+  );
+  return rows.length > 0;
 }
 
 /**
@@ -763,7 +741,7 @@ export async function openThread(
 ): Promise<WriteRefusal | undefined> {
   const { client, project } = transaction;
   const refused =
-    holderRefusal(made.content.to) ??
+    (await holderRefusal(transaction, made.content.to)) ??
     (await protocolRefusal(client, project.id, kind, made.content));
   if (refused !== undefined) {
     return refused;
@@ -794,7 +772,7 @@ export async function openThread(
  * supersede that is not the Author's own and current, or an addressee the server cannot reach.
  */
 export async function check(
-  { client, project }: ProjectTransaction,
+  transaction: ProjectTransaction,
   made: {
     threadId: string;
     content: MessageContent;
@@ -804,6 +782,7 @@ export async function check(
   },
   author: Author,
 ): Promise<WriteRefusal | undefined> {
+  const { client, project } = transaction;
   const found = await readThread(client, project.id, made.threadId);
   if (found === undefined) {
     return { code: "thread_not_found" };
@@ -823,7 +802,10 @@ export async function check(
     if (replied === undefined || replied.threadId !== made.threadId) {
       return { code: "reply_not_in_thread" };
     }
-    if (made.content.ackRequired && replyAddressees(made.content, replied, author).length === 0) {
+    if (
+      made.content.ackRequired &&
+      (await replyAddressees(transaction, made.content, replied, author)).length === 0
+    ) {
       return { code: "ack_without_addressees" };
     }
   }
@@ -842,7 +824,7 @@ export async function check(
       return { code: "message_deleted" };
     }
   }
-  return holderRefusal(made.content.to);
+  return holderRefusal(transaction, made.content.to);
 }
 
 /** The Message `id`, which a write that made it found. */
@@ -907,6 +889,7 @@ export async function deleteMessage(
         for (const recipient of inboxRecipients(found.to)) {
           await settle(client, recipient, messageKey(id), now);
         }
+        await settleHolders(transaction, id, now);
       }
       return {
         ok: await mustMessage(client, project.id, id),
@@ -942,8 +925,7 @@ export async function acknowledge(
       if (found === undefined) {
         return { error: { code: "message_not_found" } };
       }
-      const acknowledgedBefore = found.acknowledgedBy.some((ack) => ack.id === author.id);
-      if (!found.to.includes(author.id) && !acknowledgedBefore) {
+      if (!found.to.includes(author.id) && !(await holdsItemOf(transaction, id, author.id))) {
         return { error: { code: "not_addressed" } };
       }
       if (found.deleted !== undefined) {
@@ -960,6 +942,8 @@ export async function acknowledge(
       if (found.to.includes(author.id)) {
         await settle(client, author.id, messageKey(id), now);
       }
+      // Acknowledged by the holder's Agent: its item follows no Lease any more.
+      await settleHolders(transaction, id, now, author.id);
       return {
         ok: await mustMessage(client, project.id, id),
         made: { kind: "message", threadId: found.threadId, messageId: id },

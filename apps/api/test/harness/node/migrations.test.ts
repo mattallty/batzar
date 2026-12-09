@@ -118,6 +118,7 @@ describe("the tables", () => {
 
   test("keep their flags as booleans, and integers for counts, ranks, limits and row numbers only", async () => {
     expect(await columnsOf("boolean")).toEqual([
+      "holder_items.delivered",
       "messages.ack_required",
       "oauth_clients.backchannel_logout_session_required",
       "oauth_clients.disabled",
@@ -136,6 +137,9 @@ describe("the tables", () => {
       "claim_attempts.wrong_codes",
       "counters.value",
       "email_budget.sent",
+      "jobs.attempts",
+      "jobs.id",
+      "leases.taken_position",
       "messages.position",
       "oauth_resources.access_token_ttl",
       "oauth_resources.policy_version",
@@ -144,12 +148,9 @@ describe("the tables", () => {
       "project_maintainers.rank",
       "project_records.last_position",
       "project_records.lease_timeout_minutes",
-      "project_records.workspace_lease_timeout_minutes",
-      "project_records.workspace_limits_version",
-      "project_records.workspace_writes_per_agent",
-      "project_records.workspace_writes_per_owner",
       "project_records.writes_per_agent",
       "project_records.writes_per_owner",
+      "tasks.position",
       "threads.message_count",
       "threads.rank",
       "workspaces.lease_timeout_minutes",
