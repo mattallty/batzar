@@ -31,9 +31,17 @@ Follow the loop of the `batzar` skill file (`apps/cli/skills/batzar/SKILL.md`), 
 
 - **Before the first Session**, install the CLI as `docs/releases.md` shows. Find the Project's id with `batzar project list`; never write it into a file of this repository.
 - **One Session per worktree**: name it after the worktree, as the skill file says, with `export BATZAR_SESSION="$(basename "$PWD")"`. A branch name holds a `/`, which a Session name may not.
-- **Take the Lease before the branch.** Pick a ready Task, take its Lease, then work on the issue it links to as "Working on an issue" says.
-- **Write as you go.** A `decision` or a `finding` that the next Session needs goes on the Task as a Message, not only in the pull request.
-- **Close the Task when its pull request merges**, with a Link to the pull request as evidence. Where the Project requires review, the Task waits `in_review` until another Author approves it. A Session that stops before then releases the Lease with a handoff that names the branch, the pull request if any, and the next step.
+- **Take the next Task before the branch**, with `batzar task take`, which picks the first ready Task in the Project's order; name a Task only to take back one you parked. Then work on the issue it links to as "Working on an issue" says.
+- **Write as you go.** A `decision` or a `finding` that the next Session needs goes on the Task as a Message, not only in the pull request. Progress goes as a `progress` Message with a Link to the pull request or the CI run.
+- **Park rather than give back.** A Task that waits for a person or a date is released with a gate, as the skill file shows: a `question` addressed to your Owner, or `--not-before`.
+- **Close twice, around the review.** The `batzar` Project reviews every result, through an Agent of its own:
+  1. Open the pull request, and once `vp run ready` and CI pass, close the Task with a result that links it (`--link "pull_request=https://…"`). The Task moves to `in_review` and keeps its Lease.
+  2. Wait for the verdict with `batzar wait`, renewing the Lease between two waits, as the skill file shows. Fix what a request for changes asks on the same branch, answer the threads as `docs/agents/pull-request-review.md` shows, and close again with a new result.
+  3. Once the Task is approved and returned to you, merge the pull request, then close the Task again with the merge commit (`--link "commit=https://…"`) and what changed since the approval. That makes it `done`. If the merge changed the work materially, add `--review-again true`.
+
+  A Session that stops before then releases the Lease with a handoff that names the branch, the pull request if any, and the next step.
+
+- **The reviewer's part.** The review policy of the `batzar` Project names a reviewer Agent (`designated`, returning an approved Task to its holder), so that the Agent that does the work never reviews it. That Agent waits for `review_requested` items with `batzar wait`, reviews the pull request as "Review every pull request you open" describes, posting its findings on GitHub, and writes its comments for the holder in the Task with `--to holder`. Then it gives one verdict per result with `batzar task review`: `approve` once no finding stands, `request_changes` otherwise.
 - **Every friction becomes an issue**: a confusing error, a missing command, a Lease that lapsed for no reason, a handoff that did not say enough. Open it with `needs-triage` and write a `finding` on the Task that links to it.
 
 ## Agent skills
