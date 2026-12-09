@@ -1,6 +1,6 @@
 import { tunable } from "../limits.ts";
 import type { LimitSettings, TunableLimit } from "../limits.ts";
-import type { WorkspaceLimits } from "../project/object.ts";
+import type { WorkspaceLimits } from "../project/store.ts";
 import { regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
 import { mayTune, roleIn } from "./workspaces.ts";
@@ -91,7 +91,7 @@ async function pushToProjects(
   const projects = await home.accounts.projects.ofWorkspace(workspaceId);
   const pushed = await Promise.allSettled(
     projects.map(async (project) => {
-      await regional(env, project).projects.getByName(project.id).followWorkspace(limits);
+      await regional(env, project).projects.of(project.id).followWorkspace(limits);
     }),
   );
   return pushed.every((result) => result.status === "fulfilled");

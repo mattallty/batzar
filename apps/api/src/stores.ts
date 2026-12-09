@@ -1,6 +1,7 @@
 import type { AccountStore } from "./accounts/store.ts";
 import type { DirectoryStore } from "./directory.ts";
 import type { EmailKind } from "./email.ts";
+import type { ProjectStore } from "./project/store.ts";
 import type { Region } from "./regions.ts";
 import type { SessionStore } from "./sessions/store.ts";
 import { workersStores } from "./workers-stores.ts";
@@ -21,6 +22,8 @@ export interface Stores {
   readonly directory: DirectoryStore;
   /** The account store of a Region; only `regional()` asks for it (src/regions.ts). */
   accounts(region: Region): AccountStore;
+  /** The Projects of a Region; only `regional()` asks for them (src/regions.ts). */
+  projects(region: Region): ProjectStore;
   /** The Sessions of a Region's Agents; only `regional()` asks for them (src/regions.ts). */
   sessions(region: Region): SessionStore;
   /** The emails sent over the last 24 hours, for the whole deployment (src/email.ts). */

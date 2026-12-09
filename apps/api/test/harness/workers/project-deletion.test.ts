@@ -4,7 +4,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { Directory } from "../../../src/directory.ts";
-import { regional } from "../../../src/regions.ts";
+import { projectObjects } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite } from "../../ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "../../ceremony.ts";
@@ -76,7 +76,7 @@ async function setUp(region: Region) {
     owner: agent.owner,
     project,
     slug,
-    stub: regional(env, region).projects.getByName(project),
+    stub: projectObjects(env, region).getByName(project),
   };
 }
 

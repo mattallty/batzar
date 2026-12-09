@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { migrate, projectMigrations } from "../../../src/project/migrations.ts";
 import type { Migration } from "../../../src/project/migrations.ts";
-import { regional } from "../../../src/regions.ts";
+import { projectObjects } from "../../../src/regions.ts";
 
 // A Project object runs the real migrations when it starts, so these come after them.
 const base = projectMigrations.length;
@@ -39,9 +39,9 @@ function undoHolders(sql: SqlStorage): void {
 
 describe("Project object migrations", () => {
   test("apply in order, once each", async () => {
-    const stub = regional(env, "eu").projects.newUniqueId();
+    const stub = projectObjects(env, "eu").newUniqueId();
 
-    await runInDurableObject(regional(env, "eu").projects.get(stub), (_instance, state) => {
+    await runInDurableObject(projectObjects(env, "eu").get(stub), (_instance, state) => {
       expect(migrate(state.storage, migrations.slice(0, 1))).toBe(base + 1);
       expect(migrate(state.storage, migrations)).toBe(base + 2);
       expect(migrate(state.storage, migrations)).toBe(base + 2);
@@ -56,7 +56,7 @@ describe("Project object migrations", () => {
   });
 
   test("leave nothing behind when one fails", async () => {
-    const { projects } = regional(env, "us");
+    const projects = projectObjects(env, "us");
     const failing: ReadonlyArray<Migration> = [
       {
         version: base + 1,
@@ -80,7 +80,7 @@ describe("Project object migrations", () => {
   });
 
   test("refuse a gap in versions", async () => {
-    const { projects } = regional(env, "eu");
+    const projects = projectObjects(env, "eu");
 
     await runInDurableObject(projects.get(projects.newUniqueId()), (_instance, state) => {
       expect(() => migrate(state.storage, migrations.slice(1))).toThrow(
@@ -90,7 +90,7 @@ describe("Project object migrations", () => {
   });
 
   test("record whom a Project's outbox may have addressed before deletion, and keep its rows", async () => {
-    const { projects } = regional(env, "eu");
+    const projects = projectObjects(env, "eu");
     const deletion = projectMigrations.find((migration) => migration.name === "deletion");
     if (deletion === undefined) {
       throw new Error("The deletion migration is missing.");
@@ -152,7 +152,7 @@ describe("Project object migrations", () => {
   });
 
   test("index what a Project held before search, but the content of deleted Messages", async () => {
-    const { projects } = regional(env, "eu");
+    const projects = projectObjects(env, "eu");
     const search = projectMigrations.find((migration) => migration.name === "search");
     if (search === undefined) {
       throw new Error("The search migration is missing.");
@@ -221,7 +221,7 @@ describe("Project object migrations", () => {
   });
 
   test("keep every Message, and what points at one, when the types widen to progress", async () => {
-    const { projects } = regional(env, "eu");
+    const projects = projectObjects(env, "eu");
     const progress = projectMigrations.find((migration) => migration.name === "progress");
     if (progress === undefined) {
       throw new Error("The progress migration is missing.");
@@ -288,7 +288,7 @@ describe("Project object migrations", () => {
   });
 
   test("turn the review a Project required into the policy of every writer, and keep its Task in review", async () => {
-    const { projects } = regional(env, "eu");
+    const projects = projectObjects(env, "eu");
     const policy = projectMigrations.find((migration) => migration.name === "review policy");
     if (policy === undefined) {
       throw new Error("The review policy migration is missing.");

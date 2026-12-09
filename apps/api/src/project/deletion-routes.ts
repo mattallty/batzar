@@ -7,7 +7,7 @@ import { recentSignInSeconds } from "../owners/policy.ts";
 import { currentOwner } from "../owners/routes.ts";
 import { regional } from "../regions.ts";
 import { deleteProject, deletedProjectsOfOwner, restoreProject } from "./deletion.ts";
-import type { DeletedProject, DeletionRefusal, ProjectRecord } from "./object.ts";
+import type { DeletedProject, DeletionRefusal, ProjectRecord } from "./store.ts";
 import { projectId } from "./routes.ts";
 
 /**

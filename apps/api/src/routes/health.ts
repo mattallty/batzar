@@ -96,7 +96,7 @@ export async function probeRegion(
       return storage.accounts.answers();
     }),
     answers(async () => {
-      const probe = await storage.projects.getByName(probeObjectName).probe();
+      const probe = await storage.projects.of(probeObjectName).probe();
       return inJurisdiction(storage, probe.jurisdiction);
     }),
   ]);

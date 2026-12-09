@@ -2,7 +2,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../../../src/regions.ts";
+import { projectObjects, regional } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import { claimedAgent, fromAgent } from "../../ceremony.ts";
 import type { ClaimedAgent } from "../../ceremony.ts";
@@ -87,7 +87,7 @@ async function discussion(actor: Actor, project: string, to: Array<string>) {
 
 /** When the Project's alarm is set for, if it is. */
 function alarm(project: string, region: Region = "eu"): Promise<number | null> {
-  return runInDurableObject(regional(env, region).projects.getByName(project), (_instance, state) =>
+  return runInDurableObject(projectObjects(env, region).getByName(project), (_instance, state) =>
     state.storage.getAlarm(),
   );
 }
@@ -108,7 +108,7 @@ describe("A Message addressed to an Agent", () => {
     expect((await inbox(other)).items).toEqual([]);
 
     // Sending the same Message again, as a retried delivery would, adds no second item.
-    const stub = regional(env, "eu").projects.getByName(project);
+    const stub = projectObjects(env, "eu").getByName(project);
     await runInDurableObject(stub, (_instance, state) => {
       state.storage.sql.exec(
         `INSERT INTO outbox (recipient, action, key, kind, thread_id, message_id, created_at, next_at)
@@ -157,7 +157,7 @@ describe("A Message addressed to an Agent", () => {
   test("whose delivery fails stays queued, and is tried again later", async () => {
     const { actor, other, project } = await setUp();
     const thread = await discussion(actor, project, [other.agent.agentId]);
-    const stub = regional(env, "eu").projects.getByName(project);
+    const stub = projectObjects(env, "eu").getByName(project);
     // A row the Inbox cannot take: delivering it fails until it is mended.
     await runInDurableObject(stub, (_instance, state) => {
       state.storage.sql.exec("UPDATE outbox SET thread_id = NULL");

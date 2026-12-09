@@ -242,7 +242,7 @@ async function replayedHandoff(
     return undefined;
   }
   return regional(env, reached.project)
-    .projects.getByName(reached.project.id)
+    .projects.of(reached.project.id)
     .replayed(claimed.agent.id, idempotency, now);
 }
 
@@ -381,7 +381,7 @@ export function registerSessions(api: Api): void {
       return c.json(projectNotFound(), 404);
     }
     const page = await regional(c.env, reached.project)
-      .projects.getByName(reached.project.id)
+      .projects.of(reached.project.id)
       .activeSessions(now, { after, limit });
     return c.json(
       {

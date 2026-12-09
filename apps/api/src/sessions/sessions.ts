@@ -70,7 +70,7 @@ export async function endSession(
   }
   await Promise.all(
     ended.projects.map((project) =>
-      regional(env, project).projects.getByName(project.id).endSession(ended.id, ended.endedAt),
+      regional(env, project).projects.of(project.id).endSession(ended.id, ended.endedAt),
     ),
   );
   return ended;
@@ -94,7 +94,7 @@ export async function recordInProject(
   if (open === undefined) {
     return;
   }
-  await regional(env, project).projects.getByName(project.id).recordSession(session, agent, now);
+  await regional(env, project).projects.of(project.id).recordSession(session, agent, now);
 }
 
 export type SessionVariables = CallerVariables & { session: SessionRecord };

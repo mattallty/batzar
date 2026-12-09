@@ -1,7 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import { Directory } from "../directory.ts";
 import { openRegions, regional } from "../regions.ts";
-import type { ProjectRecord } from "./object.ts";
+import type { ProjectRecord } from "./store.ts";
 
 /**
  * Standing (ADR-0008): what the Author of a Message, a Thread or a Task is to the one who reads

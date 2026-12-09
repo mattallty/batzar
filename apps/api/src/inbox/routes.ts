@@ -124,9 +124,7 @@ async function reachable(env: Cloudflare.Env, caller: Caller, id: string): Promi
   return (
     reached !== undefined &&
     claimed !== undefined &&
-    (await regional(env, reached.project)
-      .projects.getByName(reached.project.id)
-      .listen(claimed.agent.id))
+    (await regional(env, reached.project).projects.of(reached.project.id).listen(claimed.agent.id))
   );
 }
 
@@ -196,7 +194,7 @@ export function registerInbox(api: Api): void {
     if (handled.key.startsWith(holderPrefix) && agent !== undefined) {
       // An item for the holder of a Task, once handled, follows the Lease no more (ADR-0019).
       await regional(c.env, handled.projectRegion)
-        .projects.getByName(handled.projectId)
+        .projects.of(handled.projectId)
         .holderHandled(handled.key, agent.id);
     }
     return c.json(renderItem(handled), 200);

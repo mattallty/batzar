@@ -4,7 +4,7 @@ import type { ClaimAttempt } from "../identity/claims.ts";
 import type { Registration, RegistrationType } from "../identity/registrations.ts";
 import type { AgentScope } from "../identity/scope.ts";
 import type { TunableLimit } from "../limits.ts";
-import type { WorkspaceLimits } from "../project/object.ts";
+import type { WorkspaceLimits } from "../project/store.ts";
 import type { Located, Region } from "../regions.ts";
 
 /**
