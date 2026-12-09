@@ -26,12 +26,12 @@ const second = 1000;
 const minute = 60 * second;
 const start = Date.parse("2026-12-01T09:00:00.000Z");
 
-function holder(): string {
+function identity(): string {
   return newId("agt", start);
 }
 
-async function opened(holderId: string, now = start) {
-  const session = await store.open(holderId, now);
+async function opened(identityId: string, now = start) {
+  const session = await store.open(identityId, now);
   if (session === undefined || session === "idempotency_key_reused") {
     throw new Error("No Session opened.");
   }
@@ -57,7 +57,7 @@ async function waitsForLock(holding: pg.PoolClient): Promise<boolean> {
 
 describe("a Session on the server", () => {
   test("records its latest activity at most once a minute", async () => {
-    const agent = holder();
+    const agent = identity();
     const session = await opened(agent);
 
     expect((await store.touch(agent, session.id, start + 30 * second))?.lastActivityAt).toBe(start);
@@ -68,7 +68,7 @@ describe("a Session on the server", () => {
   });
 
   test("ends at its deadline when found silent for 30 minutes, even if found later", async () => {
-    const agent = holder();
+    const agent = identity();
     const session = await opened(agent);
 
     expect(await store.touch(agent, session.id, start + 45 * minute)).toBeUndefined();
@@ -77,7 +77,7 @@ describe("a Session on the server", () => {
   });
 
   test("opened twice at once with one idempotency key is opened once", async () => {
-    const agent = holder();
+    const agent = identity();
     const idempotency = { key: "together", fingerprint: "session_open" };
 
     const [first, again] = await Promise.all([
@@ -86,12 +86,12 @@ describe("a Session on the server", () => {
     ]);
 
     expect(first).toEqual(again);
-    const { rows } = await pool.query("SELECT id FROM sessions WHERE holder_id = $1", [agent]);
+    const { rows } = await pool.query("SELECT id FROM sessions WHERE identity_id = $1", [agent]);
     expect(rows).toHaveLength(1);
   });
 
   test("ended while a call records a Project lists that Project, or the call finds it ended", async () => {
-    const agent = holder();
+    const agent = identity();
     const session = await opened(agent);
     const project = { id: newId("prj", start), region: "eu" } as const;
     // An end holds the Session's row when the call comes.
@@ -125,7 +125,7 @@ describe("a Session on the server", () => {
   });
 
   test("ended after a call recorded a Project tells that Project", async () => {
-    const agent = holder();
+    const agent = identity();
     const session = await opened(agent);
     const project = { id: newId("prj", start), region: "eu" } as const;
 
@@ -133,5 +133,34 @@ describe("a Session on the server", () => {
     const ended = await store.end(agent, session.id, start + 2 * second);
 
     expect(ended).toMatchObject({ id: session.id, projects: [project] });
+  });
+
+  test("ended twice at once with one idempotency key is ended once, and both answer that end", async () => {
+    const agent = identity();
+    const session = await opened(agent);
+    const idempotency = { key: "leaving", fingerprint: "session_end" };
+
+    const [first, again] = await Promise.all([
+      store.end(agent, session.id, start + second, idempotency),
+      store.end(agent, session.id, start + 2 * second, idempotency),
+    ]);
+
+    expect(first).toEqual(again);
+    expect(first).toMatchObject({ id: session.id });
+  });
+
+  test("called twice at once on its deadline answers both calls alike", async () => {
+    const agent = identity();
+    const session = await opened(agent);
+
+    // Whichever runs first decides: the call in time keeps it open, the one on the deadline ends it.
+    const [inTime, onTheDeadline] = await Promise.all([
+      store.touch(agent, session.id, start + 30 * minute - second),
+      store.touch(agent, session.id, start + 30 * minute),
+    ]);
+
+    const ended = await store.ended(agent, session.id);
+    expect(inTime === undefined).toBe(ended !== undefined);
+    expect(onTheDeadline === undefined).toBe(ended !== undefined);
   });
 });

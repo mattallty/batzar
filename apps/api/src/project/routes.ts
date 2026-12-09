@@ -27,7 +27,12 @@ import type { TunableLimit } from "../limits.ts";
 import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
-import { agentObject, recordInProject, sessionHolder, withSession } from "../sessions/sessions.ts";
+import {
+  agentObject,
+  recordInProject,
+  sessionIdentity,
+  withSession,
+} from "../sessions/sessions.ts";
 import { Access } from "../identity/scope.ts";
 import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
@@ -581,7 +586,7 @@ export function registerProjects(api: Api): void {
       "project_create",
       body,
     ]);
-    const keys = agentObject(c.env, sessionHolder(c.get("caller")));
+    const keys = agentObject(c.env, sessionIdentity(c.get("caller")));
     let held =
       idempotency === undefined ? undefined : await keys.reserveProjectKey(idempotency, now);
     if (held === "idempotency_key_reused") {

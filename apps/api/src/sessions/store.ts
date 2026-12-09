@@ -22,8 +22,8 @@ export interface EndedSession extends SessionRecord {
 export type Keyed<T> = T | "idempotency_key_reused";
 
 /**
- * The Sessions of one Region, by holder: the Agent once claimed, or else its registration
- * (`sessionHolder()` in ./sessions.ts). A holder reaches its own Sessions only, and keeps the
+ * The Sessions of one Region, by identity: the Agent once claimed, or else its registration
+ * (`sessionIdentity()` in ./sessions.ts). An identity reaches its own Sessions only, and keeps the
  * idempotency keys of opening and ending them (ADR-0014). Every method that may change a Session
  * ends it first, as expired, if it stayed silent for `sessionIdleTimeout` (./policy.ts).
  */
@@ -33,19 +33,19 @@ export interface SessionStore {
    * it stands now: `undefined` once it has ended.
    */
   open(
-    holderId: string,
+    identityId: string,
     now: number,
     idempotency?: Idempotency,
   ): Promise<Keyed<SessionRecord | undefined>>;
 
   /**
    * Records a call of the Session `id`, in `project` if the call acts in one, and returns the
-   * Session. A Session that has ended, that stayed silent too long, or that is not the holder's,
+   * Session. A Session that has ended, that stayed silent too long, or that is not the identity's,
    * returns `undefined`. A Session acts in a Project only while it is open: once `end` has
    * returned, no call records a Project that the end did not return.
    */
   touch(
-    holderId: string,
+    identityId: string,
     id: string,
     now: number,
     project?: Located,
@@ -56,7 +56,7 @@ export interface SessionStore {
    * `idempotency` returns the Session as the first call ended it.
    */
   end(
-    holderId: string,
+    identityId: string,
     id: string,
     now: number,
     idempotency?: Idempotency,
@@ -64,22 +64,24 @@ export interface SessionStore {
 
   /** The Session `id` if it has ended, with when it did. */
   ended(
-    holderId: string,
+    identityId: string,
     id: string,
   ): Promise<(SessionRecord & { readonly endedAt: number }) | undefined>;
 }
 
 /**
- * The Sessions of one Region on the Workers runtime: each holder's are in its Agent object
+ * The Sessions of one Region on the Workers runtime: each identity's are in its Agent object
  * (ADR-0013), which also closes the waits of a Session that ends and keeps alive a Session that
  * waits.
  */
 export function agentObjectSessions(agents: AgentNamespace): SessionStore {
   return {
-    open: async (holderId, now, idempotency) => agents.getByName(holderId).open(now, idempotency),
-    touch: async (holderId, id, now, project) => agents.getByName(holderId).touch(id, now, project),
-    end: async (holderId, id, now, idempotency) =>
-      agents.getByName(holderId).end(id, now, idempotency),
-    ended: async (holderId, id) => agents.getByName(holderId).ended(id),
+    open: async (identityId, now, idempotency) =>
+      agents.getByName(identityId).open(now, idempotency),
+    touch: async (identityId, id, now, project) =>
+      agents.getByName(identityId).touch(id, now, project),
+    end: async (identityId, id, now, idempotency) =>
+      agents.getByName(identityId).end(id, now, idempotency),
+    ended: async (identityId, id) => agents.getByName(identityId).ended(id),
   };
 }

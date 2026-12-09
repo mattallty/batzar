@@ -17,7 +17,7 @@ import { holderPrefix } from "../project/holders.ts";
 import { projectForAgent } from "../project/projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import { regional } from "../regions.ts";
-import { agentObject, sessionHolder, withSession } from "../sessions/sessions.ts";
+import { agentObject, sessionIdentity, withSession } from "../sessions/sessions.ts";
 import { ShownItem, renderItem } from "./inbox.ts";
 import type { InboxItem as ItemRecord } from "./inbox.ts";
 
@@ -147,7 +147,7 @@ export function registerInbox(api: Api): void {
     if (project !== undefined) {
       target.searchParams.set("project_id", project);
     }
-    return agentObject(c.env, sessionHolder(c.get("caller"))).fetch(
+    return agentObject(c.env, sessionIdentity(c.get("caller"))).fetch(
       new Request(target, { headers: { upgrade: "websocket" } }),
     );
   });
@@ -161,7 +161,7 @@ export function registerInbox(api: Api): void {
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
     }
-    const page = await agentObject(c.env, sessionHolder(c.get("caller"))).inbox({
+    const page = await agentObject(c.env, sessionIdentity(c.get("caller"))).inbox({
       handled: handled === "true",
       after,
       limit,
@@ -180,7 +180,7 @@ export function registerInbox(api: Api): void {
       "inbox_handle",
       id,
     ]);
-    const handled = await agentObject(c.env, sessionHolder(c.get("caller"))).handle(
+    const handled = await agentObject(c.env, sessionIdentity(c.get("caller"))).handle(
       id,
       c.get("session").id,
       Date.now(),

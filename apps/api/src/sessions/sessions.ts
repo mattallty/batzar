@@ -15,28 +15,29 @@ export const sessionIdPattern = /^ssn_[0-9A-HJKMNP-TV-Z]{26}$/;
  * registration, in the Region of its token. A Claim therefore starts the Agent's Sessions afresh,
  * as it stops the tokens issued before it.
  */
-export function sessionHolder(caller: Caller): Located {
+export function sessionIdentity(caller: Caller): Located {
   return caller.registration.agent ?? { id: caller.registration.id, region: caller.region };
 }
 
 /**
- * The Agent object of `holder`, in the jurisdiction of its Region (ADR-0013): its Inbox and the
+ * The Agent object of `identity`, in the jurisdiction of its Region (ADR-0013): its Inbox and the
  * keys of its `project_create`, until they move to the server. Its Sessions are in `sessionsOf`.
  */
-export function agentObject(env: Cloudflare.Env, holder: Located) {
-  return regional(env, holder).agents.getByName(holder.id);
+export function agentObject(env: Cloudflare.Env, identity: Located) {
+  return regional(env, identity).agents.getByName(identity.id);
 }
 
-/** The Sessions of the caller, in the store of its holder's Region. */
+/** The Sessions of the caller, in the store of its identity's Region. */
 export function sessionsOf(env: Cloudflare.Env, caller: Caller) {
-  const holder = sessionHolder(caller);
-  const store = regional(env, holder).sessions;
+  const identity = sessionIdentity(caller);
+  const store = regional(env, identity).sessions;
   return {
-    open: (now: number, idempotency?: Idempotency) => store.open(holder.id, now, idempotency),
-    touch: (id: string, now: number, project?: Located) => store.touch(holder.id, id, now, project),
+    open: (now: number, idempotency?: Idempotency) => store.open(identity.id, now, idempotency),
+    touch: (id: string, now: number, project?: Located) =>
+      store.touch(identity.id, id, now, project),
     end: (id: string, now: number, idempotency?: Idempotency) =>
-      store.end(holder.id, id, now, idempotency),
-    ended: (id: string) => store.ended(holder.id, id),
+      store.end(identity.id, id, now, idempotency),
+    ended: (id: string) => store.ended(identity.id, id),
   };
 }
 
