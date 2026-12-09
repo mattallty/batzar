@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import type { Idempotency } from "../idempotency.ts";
 import { limitsInForce, workspaceDefaults } from "../limits.ts";
+import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { independent, reviewersOf, unmet } from "../project/review-policy.ts";
 import type { Reviewer, ReviewPolicy } from "../project/review-policy.ts";
 import { excerptLength, leaseWarning, maxDependencies, priorities } from "../project/tasks.ts";
@@ -9,13 +10,16 @@ import type { PlannedTask, TakenTask } from "../project/store.ts";
 import type {
   Actor,
   Excerpt,
+  Gates,
   LapseReason,
+  TaskChange,
   Priority,
   TaskChanges,
   TaskFilter,
   TaskPage,
   TaskRecord,
   TaskState,
+  Waiting,
 } from "../project/tasks.ts";
 import type {
   Author,
@@ -28,6 +32,17 @@ import type {
   WriteRefusal,
   Written,
 } from "../project/threads.ts";
+import {
+  clearGates,
+  dependencyOpen,
+  gateRefusal,
+  gated,
+  liftGates,
+  park,
+  readySettled,
+  setGates,
+  unblocked,
+} from "./gates.ts";
 import { followLease } from "./holders.ts";
 import { deliver, settle } from "./inbox-items.ts";
 import { schedule } from "./jobs.ts";
@@ -88,6 +103,8 @@ type TaskRow = {
   handoff_at: Date | null;
   handoff_body: string | null;
   handoff_truncated: boolean | null;
+  not_before: Date | null;
+  questions: string;
 };
 
 /** A priority as the column `priority` keeps it: 0 the most urgent, 3 the least. */
@@ -130,13 +147,13 @@ const storedDependencies = z.array(
   z.tuple([z.string(), z.enum(["open", "in_progress", "in_review", "done", "cancelled"])]),
 );
 
-/** A Task with a Dependency neither done nor cancelled, as an SQL condition on `t`. */
-const waiting = `EXISTS (SELECT 1 FROM dependencies AS d JOIN tasks AS dt
-  ON dt.project_id = d.project_id AND dt.thread_id = d.depends_on
-  WHERE d.project_id = t.project_id AND d.task_id = t.thread_id
-    AND dt.state NOT IN ('done', 'cancelled'))`;
+/**
+ * A Task with a Dependency neither done nor cancelled, or a gate still shut (ADR-0023), as an SQL
+ * condition on `t`.
+ */
+const waiting = `(${dependencyOpen} OR ${gated})`;
 
-/** A Task that may be taken: open, with no Dependency still open, as an SQL condition on `t`. */
+/** A Task that may be taken: open, waiting on nothing, as an SQL condition on `t`. */
 const ready = `(t.state = 'open' AND NOT ${waiting})`;
 
 /**
@@ -171,7 +188,11 @@ function selectTasks(where: string): string {
     p.id AS progress_id, p.author_id AS progress_author_id, p.created_at AS progress_at,
     p.body AS progress_body, p.truncated AS progress_truncated,
     o.id AS handoff_id, o.author_id AS handoff_author_id, o.created_at AS handoff_at,
-    o.body AS handoff_body, o.truncated AS handoff_truncated
+    o.body AS handoff_body, o.truncated AS handoff_truncated,
+    t.not_before,
+    coalesce((SELECT json_agg(q.question_id ORDER BY q.question_id COLLATE "C")
+      FROM task_questions AS q
+      WHERE q.project_id = t.project_id AND q.task_id = t.thread_id), '[]')::text AS questions
   FROM tasks AS t
   JOIN threads AS th ON th.project_id = t.project_id AND th.id = t.thread_id
   LEFT JOIN leases AS l ON l.project_id = t.project_id AND l.task_id = t.thread_id
@@ -198,6 +219,13 @@ function record(row: TaskRow): TaskRecord {
           takenAt: row.lease_taken_at.getTime(),
           expiresAt: row.lease_expires_at.getTime(),
         };
+  const waitingOn: Array<Waiting> = [
+    ...dependsOn.flatMap((dependency) =>
+      holdsBack(dependency.state) ? [{ kind: "task" as const, ...dependency }] : [],
+    ),
+    ...storedIds.parse(JSON.parse(row.questions)).map((id) => ({ kind: "question" as const, id })),
+    ...(row.not_before === null ? [] : [{ kind: "date" as const, at: row.not_before.getTime() }]),
+  ];
   return {
     id: row.thread_id,
     title: row.title,
@@ -209,10 +237,8 @@ function record(row: TaskRow): TaskRecord {
     position: row.position,
     changedAt: row.changed_at.getTime(),
     dependsOn,
-    ready:
-      row.state === "open" &&
-      lease === undefined &&
-      !dependsOn.some((dependency) => holdsBack(dependency.state)),
+    ready: row.state === "open" && lease === undefined && waitingOn.length === 0,
+    waitingOn,
     lease,
     callForHelp:
       row.help_id === null || row.help_author_id === null || row.help_at === null
@@ -415,16 +441,21 @@ export async function lapse(transaction: ProjectTransaction, now: number): Promi
 }
 
 /**
- * Warns, in their Inbox, the holders of the Leases that lapse within `leaseWarning` of `now`,
- * once for each silence of their Session.
+ * Warns the holders of the Leases that lapse within `leaseWarning` of `now`, once for each silence
+ * of their Session, with an item of the Session that holds the Lease (ADR-0023).
  */
 export async function warn(transaction: ProjectTransaction, now: number): Promise<void> {
   const { client, project } = transaction;
-  const { rows } = await client.query<{ task_id: string; agent_id: string; renewed_at: Date }>(
+  const { rows } = await client.query<{
+    task_id: string;
+    agent_id: string;
+    session_id: string;
+    renewed_at: Date;
+  }>(
     `UPDATE leases SET warned_for = renewed_at
      WHERE project_id = $1 AND expires_at - make_interval(secs => $3::double precision / 1000) <= $2
        AND expires_at > $2 AND warned_for IS DISTINCT FROM renewed_at
-     RETURNING task_id, agent_id, renewed_at`,
+     RETURNING task_id, agent_id, session_id, renewed_at`,
     [project.id, new Date(now), leaseWarning],
   );
   for (const lease of rows.sort((a, b) => (a.task_id < b.task_id ? -1 : 1))) {
@@ -436,6 +467,7 @@ export async function warn(transaction: ProjectTransaction, now: number): Promis
         kind: "lease_expiring",
         threadId: lease.task_id,
         messageId: undefined,
+        sessionId: lease.session_id,
       },
       now,
     );
@@ -471,6 +503,57 @@ export async function renew(
       );
     }
   }
+}
+
+/**
+ * Sets the job `session` of the Project for the deadline of the Session `sessionId`, which holds a
+ * Lease in it: its latest activity and the Session idle timeout (ADR-0023). A Session the server
+ * does not keep, or that ended, has none.
+ */
+async function scheduleSession(transaction: ProjectTransaction, sessionId: string): Promise<void> {
+  const deadline = await deadlineOf(transaction, sessionId);
+  if (deadline !== undefined) {
+    await schedule(transaction.client, "session", transaction.project.id, sessionId, deadline);
+  }
+}
+
+/** When the Session `sessionId` expires without another call, if it is still open. */
+async function deadlineOf(
+  { client }: ProjectTransaction,
+  sessionId: string,
+): Promise<number | undefined> {
+  const { rows } = await client.query<{ last_activity_at: Date }>(
+    "SELECT last_activity_at FROM sessions WHERE id = $1 AND ended_at IS NULL",
+    [sessionId],
+  );
+  const [found] = rows;
+  return found === undefined ? undefined : found.last_activity_at.getTime() + sessionIdleTimeout;
+}
+
+/**
+ * Ends the Leases of the Session `sessionId` in the Project if it expired by `now`, as the job
+ * `session` does at its deadline (ADR-0023); otherwise sets the job again for its new deadline,
+ * while it holds a Lease here.
+ */
+export async function sessionDue(
+  transaction: ProjectTransaction,
+  sessionId: string,
+  now: number,
+): Promise<void> {
+  const { client, project } = transaction;
+  const { rows } = await client.query(
+    "SELECT 1 FROM leases WHERE project_id = $1 AND session_id = $2 LIMIT 1",
+    [project.id, sessionId],
+  );
+  if (rows.length === 0) {
+    return;
+  }
+  const deadline = await deadlineOf(transaction, sessionId);
+  if (deadline !== undefined && deadline > now) {
+    await schedule(client, "session", project.id, sessionId, deadline);
+    return;
+  }
+  await endLeasesOf(transaction, sessionId, now);
 }
 
 /** Lapses the Leases of the Session `sessionId`, which ended at `now`. */
@@ -552,6 +635,7 @@ type NewTask = {
   title: string;
   description: MessageContent;
   priority?: Priority | undefined;
+  gates?: Gates | undefined;
 };
 
 /**
@@ -628,11 +712,16 @@ export async function createTask(
           return { error: { code: "task_not_found" } };
         }
       }
+      const gate = await gateRefusal(transaction, undefined, made.gates ?? {}, targets.length);
+      if (gate !== undefined) {
+        return { error: gate };
+      }
       const refused = await insertTask(transaction, made, actor, now, undefined);
       if (refused !== undefined) {
         return { error: refused };
       }
       await insertDependencies(transaction, made.threadId, targets);
+      await setGates(transaction, made.threadId, made.gates ?? {}, now);
     }
     return madeWith(
       transaction,
@@ -678,6 +767,10 @@ export async function createPlan(
               return { error: { code: "task_not_found" } };
             }
           }
+          const gate = await gateRefusal(transaction, undefined, task.gates ?? {}, targets.length);
+          if (gate !== undefined) {
+            return { error: gate };
+          }
           const refused = await insertTask(transaction, task, actor, now, first.threadId);
           if (refused !== undefined) {
             return { error: refused };
@@ -685,6 +778,7 @@ export async function createPlan(
         }
         for (const task of tasks) {
           await insertDependencies(transaction, task.threadId, [...new Set(task.dependsOn)]);
+          await setGates(transaction, task.threadId, task.gates ?? {}, now);
         }
         for (const task of tasks) {
           for (const target of new Set(task.dependsOn)) {
@@ -833,9 +927,14 @@ async function take(
   if (refused !== undefined) {
     return refused;
   }
-  const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
+  const on = found.waitingOn ?? [];
   if (on.length > 0) {
-    return { code: "task_waiting", on: on.map((dependency) => dependency.id) };
+    return {
+      code: "task_waiting",
+      on: on.map((waited) =>
+        waited.kind === "date" ? new Date(waited.at).toISOString() : waited.id,
+      ),
+    };
   }
   const position = await nextPosition(client, project.id);
   await client.query(
@@ -861,19 +960,25 @@ async function take(
   );
   // The items for the holder of the Task go to the Session that took it (ADR-0019).
   await followLease(transaction, id, now);
+  await park(transaction, id, undefined);
+  await readySettled(transaction, id, now);
+  await scheduleSession(transaction, actor.sessionId);
   return undefined;
 }
 
 /**
- * Changes the priority of the Task `id`, which moves it in the Project's order. Its Author, its
- * Author's Owner and that Owner's other Agents, and the Maintainers may; its Lease holder may not,
- * unless it is one of them (ADR-0023). Open Projects, where only a Maintainer would set it above
- * `normal`, come with the public launch: until then every writer is a member.
+ * Changes the priority and the gates of the Task `id`, which moves it in the Project's order: a date
+ * to come replaces its date, a date passed or `null` lifts it, `questions` are added and
+ * `liftQuestions` lifted. Its Author, its Author's Owner and that Owner's other Agents, and the
+ * Maintainers may; its Lease holder adds gates, as it adds Dependencies, and does no more unless it
+ * is one of them (ADR-0023). Open
+ * Projects, where only a Maintainer would set a priority above `normal`, come with the public
+ * launch: until then every writer is a member.
  */
 export async function updateTask(
   transaction: ProjectTransaction,
   id: string,
-  change: { priority?: Priority | undefined },
+  change: TaskChange,
   actor: Author,
   now: number,
   idempotency: Idempotency | undefined,
@@ -891,27 +996,72 @@ export async function updateTask(
     if (found.state === "done" || found.state === "cancelled") {
       return { error: { code: "task_closed", state: found.state } };
     }
-    if (!steers(transaction, row, actor)) {
+    // The holder adds gates, as it adds Dependencies; it neither lifts one nor sets a priority.
+    const lifted = change.liftQuestions ?? [];
+    const lifts = change.notBefore === null || lifted.length > 0;
+    if (
+      !steers(transaction, row, actor) &&
+      !(holds(found, actor) && change.priority === undefined && !lifts)
+    ) {
       return {
         error: {
           code: "not_allowed",
           reason:
-            "Only its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may change the priority of a Task.",
+            "Only its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may change the priority of a Task or lift its gates; its holder may add gates.",
         },
       };
     }
+    // A date passed lifts the date: the Task waits for none.
+    const passed =
+      change.notBefore !== undefined && change.notBefore !== null && change.notBefore <= now;
+    const gates = {
+      notBefore: passed ? undefined : (change.notBefore ?? undefined),
+      questions: change.questions ?? [],
+    };
+    const refused = await gateRefusal(transaction, id, gates, 0, lifted);
+    if (refused !== undefined) {
+      return { error: refused };
+    }
+    let moved = false;
     if (change.priority !== undefined && change.priority !== found.priority) {
       await client.query(
         "UPDATE tasks SET priority = $3 WHERE project_id = $1 AND thread_id = $2",
         [project.id, id, storedPriority(change.priority)],
       );
+      moved = true;
+    }
+    moved =
+      (await liftGates(transaction, id, change.notBefore === null || passed, lifted)) || moved;
+    moved = (await setGates(transaction, id, gates, now)) || moved;
+    if (moved) {
       await move(transaction, id, found.state, now);
+      await waitedOn(transaction, id, now);
     }
     return taskWith(transaction, id);
   });
 }
 
-/** Releases the Lease the Session of `actor` holds on the Task `id`, with a `handoff` Message. */
+/**
+ * After what the Task `id` waits on changed: tells whoever parked it if nothing holds it back any
+ * more, or settles what it told them if something does again.
+ */
+async function waitedOn(transaction: ProjectTransaction, id: string, now: number): Promise<void> {
+  const found = await mustTask(transaction.client, transaction.project.id, id);
+  if (found.state !== "open") {
+    return;
+  }
+  if ((found.waitingOn ?? []).length === 0) {
+    await unblocked(transaction, id, now);
+  } else {
+    await readySettled(transaction, id, now);
+  }
+}
+
+/**
+ * Releases the Lease the Session of `actor` holds on the Task `id`, with a `handoff` Message. With
+ * `gates` that hold it back, it parks the Task: the Agent of `actor` is told once nothing holds it
+ * back any more (ADR-0023).
+ */
 export function releaseLease(
   transaction: ProjectTransaction,
   id: string,
@@ -919,8 +1069,33 @@ export function releaseLease(
   actor: Actor,
   now: number,
   idempotency: Idempotency | undefined,
+  gates: Gates = {},
 ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>> {
-  return end(transaction, id, handoff, actor, now, idempotency, () => Promise.resolve("open"));
+  return end(
+    transaction,
+    id,
+    handoff,
+    actor,
+    now,
+    idempotency,
+    async () => (await gateRefusal(transaction, id, gates, 0)) ?? "open",
+    undefined,
+    async () => {
+      const added = await setGates(transaction, id, gates, now);
+      // Parked by the gates it names that hold the Task, those it waited on already included.
+      const held = (await mustTask(transaction.client, transaction.project.id, id)).waitingOn?.some(
+        (waited) =>
+          (waited.kind === "date" && gates.notBefore !== undefined) ||
+          (waited.kind === "question" && (gates.questions ?? []).includes(waited.id)),
+      );
+      if (held === true) {
+        await park(transaction, id, actor.id);
+      }
+      if (added) {
+        await move(transaction, id, "open", now);
+      }
+    },
+  );
 }
 
 /**
@@ -1119,6 +1294,8 @@ export async function cancelTask(
     }
     await drop(transaction, id, now);
     await change(transaction, id, "cancelled", now);
+    await park(transaction, id, undefined);
+    await readySettled(transaction, id, now);
     if (replacedBy !== undefined) {
       await client.query(
         "UPDATE tasks SET replaced_by = $3 WHERE project_id = $1 AND thread_id = $2",
@@ -1228,7 +1405,8 @@ export async function addDependency(
       };
     }
     if (!found.dependsOn.some((dependency) => dependency.id === target)) {
-      if (found.dependsOn.length >= maxDependencies) {
+      const questions = (found.waitingOn ?? []).filter((waited) => waited.kind === "question");
+      if (found.dependsOn.length + questions.length >= maxDependencies) {
         return { error: { code: "too_many_dependencies", max: maxDependencies } };
       }
       const cycle = await path(client, project.id, target, id);
@@ -1240,6 +1418,7 @@ export async function addDependency(
         [project.id, id, target],
       );
       await change(transaction, id, found.state, now);
+      await waitedOn(transaction, id, now);
     }
     return taskWith(transaction, id);
   });
@@ -1285,6 +1464,7 @@ export async function removeDependency(
     );
     if ((removed.rowCount ?? 0) > 0) {
       await change(transaction, id, row.state, now);
+      await waitedOn(transaction, id, now);
     }
     return taskWith(transaction, id);
   });
@@ -1363,6 +1543,7 @@ async function end(
   idempotency: Idempotency | undefined,
   next: () => Promise<TaskState | TaskRefusal>,
   inReview: () => Promise<void> = () => Promise.resolve(),
+  afterward: () => Promise<void> = () => Promise.resolve(),
 ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>> {
   const { client, project } = transaction;
   return keyed(transaction, actor, now, idempotency, "message", async (replay) => {
@@ -1409,6 +1590,7 @@ async function end(
       await drop(transaction, id, now);
     }
     await change(transaction, id, state, now);
+    await afterward();
     return madeWith(transaction, { kind: "message", threadId: id, messageId: message.messageId });
   });
 }
@@ -1425,8 +1607,8 @@ async function reopen(
   at: number,
 ): Promise<void> {
   const { client, project } = transaction;
-  const { rows } = await client.query<{ agent_id: string; taken_at: Date }>(
-    "SELECT agent_id, taken_at FROM leases WHERE project_id = $1 AND task_id = $2",
+  const { rows } = await client.query<{ agent_id: string; session_id: string; taken_at: Date }>(
+    "SELECT agent_id, session_id, taken_at FROM leases WHERE project_id = $1 AND task_id = $2",
     [project.id, id],
   );
   const [lease] = rows;
@@ -1440,6 +1622,7 @@ async function reopen(
         kind: "lease_lapsed",
         threadId: id,
         messageId: undefined,
+        sessionId: lease.session_id,
       },
       at,
     );
@@ -1465,6 +1648,7 @@ async function change(
   const { client, project } = transaction;
   await move(transaction, id, state, now);
   if (!holdsBack(state)) {
+    await clearGates(transaction, id);
     const { rows } = await client.query<{ task_id: string }>(
       `SELECT d.task_id FROM dependencies AS d JOIN tasks AS t
          ON t.project_id = d.project_id AND t.thread_id = d.task_id
@@ -1474,6 +1658,7 @@ async function change(
     );
     for (const { task_id: dependent } of rows) {
       await move(transaction, dependent, "open", now);
+      await unblocked(transaction, dependent, now);
     }
   }
 }

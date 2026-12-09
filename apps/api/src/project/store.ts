@@ -4,7 +4,16 @@ import type { ProjectNamespace } from "../regions.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Reviewer, ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
 import type { SearchFilter, SearchPage } from "./search.ts";
-import type { Actor, Priority, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
+import type {
+  Actor,
+  Gates,
+  Priority,
+  TaskChange,
+  TaskChanges,
+  TaskFilter,
+  TaskPage,
+  TaskRecord,
+} from "./tasks.ts";
 import type {
   Author,
   MessageContent,
@@ -36,6 +45,7 @@ export interface PlannedTask {
   readonly title: string;
   readonly description: MessageContent;
   readonly priority: Priority | undefined;
+  readonly gates: Gates | undefined;
   readonly dependsOn: ReadonlyArray<string>;
 }
 
@@ -240,7 +250,10 @@ export interface ProjectHandle {
   ): Promise<TaskPage>;
   /** The Tasks changed after the position `after`, as they stand at `now`. */
   taskChanges(page: { after: number; limit: number }, now: number): Promise<TaskChanges>;
-  /** Creates a Task with its description, its Dependencies and, on the server, its priority. */
+  /**
+   * Creates a Task with its description, its Dependencies and, on the server, its priority and
+   * gates.
+   */
   createTask(
     made: {
       threadId: string;
@@ -248,6 +261,7 @@ export interface ProjectHandle {
       title: string;
       description: MessageContent;
       priority?: Priority | undefined;
+      gates?: Gates | undefined;
     },
     dependsOn: ReadonlyArray<string>,
     actor: Author,
@@ -270,10 +284,10 @@ export interface ProjectHandle {
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<TakenTask>>;
-  /** Changes the priority of a Task (ADR-0023; the server only). */
+  /** Changes the priority and the gates of a Task (ADR-0023; the server only). */
   updateTask?(
     id: string,
-    change: { priority?: Priority | undefined },
+    change: TaskChange,
     actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
@@ -288,13 +302,17 @@ export interface ProjectHandle {
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<ReadonlyArray<{ task: TaskRecord; message: MessageRecord }>>>;
-  /** Releases the Lease on a Task with a handoff Message. */
+  /**
+   * Releases the Lease on a Task with a handoff Message; on the server, `gates` that hold it back
+   * park it (ADR-0023).
+   */
   releaseLease(
     id: string,
     handoff: { messageId: string; content: MessageContent },
     actor: Actor,
     now: number,
     idempotency: Idempotency | undefined,
+    gates?: Gates,
   ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>>;
   /** Closes a Task with a result Message that carries evidence. */
   closeTask(
@@ -487,7 +505,9 @@ export function objectProjects(namespace: ProjectNamespace): ProjectStore {
         taskChanges: async (...args) => object.taskChanges(...args),
         createTask: async (...args) => object.createTask(...args),
         takeLease: async (...args) => object.takeLease(...args),
-        releaseLease: async (...args) => object.releaseLease(...args),
+        // Workers keeps the earlier protocol until #175: the route refuses gates there.
+        releaseLease: async (id, handoff, actor, now, idempotency) =>
+          object.releaseLease(id, handoff, actor, now, idempotency),
         closeTask: async (...args) => object.closeTask(...args),
         reviewTask: async (...args) => object.reviewTask(...args),
         // A replacement is the server's (ADR-0023): the route refuses it elsewhere.

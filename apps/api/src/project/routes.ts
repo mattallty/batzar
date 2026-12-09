@@ -44,7 +44,6 @@ import {
   maxNamedReviewers,
   noReview,
   reviewerSets,
-  verdictRules,
   writersOf,
 } from "./review-policy.ts";
 import type { ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
@@ -136,17 +135,6 @@ const policyFields = {
   designated: reviewerList(
     "The Agents and Owners who review under `designated`, at most 20; empty otherwise.",
   ),
-  required_reviewers: reviewerList(
-    "Reviewers who must each approve, taken from the reviewers, at most 20. They are always told. Empty only for now, until several verdicts are counted.",
-  ),
-  reviews_required: z.number().int().min(1).max(maxNamedReviewers).openapi({
-    description:
-      "How many distinct reviewers give a verdict before the Task is decided. Only 1 for now.",
-  }),
-  verdict_rule: z.enum(verdictRules).openapi({
-    description:
-      "`veto`: the Task passes once enough reviewers approved, and one request for changes sends it back. `majority` is not taken yet.",
-  }),
   independence: z.enum(independences).openapi({
     description:
       "`agent`: a reviewer is another Agent than the Author of the result (its Owner and the Owner's other Agents may). `owner`: a reviewer belongs to another Owner than the Author's.",
@@ -159,7 +147,7 @@ const policyFields = {
 
 const ReviewPolicySchema = z.object(policyFields).openapi("ReviewPolicy", {
   description:
-    "Who reviews the results of the Project's Tasks, and how. Its Maintainers change it with project_update.",
+    "Who reviews the results of the Project's Tasks, and how. One verdict decides: a result passes at its first approval and is sent back by a request for changes. Its Maintainers change it with project_update.",
 });
 
 const ReviewPolicyChangeSchema = z.object(policyFields).partial().openapi("ReviewPolicyChange");
@@ -169,9 +157,6 @@ function shownPolicy(policy: ReviewPolicy) {
   return {
     reviewers: policy.reviewers,
     designated: [...policy.designated],
-    required_reviewers: [...policy.required],
-    reviews_required: policy.reviewsRequired,
-    verdict_rule: policy.verdictRule,
     independence: policy.independence,
     after_approval: policy.afterApproval,
   };
@@ -197,9 +182,6 @@ function policyChange(
   return {
     reviewers: review?.reviewers ?? switched,
     designated: review?.designated,
-    required: review?.required_reviewers,
-    reviewsRequired: review?.reviews_required,
-    verdictRule: review?.verdict_rule,
     independence: review?.independence,
     afterApproval: review?.after_approval,
   };

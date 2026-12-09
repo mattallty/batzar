@@ -255,6 +255,7 @@ export type TaskRefusal =
   | { readonly code: "not_allowed"; readonly reason: string }
   | { readonly code: "dependency_cycle"; readonly path: ReadonlyArray<string> }
   | { readonly code: "too_many_dependencies"; readonly max: number }
+  | { readonly code: "gate_refused"; readonly id: string; readonly reason: string }
   | { readonly code: "not_reviewer"; readonly reviewers: ReviewerSet }
   | { readonly code: "not_independent"; readonly independence: Independence }
   | { readonly code: "addressee_not_reviewer"; readonly addressees: ReadonlyArray<string> };

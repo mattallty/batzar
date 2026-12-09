@@ -44,9 +44,6 @@ export const Project = ProjectSummary.extend({
   review: z.object({
     reviewers: z.string(),
     designated: z.array(z.string()),
-    required_reviewers: z.array(z.string()),
-    reviews_required: z.number(),
-    verdict_rule: z.string(),
     independence: z.string(),
     after_approval: z.string(),
   }),

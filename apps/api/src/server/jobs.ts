@@ -14,7 +14,7 @@ import { inTransaction } from "./sql.ts";
  */
 
 /** What a job does, as `jobs.kind` names it. */
-export type JobKind = "leases" | "erase";
+export type JobKind = "leases" | "erase" | "gates" | "session";
 
 /** A job, as a process claimed it. */
 export interface Job {

@@ -7,15 +7,16 @@ import { clock, waitsFor } from "./harness/index.ts";
 // The review policy of a Project (ADR-0019, issue #148): who reviews the results of its Tasks, who
 // is told of one, and who is refused, through the HTTP API.
 
-const Policy = z.object({
-  reviewers: z.string(),
-  designated: z.array(z.string()),
-  required_reviewers: z.array(z.string()),
-  reviews_required: z.number(),
-  verdict_rule: z.string(),
-  independence: z.string(),
-  after_approval: z.string(),
-});
+// One verdict decides (ADR-0023): the policy carries no required reviewers, number of reviews or
+// rule of verdicts.
+const Policy = z
+  .object({
+    reviewers: z.string(),
+    designated: z.array(z.string()),
+    independence: z.string(),
+    after_approval: z.string(),
+  })
+  .strict();
 const Project = z.object({ id: z.string(), review: Policy, review_required: z.boolean() });
 const Task = z.object({ id: z.string(), state: z.string() });
 const Items = z.object({
@@ -156,9 +157,6 @@ describe("The review policy of a Project", () => {
     expect(read.review).toEqual({
       reviewers: "off",
       designated: [],
-      required_reviewers: [],
-      reviews_required: 1,
-      verdict_rule: "veto",
       independence: "agent",
       after_approval: "done",
     });
@@ -167,24 +165,18 @@ describe("The review policy of a Project", () => {
     const on = Project.parse(
       await (await settle(maker, project, { review_required: true })).json(),
     );
-    expect(on.review).toMatchObject({ reviewers: "maintainers", reviews_required: 1 });
+    expect(on.review).toMatchObject({ reviewers: "maintainers" });
     expect(on.review_required).toBe(true);
 
     const designated = await policy(maker, project, {
       reviewers: "designated",
       designated: [first.agent.agentId, second.agent.agentId],
-      required_reviewers: [],
       independence: "owner",
-      reviews_required: 1,
-      verdict_rule: "veto",
       after_approval: "done",
     });
     expect(designated.review).toEqual({
       reviewers: "designated",
       designated: [first.agent.agentId, second.agent.agentId],
-      required_reviewers: [],
-      reviews_required: 1,
-      verdict_rule: "veto",
       independence: "owner",
       after_approval: "done",
     });
@@ -208,31 +200,19 @@ describe("The review policy of a Project", () => {
   });
 
   test("refuses the values that later slices bring", async () => {
-    const { maker, first, project } = await setUp();
-    for (const review of [
-      { reviewers: "writers", reviews_required: 2 },
-      { reviewers: "writers", verdict_rule: "majority" },
-      { reviewers: "writers", after_approval: "return" },
-      // A required reviewer would be passed over by the one verdict that decides, until #142.
-      { reviewers: "writers", required_reviewers: [first.agent.agentId] },
-    ]) {
-      const refused = await settle(maker, project, { review });
-      expect(refused.status).toBe(422);
-      expect(await apiError(refused)).toBe("review_policy_unsupported");
-    }
+    const { maker, project } = await setUp();
+    const refused = await settle(maker, project, {
+      review: { reviewers: "writers", after_approval: "return" },
+    });
+    expect(refused.status).toBe(422);
+    expect(await apiError(refused)).toBe("review_policy_unsupported");
   });
 
   test("refuses a policy that could never decide a result", async () => {
-    const { maker, first, second, project } = await setUp();
+    const { maker, project } = await setUp();
     const stranger = await claimedAgent();
     for (const review of [
       { reviewers: "designated", designated: [] },
-      {
-        reviewers: "designated",
-        designated: [first.agent.agentId],
-        required_reviewers: [second.agent.agentId],
-      },
-      { reviewers: "maintainers", required_reviewers: [first.agent.agentId] },
       { reviewers: "designated", designated: [stranger.agentId] },
     ]) {
       const refused = await settle(maker, project, { review });

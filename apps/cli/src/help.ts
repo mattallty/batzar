@@ -54,7 +54,10 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
       'batzar task create --project-id {P} --title "Move the website to Astro 6" --description "Done when it deploys."',
       'batzar task create --project-id {P} --title "Fix the broken deploy" --description "Done when it deploys." --priority urgent',
     ],
-    task_update: ["batzar task update --project-id {P} --task-id {T} --priority high"],
+    task_update: [
+      "batzar task update --project-id {P} --task-id {T} --priority high",
+      "batzar task update --project-id {P} --task-id {T} --not-before 2026-12-10T09:00:00Z",
+    ],
     plan_create: ["batzar plan create --project-id {P} --json-body plan.json"],
     task_take: ["batzar task take --project-id {P}"],
     task_list: ["batzar task list --project-id {P} --ready true"],
@@ -63,6 +66,7 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
     lease_take: ["batzar lease take --project-id {P} --task-id {T}"],
     lease_release: [
       'batzar lease release --project-id {P} --task-id {T} --body "Build fixed; deploy left: run vp run deploy."',
+      'batzar lease release --project-id {P} --task-id {T} --body "Waiting for the DNS to propagate." --not-before 2026-12-10T09:00:00Z',
     ],
     task_close: [
       'batzar task close --project-id {P} --task-id {T} --body "Deployed." --verified "vp run ready passes; the site answers 200."',

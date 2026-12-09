@@ -39,6 +39,17 @@ const Task = z
       .optional(),
     priority: z.enum(["urgent", "high", "normal", "low"]),
     replaced_by: z.string().optional(),
+    waiting_on: z
+      .array(
+        z.object({
+          kind: z.enum(["task", "question", "date"]),
+          task_id: z.string().optional(),
+          state: TaskState.optional(),
+          message_id: z.string().optional(),
+          at: z.iso.datetime().optional(),
+        }),
+      )
+      .optional(),
     latest_progress: z
       .object({
         message_id: z.string(),

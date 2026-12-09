@@ -487,7 +487,7 @@ const releaseTask = tool({
   name: "task_release",
   title: "Release a Task with a handoff",
   description:
-    "Gives up the Lease of a Task you hold, with a handoff Message that says where the work stands, so that the next one goes on from there.",
+    "Gives up the Lease of a Task you hold, with a handoff Message that says where the work stands, so that the next one goes on from there. To wait for a date or an answer first, set `not_before` or `questions`: the Task is parked, and you get a `task_ready` item once nothing holds it back.",
   effect: writes,
   operations: [taskReleased],
   input: leaseRelease.request.body.content[json].schema.extend({ ...taskParams.shape }),
@@ -565,9 +565,9 @@ const planTasks = tool({
 
 const updateTask = tool({
   name: "task_update",
-  title: "Change the priority of a Task",
+  title: "Change the priority and the gates of a Task",
   description:
-    "Sets the priority of a Task, `urgent`, `high`, `normal` or `low`, as its Author, a writer of its Author's Owner or a Maintainer. Ready Tasks are taken by priority, then oldest first.",
+    "Sets the priority of a Task, `urgent`, `high`, `normal` or `low`, and the gates it waits on besides its Dependencies: a date (`not_before`, `null` to lift it) and questions to be answered (`questions`, `lift_questions`). For its Author, a writer of its Author's Owner or a Maintainer; its holder may add gates. Ready Tasks are taken by priority, then oldest first.",
   effect: writes,
   operations: [taskUpdated],
   input: taskUpdate.request.body.content[json].schema.extend({ ...taskParams.shape }),

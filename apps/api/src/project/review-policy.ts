@@ -1,7 +1,7 @@
 /**
- * The review policy of a Project (ADR-0019): who reviews the results of its Tasks, how many
- * verdicts decide, how independent a reviewer must be of the Author, and what a passing review
- * does. Its Maintainers set it; the reviewers it names are also the ones told of a result to
+ * The review policy of a Project (ADR-0019, ADR-0023): who reviews the results of its Tasks, how
+ * independent a reviewer must be of the Author, and what a passing review does. One verdict decides:
+ * a result passes at its first approval and is sent back by a request for changes. Its Maintainers set it; the reviewers it names are also the ones told of a result to
  * review, so that whoever may review is woken by it.
  */
 
@@ -13,10 +13,6 @@ import { regional } from "../regions.ts";
 export const reviewerSets = ["off", "maintainers", "writers", "designated"] as const;
 export type ReviewerSet = (typeof reviewerSets)[number];
 
-/** How verdicts decide: one request for changes sends back, or the majority does. */
-export const verdictRules = ["veto", "majority"] as const;
-export type VerdictRule = (typeof verdictRules)[number];
-
 /** How far from the Author a reviewer must be: another Agent, or another Owner. */
 export const independences = ["agent", "owner"] as const;
 export type Independence = (typeof independences)[number];
@@ -25,7 +21,7 @@ export type Independence = (typeof independences)[number];
 export const afterApprovals = ["return", "done"] as const;
 export type AfterApproval = (typeof afterApprovals)[number];
 
-/** The most Agents and Owners a policy names, as designated or required reviewers. */
+/** The most Agents and Owners a policy names as designated reviewers. */
 export const maxNamedReviewers = 20;
 
 /** The review policy of a Project. */
@@ -33,11 +29,6 @@ export interface ReviewPolicy {
   readonly reviewers: ReviewerSet;
   /** The Agents and Owners who review under `designated`; empty otherwise. */
   readonly designated: ReadonlyArray<string>;
-  /** Reviewers who must each approve, taken from the reviewers. */
-  readonly required: ReadonlyArray<string>;
-  /** How many distinct reviewers give a verdict before the Task is decided. */
-  readonly reviewsRequired: number;
-  readonly verdictRule: VerdictRule;
   readonly independence: Independence;
   readonly afterApproval: AfterApproval;
 }
@@ -51,9 +42,6 @@ export interface ReviewPolicy {
 export const noReview: ReviewPolicy = {
   reviewers: "off",
   designated: [],
-  required: [],
-  reviewsRequired: 1,
-  verdictRule: "veto",
   independence: "agent",
   afterApproval: "done",
 };
@@ -73,7 +61,7 @@ export function changed(current: ReviewPolicy, change: ReviewPolicyChange): Revi
   ) as Partial<ReviewPolicy>;
   const next = { ...current, ...defined };
   if (next.reviewers === "off") {
-    return { ...next, designated: [], required: [] };
+    return { ...next, designated: [] };
   }
   return next.reviewers === "designated" ? next : { ...next, designated: [] };
 }
@@ -85,26 +73,15 @@ export type PolicyRefusal =
 
 /**
  * What refuses `policy` when its Maintainers set it, given the Maintainers and, when the policy
- * names anyone, who may write in the Project: values a later slice brings, required reviewers
- * outside the reviewers, too few reviewers for the reviews required, or a named reviewer who may
- * not write in the Project.
+ * names anyone, who may write in the Project: a value a later slice brings, a policy with nobody to
+ * review, or a named reviewer who may not write in the Project.
  */
 export function refusal(
   policy: ReviewPolicy,
   maintainers: ReadonlyArray<string>,
   writers: ReadonlyArray<Reviewer> | undefined,
 ): PolicyRefusal | undefined {
-  // Several verdicts (#142) and returning to the holder (#143) are later slices.
-  if (policy.reviewsRequired !== 1) {
-    return {
-      code: "review_policy_unsupported",
-      field: "reviews_required",
-      value: String(policy.reviewsRequired),
-    };
-  }
-  if (policy.verdictRule !== "veto") {
-    return { code: "review_policy_unsupported", field: "verdict_rule", value: policy.verdictRule };
-  }
+  // Returning to the holder (#143) is a later slice.
   if (policy.afterApproval !== "done") {
     return {
       code: "review_policy_unsupported",
@@ -116,8 +93,7 @@ export function refusal(
     return undefined;
   }
   const writing = writers === undefined ? undefined : new Set(writers.map(({ id }) => id));
-  const named = [...new Set([...policy.designated, ...policy.required])];
-  const outside = writing === undefined ? [] : named.filter((id) => !writing.has(id));
+  const outside = writing === undefined ? [] : policy.designated.filter((id) => !writing.has(id));
   if (outside.length > 0) {
     return {
       code: "review_policy_unmet",
@@ -126,34 +102,16 @@ export function refusal(
   }
   // Who writes is known only when the policy names someone, so `writers` is checked above instead.
   const pool = policy.reviewers === "writers" ? undefined : poolOf(policy, maintainers, []);
-  if (pool !== undefined) {
-    const strays = policy.required.filter((id) => !pool.includes(id));
-    if (strays.length > 0) {
-      return {
-        code: "review_policy_unmet",
-        reason: `The required reviewers ${strays.join(", ")} are not among the reviewers (${policy.reviewers}).`,
-      };
-    }
-    if (pool.length < policy.reviewsRequired) {
-      return {
-        code: "review_policy_unmet",
-        reason: `${policy.reviewers === "designated" ? "The designated list names" : "The Project has"} ${String(pool.length)} reviewers, fewer than the ${String(policy.reviewsRequired)} reviews required.`,
-      };
-    }
-  }
-  // A required reviewer's approval is counted with the others' once several verdicts are (#142):
-  // until then one verdict decides, which could pass a Task without its required reviewers.
-  if (policy.required.length > 0) {
+  if (pool?.length === 0) {
     return {
-      code: "review_policy_unsupported",
-      field: "required_reviewers",
-      value: policy.required.join(", "),
+      code: "review_policy_unmet",
+      reason: `${policy.reviewers === "designated" ? "The designated list names" : "The Project has"} no reviewer.`,
     };
   }
   return undefined;
 }
 
-/** Who the policy's `reviewers` name, before the required reviewers, access and independence. */
+/** Who the policy's `reviewers` name, before access and independence. */
 function poolOf(
   policy: ReviewPolicy,
   maintainers: ReadonlyArray<string>,
@@ -192,7 +150,7 @@ export function independent(
 
 /**
  * The reviewers of a result of `author` under `policy`, in the order they are told: the
- * addressees `first`, then the others, required reviewers included. Only those who may still
+ * addressees `first`, then the others. Only those who may still
  * write in the Project and are independent of the Author are among them. `maintainers` are the
  * Project's, and `writers` everyone who may write in it.
  */
@@ -204,7 +162,7 @@ export function reviewersOf(
   first: ReadonlyArray<string> = [],
 ): Array<Reviewer> {
   const byId = new Map(writers.map((writer) => [writer.id, writer]));
-  const eligible = new Set(poolOf(policy, maintainers, writers).concat(policy.required));
+  const eligible = new Set(poolOf(policy, maintainers, writers));
   const ids = [...new Set([...first.filter((id) => eligible.has(id)), ...eligible])];
   return ids.flatMap((id) => {
     const reviewer = byId.get(id);
@@ -214,10 +172,7 @@ export function reviewersOf(
   });
 }
 
-/**
- * Why the result of `author` cannot be decided under `policy`, if it cannot: too few reviewers left
- * who may review it, or a required reviewer who no longer may.
- */
+/** Why the result of `author` cannot be decided under `policy`, if it cannot: nobody left to review it. */
 export function unmet(
   policy: ReviewPolicy,
   reviewers: ReadonlyArray<Reviewer>,
@@ -225,12 +180,7 @@ export function unmet(
   if (policy.reviewers === "off") {
     return undefined;
   }
-  const ids = new Set(reviewers.map(({ id }) => id));
-  const lost = policy.required.filter((id) => !ids.has(id));
-  if (lost.length > 0) {
-    return `required reviewers who may not review it: ${lost.join(", ")}`;
-  }
-  return reviewers.length < policy.reviewsRequired ? "too few reviewers" : undefined;
+  return reviewers.length === 0 ? "nobody left who may review it" : undefined;
 }
 
 /**
@@ -257,13 +207,13 @@ export function storedPolicy(policy: ReviewPolicy): string {
   return JSON.stringify(policy);
 }
 
-/** The review policy as the `project` row stores it. */
+/**
+ * The review policy as the `project` row stores it. A policy stored before ADR-0023 also has
+ * `required`, `reviewsRequired` and `verdictRule`, which one verdict made moot: they are left out.
+ */
 const StoredPolicy = z.object({
   reviewers: z.enum(reviewerSets),
   designated: z.array(z.string()),
-  required: z.array(z.string()),
-  reviewsRequired: z.number(),
-  verdictRule: z.enum(verdictRules),
   independence: z.enum(independences),
   afterApproval: z.enum(afterApprovals),
 });
