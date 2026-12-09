@@ -364,33 +364,49 @@ export async function readTaskChanges(
   return { items, cursor, more: rows.length > page.limit };
 }
 
-/** How many Tasks changed after `after`, may be taken now, and are held by `agentId`. */
+/**
+ * How many Tasks changed after `after`, may be taken now, are held by a Session of `agentId`, and
+ * are held by its Session `sessionId`.
+ */
 export async function taskCounts(
   client: PoolClient,
   projectId: string,
   after: number,
   agentId: string,
-): Promise<{ changed: number; ready: number; held: number }> {
-  const { rows } = await client.query<{ changed: number; ready: number; held: number }>(
+  sessionId: string,
+): Promise<{ changed: number; ready: number; held: number; heldHere: number }> {
+  const { rows } = await client.query<{
+    changed: number;
+    ready: number;
+    held: number;
+    heldHere: number;
+  }>(
     `SELECT
        (SELECT count(*)::integer FROM tasks WHERE project_id = $1 AND position > $2) AS changed,
        (SELECT count(*)::integer FROM tasks AS t WHERE t.project_id = $1 AND ${ready}) AS ready,
-       (SELECT count(*)::integer FROM leases WHERE project_id = $1 AND agent_id = $3) AS held`,
-    [projectId, after, agentId],
+       (SELECT count(*)::integer FROM leases WHERE project_id = $1 AND agent_id = $3) AS held,
+       (SELECT count(*)::integer FROM leases
+        WHERE project_id = $1 AND agent_id = $3 AND session_id = $4) AS "heldHere"`,
+    [projectId, after, agentId, sessionId],
   );
-  return rows[0] ?? { changed: 0, ready: 0, held: 0 };
+  return rows[0] ?? { changed: 0, ready: 0, held: 0, heldHere: 0 };
 }
 
-/** The Tasks on which a Session of the Agent `agentId` holds the Lease, up to `limit`. */
+/**
+ * The Tasks on which a Session of the Agent `agentId` holds the Lease, up to `limit`: those of
+ * the Session `sessionId` first (issue #115).
+ */
 export async function heldBy(
   client: PoolClient,
   projectId: string,
   agentId: string,
+  sessionId: string,
   limit: number,
 ): Promise<TaskPage> {
   const { rows } = await client.query<TaskRow>(
-    `${selectTasks("l.agent_id = $2")} ORDER BY t.thread_id COLLATE "C" LIMIT $3`,
-    [projectId, agentId, limit + 1],
+    `${selectTasks("l.agent_id = $2")}
+     ORDER BY l.session_id = $3 DESC, t.thread_id COLLATE "C" LIMIT $4`,
+    [projectId, agentId, sessionId, limit + 1],
   );
   return { items: rows.slice(0, limit).map(record), more: rows.length > limit };
 }

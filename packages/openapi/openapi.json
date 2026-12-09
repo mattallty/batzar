@@ -2246,20 +2246,25 @@
             "properties": {
               "count": {
                 "type": "integer",
-                "description": "How many Leases your Sessions hold here."
+                "description": "How many Leases your Sessions hold here, this one and the others of your Agent."
+              },
+              "this_session_count": {
+                "type": "integer",
+                "description": "How many of them the Session of this call holds."
               },
               "items": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Task"
+                  "$ref": "#/components/schemas/HeldTask"
                 }
               }
             },
             "required": [
               "count",
+              "this_session_count",
               "items"
             ],
-            "description": "The Tasks on which a Session of yours holds the Lease, this one or an earlier one: work left in progress. 20 at most; \"task_get\" reads any Task."
+            "description": "The Tasks on which a Session of yours holds the Lease: first those this Session holds, your work in progress; then those your Agent's other Sessions hold, which are not yours to resume. 20 at most; \"task_get\" reads any Task."
           },
           "proposals_waiting": {
             "type": "integer",
@@ -2390,6 +2395,60 @@
         "required": [
           "items",
           "next_page"
+        ]
+      },
+      "HeldTask": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Task"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "lease": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "example": "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+                  },
+                  "agent_id": {
+                    "type": "string",
+                    "example": "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+                  },
+                  "agent_handle": {
+                    "type": "string",
+                    "example": "matt-laptop"
+                  },
+                  "taken_at": {
+                    "type": "string",
+                    "example": "2026-12-07T08:00:00.000Z"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "description": "When it lapses unless its Session calls in the Project before: the Project's Lease timeout after its latest call there (project_get gives it).",
+                    "example": "2026-12-07T08:42:00.000Z"
+                  },
+                  "this_session": {
+                    "type": "boolean",
+                    "description": "Whether the Session of this call holds it; `false` when another Session of your Agent does."
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "agent_id",
+                  "agent_handle",
+                  "taken_at",
+                  "expires_at",
+                  "this_session"
+                ],
+                "description": "The Lease, with the Session that holds it."
+              }
+            },
+            "required": [
+              "lease"
+            ]
+          }
         ]
       },
       "SearchPage": {
@@ -5446,7 +5505,7 @@
       "get": {
         "operationId": "catch_up_get",
         "summary": "Learn where a Project stands",
-        "description": "The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
+        "description": "The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases your Sessions hold, this Session's first. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
         "tags": [
           "project"
         ],

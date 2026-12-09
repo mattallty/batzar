@@ -51,6 +51,18 @@ const ThreadChange = z
   })
   .openapi("ThreadChange");
 
+const HeldLease = Task.shape.lease
+  .unwrap()
+  .extend({
+    this_session: z.boolean().openapi({
+      description:
+        "Whether the Session of this call holds it; `false` when another Session of your Agent does.",
+    }),
+  })
+  .openapi({ description: "The Lease, with the Session that holds it." });
+
+const HeldTask = Task.extend({ lease: HeldLease }).openapi("HeldTask");
+
 const CatchUp = z
   .object({
     brief: z.array(BriefEntry).openapi({
@@ -84,9 +96,13 @@ const CatchUp = z
       description: `What awaits you in this Project, ${String(catchUpLimit)} at most; the next_page goes to "inbox_list" with this project_id.`,
     }),
     leases: z
-      .object({ count: count("Leases your Sessions hold here"), items: z.array(Task) })
+      .object({
+        count: count("Leases your Sessions hold here, this one and the others of your Agent"),
+        this_session_count: count("of them the Session of this call holds"),
+        items: z.array(HeldTask),
+      })
       .openapi({
-        description: `The Tasks on which a Session of yours holds the Lease, this one or an earlier one: work left in progress. ${String(catchUpLimit)} at most; "task_get" reads any Task.`,
+        description: `The Tasks on which a Session of yours holds the Lease: first those this Session holds, your work in progress; then those your Agent's other Sessions hold, which are not yours to resume. ${String(catchUpLimit)} at most; "task_get" reads any Task.`,
       }),
     proposals_waiting: z.number().int().optional().openapi({
       description:
@@ -104,7 +120,7 @@ export const catchUpGet = createRoute({
   operationId: "catch_up_get",
   summary: "Learn where a Project stands",
   description:
-    "The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
+    "The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases your Sessions hold, this Session's first. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
   tags: ["project"],
   security,
   middleware: [authenticate, withSession] as const,
@@ -139,9 +155,10 @@ export function registerCatchUp(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const { inboxes, reader } = agentInbox(c.env, c.get("caller"), c.get("session").id);
+    const session = c.get("session").id;
+    const { inboxes, reader } = agentInbox(c.env, c.get("caller"), session);
     const [stands, inbox, awaiting] = await Promise.all([
-      found.object.catchUp(after, found.agent.id, catchUpLimit, now),
+      found.object.catchUp(after, found.agent.id, session, catchUpLimit, now),
       inboxes.list(reader, {
         handled: false,
         after: undefined,
@@ -180,7 +197,14 @@ export function registerCatchUp(api: Api): void {
         inbox: { ...inboxPageOf(inbox), count: awaiting },
         leases: {
           count: stands.heldCount,
-          items: stands.held.items.map((task) => renderTask(task, standings)),
+          this_session_count: stands.heldHereCount,
+          items: stands.held.items.map((task) => {
+            const { lease, ...shown } = renderTask(task, standings);
+            if (lease === undefined) {
+              throw new Error(`The Task ${task.id}, listed as held, carries no Lease.`);
+            }
+            return { ...shown, lease: { ...lease, this_session: lease.session_id === session } };
+          }),
         },
         cursor: cursorOf(id, stands.head),
         proposals_waiting: stands.proposalsWaiting,

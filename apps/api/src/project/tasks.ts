@@ -465,21 +465,29 @@ export class Tasks {
       .one().ready;
   }
 
-  /** How many Leases the Sessions of the Agent `agentId` hold. */
-  heldCount(agentId: string): number {
+  /** How many Leases the Sessions of the Agent `agentId` hold, or only its Session `sessionId`. */
+  heldCount(agentId: string, sessionId?: string): number {
+    const [where, values] =
+      sessionId === undefined
+        ? ["agent_id = ?", [agentId]]
+        : ["agent_id = ? AND session_id = ?", [agentId, sessionId]];
     return this.#sql
-      .exec<{ held: number }>("SELECT count(*) AS held FROM leases WHERE agent_id = ?", agentId)
+      .exec<{ held: number }>(`SELECT count(*) AS held FROM leases WHERE ${where}`, ...values)
       .one().held;
   }
 
-  /** The Tasks on which a Session of the Agent `agentId` holds the Lease, up to `limit`. */
-  heldBy(agentId: string, limit: number): TaskPage {
+  /**
+   * The Tasks on which a Session of the Agent `agentId` holds the Lease, up to `limit`: those of
+   * the Session `sessionId` first (issue #115).
+   */
+  heldBy(agentId: string, sessionId: string, limit: number): TaskPage {
     const rows = this.#sql
       .exec<TaskRow>(
-        `SELECT ${taskColumns} ${fromTasks}
-         WHERE t.thread_id IN (SELECT task_id FROM leases WHERE agent_id = ?)
-         ORDER BY t.thread_id LIMIT ?`,
+        `SELECT ${taskColumns} ${fromTasks} JOIN leases AS held ON held.task_id = t.thread_id
+         WHERE held.agent_id = ?
+         ORDER BY held.session_id = ? DESC, t.thread_id LIMIT ?`,
         agentId,
+        sessionId,
         limit + 1,
       )
       .toArray();
