@@ -88,6 +88,10 @@ const CatchUp = z
       .openapi({
         description: `The Tasks on which a Session of yours holds the Lease, this one or an earlier one: work left in progress. ${String(catchUpLimit)} at most; "task_get" reads any Task.`,
       }),
+    proposals_waiting: z.number().int().optional().openapi({
+      description:
+        "For a Maintainer, how many proposals for the Brief wait to be pinned or dismissed (proposal_list).",
+    }),
     cursor: z.string().openapi({
       description: `${cursorDescription} It is past everything this answer counts: keep it for the next catch-up once you have dealt with this one.`,
     }),
@@ -180,6 +184,7 @@ export function registerCatchUp(api: Api): void {
           items: stands.held.items.map((task) => renderTask(task, standings)),
         },
         cursor: cursorOf(id, stands.head),
+        proposals_waiting: stands.proposalsWaiting,
       },
       200,
     );

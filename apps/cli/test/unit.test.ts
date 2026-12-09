@@ -588,6 +588,25 @@ describe("the addressing flags", () => {
       url: "https://github.com/o/r/issues/3",
       title: "The flaky test",
     });
+    expect(link("thread=thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA")).toEqual({
+      type: "thread",
+      url: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+    });
+    expect(link("thread=msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA The earlier decision")).toEqual({
+      type: "thread",
+      url: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      title: "The earlier decision",
+    });
+  });
+
+  test("a link of type thread names a Thread or a Message, never an address", () => {
+    for (const refused of [
+      "thread=https://example.com",
+      "thread=prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      "thread=",
+    ]) {
+      expect(() => link(refused), refused).toThrow(/thread=thr_/);
+    }
   });
 
   test("a malformed link says what a link is", () => {

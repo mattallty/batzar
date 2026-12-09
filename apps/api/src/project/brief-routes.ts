@@ -5,6 +5,8 @@ import {
   deletedNotPinnable,
   errorResponses,
   invalidPageToken,
+  messageNotFound,
+  notOnThisDeployment,
   supersededNotPinnable,
 } from "../errors.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
@@ -18,10 +20,13 @@ import { afterOf, pageToken } from "./routes.ts";
 import {
   iso,
   Message,
+  messageId,
+  messagesThatAct,
   projectParams,
   refusal,
   renderMessage,
   readingProject,
+  renderWritten,
   standingsIn,
   security,
   writingProject,
@@ -36,7 +41,6 @@ import type { WriteRefusal } from "./threads.ts";
  */
 
 const entryId = z.string().regex(/^brf_[0-9A-HJKMNP-TV-Z]{26}$/);
-const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
 
 export const BriefEntry = z
   .object({
@@ -239,6 +243,31 @@ export const proposalList = createRoute({
   },
 });
 
+export const proposalDismiss = createRoute({
+  method: "post",
+  path: "/v1/projects/{project_id}/proposals/{message_id}/dismiss",
+  operationId: "proposal_dismiss",
+  summary: "Dismiss a proposal for the Brief",
+  description:
+    "Judges a proposal for the Brief without pinning it: the `decision` or `finding` Message leaves the list of proposals for good, and shows who dismissed it. Only a Maintainer of the Project may. Dismissing it again changes nothing.",
+  tags: ["brief"],
+  security,
+  middleware: [asWriter] as const,
+  request: {
+    params: projectParams.extend({
+      message_id: z.string().openapi({ example: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    }),
+    headers: idempotencyHeaders,
+  },
+  responses: {
+    200: {
+      description: "The Message, dismissed.",
+      content: { "application/json": { schema: Message } },
+    },
+    ...errorResponses,
+  },
+});
+
 /** An entry of the Brief as a reader sees it: compact, with the Message it came from. */
 export function renderEntry(
   record: BriefEntryRecord,
@@ -419,5 +448,31 @@ export function registerBrief(api: Api): void {
       },
       200,
     );
+  });
+
+  api.openapi(proposalDismiss, async (c) => {
+    const { project_id: id, message_id: message } = c.req.valid("param");
+    const now = Date.now();
+    const found = await writingProject(c.env, c.get("reader"), id, now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    if (!messagesThatAct(c.env, found)) {
+      return c.json(notOnThisDeployment("Dismissing a proposal"), 400);
+    }
+    if (!messageId.safeParse(message).success) {
+      return c.json(messageNotFound(), 404);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "proposal_dismiss",
+      id,
+      message,
+    ]);
+    const written = await found.object.dismissProposal(message, found.author, now, idempotency);
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status, refused.headers);
+    }
+    return c.json(await renderWritten(found, written.ok), 200);
   });
 }

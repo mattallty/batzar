@@ -10,6 +10,7 @@ import type {
   MessageContent,
   MessagePage,
   MessageRecord,
+  MessageType,
   ThreadChanges,
   ThreadPage,
   ThreadRecord,
@@ -99,6 +100,8 @@ export interface CatchUpRecord {
   readonly heldCount: number;
   /** The position past everything read. */
   readonly head: number;
+  /** For a Maintainer, how many proposals for the Brief wait to be judged (ADR-0023; the server). */
+  readonly proposalsWaiting?: number | undefined;
 }
 
 /**
@@ -159,8 +162,18 @@ export interface ProjectHandle {
   thread(id: string): Promise<ThreadRecord | undefined>;
   /** One page of the Threads of the Project, oldest first. */
   threads(page: { after: string | undefined; limit: number }): Promise<ThreadPage>;
-  /** The Messages written after the position `after`, of one Thread or of the whole Project. */
-  messages(page: { after: number; limit: number; threadId?: string }): Promise<MessagePage>;
+  /**
+   * The Messages written after the position `after`, of one Thread or of the whole Project. On the
+   * server (ADR-0023), only those of `type` if given, and the latest first if `latestFirst`: the
+   * latest `limit` of them, with `more` telling whether earlier ones were left out.
+   */
+  messages(page: {
+    after: number;
+    limit: number;
+    threadId?: string;
+    type?: MessageType | undefined;
+    latestFirst?: boolean | undefined;
+  }): Promise<MessagePage>;
   /** Opens a Discussion with its first Message. */
   openDiscussion(
     made: { threadId: string; messageId: string; title: string; content: MessageContent },
@@ -175,6 +188,10 @@ export interface ProjectHandle {
       messageId: string;
       content: MessageContent;
       supersedes: string | undefined;
+      /** The Message of the same Thread it replies to (ADR-0023; the server only). */
+      repliesTo?: string | undefined;
+      /** Whether an operation writes it, such as the `handoff` of ending a Session (ADR-0023). */
+      byOperation?: boolean | undefined;
     },
     author: Author,
     now: number,
@@ -301,6 +318,16 @@ export interface ProjectHandle {
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<BriefEntryRecord>>;
+  /**
+   * Dismisses a proposal for the Brief without pinning it: it is judged, and not proposed again.
+   * Only a Maintainer may (ADR-0023; the server only).
+   */
+  dismissProposal(
+    messageId: string,
+    dismisser: Pinner,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Promise<Written<MessageRecord>>;
   /** Acknowledges a Message addressed to `author`, and settles its item in their Inbox. */
   acknowledge(
     id: string,
@@ -336,6 +363,13 @@ export interface ProjectStore {
    * copy, which `followWorkspace` updates.
    */
   readonly readsWorkspaceLimits?: true;
+  /**
+   * Whether the store runs the share of ADR-0023 in a Project's core: Message types an Author
+   * chooses, replies, Links to Threads, a Thread read by type and from its end, and dismissed
+   * proposals. The server does; the Workers runtime keeps the earlier protocol until the switch
+   * (#175), and the API refuses what it cannot do there.
+   */
+  readonly messagesThatAct?: true;
   /**
    * Makes a Project in one transaction: its identifier and slug in the Directory, the Project, and
    * its entry in its Workspace's index, with the limits its Workspace set, and the idempotency key
@@ -396,6 +430,9 @@ export function objectProjects(namespace: ProjectNamespace): ProjectStore {
         replaceBriefEntry: async (...args) => object.replaceBriefEntry(...args),
         unpinFromBrief: async (...args) => object.unpinFromBrief(...args),
         acknowledge: async (...args) => object.acknowledge(...args),
+        dismissProposal: async () => {
+          throw new Error("A proposal is dismissed on the server only (ADR-0023).");
+        },
         destroy: async () => object.destroy(),
       };
     },

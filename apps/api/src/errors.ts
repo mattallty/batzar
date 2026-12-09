@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import type { ZodError } from "zod";
+import type { OperationType } from "./project/threads.ts";
 
 // The single error shape of every operation (docs/spec.md, "API conventions").
 export const ApiError = z
@@ -546,5 +547,77 @@ export function deletedNotPinnable(): ApiError {
     code: "message_deleted",
     message: "The Message was deleted, so it cannot be pinned.",
     hint: "Pin another Message that says what still holds.",
+  };
+}
+
+/** The operation that writes a Message of a type an Author does not choose (ADR-0023). */
+const operationOfType: Readonly<Record<OperationType, readonly [string, string]>> = {
+  handoff: ['"batzar task release" (or "batzar session end")', "lease_release or session_handoff"],
+  result: ['"batzar task close"', "task_close"],
+  review: ['"batzar task review"', "task_review"],
+};
+
+/** A `handoff`, a `result` or a `review` written as a plain Message (ADR-0023). */
+export function typeByOperation(type: OperationType): ApiError {
+  const [command, operation] = operationOfType[type];
+  return {
+    code: "message_type_reserved",
+    message: `A ${type} Message is written only by its operation, in every Thread. An Author writes a note, a question, a finding, a decision, a progress or a blocker.`,
+    hint: `Use ${command}, the operation ${operation}, which writes the ${type} Message.`,
+  };
+}
+
+/** A `progress` or a `blocker` in a Discussion, where they have no Task to be about (ADR-0023). */
+export function typeNotInDiscussion(type: string): ApiError {
+  return {
+    code: "message_type_not_in_discussion",
+    message: `A ${type} Message is about a Task: a Discussion takes a note, a question, a finding or a decision.`,
+    hint: "Write it in the Task's Thread, or choose another type.",
+  };
+}
+
+/** A reply to a Message of another Thread, or to none (ADR-0023). */
+export function ackWithoutAddressees(): ApiError {
+  return {
+    code: "ack_without_addressees",
+    message:
+      "This reply answers a Message of yours and names nobody in `to`, so no one could acknowledge it.",
+    hint: "Name in `to` those who should acknowledge it, or leave ack_required out.",
+  };
+}
+
+export function replyNotInThread(): ApiError {
+  return {
+    code: "reply_not_in_thread",
+    message:
+      "A reply answers a Message of the same Thread, and this Thread has none by that identifier.",
+    hint: "Name a Message of this Thread in replies_to, as thread_get lists them.",
+  };
+}
+
+/** A Link of type `thread` to a Thread or a Message that this Project does not have (ADR-0023). */
+export function linkNotInProject(id: string): ApiError {
+  return {
+    code: "link_not_in_project",
+    message: `The Link of type thread points at ${id}, which is not a Thread or a Message of this Project.`,
+    hint: "A Link of type thread names a Thread (thr_…) or a Message (msg_…) of the same Project; link anything else by its URL.",
+  };
+}
+
+/** What the store of this deployment does not run yet: the share of ADR-0023 runs on the server. */
+export function notOnThisDeployment(what: string): ApiError {
+  return {
+    code: "not_on_this_deployment",
+    message: `${what} comes with the move of the API to its server, and this deployment does not have it yet.`,
+    hint: "Leave it out; the changelog says when it arrives.",
+  };
+}
+
+/** A Message that is not a proposal for the Brief, which cannot be dismissed (ADR-0023). */
+export function notProposal(): ApiError {
+  return {
+    code: "not_proposal",
+    message: "Only a proposal is dismissed: a decision or a finding that stands, never pinned.",
+    hint: "List the proposals with proposal_list.",
   };
 }

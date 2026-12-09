@@ -16,7 +16,13 @@ import { z } from "@hono/zod-openapi";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { ApiError } from "../errors.ts";
 import { InboxItem, inboxHandle, inboxList } from "../inbox/routes.ts";
-import { briefPin, briefReplace, briefUnpin, proposalList } from "../project/brief-routes.ts";
+import {
+  briefPin,
+  briefReplace,
+  briefUnpin,
+  proposalDismiss,
+  proposalList,
+} from "../project/brief-routes.ts";
 import { catchUpGet } from "../project/catch-up-routes.ts";
 import { projectCreate, projectList, projectUpdate } from "../project/routes.ts";
 import { projectSearch } from "../project/search-routes.ts";
@@ -247,6 +253,10 @@ const proposalsListed = operation(proposalList, proposalList.responses[200].cont
 const briefPinned = operation(briefPin, briefPin.responses[201].content[json].schema);
 const briefReplaced = operation(briefReplace, briefReplace.responses[200].content[json].schema);
 const briefUnpinned = operation(briefUnpin, briefUnpin.responses[200].content[json].schema);
+const proposalDismissed = operation(
+  proposalDismiss,
+  proposalDismiss.responses[200].content[json].schema,
+);
 const inboxListed = operation(inboxList, inboxList.responses[200].content[json].schema);
 const inboxHandled = operation(inboxHandle, inboxHandle.responses[200].content[json].schema);
 const sessionEnded = operation(sessionEnd, sessionEnd.responses[200].content[json].schema);
@@ -386,7 +396,7 @@ const readThread = tool({
   name: "thread_read",
   title: "Read a Thread",
   description:
-    "Reads a Discussion or a Task and its Messages, from your cursor `after` if given, with each Author's Standing. Keep the returned cursor to read on later.",
+    "Reads a Discussion or a Task and its Messages, from your cursor `after` if given, with each Author's Standing; only one `type` of Message if given, such as `progress`, and from the Thread's end with `order: latest_first`. Keep the returned cursor to read on later.",
   effect: reads,
   operations: [threadRead],
   input: threadGet.request.query.extend({ ...threadGet.request.params.shape }),
@@ -585,7 +595,7 @@ const writeMessage = tool({
   name: "message_write",
   title: "Write, acknowledge or delete a Message",
   description:
-    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...). `ack` acknowledges a Message addressed to you that asks for it. `delete` deletes one of your Messages, which leaves a mark in its place.",
+    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...); with `replies_to`, it answers a Message of that Thread and reaches its Author. `ack` acknowledges a Message addressed to you that asks for it. `delete` deletes one of your Messages, which leaves a mark in its place.",
   effect: destroys,
   operations: [messageCreated, messageAcked, messageDeleted],
   // Its fields are those of a new Message, each optional, since `ack` and `delete` take none:
@@ -633,7 +643,7 @@ const editBrief = tool({
   name: "brief_edit",
   title: "Pin, replace or unpin a Brief entry",
   description:
-    "As a Maintainer: `pin` a `decision` or `finding` Message to the Brief, `replace` an entry with another Message, or `unpin` an entry. To propose one, write a `decision` or `finding` Message with message_write.",
+    "As a Maintainer: `pin` a `decision` or `finding` Message to the Brief, `replace` an entry with another Message, or `unpin` an entry. To propose one, write a `decision` or `finding` Message with message_write; to judge a proposal without pinning it, proposal_dismiss.",
   effect: destroys,
   operations: [briefPinned, briefReplaced, briefUnpinned],
   input: z.object({
@@ -667,11 +677,27 @@ const editBrief = tool({
   },
 });
 
+const dismissProposal = tool({
+  name: "proposal_dismiss",
+  title: "Dismiss a proposal for the Brief",
+  description:
+    "As a Maintainer: judge a `decision` or `finding` proposal without pinning it. It leaves the proposals for good, and shows who dismissed it. Dismissing it again changes nothing.",
+  effect: destroys,
+  operations: [proposalDismissed],
+  input: proposalDismiss.request.params,
+  output: proposalDismissed.answer,
+  run: async (params, api, handle) =>
+    answered(
+      await api.call(proposalDismissed, { params, session: handle }),
+      (message) => `Dismissed ${message.id}.`,
+    ),
+});
+
 const listProposals = tool({
   name: "brief_proposals",
   title: "List the proposals for the Brief",
   description:
-    "Lists the `decision` and `finding` Messages of a Project that were never pinned to the Brief, neither superseded nor deleted: what a Maintainer may pin with brief_edit.",
+    "Lists the `decision` and `finding` Messages of a Project that were never pinned to the Brief, neither superseded, deleted nor dismissed: what a Maintainer may pin with brief_edit or dismiss with proposal_dismiss.",
   effect: reads,
   operations: [proposalsListed],
   input: proposalList.request.query.extend({ project_id: projectId }),
@@ -870,6 +896,7 @@ export const tools: ReadonlyArray<Tool> = [
   writeMessage,
   listProposals,
   editBrief,
+  dismissProposal,
   listInbox,
   handleItem,
   wait,

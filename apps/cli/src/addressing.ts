@@ -12,7 +12,10 @@ const JSON_BODY = "json-body";
 /** The word for the holder of the Task the command names. */
 const HOLDER = "holder";
 
-const LINK_TYPES = new Set(["url", "commit", "file", "issue", "pull_request"]);
+const LINK_TYPES = new Set(["url", "commit", "file", "issue", "pull_request", "thread"]);
+
+/** The type of Link that names a Thread or a Message of the same Project, by its identifier. */
+const THREAD = "thread";
 
 /** What the body of an operation takes besides its Links: addressees too for those that write a
  * Message, with the option that names the Task whose holder `--to holder` addresses (`null` where the
@@ -52,7 +55,7 @@ export function flags(operationId: string): Array<Arg> {
       action: "append",
       parse: link,
       conflictsWith: [JSON_BODY],
-      help: "A Link to what this is about, repeatable: TYPE=URL, or TYPE=URL TITLE in one quoted value, where TYPE is url, commit, file, issue or pull_request",
+      help: "A Link to what this is about, repeatable: TYPE=URL, or TYPE=URL TITLE in one quoted value, where TYPE is url, commit, file, issue or pull_request; or thread=thr_… (or msg_…) for a Thread or a Message of the same Project",
     },
   ];
   if ("holder" in body) {
@@ -134,15 +137,22 @@ export function link(text: string): Link {
   const type = kind.trim();
   if (!LINK_TYPES.has(type)) {
     throw new InvalidValueError(
-      `${debug(kind)} is not a type of Link: give url, commit, file, issue or pull_request, as in ${shape}`,
+      `${debug(kind)} is not a type of Link: give url, commit, file, issue, pull_request or thread, as in ${shape}`,
     );
   }
   const rest = text.slice(equals + 1).trim();
   const space = rest.search(/\s/);
   const url = space < 0 ? rest : rest.slice(0, space);
   const title = space < 0 ? undefined : rest.slice(space).trim();
-  // The API takes http and https addresses only.
-  if (!isHttpUrl(url)) {
+  if (type === THREAD) {
+    // A Link to a Thread or a Message of the Project holds its identifier in place of an address.
+    if (!isIdentifier(url, "thr_") && !isIdentifier(url, "msg_")) {
+      throw new InvalidValueError(
+        `${debug(url)} is not a Thread (thr_…) or a Message (msg_…): a Link of type thread is thread=thr_…`,
+      );
+    }
+  } else if (!isHttpUrl(url)) {
+    // The API takes http and https addresses only.
     throw new InvalidValueError(
       `${debug(url)} is not an http or https address, such as https://…: ${shape}`,
     );

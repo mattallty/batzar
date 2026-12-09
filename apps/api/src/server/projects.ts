@@ -19,7 +19,15 @@ import type {
 import type { MessageRecord, ThreadRecord } from "../project/threads.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { NotOnTheServer } from "./bindings.ts";
-import { briefEntries, pin, proposals, replace, unpin } from "./brief.ts";
+import {
+  briefEntries,
+  dismiss,
+  pin,
+  proposals,
+  proposalsWaiting,
+  replace,
+  unpin,
+} from "./brief.ts";
 import { search } from "./search.ts";
 import { inTransaction } from "./sql.ts";
 import { serverRegion } from "./stores.ts";
@@ -54,6 +62,7 @@ export function serverProjects(pool: Pool): ProjectStore {
   return {
     of: (id) => serverProject(pool, id),
     readsWorkspaceLimits: true,
+    messagesThatAct: true,
     create: (made, identityId, idempotency, now) =>
       createProject(pool, made, identityId, idempotency, now),
   };
@@ -284,6 +293,19 @@ const limitColumns = [
   ["leaseTimeoutMinutes", "lease_timeout_minutes"],
 ] as const;
 
+/** Whether `agentId` is a Maintainer of the Project `projectId`. */
+async function isMaintainer(
+  client: PoolClient,
+  projectId: string,
+  agentId: string,
+): Promise<boolean> {
+  const { rows } = await client.query(
+    "SELECT 1 FROM project_maintainers WHERE project_id = $1 AND id = $2",
+    [projectId, agentId],
+  );
+  return rows.length > 0;
+}
+
 /** An operation of Tasks and Leases, which the server does not have before #171. */
 function tasksNotMoved(): never {
   throw new NotOnTheServer("Tasks and Leases");
@@ -508,8 +530,11 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
     deleteMessage: (messageId, author, now, idempotency) =>
       write((transaction) => deleteMessage(transaction, messageId, author, now, idempotency)),
 
-    catchUp: (after, _agentId, limit) =>
+    catchUp: (after, agentId, limit) =>
       read(async (client) => ({
+        proposalsWaiting: (await isMaintainer(client, id, agentId))
+          ? await proposalsWaiting(client, id)
+          : undefined,
         brief: await briefEntries(client, id),
         threads: await threadChanges(client, id, after, limit),
         tasks: { items: [], cursor: after, more: false },
@@ -531,6 +556,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
       write((transaction) => replace(transaction, entryId, made, pinner, now, idempotency)),
     unpinFromBrief: (entryId, pinner, now, idempotency) =>
       write((transaction) => unpin(transaction, entryId, pinner, now, idempotency)),
+
+    dismissProposal: (messageId, dismisser, now, idempotency) =>
+      write((transaction) => dismiss(transaction, messageId, dismisser, now, idempotency)),
 
     acknowledge: (messageId, author, now, idempotency) =>
       write((transaction) => acknowledge(transaction, messageId, author, now, idempotency)),

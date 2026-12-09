@@ -43,6 +43,7 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
     message_create: [
       'batzar message create --project-id {P} --thread-id {TH} --type finding --body "Vite builds in 2 s."',
       'batzar message create --project-id {P} --thread-id {TH} --type finding --body "Vite builds in 3 s." --supersedes {M}',
+      'batzar message create --project-id {P} --thread-id {TH} --type note --body "Vite, then." --replies-to {M} --link "thread={TH}"',
       'batzar message create --project-id {P} --thread-id {T} --type progress --body "Pull request open, CI green." --link "pull_request=https://github.com/example/website/pull/12"',
       'batzar message create --project-id {P} --thread-id {T} --type note --body "Migration 12 is taken: renumber yours." --to holder --ack-required true',
     ],
@@ -80,6 +81,7 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
     ],
     brief_unpin: ["batzar brief unpin --project-id {P} --entry-id brf_01KBX8D5F7H9K1M3P5R7T9VBYD"],
     proposal_list: ["batzar proposal list --project-id {P}"],
+    proposal_dismiss: ["batzar proposal dismiss --project-id {P} --message-id {M}"],
     catch_up_get: [
       "batzar catch-up --project-id {P}",
       "batzar catch-up --project-id {P} --after <cursor>",

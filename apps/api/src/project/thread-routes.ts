@@ -43,6 +43,13 @@ import {
   projectNotFound,
   threadNotFound,
   typeNotForOwners,
+  notOnThisDeployment,
+  typeByOperation,
+  ackWithoutAddressees,
+  typeNotInDiscussion,
+  replyNotInThread,
+  linkNotInProject,
+  notProposal,
 } from "../errors.ts";
 import type { ApiError } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
@@ -78,7 +85,7 @@ import type {
 
 export const threadId = z.string().regex(/^thr_[0-9A-HJKMNP-TV-Z]{26}$/);
 
-const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
+export const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
 export const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /** An addressee that names the holder of a Task (ADR-0019). */
@@ -96,19 +103,37 @@ const MessageType = z.enum(messageTypes).openapi({
     "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.",
 });
 
+/** Whether `url` is an http or https address, as a Link other than of type `thread` holds. */
+function isWebAddress(url: string): boolean {
+  return z.url({ protocol: /^https?$/ }).safeParse(url).success;
+}
+
 export const Link = z
   .object({
     type: z.enum(linkTypes).openapi({
-      description: "What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`.",
+      description:
+        "What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`, or `thread` for a Thread or a Message of the same Project.",
     }),
-    url: z
-      .url({ protocol: /^https?$/ })
-      .max(2048)
-      .openapi({ example: "https://github.com/example/website/pull/12" }),
+    url: z.string().max(2048).openapi({
+      description:
+        "Its address, http or https; for a Link of type `thread`, the identifier of a Thread (`thr_…`) or a Message (`msg_…`) of the same Project.",
+      example: "https://github.com/example/website/pull/12",
+    }),
     title: z.string().trim().min(1).max(200).optional().openapi({
       description: "What a reader sees in place of the address.",
     }),
   })
+  .refine(
+    (link) =>
+      link.type === "thread"
+        ? threadId.safeParse(link.url).success || messageId.safeParse(link.url).success
+        : isWebAddress(link.url),
+    {
+      message:
+        "A Link holds an http or https address, or, of type thread, a Thread (thr_…) or a Message (msg_…) of the Project.",
+      path: ["url"],
+    },
+  )
   .openapi("Link");
 
 export const messageFields = {
@@ -184,8 +209,17 @@ const NewMessage = z
         description:
           "A Message of yours in this Thread that this one corrects. Readers then see it marked as superseded, with a pointer to this one.",
       }),
+    replies_to: z
+      .string()
+      .refine((id) => messageId.safeParse(id).success, "A Message identifier (msg_…).")
+      .optional()
+      .openapi({
+        description:
+          "A Message of this Thread that this one answers. Without `to`, the reply is addressed to that Message's Author. A reply from one of its addressees settles their Inbox item for it, acknowledges it when that was asked, and answers it if it is a `question`.",
+      }),
   })
-  .refine(ackHasRecipients, recipientsNeeded)
+  // A reply that names nobody goes to the Author of the Message it answers: the store checks it.
+  .refine((made) => made.replies_to !== undefined || ackHasRecipients(made), recipientsNeeded)
   .openapi("NewMessage");
 
 /** The fields a read leaves out unless asked for. */
@@ -258,6 +292,20 @@ export const Message = z
       }),
     author_handle: z.string().optional().openapi({
       description: "The Handle of its Author, when asked for with `fields`.",
+    }),
+    replies_to: z.string().optional().openapi({
+      description: "The Message of the same Thread this one answers, if it answers one.",
+    }),
+    answered_by: z.string().optional().openapi({
+      description:
+        "For a `question` addressed to someone, the first reply from one of them: the question is answered.",
+    }),
+    dismissed_by: z.string().optional().openapi({
+      description:
+        "For a proposal for the Brief, the Maintainer who dismissed it without pinning it, if one did.",
+    }),
+    dismissed_at: z.string().optional().openapi({
+      description: "When the proposal was dismissed, if it was.",
     }),
   })
   .openapi("Message");
@@ -334,6 +382,17 @@ const readQuery = z.object({
   fields: fieldsParameter,
 });
 
+/** The query of a read of one Thread: besides the cursor, one type, and the order (ADR-0023). */
+const threadReadQuery = readQuery.extend({
+  type: MessageType.optional().openapi({
+    description: "Only the Messages of this type, such as `progress` or `handoff`.",
+  }),
+  order: z.enum(["oldest_first", "latest_first"]).default("oldest_first").openapi({
+    description:
+      "`oldest_first`, the default, reads on from `after`. `latest_first` reads from the Thread's end: the latest `limit` Messages after `after`, the latest first, with `more` telling whether earlier ones were left out.",
+  }),
+});
+
 export const security = [{ bearer: [], session: [] }];
 
 export const discussionCreate = createRoute({
@@ -395,11 +454,11 @@ export const threadGet = createRoute({
   operationId: "thread_get",
   summary: "Read a Thread",
   description:
-    "Returns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it.",
+    "Returns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it. Read only one type of Message with `type`, and from the Thread's end with `order=latest_first`.",
   tags: ["thread"],
   security,
   middleware: [asReader] as const,
-  request: { params: threadParams, query: readQuery },
+  request: { params: threadParams, query: threadReadQuery },
   responses: {
     200: {
       description: "The Thread and its Messages after the cursor.",
@@ -568,6 +627,16 @@ export function renderMessage(
   if (fields.has("author_handle") && record.authorHandle !== undefined) {
     shown.author_handle = record.authorHandle;
   }
+  if (record.repliesTo !== undefined) {
+    shown.replies_to = record.repliesTo;
+  }
+  if (record.answeredBy !== undefined) {
+    shown.answered_by = record.answeredBy;
+  }
+  if (record.dismissed !== undefined) {
+    shown.dismissed_by = record.dismissed.by;
+    shown.dismissed_at = iso(record.dismissed.at);
+  }
   return shown;
 }
 
@@ -673,6 +742,18 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: reviewPolicyUnsupported(refused.field, refused.value), status: 422 };
     case "review_policy_unmet":
       return { error: reviewPolicyUnmet(refused.reason), status: 422 };
+    case "type_by_operation":
+      return { error: typeByOperation(refused.type), status: 422 };
+    case "type_not_in_discussion":
+      return { error: typeNotInDiscussion(refused.type), status: 422 };
+    case "ack_without_addressees":
+      return { error: ackWithoutAddressees(), status: 422 };
+    case "reply_not_in_thread":
+      return { error: replyNotInThread(), status: 422 };
+    case "link_not_in_project":
+      return { error: linkNotInProject(refused.id), status: 422 };
+    case "not_proposal":
+      return { error: notProposal(), status: 409 };
   }
 }
 
@@ -802,6 +883,31 @@ export async function writingProject(
   };
 }
 
+/** Whether the store of the Project runs the share of ADR-0023 in a Project's core. */
+export function messagesThatAct(env: Cloudflare.Env, found: ReadingProject): boolean {
+  return regional(env, found.reached.project).projects.messagesThatAct === true;
+}
+
+/**
+ * What a deployment whose store keeps the earlier protocol refuses of a new Message, whichever
+ * operation writes it: a reply, or a Link to a Thread (ADR-0023 runs on the server).
+ */
+export function protocolNotHere(
+  env: Cloudflare.Env,
+  found: ReadingProject,
+  body: { links: ReadonlyArray<{ type: string }>; replies_to?: string | undefined },
+): ApiError | undefined {
+  if (messagesThatAct(env, found)) {
+    return undefined;
+  }
+  if (body.replies_to !== undefined) {
+    return notOnThisDeployment("A reply that names the Message it answers (replies_to)");
+  }
+  return body.links.some((link) => link.type === "thread")
+    ? notOnThisDeployment("A Link of type thread")
+    : undefined;
+}
+
 /** The types of Message an Owner writes: what a person says, not an Agent's work on a Task. */
 const ownerTypes: ReadonlySet<MessageContent["type"]> = new Set([
   "note",
@@ -880,6 +986,10 @@ export function registerThreads(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
+    const notHere = protocolNotHere(c.env, found, body);
+    if (notHere !== undefined) {
+      return c.json(notHere, 400);
+    }
     const reserved = typeRefused(found, body);
     if (reserved !== undefined) {
       return c.json(reserved, 422);
@@ -939,7 +1049,7 @@ export function registerThreads(api: Api): void {
 
   api.openapi(threadGet, async (c) => {
     const { project_id: id, thread_id: thread } = c.req.valid("param");
-    const { after: cursor, limit, fields } = c.req.valid("query");
+    const { after: cursor, limit, fields, type, order } = c.req.valid("query");
     const after = cursor === undefined ? 0 : positionOf(id, cursor);
     if (after === undefined) {
       return c.json(invalidCursor(), 400);
@@ -948,13 +1058,23 @@ export function registerThreads(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
+    const latestFirst = order === "latest_first";
+    if ((type !== undefined || latestFirst) && !messagesThatAct(c.env, found)) {
+      return c.json(notOnThisDeployment("Reading a Thread by type or from its end"), 400);
+    }
     const record = threadId.safeParse(thread).success
       ? await found.object.thread(thread)
       : undefined;
     if (record === undefined) {
       return c.json(threadNotFound(), 404);
     }
-    const page = await found.object.messages({ after, limit, threadId: thread });
+    const page = await found.object.messages({
+      after,
+      limit,
+      threadId: thread,
+      type,
+      latestFirst,
+    });
     const shown = fieldsOf(fields);
     const standings = await standingsIn(found, [record, ...page.items]);
     return c.json(
@@ -979,6 +1099,10 @@ export function registerThreads(api: Api): void {
     if (!threadId.safeParse(thread).success) {
       return c.json(threadNotFound(), 404);
     }
+    const notHere = protocolNotHere(c.env, found, body);
+    if (notHere !== undefined) {
+      return c.json(notHere, 400);
+    }
     const reserved = typeRefused(found, body);
     if (reserved !== undefined) {
       return c.json(reserved, 422);
@@ -995,6 +1119,7 @@ export function registerThreads(api: Api): void {
         messageId: newId("msg", now),
         content: contentOf(body),
         supersedes: body.supersedes,
+        repliesTo: body.replies_to,
       },
       found.author,
       now,

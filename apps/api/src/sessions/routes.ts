@@ -30,6 +30,7 @@ import {
   renderWritten,
   threadId,
   authorOf,
+  protocolNotHere,
 } from "../project/thread-routes.ts";
 import { newId } from "../ids.ts";
 import { idempotencyKeyReused, threadNotFound } from "../errors.ts";
@@ -337,6 +338,10 @@ export function registerSessions(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
+    const notHere = protocolNotHere(c.env, found, handoff);
+    if (notHere !== undefined) {
+      return c.json(notHere, 400);
+    }
     if (!threadId.safeParse(handoff.thread_id).success) {
       return c.json(threadNotFound(), 404);
     }
@@ -346,6 +351,7 @@ export function registerSessions(api: Api): void {
         messageId: newId("msg", now),
         content: contentOf({ ...handoff, type: "handoff" }),
         supersedes: undefined,
+        byOperation: true,
       },
       authorOf(found.agent, open),
       now,

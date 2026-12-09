@@ -7,7 +7,7 @@ import type { ItemKind } from "../inbox/inbox.ts";
 import { limitsInForce, quotaWindowMs, workspaceDefaults } from "../limits.ts";
 import { holderTask, inboxRecipients } from "../project/holders.ts";
 import type { ProjectRecord } from "../project/store.ts";
-import { linkTypes, messageKey } from "../project/threads.ts";
+import { byOperationOnly, linkTypes, messageKey } from "../project/threads.ts";
 import type {
   Author,
   MadeKind,
@@ -67,6 +67,10 @@ type MessageRow = {
   deleted_at: Date | null;
   deleted_by: string | null;
   acknowledged_by: string;
+  replies_to: string | null;
+  answered_by: string | null;
+  dismissed_by: string | null;
+  dismissed_at: Date | null;
 };
 
 type ThreadRow = {
@@ -82,7 +86,8 @@ type ThreadRow = {
 /** The columns of a Message, read from `messages AS m`. */
 export const messageColumns = `m.position, m.id, m.thread_id, m.type, m.author_id, m.author_handle,
   m.body, m.links::text AS links, m.verified, m.verdict, m.recipients::text AS recipients,
-  m.ack_required, m.supersedes, m.created_at, m.deleted_at, m.deleted_by,
+  m.ack_required, m.supersedes, m.created_at, m.deleted_at, m.deleted_by, m.replies_to,
+  m.answered_by, m.dismissed_by, m.dismissed_at,
   (SELECT n.id FROM messages AS n WHERE n.project_id = m.project_id AND n.supersedes = m.id)
     AS superseded_by,
   coalesce((SELECT json_agg(json_build_array(a.author_id,
@@ -113,6 +118,12 @@ function message(row: MessageRow): MessageRecord {
       .map(([id, at]) => ({ id, at })),
     supersedes: row.supersedes ?? undefined,
     supersededBy: row.superseded_by ?? undefined,
+    repliesTo: row.replies_to ?? undefined,
+    answeredBy: row.answered_by ?? undefined,
+    dismissed:
+      row.dismissed_by === null || row.dismissed_at === null
+        ? undefined
+        : { by: row.dismissed_by, at: row.dismissed_at.getTime() },
     createdAt: row.created_at.getTime(),
     deleted:
       row.deleted_at === null || row.deleted_by === null
@@ -202,16 +213,28 @@ export async function readThreads(
 export async function readMessagesAfter(
   client: PoolClient,
   projectId: string,
-  page: { after: number; limit: number; threadId?: string },
+  page: {
+    after: number;
+    limit: number;
+    threadId?: string;
+    type?: MessageType | undefined;
+    latestFirst?: boolean | undefined;
+  },
 ): Promise<MessagePage> {
   const { rows } = await client.query<MessageRow>(
     `SELECT ${messageColumns} FROM messages AS m
      WHERE m.project_id = $1 AND m.position > $2 AND ($3::text IS NULL OR m.thread_id = $3)
-     ORDER BY m.position LIMIT $4`,
-    [projectId, page.after, page.threadId ?? null, page.limit + 1],
+       AND ($4::text IS NULL OR m.type = $4)
+     ORDER BY m.position ${page.latestFirst === true ? "DESC" : ""} LIMIT $5`,
+    [projectId, page.after, page.threadId ?? null, page.type ?? null, page.limit + 1],
   );
   const items = rows.slice(0, page.limit).map(message);
-  return { items, cursor: items.at(-1)?.position ?? page.after, more: rows.length > page.limit };
+  const more = rows.length > page.limit;
+  if (page.latestFirst === true) {
+    // Read from its end, the cursor is past the latest Message, from which a reader goes on.
+    return { items, cursor: items[0]?.position ?? page.after, more };
+  }
+  return { items, cursor: items.at(-1)?.position ?? page.after, more };
 }
 
 /** The position of the latest change in the Project: a cursor past everything there is. */
@@ -566,16 +589,25 @@ export async function insertMessage(
     readonly messageId: string;
     readonly content: MessageContent;
     readonly supersedes: string | undefined;
+    readonly repliesTo?: string | undefined;
   },
   author: Author,
   now: number,
 ): Promise<void> {
   const { client, project } = transaction;
-  const { content } = made;
+  const replied =
+    made.repliesTo === undefined
+      ? undefined
+      : await readMessage(client, project.id, made.repliesTo);
+  const content =
+    replied === undefined
+      ? made.content
+      : { ...made.content, to: replyAddressees(made.content, replied, author) };
   await client.query(
     `INSERT INTO messages (project_id, id, position, thread_id, type, author_id, author_handle,
-       session_id, body, links, verified, verdict, recipients, ack_required, supersedes, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+       session_id, body, links, verified, verdict, recipients, ack_required, supersedes, created_at,
+       replies_to)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
     [
       project.id,
       made.messageId,
@@ -593,8 +625,12 @@ export async function insertMessage(
       content.ackRequired,
       made.supersedes ?? null,
       new Date(now),
+      replied?.id ?? null,
     ],
   );
+  if (replied !== undefined) {
+    await answer(transaction, replied, made.messageId, author, now);
+  }
   await client.query(
     `UPDATE threads SET message_count = message_count + 1, last_message_at = $3
      WHERE project_id = $1 AND id = $2`,
@@ -627,6 +663,96 @@ export async function insertMessage(
   }
 }
 
+/**
+ * Those a reply is addressed to (ADR-0023): those it names, or else the Author of the Message it
+ * answers, unless that is its own Author. When that Message was written by the Session holding
+ * the Lease of its Task, the reply goes to the holder of the Task instead: Tasks come to the server
+ * with #171, which adds that case here.
+ */
+function replyAddressees(
+  content: MessageContent,
+  replied: MessageRecord,
+  author: Author,
+): ReadonlyArray<string> {
+  if (content.to.length > 0) {
+    return content.to;
+  }
+  return replied.authorId === author.id ? [] : [replied.authorId];
+}
+
+/**
+ * What a reply from `author` does to the Message `replied` it answers (ADR-0023): from one of its
+ * addressees, it settles their item for it, acknowledges it when that was asked, and answers it
+ * when it is a `question` nobody of them answered yet.
+ */
+async function answer(
+  { client, project }: ProjectTransaction,
+  replied: MessageRecord,
+  replyId: string,
+  author: Author,
+  now: number,
+): Promise<void> {
+  if (!replied.to.includes(author.id)) {
+    return;
+  }
+  await settle(client, author.id, messageKey(replied.id), now);
+  // A Message corrected or deleted takes no acknowledgement, and is not answered: its correction is.
+  if (replied.supersededBy !== undefined || replied.deleted !== undefined) {
+    return;
+  }
+  if (replied.ackRequired) {
+    await client.query(
+      `INSERT INTO acknowledgements (project_id, message_id, author_id, acknowledged_at)
+       VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+      [project.id, replied.id, author.id, new Date(now)],
+    );
+  }
+  if (replied.type === "question") {
+    await client.query(
+      `UPDATE messages SET answered_by = $3
+       WHERE project_id = $1 AND id = $2 AND answered_by IS NULL`,
+      [project.id, replied.id, replyId],
+    );
+  }
+}
+
+/**
+ * What the protocol of ADR-0023 refuses a new Message of `content` for, in a Thread of `kind`: a
+ * type that only an operation writes, a type about a Task in a Discussion, or a Link of type
+ * `thread` to what the Project does not have.
+ */
+async function protocolRefusal(
+  client: PoolClient,
+  projectId: string,
+  kind: ThreadRecord["kind"],
+  content: MessageContent,
+  byOperation = false,
+): Promise<WriteRefusal | undefined> {
+  const { type } = content;
+  if (!byOperation && byOperationOnly(type)) {
+    return { code: "type_by_operation", type };
+  }
+  if (kind === "discussion" && (type === "progress" || type === "blocker")) {
+    return { code: "type_not_in_discussion", type };
+  }
+  for (const link of content.links) {
+    if (link.type === "thread" && !(await inProject(client, projectId, link.url))) {
+      return { code: "link_not_in_project", id: link.url };
+    }
+  }
+  return undefined;
+}
+
+/** Whether `id` names a Thread or a Message of the Project. */
+async function inProject(client: PoolClient, projectId: string, id: string): Promise<boolean> {
+  const { rows } = await client.query<{ found: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM threads WHERE project_id = $1 AND id = $2)
+       OR EXISTS (SELECT 1 FROM messages WHERE project_id = $1 AND id = $2) AS found`,
+    [projectId, id],
+  );
+  return rows[0]?.found === true;
+}
+
 /** Makes the Thread `made.threadId` of `kind` with its first Message. */
 export async function openThread(
   transaction: ProjectTransaction,
@@ -635,11 +761,13 @@ export async function openThread(
   author: Author,
   now: number,
 ): Promise<WriteRefusal | undefined> {
-  const refused = holderRefusal(made.content.to);
+  const { client, project } = transaction;
+  const refused =
+    holderRefusal(made.content.to) ??
+    (await protocolRefusal(client, project.id, kind, made.content));
   if (refused !== undefined) {
     return refused;
   }
-  const { client, project } = transaction;
   await client.query(
     `INSERT INTO threads (project_id, id, rank, kind, title, author_id, created_at, last_message_at)
      VALUES ($1, $2,
@@ -667,12 +795,37 @@ export async function openThread(
  */
 export async function check(
   { client, project }: ProjectTransaction,
-  made: { threadId: string; content: MessageContent; supersedes: string | undefined },
+  made: {
+    threadId: string;
+    content: MessageContent;
+    supersedes: string | undefined;
+    repliesTo?: string | undefined;
+    byOperation?: boolean | undefined;
+  },
   author: Author,
 ): Promise<WriteRefusal | undefined> {
   const found = await readThread(client, project.id, made.threadId);
   if (found === undefined) {
     return { code: "thread_not_found" };
+  }
+  const refused = await protocolRefusal(
+    client,
+    project.id,
+    found.kind,
+    made.content,
+    made.byOperation,
+  );
+  if (refused !== undefined) {
+    return refused;
+  }
+  if (made.repliesTo !== undefined) {
+    const replied = await readMessage(client, project.id, made.repliesTo);
+    if (replied === undefined || replied.threadId !== made.threadId) {
+      return { code: "reply_not_in_thread" };
+    }
+    if (made.content.ackRequired && replyAddressees(made.content, replied, author).length === 0) {
+      return { code: "ack_without_addressees" };
+    }
   }
   if (made.supersedes !== undefined) {
     const old = await readMessage(client, project.id, made.supersedes);

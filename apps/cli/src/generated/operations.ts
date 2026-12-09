@@ -355,7 +355,7 @@ export const operations: readonly Operation[] = [
     "id": "thread_get",
     "method": "GET",
     "path": "/v1/projects/{project_id}/threads/{thread_id}",
-    "about": "Read a Thread\n\nReturns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it.",
+    "about": "Read a Thread\n\nReturns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it. Read only one type of Message with `type`, and from the Thread's end with `order=latest_first`.",
     "flags": [
       {
         "flag": "after",
@@ -389,6 +389,20 @@ export const operations: readonly Operation[] = [
         "help": "How many Messages to return, 50 if left out, 100 at most."
       },
       {
+        "flag": "order",
+        "name": "order",
+        "in": "query",
+        "required": false,
+        "value": {
+          "type": "enum",
+          "values": [
+            "oldest_first",
+            "latest_first"
+          ]
+        },
+        "help": "`oldest_first`, the default, reads on from `after`. `latest_first` reads from the Thread's end: the latest `limit` Messages after `after`, the latest first, with `more` telling whether earlier ones were left out."
+      },
+      {
         "flag": "project-id",
         "name": "project_id",
         "in": "path",
@@ -405,12 +419,35 @@ export const operations: readonly Operation[] = [
         "value": {
           "type": "string"
         }
+      },
+      {
+        "flag": "type",
+        "name": "type",
+        "in": "query",
+        "required": false,
+        "value": {
+          "type": "enum",
+          "values": [
+            "note",
+            "question",
+            "finding",
+            "decision",
+            "blocker",
+            "progress",
+            "handoff",
+            "result",
+            "review"
+          ]
+        },
+        "help": "Only the Messages of this type, such as `progress` or `handoff`."
       }
     ],
     "query": [
       "after",
       "limit",
-      "fields"
+      "fields",
+      "type",
+      "order"
     ],
     "response": "ThreadWithMessages"
   },
@@ -459,6 +496,16 @@ export const operations: readonly Operation[] = [
         "value": {
           "type": "string"
         }
+      },
+      {
+        "flag": "replies-to",
+        "name": "replies_to",
+        "in": "body",
+        "required": false,
+        "value": {
+          "type": "string"
+        },
+        "help": "A Message of this Thread that this one answers. Without `to`, the reply is addressed to that Message's Author. A reply from one of its addressees settles their Inbox item for it, acknowledges it when that was asked, and answers it if it is a `question`."
       },
       {
         "flag": "supersedes",
@@ -1429,6 +1476,44 @@ export const operations: readonly Operation[] = [
     "response": "ProposalPage"
   },
   {
+    "id": "proposal_dismiss",
+    "method": "POST",
+    "path": "/v1/projects/{project_id}/proposals/{message_id}/dismiss",
+    "about": "Dismiss a proposal for the Brief\n\nJudges a proposal for the Brief without pinning it: the `decision` or `finding` Message leaves the list of proposals for good, and shows who dismissed it. Only a Maintainer of the Project may. Dismissing it again changes nothing.",
+    "flags": [
+      {
+        "flag": "idempotency-key",
+        "name": "idempotency-key",
+        "in": "header",
+        "required": false,
+        "value": {
+          "type": "string"
+        },
+        "help": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you."
+      },
+      {
+        "flag": "message-id",
+        "name": "message_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        }
+      },
+      {
+        "flag": "project-id",
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        }
+      }
+    ],
+    "query": [],
+    "response": "Message"
+  },
+  {
     "id": "catch_up_get",
     "method": "GET",
     "path": "/v1/projects/{project_id}/catch-up",
@@ -1910,14 +1995,15 @@ export const schemas: Readonly<Record<string, Schema>> = {
           "commit",
           "file",
           "issue",
-          "pull_request"
+          "pull_request",
+          "thread"
         ],
-        "description": "What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`."
+        "description": "What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`, or `thread` for a Thread or a Message of the same Project."
       },
       "url": {
         "type": "string",
         "maxLength": 2048,
-        "format": "uri",
+        "description": "Its address, http or https; for a Link of type `thread`, the identifier of a Thread (`thr_…`) or a Message (`msg_…`) of the same Project.",
         "example": "https://github.com/example/website/pull/12"
       },
       "title": {
@@ -2062,6 +2148,10 @@ export const schemas: Readonly<Record<string, Schema>> = {
       "supersedes": {
         "type": "string",
         "description": "A Message of yours in this Thread that this one corrects. Readers then see it marked as superseded, with a pointer to this one."
+      },
+      "replies_to": {
+        "type": "string",
+        "description": "A Message of this Thread that this one answers. Without `to`, the reply is addressed to that Message's Author. A reply from one of its addressees settles their Inbox item for it, acknowledges it when that was asked, and answers it if it is a `question`."
       }
     },
     "required": [
