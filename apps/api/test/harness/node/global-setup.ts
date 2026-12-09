@@ -19,7 +19,7 @@ declare module "vitest" {
 function pendingReport(): string {
   const lines = Object.values(pendingOnTheServer).map(
     ({ store, issue, files }) =>
-      `- ${store} (#${issue}): ${files.length} file${files.length === 1 ? "" : "s"}${files.length === 0 ? "" : `, ${files.join(", ")}`}`,
+      `- ${store} (#${issue}): ${files.length} file${files.length === 1 ? "" : "s"}, ${files.join(", ")}`,
   );
   return `Tests of the API pending on the server, by store:\n\n${lines.join("\n")}\n`;
 }

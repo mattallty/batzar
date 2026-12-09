@@ -166,4 +166,17 @@ describe("the server's entry point", () => {
     ]);
     expect(JSON.stringify(server.lines)).not.toContain(rest.TOKEN_SIGNING_KEY_US);
   });
+
+  test("refuses to send email without the account and token of Email Service's REST API", async () => {
+    const server = start({ ...configured(), EMAIL_DELIVERY: "send" });
+
+    expect(await server.exited).toBe(78);
+    expect(server.lines).toEqual([
+      {
+        event: "configuration_invalid",
+        pid: server.child.pid,
+        variables: ["EMAIL_ACCOUNT_ID", "EMAIL_API_TOKEN"],
+      },
+    ]);
+  });
 });

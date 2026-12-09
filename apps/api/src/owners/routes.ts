@@ -1,3 +1,4 @@
+import { callerAddress } from "../caller-address.ts";
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
@@ -307,7 +308,7 @@ export function registerOwners(api: Api): void {
       );
     }
     const network = await c.env.CODE_NETWORK_RATE_LIMIT.limit({
-      key: rateLimitKey(c.req.header("cf-connecting-ip")),
+      key: rateLimitKey(callerAddress(c.env, c.req.raw)),
     });
     const address = await c.env.CODE_EMAIL_RATE_LIMIT.limit({ key: await emailKey(c.env, email) });
     if (!network.success || !address.success) {
@@ -455,7 +456,7 @@ export function registerOwners(api: Api): void {
   api.get("/auth/passkey/options", async (c) => {
     // Each ceremony writes to both Regions' account stores, so it is counted like codes are.
     const network = await c.env.CODE_NETWORK_RATE_LIMIT.limit({
-      key: `passkey:${rateLimitKey(c.req.header("cf-connecting-ip"))}`,
+      key: `passkey:${rateLimitKey(callerAddress(c.env, c.req.raw))}`,
     });
     if (!network.success) {
       c.header("Retry-After", "60");

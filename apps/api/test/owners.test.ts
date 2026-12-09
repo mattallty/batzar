@@ -4,6 +4,7 @@ import type { Region } from "../src/regions.ts";
 import { SoftwareAuthenticator } from "./authenticator.ts";
 import type { AuthenticationOptions, RegistrationOptions } from "./authenticator.ts";
 import {
+  answerFromTheInternet,
   bothRegionsOpen,
   clock,
   emailsTo,
@@ -13,7 +14,6 @@ import {
   sendWith,
   setting,
   turnstile,
-  waitsFor,
 } from "./harness/index.ts";
 import type { Settings } from "./harness/index.ts";
 
@@ -461,32 +461,72 @@ describe("the emailed code", () => {
     );
   });
 
-  test.skipIf(waitsFor("email"))(
-    "says so when the email could not be sent, and leaves no code pending",
-    async () => {
-      const email = freshEmail();
-      // Real Turnstile keys, since emails really go out.
-      const failing: Settings = {
-        emailServiceDown: true,
-        TURNSTILE_SECRET_KEY: realSecret,
-        TURNSTILE_SITE_KEY: "0x4AAAAAAAsiteKey",
-      };
-      const refused = await post(
-        "/auth/code",
-        { email, region: "eu", turnstile_token: human },
-        { settings: failing },
-      );
-      expect(refused.status).toBe(502);
-      expect(await errorCode(refused)).toBe("code_not_sent");
+  test("says so when the email could not be sent, and leaves no code pending", async () => {
+    const email = freshEmail();
+    // Real Turnstile keys, since emails really go out.
+    const failing: Settings = {
+      emailServiceDown: true,
+      TURNSTILE_SECRET_KEY: realSecret,
+      TURNSTILE_SITE_KEY: "0x4AAAAAAAsiteKey",
+    };
+    const refused = await post(
+      "/auth/code",
+      { email, region: "eu", turnstile_token: human },
+      { settings: failing },
+    );
+    expect(refused.status).toBe(502);
+    expect(await errorCode(refused)).toBe("code_not_sent");
 
-      // No code waits in the EU: a code then asked for in the US is the one pending, which a
-      // browser that asked for no Region enters.
-      await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
-      const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
-      expect(signedIn.status).toBe(200);
-      expect(await signedIn.json()).toMatchObject({ region: secondRegion });
-    },
-  );
+    // No code waits in the EU: a code then asked for in the US is the one pending, which a
+    // browser that asked for no Region enters.
+    await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
+    const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
+    expect(signedIn.status).toBe(200);
+    expect(await signedIn.json()).toMatchObject({ region: secondRegion });
+  });
+
+  test("is sent through the REST API of Email Service where the deployment has its token", async () => {
+    const email = freshEmail();
+    const sent: Array<Request> = [];
+    answerFromTheInternet((request) => {
+      if (!request.url.endsWith("/email/sending/send")) {
+        return undefined;
+      }
+      sent.push(request);
+      return Response.json({
+        success: true,
+        errors: [],
+        messages: [],
+        result: { message_id: "m", delivered: [email], queued: [], permanent_bounces: [] },
+      });
+    });
+    const throughRest: Settings = {
+      EMAIL_DELIVERY: "send",
+      EMAIL_ACCOUNT_ID: "test-account",
+      EMAIL_API_TOKEN: "test-token",
+      TURNSTILE_SECRET_KEY: realSecret,
+      TURNSTILE_SITE_KEY: "0x4AAAAAAAsiteKey",
+    };
+    const asked = await post(
+      "/auth/code",
+      { email, region: "eu", turnstile_token: human },
+      { settings: throughRest },
+    );
+    expect(asked.status).toBe(200);
+
+    expect(sent).toHaveLength(1);
+    const [request] = sent;
+    expect(request?.url).toBe(
+      "https://api.cloudflare.com/client/v4/accounts/test-account/email/sending/send",
+    );
+    expect(request?.headers.get("authorization")).toBe("Bearer test-token");
+    expect(await request?.json()).toMatchObject({
+      from: { address: "noreply@mail.batzar.io", name: "Batzar" },
+      to: [email],
+      subject: expect.stringMatching(/is your Batzar sign-in code$/),
+      text: expect.any(String),
+    });
+  });
 
   test("is rate-limited per email address and per network address", async () => {
     const email = freshEmail();

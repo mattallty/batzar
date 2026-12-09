@@ -1,3 +1,4 @@
+import { callerAddress } from "../../caller-address.ts";
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { Api, ApiEnv } from "../../app.ts";
@@ -536,7 +537,7 @@ export function registerOAuth(api: Api): void {
 
   // Dynamic client registration, for the clients that cannot publish a metadata document.
   api.post("/oauth2/register", async (c) => {
-    const key = `client:${rateLimitKey(c.req.header("cf-connecting-ip"))}`;
+    const key = `client:${rateLimitKey(callerAddress(c.env, c.req.raw))}`;
     const { success } = await c.env.REGISTRATION_RATE_LIMIT.limit({ key });
     if (!success) {
       c.header("Retry-After", "60");

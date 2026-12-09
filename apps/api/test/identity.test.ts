@@ -405,6 +405,57 @@ describe("POST /agent/identity", () => {
     expect((await registerFrom("198.51.100.4")).status).toBe(200);
   });
 
+  test("counts a visitor of the website under the address the website passes on with its secret", async () => {
+    const website = { SITE_SECRET: "the-secret-of-the-website-in-the-tests" };
+    /** A registration that the website sends from `from` for a visitor at `visitor`. */
+    const relayed = (from: string, visitor: string, secret: string) =>
+      sendWith(website, `${origin}/agent/identity`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": from,
+          "x-batzar-visitor-address": visitor,
+          "x-batzar-site-secret": secret,
+        },
+        body: JSON.stringify({ type: "anonymous", region: "eu" }),
+      });
+
+    // Six visitors through the website, each counted apart from the website's own address.
+    const fromTheWebsite = freshAddress();
+    const visitors = [];
+    for (let visitor = 0; visitor < 6; visitor++) {
+      visitors.push((await relayed(fromTheWebsite, freshAddress(), website.SITE_SECRET)).status);
+    }
+    expect(visitors).toEqual([200, 200, 200, 200, 200, 200]);
+
+    // Without the secret, the address a caller claims is not heard: it counts under its own.
+    const guessing = freshAddress();
+    const guesses = [];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      guesses.push((await relayed(guessing, freshAddress(), "a-guess")).status);
+    }
+    expect(guesses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+
+  test("hears no visitor's address where the deployment has no secret for the website", async () => {
+    const from = freshAddress();
+    const statuses = [];
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const response = await call("/agent/identity", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "cf-connecting-ip": from,
+          "x-batzar-visitor-address": freshAddress(),
+          "x-batzar-site-secret": "",
+        },
+        body: JSON.stringify({ type: "anonymous", region: "eu" }),
+      });
+      statuses.push(response.status);
+    }
+    expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
+  });
+
   test("counts an IPv6 address with the rest of its /64 network", async () => {
     const statuses = [];
     for (let host = 1; host <= 6; host++) {

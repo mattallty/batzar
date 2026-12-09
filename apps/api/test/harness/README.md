@@ -67,10 +67,12 @@ export BATZAR_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/pos
 wait for their store. Each test file then copies a database of its own from the template, and
 starts the server over it on a port of the loopback. `send` reaches it over HTTP as Cloudflare
 Tunnel does, with the address the caller used in `Host` and its scheme in `X-Forwarded-Proto`, and
-where the network says the caller is in Cloudflare's visitor location headers. What the server
-does not do yet throws, naming the slice that brings it: a failing email service with email
-through the REST API of Email Service (#168), a Workspace across Regions, which one open Region
-has none of, and the WebSocket of `wait` with the wait (#172).
+where the network says the caller is in Cloudflare's visitor location headers. The server
+sends email through the REST API of Email Service, which the harness answers in place of
+Cloudflare: its stand-in refuses every message where `emailServiceDown` is set, as the Workers
+runtime's failing binding does. What the server does not do yet throws, naming the slice that
+brings it: a Workspace across Regions, which one open Region has none of, and the WebSocket of
+`wait` with the wait (#172).
 
 ## The tests of the stores
 

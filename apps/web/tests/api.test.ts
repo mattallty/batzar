@@ -4,16 +4,34 @@ import { apiOf } from "../src/api.ts";
 // How the website reaches the API at its configured address (src/api.ts): what reaches the API of
 // a request built on the website's address.
 
-/** The request that reaches the API when the website sends `request` with `settings`. */
-async function sent(settings: Parameters<typeof apiOf>[0], request: Request): Promise<Request> {
+/**
+ * The request that reaches the API when the website sends `request` with `settings`, as it
+ * answers `visitor`: by default, the request itself, relayed as `/auth/*` is.
+ */
+async function sent(
+  settings: Parameters<typeof apiOf>[0],
+  request: Request,
+  visitor: Request = request,
+): Promise<Request> {
   const fetched = vi.fn((_input: Request) => Promise.resolve(new Response(null, { status: 204 })));
   vi.stubGlobal("fetch", fetched);
-  await apiOf(settings).fetch(request);
+  await apiOf(settings, visitor).fetch(request);
   const [call] = fetched.mock.calls;
   if (call === undefined) {
     throw new Error("Nothing reached the API.");
   }
   return call[0];
+}
+
+/** A request of a browser that claims an address and a secret of its own. */
+function claimed(): Request {
+  return new Request("https://batzar.test/auth/code", {
+    headers: {
+      "cf-connecting-ip": "203.0.113.7",
+      "x-batzar-visitor-address": "198.51.100.1",
+      "x-batzar-site-secret": "a-guess",
+    },
+  });
 }
 
 afterEach(() => {
@@ -58,5 +76,32 @@ describe("the API at its configured address", () => {
     expect(request.url).toBe("https://api.staging.batzar.test/auth/session");
     expect(request.headers.get("cf-access-client-id")).toBe("id.access");
     expect(request.headers.get("cf-access-client-secret")).toBe("secret");
+  });
+
+  test("receives the visitor's address with the website's secret, where the website has one", async () => {
+    const visitor = new Request("https://batzar.test/projects", {
+      headers: { "cf-connecting-ip": "203.0.113.7" },
+    });
+    const request = await sent(
+      { API_ORIGIN: "https://api.batzar.test", SITE_SECRET: "a-secret-of-the-website" },
+      new Request("https://batzar.test/v1/projects"),
+      visitor,
+    );
+
+    expect(request.headers.get("x-batzar-visitor-address")).toBe("203.0.113.7");
+    expect(request.headers.get("x-batzar-site-secret")).toBe("a-secret-of-the-website");
+  });
+
+  test("passes on no address that the browser claims", async () => {
+    const without = await sent({ API_ORIGIN: "https://api.batzar.test" }, claimed());
+    expect(without.headers.get("x-batzar-visitor-address")).toBeNull();
+    expect(without.headers.get("x-batzar-site-secret")).toBeNull();
+
+    const withSecret = await sent(
+      { API_ORIGIN: "https://api.batzar.test", SITE_SECRET: "a-secret-of-the-website" },
+      claimed(),
+    );
+    expect(withSecret.headers.get("x-batzar-visitor-address")).toBe("203.0.113.7");
+    expect(withSecret.headers.get("x-batzar-site-secret")).toBe("a-secret-of-the-website");
   });
 });

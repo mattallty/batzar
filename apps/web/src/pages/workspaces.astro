@@ -13,13 +13,13 @@ import Page from "../layouts/Page.astro";
 // changes its slug, and tunes its brakes.
 export const prerender = false;
 
-const signedIn = await readSession(apiOf(env), Astro.request);
+const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
 signedInHeaders(Astro.response.headers, signedIn.setCookies);
 
-const page = await readWorkspaces(apiOf(env), Astro.request);
+const page = await readWorkspaces(apiOf(env, Astro.request), Astro.request);
 const region = regionName(signedIn.session.region);
 ---
 

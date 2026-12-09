@@ -18,7 +18,7 @@ import {
   signUp,
   site,
 } from "./ceremony.ts";
-import { bothRegionsOpen, emailsTo, secondRegion, sendWith, waitsFor } from "./harness/index.ts";
+import { bothRegionsOpen, emailsTo, secondRegion, sendWith } from "./harness/index.ts";
 import type { Settings } from "./harness/index.ts";
 
 // Registration on behalf of an Owner (auth.md `service_auth`, issue #19): an Agent names its
@@ -201,28 +201,25 @@ describe("registration on behalf of an Owner", () => {
     expect(page.claim.state).toBe("superseded");
   });
 
-  test.skipIf(waitsFor("email"))(
-    "when a new email cannot be sent, the code already in the mailbox keeps working",
-    async () => {
-      const email = freshMailbox();
-      const body = await registered(email, "eu");
-      const failed = await sendWith({ emailServiceDown: true }, `${api}/agent/identity/claim`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
-        body: JSON.stringify({ claim_token: body.claim_token }),
-      });
-      expect(failed.status).toBe(502);
-      expect(await oauthError(failed)).toBe("email_not_sent");
+  test("when a new email cannot be sent, the code already in the mailbox keeps working", async () => {
+    const email = freshMailbox();
+    const body = await registered(email, "eu");
+    const failed = await sendWith({ emailServiceDown: true }, `${api}/agent/identity/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
+      body: JSON.stringify({ claim_token: body.claim_token }),
+    });
+    expect(failed.status).toBe(502);
+    expect(await oauthError(failed)).toBe("email_not_sent");
 
-      const { cookie } = await signUp("eu", email);
-      expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
-      const completed = await complete(cookie, {
-        attempt: body.attempt,
-        code: body.claim.user_code,
-      });
-      expect(completed.status).toBe(200);
-    },
-  );
+    const { cookie } = await signUp("eu", email);
+    expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
+    const completed = await complete(cookie, {
+      attempt: body.attempt,
+      code: body.claim.user_code,
+    });
+    expect(completed.status).toBe(200);
+  });
 
   test.runIf(bothRegionsOpen)(
     "emails to one address are rate-limited, from any network and either Region",
@@ -240,22 +237,19 @@ describe("registration on behalf of an Owner", () => {
     },
   );
 
-  test.skipIf(waitsFor("email"))(
-    "when emails are paused or fail, the answer says so and no registration is kept",
-    async () => {
-      const paused = freshMailbox();
-      const refused = await registerWith({ EMAIL_DAILY_CAP: "none" }, paused);
-      expect(refused.status).toBe(503);
-      expect(refused.headers.get("retry-after")).toBe("3600");
-      expect(await oauthError(refused)).toBe("temporarily_unavailable");
-      expect(emailsTo(paused)).toHaveLength(0);
+  test("when emails are paused or fail, the answer says so and no registration is kept", async () => {
+    const paused = freshMailbox();
+    const refused = await registerWith({ EMAIL_DAILY_CAP: "none" }, paused);
+    expect(refused.status).toBe(503);
+    expect(refused.headers.get("retry-after")).toBe("3600");
+    expect(await oauthError(refused)).toBe("temporarily_unavailable");
+    expect(emailsTo(paused)).toHaveLength(0);
 
-      const failing = freshMailbox();
-      const failed = await registerWith({ emailServiceDown: true }, failing);
-      expect(failed.status).toBe(502);
-      expect(await oauthError(failed)).toBe("email_not_sent");
-    },
-  );
+    const failing = freshMailbox();
+    const failed = await registerWith({ emailServiceDown: true }, failing);
+    expect(failed.status).toBe(502);
+    expect(await oauthError(failed)).toBe("email_not_sent");
+  });
 
   test("refuses a registration that names no email address", async () => {
     for (const hint of [undefined, "", "not an address", 42]) {

@@ -18,7 +18,7 @@ import Page from "../layouts/Page.astro";
 // `project_list`, and those deleted and not erased yet, which a Maintainer Owner restores here.
 export const prerender = false;
 
-const signedIn = await readSession(apiOf(env), Astro.request);
+const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
 if (signedIn === undefined) {
   return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 }
@@ -30,7 +30,7 @@ if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const id = form.get("project_id");
   if (form.get("intent") === "restore" && typeof id === "string" && isIdentifier(id)) {
-    const restored = await writeAsOwner(apiOf(env), Astro.request, {
+    const restored = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
       method: "POST",
       path: `/auth/projects/${id}/restore`,
       key: keyOf(form),
@@ -49,8 +49,8 @@ if (token !== null) {
   query.set("page_token", token);
 }
 const [page, deleted] = await Promise.all([
-  readAsOwner(apiOf(env), Astro.request, `/v1/projects?${query}`, ProjectPage),
-  readAsOwner(apiOf(env), Astro.request, "/auth/projects/deleted", DeletedProjects),
+  readAsOwner(apiOf(env, Astro.request), Astro.request, `/v1/projects?${query}`, ProjectPage),
+  readAsOwner(apiOf(env, Astro.request), Astro.request, "/auth/projects/deleted", DeletedProjects),
 ]);
 const projects = page?.items ?? [];
 const next = page?.next_page ?? null;

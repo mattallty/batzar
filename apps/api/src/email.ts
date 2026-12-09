@@ -1,6 +1,7 @@
 /**
- * The one module that sends email (docs/spec.md, "Further Notes"): through the `send_email`
- * binding of Cloudflare Email Service, from the sending domain `mail.batzar.io`. Email is the
+ * The one module that sends email (docs/spec.md, "Further Notes"): through Cloudflare Email
+ * Service, from the sending domain `mail.batzar.io`: its `send_email` binding on the Workers
+ * runtime, its REST API on the server (ADR-0022), which `EMAIL_API_TOKEN` names. Email is the
  * stated exception to the residency promise (ADR-0001): its delivery log keeps recipients.
  *
  * `EMAIL_DELIVERY` decides what happens to a message:
@@ -8,6 +9,7 @@
  * - `capture`, in the tests: it is kept in `captured`, for the test to read;
  * - anything else, in local development: nothing is sent, and the message is printed.
  */
+import { z } from "zod";
 import { storesOf } from "./stores.ts";
 
 /**
@@ -61,11 +63,13 @@ export const sender = { email: "noreply@mail.batzar.io", name: "Batzar" } as con
 /** The messages kept in `capture` mode, oldest first. */
 export const captured: Array<Email> = [];
 
-export async function sendEmail(
-  env: Pick<Cloudflare.Env, "EMAIL" | "EMAIL_DELIVERY">,
-  email: Email,
-): Promise<void> {
+export async function sendEmail(env: Cloudflare.Env, email: Email): Promise<void> {
   if (env.EMAIL_DELIVERY === "send") {
+    const token = env.EMAIL_API_TOKEN;
+    if (token !== undefined && token !== "") {
+      await sendThroughRestApi(env.EMAIL_ACCOUNT_ID ?? "", token, email);
+      return;
+    }
     await env.EMAIL.send({ from: sender, to: email.to, subject: email.subject, text: email.text });
     return;
   }
@@ -76,4 +80,37 @@ export async function sendEmail(
   // Local development only: the developer reads the code here. Deployed Workers never log email.
   // oxlint-disable-next-line eslint/no-console
   console.log(`Email not sent (local development) to ${email.to}: ${email.subject}\n${email.text}`);
+}
+
+/** The send operation of Email Service's REST API, for a Cloudflare account. */
+export function emailServiceUrl(accountId: string): string {
+  return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/email/sending/send`;
+}
+
+/** Email Service's answer, of which only whether it sent and its error codes are read. */
+const Sent = z.object({
+  success: z.boolean(),
+  errors: z.array(z.object({ code: z.number().nullable().optional() })).optional(),
+});
+
+/** Sends an email through the REST API of Email Service, or throws, as the binding does. */
+async function sendThroughRestApi(accountId: string, token: string, email: Email): Promise<void> {
+  const response = await fetch(emailServiceUrl(accountId), {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      from: { address: sender.email, name: sender.name },
+      to: [email.to],
+      subject: email.subject,
+      text: email.text,
+    }),
+  });
+  const answer = Sent.safeParse(await response.json().catch(() => undefined));
+  if (!response.ok || !answer.success || !answer.data.success) {
+    // The status and the codes only: the message of an error may name the recipient.
+    const codes = answer.success ? (answer.data.errors ?? []).map((error) => error.code) : [];
+    throw new Error(
+      `Email Service did not send the email: HTTP ${String(response.status)}, codes ${JSON.stringify(codes)}.`,
+    );
+  }
 }

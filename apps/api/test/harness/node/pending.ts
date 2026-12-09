@@ -18,11 +18,6 @@ export interface PendingStore {
 }
 
 export const pendingOnTheServer = {
-  email: {
-    store: "Email through the REST API of Email Service, which can fail",
-    issue: 168,
-    files: [],
-  },
   sessions: {
     store: "Sessions",
     issue: 169,
