@@ -43,7 +43,7 @@ const waitBacklog = 20;
 export const waitKeepAliveMs = 10 * 60 * 1000;
 
 /** How long a process waits before it connects again to listen, doubled up to `max`. */
-const reconnectDelayMs = { first: 1000, max: 30_000 };
+export const reconnectDelayMs = { first: 1000, max: 30_000 };
 
 /** The name the listening connection gives PostgreSQL, so that an operator can find it. */
 export const listeningApplication = "batzar_waits";
@@ -69,12 +69,16 @@ export class Waits {
   readonly #held = new Set<Wait>();
   #listener: pg.Client | undefined;
   #reconnect: NodeJS.Timeout | undefined;
-  #delay = reconnectDelayMs.first;
+  readonly #firstDelay: number;
+  #delay: number;
   #stopped = false;
 
-  constructor(pool: Pool, databaseUrl: string) {
+  /** `listenAgainAfterMs`: the first delay before listening again once the connection drops. */
+  constructor(pool: Pool, databaseUrl: string, listenAgainAfterMs = reconnectDelayMs.first) {
     this.#pool = pool;
     this.#databaseUrl = databaseUrl;
+    this.#firstDelay = listenAgainAfterMs;
+    this.#delay = listenAgainAfterMs;
   }
 
   /** Starts listening. A database that does not answer is tried again later, as on a drop. */
@@ -115,6 +119,10 @@ export class Waits {
     this.#held.add(wait);
     this.#check(wait, "oldest");
     await wait.checking;
+    if (this.#stopped) {
+      // Opened as the process stops: its client opens it again on another process.
+      held.close(1012, "server_restarting");
+    }
     return offer(given);
   }
 
@@ -154,6 +162,9 @@ export class Waits {
     const listener = new pg.Client({
       connectionString: this.#databaseUrl,
       application_name: listeningApplication,
+      // A connection that dies without a word, behind a NAT or a firewall, is noticed all the same.
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 30_000,
     });
     listener.on("notification", (message) => {
       if (message.payload !== undefined) {
@@ -181,7 +192,7 @@ export class Waits {
       return;
     }
     this.#listener = listener;
-    this.#delay = reconnectDelayMs.first;
+    this.#delay = this.#firstDelay;
     for (const wait of this.#held) {
       this.#check(wait);
     }

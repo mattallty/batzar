@@ -16,9 +16,7 @@ export const serverRegion: Region = "eu";
 
 /**
  * The stores of the server, on PostgreSQL (ADR-0022): the account store, the Sessions, the
- * Projects and the Inboxes of its one open Region, and the Directory, in one database. What has not moved yet is a binding of the
- * Workers runtime that throws on the server (src/server/bindings.ts); test/harness/node/pending.ts
- * lists the tests that wait for it.
+ * Projects and the Inboxes of its one open Region, and the Directory, in one database.
  */
 export function serverStores(pool: Pool, waits: Waits): Stores {
   const accounts = serverAccountStore(pool, serverRegion);

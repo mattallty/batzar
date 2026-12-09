@@ -1,3 +1,4 @@
+import { request } from "node:http";
 import { connect, createServer } from "node:net";
 import type { Server, Socket } from "node:net";
 import pg from "pg";
@@ -7,7 +8,6 @@ import { z } from "zod";
 import { wait as cliWait } from "../../../../cli/src/wait.ts";
 import { api, claimedAgent, fromAgent } from "../../ceremony.ts";
 import type { ClaimedAgent } from "../../ceremony.ts";
-import { accept } from "../index.ts";
 import { listeningApplication } from "../../../src/server/waits.ts";
 import { anotherProcess, fileDatabaseUrl, serverPort } from "./runtime.ts";
 
@@ -99,14 +99,31 @@ function firstMessage(
   });
 }
 
-/** How many connections of the server's processes listen for what wakes the waits. */
-async function listening(): Promise<number> {
-  const { rows } = await admin.query<{ count: number }>(
-    `SELECT count(*)::int AS count FROM pg_stat_activity
+/** The server processes' connections that listen for what wakes the waits, by backend. */
+async function listeners(): Promise<Set<number>> {
+  const { rows } = await admin.query<{ pid: number }>(
+    `SELECT pid FROM pg_stat_activity
      WHERE datname = current_database() AND application_name = $1`,
     [listeningApplication],
   );
-  return rows[0]?.count ?? 0;
+  return new Set(rows.map((row) => row.pid));
+}
+
+/** A WebSocket wait on the process listening on `port`, reached as Cloudflare Tunnel reaches it. */
+async function openWait(port: number, reader: Actor): Promise<WebSocket> {
+  const socket = new WebSocket(`ws://127.0.0.1:${String(port)}/v1/inbox/wait`, {
+    headers: {
+      host: new URL(api).host,
+      "x-forwarded-proto": "https",
+      authorization: `Bearer ${reader.agent.accessToken}`,
+      "batzar-session": reader.session,
+    },
+  });
+  await new Promise((resolve, reject) => {
+    socket.once("open", resolve);
+    socket.once("error", reject);
+  });
+  return socket;
 }
 
 describe("A wait on the server", () => {
@@ -115,18 +132,7 @@ describe("A wait on the server", () => {
     const other = await anotherProcess();
     try {
       // The wait reaches the other process, as Cloudflare Tunnel reaches any of them.
-      const socket = new WebSocket(`ws://127.0.0.1:${String(other.port)}/v1/inbox/wait`, {
-        headers: {
-          host: new URL(api).host,
-          "x-forwarded-proto": "https",
-          authorization: `Bearer ${reader.agent.accessToken}`,
-          "batzar-session": reader.session,
-        },
-      });
-      await new Promise((resolve, reject) => {
-        socket.once("open", resolve);
-        socket.once("error", reject);
-      });
+      const socket = await openWait(other.port, reader);
       const arrived = firstMessage(socket, 5000);
 
       const thread = await address(author, project, reader);
@@ -142,27 +148,65 @@ describe("A wait on the server", () => {
 
   test("ends on an item written while its process's listening connection was down", async () => {
     const { author, reader, project } = await setUp();
-    const opened = await call(reader, "/v1/inbox/wait", { headers: { upgrade: "websocket" } });
-    expect(opened.status).toBe(101);
-    const socket = accept(opened);
-    const arrived = firstMessage(socket, 10_000);
-    expect(await listening()).toBe(1);
+    const before = await listeners();
+    // A process that listens again 5 s after a drop, so that the write lands while it does not.
+    const other = await anotherProcess({ listenAgainAfterMs: 5000 });
+    try {
+      const [listener] = [...(await listeners())].filter((pid) => !before.has(pid));
+      expect(listener).toBeDefined();
+      const socket = await openWait(other.port, reader);
+      const arrived = firstMessage(socket, 15_000);
 
-    await admin.query(
-      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-       WHERE datname = current_database() AND application_name = $1`,
-      [listeningApplication],
+      await admin.query("SELECT pg_terminate_backend($1)", [listener]);
+      await expect.poll(async () => (await listeners()).has(listener ?? 0)).toBe(false);
+      const down = await listeners();
+      const thread = await address(author, project, reader);
+      // The write committed while that process listened no more: its notification is lost to it.
+      expect([...(await listeners())].filter((pid) => !down.has(pid))).toEqual([]);
+
+      expect((await arrived)?.items).toEqual([
+        expect.objectContaining({ kind: "addressed", project_id: project, thread_id: thread }),
+      ]);
+      socket.close();
+    } finally {
+      await other.stop();
+    }
+  }, 30_000);
+
+  test("asked without `Connection: upgrade` is refused with 426, as on Workers", async () => {
+    const { reader } = await setUp();
+    const answer = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const sent = request(
+        {
+          host: "127.0.0.1",
+          port: serverPort(),
+          path: "/v1/inbox/wait",
+          headers: {
+            host: new URL(api).host,
+            "x-forwarded-proto": "https",
+            upgrade: "websocket",
+            authorization: `Bearer ${reader.agent.accessToken}`,
+            "batzar-session": reader.session,
+          },
+        },
+        (response) => {
+          let body = "";
+          response.setEncoding("utf8");
+          response.on("data", (chunk: string) => {
+            body += chunk;
+          });
+          response.on("end", () => {
+            resolve({ status: response.statusCode ?? 0, body });
+          });
+        },
+      );
+      sent.on("error", reject);
+      sent.end();
+    });
+    expect(answer.status).toBe(426);
+    expect(z.object({ code: z.string() }).parse(JSON.parse(answer.body)).code).toBe(
+      "websocket_required",
     );
-    await expect.poll(listening).toBe(0);
-    const thread = await address(author, project, reader);
-    // The write committed while nothing listened: its notification is lost.
-    expect(await listening()).toBe(0);
-
-    expect((await arrived)?.items).toEqual([
-      expect.objectContaining({ kind: "addressed", project_id: project, thread_id: thread }),
-    ]);
-    expect(await listening()).toBe(1);
-    socket.close();
   });
 
   test("opened by the CLI's `batzar wait`, unchanged, returns what awaits", async () => {

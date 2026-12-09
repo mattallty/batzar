@@ -106,7 +106,9 @@ export function serverPort(): number {
  * Starts another process of the server over this test file's database, with the same settings,
  * as the cluster of src/server/main.ts runs several: the caller stops it.
  */
-export function anotherProcess(): Promise<RunningServer> {
+export function anotherProcess(
+  options: { readonly listenAgainAfterMs?: number } = {},
+): Promise<RunningServer> {
   return startServer({
     databaseUrl: fileDatabaseUrl(),
     poolSize: 2,
@@ -114,6 +116,7 @@ export function anotherProcess(): Promise<RunningServer> {
     port: 0,
     host: "127.0.0.1",
     settings,
+    ...options,
   });
 }
 

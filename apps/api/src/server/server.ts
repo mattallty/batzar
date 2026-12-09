@@ -5,9 +5,10 @@ import { getRequestListener } from "@hono/node-server";
 import { Pool } from "pg";
 import { WebSocketServer } from "ws";
 import type { WebSocket } from "ws";
-import { socketOf } from "../local-socket.ts";
+import { localSocketHeader, socketOf } from "../local-socket.ts";
 import type { AcceptedSocket } from "../local-socket.ts";
 import { createApi } from "../app.ts";
+import { websocketRequired } from "../errors.ts";
 import { purgeExpiredRegistrations } from "../identity/purge.ts";
 import { purgeExpiredSignIns } from "../owners/purge.ts";
 import { logServerEvent } from "../request-log.ts";
@@ -77,13 +78,18 @@ export const jobsIntervalMs = 5 * 1000;
  * With `purgeEveryMs`, it deletes what has expired at that interval, which every process does:
  * the deletions are idempotent. With `jobsEveryMs`, it runs the jobs due at that interval, which
  * every process does too, each claiming its own. The harness leaves both out, and runs them as its
- * clock moves.
+ * clock moves. `listenAgainAfterMs` is the first delay before the waits listen again once their
+ * connection drops, 1 s unless a test holds it longer.
  */
 export async function startServer(
   config: Pick<
     ServerConfig,
     "databaseUrl" | "poolSize" | "processes" | "port" | "host" | "settings"
-  > & { readonly purgeEveryMs?: number; readonly jobsEveryMs?: number },
+  > & {
+    readonly purgeEveryMs?: number;
+    readonly jobsEveryMs?: number;
+    readonly listenAgainAfterMs?: number;
+  },
 ): Promise<RunningServer> {
   // The API acts as a role that owns no table, so that the policies of row-level security hold
   // for it (ADR-0022): the one the deployment logs in as, or that a superuser takes, as in tests.
@@ -97,14 +103,24 @@ export async function startServer(
   pool.on("error", () => {
     logServerEvent({ event: "database_connection_lost", pid: process.pid });
   });
-  const waits = new Waits(pool, config.databaseUrl);
+  const waits = new Waits(pool, config.databaseUrl, config.listenAgainAfterMs);
   await waits.start();
   const api = createApi();
   const env = serverBindings(config.settings, serverStores(pool, waits), config.processes);
   const after = new AfterAnswers();
-  const listener = getRequestListener((request) => api.fetch(request, env, after), {
-    overrideGlobalObjects: false,
-  });
+  const listener = getRequestListener(
+    async (request) => {
+      const response = await api.fetch(request, env, after);
+      // A wait asked without `Connection: upgrade` reaches the request listener, not `upgrade`:
+      // its end is closed, and the client told to open a WebSocket, as on Workers.
+      if (response.headers.has(localSocketHeader)) {
+        socketOf(response)?.close(1002, "websocket_required");
+        return Response.json(websocketRequired(), { status: 426 });
+      }
+      return response;
+    },
+    { overrideGlobalObjects: false },
+  );
   const server = createServer((incoming, outgoing) => {
     incoming.url = addressOf(incoming);
     void listener(incoming, outgoing);
@@ -128,7 +144,20 @@ export async function startServer(
       await refuse(stream, response);
       return;
     }
+    // `ws` answers some upgrades itself, and drops those whose client left, without calling
+    // back: the end claimed is then closed, which ends its wait.
+    let joined = false;
+    stream.once("close", () => {
+      if (!joined) {
+        local.close(1001, "upgrade_failed");
+      }
+    });
+    if (stream.destroyed) {
+      local.close(1001, "upgrade_failed");
+      return;
+    }
     sockets.handleUpgrade(incoming, stream, head, (socket) => {
+      joined = true;
       join(socket, local);
     });
   };
@@ -165,8 +194,16 @@ export async function startServer(
   const jobs = projectJobs();
   const runJobs = async () => {
     const now = Date.now();
-    await waits.keepAlive(now);
-    await runDueJobs(pool, now, jobs);
+    // The waits keep their Sessions alive whether the jobs fail or not, and the reverse.
+    const [kept, ran] = await Promise.allSettled([
+      waits.keepAlive(now),
+      runDueJobs(pool, now, jobs),
+    ]);
+    for (const settled of [kept, ran]) {
+      if (settled.status === "rejected") {
+        throw settled.reason;
+      }
+    }
   };
   // One run at a time in a process: a run that lasts longer than the interval skips the next.
   let running: Promise<void> | undefined;
@@ -205,8 +242,9 @@ export async function startServer(
         // Connections kept alive but idle would hold `close` open: they carry no request. The
         // waits close too: each client opens its wait again on another process.
         server.closeIdleConnections();
-        await waits.stop();
+        // An upgrade under way is refused from here; a wait it opened is closed as it opens.
         sockets.close();
+        await waits.stop();
         await closed;
         await after.drain();
         await pool.end();
