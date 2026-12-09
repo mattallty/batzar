@@ -38,15 +38,9 @@ import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { ownWriting } from "../project/standing.ts";
 import type { MessageRecord } from "../project/threads.ts";
-import type { SessionRecord } from "./object.ts";
+import type { SessionRecord } from "./store.ts";
 import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
-import {
-  agentObject,
-  endSession,
-  openSession,
-  sessionHolder,
-  sessionIdPattern,
-} from "./sessions.ts";
+import { endSession, openSession, sessionIdPattern, sessionsOf } from "./sessions.ts";
 
 const sessionId = z.string().regex(sessionIdPattern);
 
@@ -321,7 +315,7 @@ export function registerSessions(api: Api): void {
       id,
       handoff,
     ]);
-    const agentSessions = agentObject(c.env, sessionHolder(caller));
+    const agentSessions = sessionsOf(c.env, caller);
     const open = sessionId.safeParse(id).success ? await agentSessions.touch(id, now) : undefined;
     if (open === undefined) {
       // The replay of a handoff that ended the Session answers what the first call did.

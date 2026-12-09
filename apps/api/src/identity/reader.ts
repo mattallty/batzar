@@ -5,7 +5,7 @@ import { forbiddenOrigin } from "../errors.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { currentOwner } from "../owners/routes.ts";
 import type { Region } from "../regions.ts";
-import type { SessionRecord } from "../sessions/object.ts";
+import type { SessionRecord } from "../sessions/store.ts";
 import { withSession } from "../sessions/sessions.ts";
 import type { SessionVariables } from "../sessions/sessions.ts";
 import { authenticate } from "./authenticate.ts";

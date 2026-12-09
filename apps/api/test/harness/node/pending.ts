@@ -18,11 +18,6 @@ export interface PendingStore {
 }
 
 export const pendingOnTheServer = {
-  sessions: {
-    store: "Sessions",
-    issue: 169,
-    files: ["sessions.test.ts"],
-  },
   projects: {
     store: "Projects",
     issue: 170,

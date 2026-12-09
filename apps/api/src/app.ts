@@ -12,7 +12,7 @@ import { isRegionNotOpen } from "./regions.ts";
 import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
-import type { SessionRecord } from "./sessions/object.ts";
+import type { SessionRecord } from "./sessions/store.ts";
 import { registerSessions } from "./sessions/routes.ts";
 import { registerClaimPage } from "./identity/claim-page.ts";
 import { registerOwnerAgents } from "./identity/owner-agents.ts";

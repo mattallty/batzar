@@ -2,6 +2,8 @@ import { d1AccountStore } from "./accounts/d1.ts";
 import type { AccountStore } from "./accounts/store.ts";
 import type { ProjectObject } from "./project/object.ts";
 import type { AgentObject } from "./sessions/object.ts";
+import { agentObjectSessions } from "./sessions/store.ts";
+import type { SessionStore } from "./sessions/store.ts";
 import type { OwnerObject } from "./inbox/owner-object.ts";
 
 /**
@@ -33,7 +35,7 @@ export type AgentNamespace = RegionalNamespace<AgentObject>;
 /** The Owner objects of one Region: the Inbox of each Owner whose Home Region it is. */
 export type OwnerNamespace = RegionalNamespace<OwnerObject>;
 
-/** The storage of one Region: its account store and its Project, Agent and Owner objects. */
+/** The storage of one Region: its account store, its Sessions, and its Project, Agent and Owner objects. */
 export interface RegionalStorage {
   readonly region: Region;
   /**
@@ -43,7 +45,9 @@ export interface RegionalStorage {
   readonly accounts: AccountStore;
   /** The Project objects of the Region: every object this namespace reaches is in its jurisdiction. */
   readonly projects: ProjectNamespace;
-  /** The Agent objects of the Region, one per Agent whose Home Region it is: their Sessions. */
+  /** The Sessions of the Agents whose Home Region it is: the server's, or else their Agent objects. */
+  readonly sessions: SessionStore;
+  /** The Agent objects of the Region, one per Agent whose Home Region it is: their Inbox. */
   readonly agents: AgentNamespace;
   /** The Owner objects of the Region, one per Owner whose Home Region it is: their Inbox. */
   readonly owners: OwnerNamespace;
@@ -56,7 +60,7 @@ export interface RegionalStorage {
 
 /**
  * The bindings this module reads. No other module reads `ACCOUNTS_EU`, `ACCOUNTS_US`, `PROJECTS`
- * `AGENTS` or `OWNERS`, nor the account stores of `STORES`.
+ * `AGENTS` or `OWNERS`, nor the account and Session stores of `STORES`.
  */
 export interface RegionalBindings extends Pick<
   Cloudflare.Env,
@@ -134,6 +138,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
     return {
       region,
       accounts: env.STORES.accounts(region),
+      sessions: env.STORES.sessions(region),
       get projects() {
         return env.PROJECTS.jurisdiction(region);
       },
@@ -152,6 +157,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
       region,
       accounts,
       projects: env.PROJECTS.jurisdiction(region),
+      sessions: agentObjectSessions(env.AGENTS.jurisdiction(region)),
       agents: env.AGENTS.jurisdiction(region),
       owners: env.OWNERS.jurisdiction(region),
       placement: "jurisdiction",
@@ -164,6 +170,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
       region,
       accounts,
       projects: emulatedJurisdiction(env.PROJECTS, region),
+      sessions: agentObjectSessions(emulatedJurisdiction(env.AGENTS, region)),
       agents: emulatedJurisdiction(env.AGENTS, region),
       owners: emulatedJurisdiction(env.OWNERS, region),
       placement: "emulated",

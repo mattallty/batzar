@@ -7,7 +7,7 @@ import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
-import type { SessionRecord } from "../sessions/object.ts";
+import type { SessionRecord } from "../sessions/store.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import { lapseReasons, maxDependencies, taskStates } from "./tasks.ts";
