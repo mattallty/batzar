@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { api, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { send, waitsFor, withinOneLimitWindow } from "./harness/index.ts";
+import { send, withinOneLimitWindow } from "./harness/index.ts";
 
 // The coarse rate limit at the edge of the API (docs/spec.md, the table of defaults; ADR-0008):
 // requests a minute per network address without a token, and per access token from any address.
@@ -68,7 +68,7 @@ describe("The rate limit at the edge", () => {
     expect(statuses.filter((status) => status === 429)).toHaveLength(20);
   });
 
-  test.skipIf(waitsFor("sessions"))(
+  test(
     "refuses an access token past 300 requests a minute, from any address",
     // Its 320 calls take a few seconds on a busy computer, twice where a window rolls over.
     { timeout: 20_000 },
