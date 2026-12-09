@@ -5,11 +5,12 @@
 // package whose version has no tag yet, as `<name>@<version>`, and reports each new tag to the
 // Changesets action, which pushes it and opens a GitHub Release with the package's changelog entry.
 //
-// The CLI is the exception. dist, which builds its binaries, only understands tags such as
-// `batzar-v1.2.0`, so the CLI's tag is renamed to that form before the action sees it. Its old
-// form is never pushed, so `changeset git-tag` proposes it again on every later run: a version
-// that already has its GitHub Release is dropped. A version whose tag was pushed but whose
-// release failed is proposed again, so that rerunning the workflow opens the missing release.
+// The CLI is the exception. Its releases are tagged such as `batzar-v1.2.0`, the form that its
+// Release workflow listens for and the install scripts look for, so the CLI's tag is renamed to
+// that form before the action sees it. Its old form is never pushed, so `changeset git-tag`
+// proposes it again on every later run: a version that already has its GitHub Release is dropped.
+// A version whose tag was pushed but whose release failed is proposed again, so that rerunning the
+// workflow opens the missing release.
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,16 +25,16 @@ const GitTagEvent = z.object({
 });
 export type GitTagEvent = z.infer<typeof GitTagEvent>;
 
-/** The private package that versions the Rust CLI (ADR-0010). */
+/** The private package that versions the CLI (ADR-0010). */
 export const cliPackage = "@batzar/cli";
 
-/** The tag dist reads for a version of the `batzar` crate (`tag-namespace` in dist-workspace.toml). */
+/** The tag of a version of the CLI, which `.github/workflows/batzar-release.yml` listens for. */
 export function cliTag(version: string): string {
   return `batzar-v${version}`;
 }
 
 /**
- * Renames the CLI's tag to the form dist reads, and drops it when that version already has its
+ * Renames the CLI's tag to the form its Release workflow reads, and drops it when that version already has its
  * GitHub Release. Other packages keep the tag Changesets gave them.
  */
 export function toReleaseTags(

@@ -1,4 +1,0 @@
-[alias]
-# `cargo xtask generate` regenerates src/generated from the OpenAPI document;
-# `cargo xtask generate --check` fails when it is out of date.
-xtask = "run --quiet --package xtask --"

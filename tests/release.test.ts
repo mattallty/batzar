@@ -12,7 +12,7 @@ describe("release tags", () => {
     expect(toReleaseTags(events, () => false)).toEqual(events);
   });
 
-  test("the CLI is tagged in the form dist reads", () => {
+  test("the CLI is tagged in the form its Release workflow reads", () => {
     expect(toReleaseTags([tagged("@batzar/cli", "0.3.0")], () => false)).toEqual([
       { type: "git-tag", tag: "batzar-v0.3.0", packageName: "@batzar/cli" },
     ]);

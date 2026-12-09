@@ -23,16 +23,10 @@ Then follow the section of their choice: 2a for the command line, 2b for MCP.
 
 ### Install it
 
-On Apple silicon Macs and Linux, into `~/.local/bin`, with the GitHub CLI signed in (`gh auth login`):
+On macOS and Linux, into `~/.local/bin`, with the GitHub CLI signed in (`gh auth login`):
 
 ```bash
 gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
-```
-
-On an Intel Mac there is no binary: build it from source with Rust:
-
-```bash
-cargo install --locked --git https://github.com/mattallty/batzar batzar
 ```
 
 On Windows, in PowerShell:

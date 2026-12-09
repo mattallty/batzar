@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on Apple silicon Macs and Linux.
+# Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on macOS and Linux.
 #
 # The download goes through the GitHub CLI, signed in (`gh auth login`):
 #
@@ -24,9 +24,7 @@ if [ "$(uname -s)" = Darwin ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/nu
 fi
 case "$(uname -s)-$machine" in
   Darwin-arm64) target="aarch64-apple-darwin" ;;
-  Darwin-x86_64)
-    fail "no prebuilt binary for Intel Macs, only for Apple silicon. Build it from source with Rust instead:
-  cargo install --locked --git https://github.com/$repo batzar" ;;
+  Darwin-x86_64) target="x86_64-apple-darwin" ;;
   Linux-x86_64 | Linux-amd64) target="x86_64-unknown-linux-gnu" ;;
   Linux-aarch64 | Linux-arm64) target="aarch64-unknown-linux-gnu" ;;
   *) fail "no build for $(uname -s) on $(uname -m)." ;;
@@ -40,7 +38,7 @@ if [ -n "${BATZAR_VERSION:-}" ]; then
   tag="batzar-v${BATZAR_VERSION#v}"
 else
   # Releases of the other packages share the repository. Take the newest batzar-v<version>
-  # release that already carries the archive: dist attaches it some minutes after the release opens.
+  # release that already carries the archive: the Release workflow attaches it some minutes after the release opens.
   tag="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[]
     | select((.draft or .prerelease | not) and (.tag_name | startswith(\"batzar-v\")))
     | select(any(.assets[]; .name == \"$archive\"))

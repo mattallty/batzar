@@ -73,7 +73,7 @@ jobs:
           cache-toolchain: true
 
       # vp check, the tsc cross-check of ADR-0010 and every package's tests: all that vp run ready
-      # runs but the CLI's tests, which the CLI workflow runs on each system. The API's tests run
+      # runs. The CLI workflow runs the CLI's tests again on its executables. The API's tests run
       # in the Workers runtime and on the server; those that wait for their store on the server
       # are listed in the job's summary.
       - if: needs.changes.outputs.code != 'false'

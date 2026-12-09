@@ -2,4 +2,4 @@
 "@batzar/web": patch
 ---
 
-Change the setup page to say how to build the CLI from source on an Intel Mac, which gets no binary any more.
+Remove the build from source for Intel Macs from the setup page, since the install script now covers them.

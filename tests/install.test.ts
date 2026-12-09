@@ -19,7 +19,7 @@ let work: string;
 let release: string;
 let bin: string;
 
-/** Builds the archive and checksum dist would attach to the release of `version`. */
+/** Builds the archive and checksum the Release workflow would attach to the release of `version`. */
 function publish(version: string, { corrupt = false } = {}): void {
   const target = hostTarget();
   const root = join(work, "build", `batzar-${target}`);
@@ -45,7 +45,7 @@ function publish(version: string, { corrupt = false } = {}): void {
 
 interface FakeRelease {
   tag: string;
-  /** Whether dist has attached the archives yet. */
+  /** Whether the Release workflow has attached the archives yet. */
   built?: boolean;
 }
 
@@ -147,7 +147,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(() => readFileSync(join(work, "home/bin/batzar"))).toThrow();
   });
 
-  test("sends an Intel Mac to a build from source, since no binary is built for it", () => {
+  test("installs the Intel binary on an Intel Mac", () => {
     writeFileSync(
       join(bin, "uname"),
       `#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo x86_64 ;; esac\n`,
@@ -155,14 +155,11 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     chmodSync(join(bin, "uname"), 0o755);
     fakeGh([{ tag: "batzar-v0.3.0" }]);
 
-    const result = install();
+    install();
 
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("no prebuilt binary for Intel Macs");
-    expect(result.stderr).toContain(
-      "cargo install --locked --git https://github.com/mattallty/batzar batzar",
+    expect(readFileSync(join(work, "gh.log"), "utf8")).toContain(
+      "--pattern batzar-x86_64-apple-darwin.tar.xz",
     );
-    expect(() => readFileSync(join(work, "gh.log"))).toThrow();
   });
 
   test("installs the Apple silicon binary from a shell that runs under Rosetta", () => {

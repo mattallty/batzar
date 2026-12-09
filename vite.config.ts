@@ -6,8 +6,8 @@ const generated = [
   "**/worker-configuration.d.ts",
   // Written by `pnpm --filter @batzar/api openapi`; the API tests compare it with the routes.
   "packages/openapi/openapi.json",
-  // Written by `dist generate` from dist-workspace.toml; dist refuses to release when it differs.
-  ".github/workflows/batzar-release.yml",
+  // Written by `pnpm --filter @batzar/cli generate`; the CLI workflow fails when they differ.
+  "apps/cli/src/generated/**",
 ];
 
 export default defineConfig({
@@ -28,7 +28,7 @@ export default defineConfig({
         rules: { "no-console": "off" },
       },
       {
-        files: ["apps/api/scripts/**", "scripts/**"],
+        files: ["apps/api/scripts/**", "apps/cli/scripts/**", "scripts/**"],
         rules: { "no-console": "off" },
       },
       {

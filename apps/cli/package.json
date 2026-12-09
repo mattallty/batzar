@@ -2,11 +2,20 @@
   "name": "@batzar/cli",
   "version": "0.4.0",
   "private": true,
-  "description": "The batzar command line, a Rust binary generated from the OpenAPI document.",
+  "description": "The batzar command line, written in TypeScript and shipped as a Bun single-file executable.",
   "license": "Apache-2.0",
+  "type": "module",
   "scripts": {
-    "generate": "cargo xtask generate",
-    "sync-version": "cargo xtask sync-version",
-    "test": "node ../../scripts/cargo-test.ts"
+    "generate": "node scripts/generate.ts",
+    "generate:check": "node scripts/generate.ts --check",
+    "build": "node scripts/build.ts",
+    "test": "node scripts/generate.ts --check && vp test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@batzar/openapi": "workspace:*",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
   }
 }
