@@ -375,11 +375,13 @@ async function execute(
       };
     }
     run.output.printAnswer(answer.body, operation.response);
-    // A write on a Task whose Lease this Session let lapse says so (#182).
-    const project = matches.get("project-id");
-    const lapse = leaseLapse(answer.body, typeof project === "string" ? project : undefined);
-    if (lapse !== undefined) {
-      err(lapse);
+    // A Message written in a Task whose Lease this Session let lapse says so (#182).
+    if (operation.id === "message_create") {
+      const project = matches.get("project-id");
+      const lapse = leaseLapse(answer.body, typeof project === "string" ? project : undefined);
+      if (lapse !== undefined) {
+        err(lapse);
+      }
     }
     return { done: true };
   }

@@ -1132,7 +1132,7 @@ export function registerThreads(api: Api): void {
     // A Session that writes in a Task whose Lease it let lapse is told so (#182).
     const session = found.author.sessionId;
     const lapsedAt =
-      session === undefined ? undefined : await found.object.lapsedLease(thread, session, now);
+      session === undefined ? undefined : await found.object.leaseLapsedAt(thread, session, now);
     const shown = await renderWritten(found, written.ok);
     return c.json(
       lapsedAt === undefined

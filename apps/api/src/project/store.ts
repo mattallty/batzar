@@ -243,7 +243,7 @@ export interface ProjectHandle {
    * stands at `now`, if that Session has not taken it again since (#182); `undefined` otherwise,
    * and for a Thread that is no Task.
    */
-  lapsedLease(taskId: string, sessionId: string, now: number): Promise<number | undefined>;
+  leaseLapsedAt(taskId: string, sessionId: string, now: number): Promise<number | undefined>;
   /** The Task `id`, if the Project has one, as it stands at `now`. */
   task(id: string, now: number): Promise<TaskRecord | undefined>;
   /**
@@ -511,7 +511,7 @@ export function objectProjects(namespace: ProjectNamespace): ProjectStore {
         messages: async (...args) => object.messages(...args),
         openDiscussion: async (...args) => object.openDiscussion(...args),
         writeMessage: async (...args) => object.writeMessage(...args),
-        lapsedLease: async (...args) => object.lapsedLease(...args),
+        leaseLapsedAt: async (...args) => object.leaseLapsedAt(...args),
         task: async (...args) => object.task(...args),
         tasks: async (...args) => object.tasks(...args),
         taskChanges: async (...args) => object.taskChanges(...args),

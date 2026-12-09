@@ -71,7 +71,7 @@ import {
   endAllLeases,
   endLeasesOf,
   heldBy,
-  lapsedLease,
+  leaseLapsedAt,
   lapse,
   leasesOf,
   readTask,
@@ -759,8 +759,8 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         ),
       ),
 
-    lapsedLease: (taskId, sessionId, now) =>
-      readTasksAt(now, (client) => lapsedLease(client, id, taskId, sessionId)),
+    leaseLapsedAt: (taskId, sessionId, now) =>
+      readTasksAt(now, (client) => leaseLapsedAt(client, id, taskId, sessionId)),
     task: (taskId, now) => readTasksAt(now, (client) => readTask(client, id, taskId)),
     tasks: (page, now) => readTasksAt(now, (client) => readTasks(client, id, page)),
     taskChanges: (page, now) => readTasksAt(now, (client) => readTaskChanges(client, id, page)),

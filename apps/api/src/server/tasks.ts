@@ -489,7 +489,7 @@ export async function warn(transaction: ProjectTransaction, now: number): Promis
  * When the Lease of the Session `sessionId` on the Task `taskId` lapsed for silence, if that
  * Session has not taken it again since (#182).
  */
-export async function lapsedLease(
+export async function leaseLapsedAt(
   client: PoolClient,
   projectId: string,
   taskId: string,

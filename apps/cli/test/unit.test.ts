@@ -567,7 +567,7 @@ describe("the output", () => {
       ),
     ).toBe(
       "Your Lease on the Task thr_1 lapsed at 2026-12-07T08:42:00.000Z: the write is done, but you no longer hold the Task, and another Session may take it.\n" +
-        "Take it again with: batzar lease take --project-id prj_1 --task-id thr_1",
+        "Unless another Session took it, or it was closed, take it again with: batzar lease take --project-id prj_1 --task-id thr_1",
     );
     expect(leaseLapse({ id: "msg_1", thread_id: "thr_1" }, "prj_1")).toBeUndefined();
   });

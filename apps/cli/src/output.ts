@@ -100,7 +100,7 @@ export function leaseLapse(answer: Json, project: string | undefined): string | 
   }
   return (
     `Your Lease on the Task ${visible(task)} lapsed at ${visible(at)}: the write is done, but you no longer hold the Task, and another Session may take it.\n` +
-    `Take it again with: batzar lease take --project-id ${visible(project ?? "<project>")} --task-id ${visible(task)}`
+    `Unless another Session took it, or it was closed, take it again with: batzar lease take --project-id ${visible(project ?? "<project>")} --task-id ${visible(task)}`
   );
 }
 

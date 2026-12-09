@@ -953,8 +953,10 @@ export class Tasks {
       )
       .toArray();
     this.#drop(id, at);
-    // Its Session's next write on the Task says that it lapsed (#182).
+    // Only a Lease that lapsed tells its holder. A Session ends only when its Agent ends it, so
+    // that Agent knows; a Session that falls silent lapses its Leases by expiry first.
     if (lease !== undefined && reason === "expired") {
+      // Its Session's next write on the Task says that it lapsed (#182).
       this.#sql.exec(
         `INSERT INTO lapsed_leases (task_id, session_id, lapsed_at) VALUES (?, ?, ?)
          ON CONFLICT (task_id, session_id) DO UPDATE SET lapsed_at = excluded.lapsed_at`,
@@ -962,10 +964,6 @@ export class Tasks {
         lease.session_id,
         at,
       );
-    }
-    // Only a Lease that lapsed tells its holder. A Session ends only when its Agent ends it, so
-    // that Agent knows; a Session that falls silent lapses its Leases by expiry first.
-    if (lease !== undefined && reason === "expired") {
       send(
         this.#sql,
         [

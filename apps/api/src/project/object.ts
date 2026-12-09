@@ -465,7 +465,7 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
    * When the Lease of the Session `sessionId` on the Task `taskId` lapsed for silence, as it
    * stands at `now`, if that Session has not taken it again since (#182).
    */
-  lapsedLease(taskId: string, sessionId: string, now: number): number | undefined {
+  leaseLapsedAt(taskId: string, sessionId: string, now: number): number | undefined {
     return this.#tasks(now).lapsedAt(taskId, sessionId);
   }
 
