@@ -1241,7 +1241,8 @@ export async function closeTask(
  * write in the Project now. Approving it makes the Task done and ends its Lease, or, when the policy
  * returns it to its holder, marks it approved and returns it to `in_progress` with its Lease, to
  * `open` if none holds; asking for changes returns it to `in_progress` if its Lease still holds, to
- * `open` otherwise.
+ * `open` otherwise. Either way, the Session that holds the Task is told, with an item settled once
+ * it acts on the verdict or its Lease ends.
  */
 export async function reviewTask(
   transaction: ProjectTransaction,
@@ -1276,6 +1277,7 @@ export async function reviewTask(
       actor,
       now,
     );
+    const reviewed = await reviewOf(transaction, id);
     await reviewSettled(transaction, id, now);
     if (review.content.verdict === "approve" && project.review.afterApproval === "return") {
       // Returned to its holder, marked approved: done once its work has landed (ADR-0019).
@@ -1290,6 +1292,21 @@ export async function reviewTask(
       await change(transaction, id, "done", now);
     } else {
       await change(transaction, id, found.lease === undefined ? "open" : "in_progress", now);
+    }
+    // The verdict decided: the Session that holds the Task learns of it (ADR-0019).
+    if (found.lease !== undefined && reviewed !== undefined) {
+      await deliver(
+        transaction,
+        {
+          recipient: found.lease.agentId,
+          key: verdictKey(id, reviewed.result_id),
+          kind: "task_reviewed",
+          threadId: id,
+          messageId: review.messageId,
+          sessionId: found.lease.sessionId,
+        },
+        now,
+      );
     }
     return madeWith(transaction, { kind: "message", threadId: id, messageId: review.messageId });
   });
@@ -1667,6 +1684,8 @@ async function end(
       actor,
       now,
     );
+    // Its holder acted on the verdict it was given, with a result or a release.
+    await settleVerdicts(transaction, id, actor.id, now);
     if (state === "in_review") {
       await inReview();
     } else {
@@ -1845,8 +1864,33 @@ async function drop(transaction: ProjectTransaction, id: string, now: number): P
   if (lease?.warned_for !== undefined && lease.warned_for !== null) {
     await settle(client, lease.agent_id, leaseKey(id, lease.warned_for.getTime()), now);
   }
+  if (lease !== undefined) {
+    await settleVerdicts(transaction, id, lease.agent_id, now);
+  }
   // Nobody holds the Task: the items for its holder fall back to the Agent of the last holder.
   await followLease(transaction, id, now);
+}
+
+/** The key of the item that tells the holder of the Task `taskId` the verdict on `resultId`. */
+function verdictKey(taskId: string, resultId: string): string {
+  return `verdict:${taskId}:${resultId}`;
+}
+
+/**
+ * Settles the verdicts on the Task `id` in the Inbox of `agentId`, its holder, who no longer awaits
+ * them: it wrote a new result, released the Task, or its Lease ended (ADR-0019).
+ */
+async function settleVerdicts(
+  { client }: ProjectTransaction,
+  id: string,
+  agentId: string,
+  now: number,
+): Promise<void> {
+  await client.query(
+    `UPDATE inbox_items SET handled_at = $3
+     WHERE recipient_id = $1 AND starts_with(key, $2) AND handled_at IS NULL`,
+    [agentId, verdictKey(id, ""), new Date(now)],
+  );
 }
 
 type ReviewRow = {
