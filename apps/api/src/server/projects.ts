@@ -36,6 +36,7 @@ import {
   replace,
   unpin,
 } from "./brief.ts";
+import { openDates } from "./gates.ts";
 import { holderHandled } from "./holders.ts";
 import { settleProject } from "./inbox-items.ts";
 import { schedule } from "./jobs.ts";
@@ -81,6 +82,7 @@ import {
   retell,
   reviewTask,
   scheduleLeases,
+  sessionDue,
   taskCounts,
   taskGuard,
   takeLease,
@@ -366,8 +368,9 @@ async function isMaintainer(
 
 /**
  * The jobs of the Projects (./jobs.ts), each run in a transaction that locked the Project's row:
- * `leases` warns and lapses the Leases due, and `erase` erases a deleted Project at the end of its
- * grace (ADR-0017).
+ * `leases` warns and lapses the Leases due, `gates` opens the gates of the dates come, `session`
+ * ends the Leases of a Session at its deadline (ADR-0023), and `erase` erases a deleted Project at
+ * the end of its grace (ADR-0017).
  */
 export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
   return {
@@ -379,6 +382,22 @@ export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
       const transaction = { client, project: found.project };
       await lapse(transaction, now);
       await warn(transaction, now);
+      await scheduleLeases(transaction);
+    },
+    async gates(client, job, now) {
+      const found = await stored(client, job.projectId, false);
+      if (found === undefined || found.deleted) {
+        return;
+      }
+      await openDates({ client, project: found.project }, now);
+    },
+    async session(client, job, now) {
+      const found = await stored(client, job.projectId, false);
+      if (found === undefined || found.deleted) {
+        return;
+      }
+      const transaction = { client, project: found.project };
+      await sessionDue(transaction, job.subject, now);
       await scheduleLeases(transaction);
     },
     async erase(client, job, now) {
@@ -753,9 +772,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
       write(now, (transaction) => updateTask(transaction, taskId, change, actor, now, idempotency)),
     createPlan: (tasks, actor, now, idempotency) =>
       write(now, (transaction) => createPlan(transaction, tasks, actor, now, idempotency)),
-    releaseLease: (taskId, handoff, actor, now, idempotency) =>
+    releaseLease: (taskId, handoff, actor, now, idempotency, gates) =>
       write(now, (transaction) =>
-        releaseLease(transaction, taskId, handoff, actor, now, idempotency),
+        releaseLease(transaction, taskId, handoff, actor, now, idempotency, gates),
       ),
     closeTask: (taskId, result, actor, writers, now, idempotency) =>
       write(now, (transaction) =>

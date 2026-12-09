@@ -48,8 +48,32 @@ function leaseTimeout(sql: SqlStorage): number {
   return projectLimits(sql).leaseTimeoutMinutes * 60 * 1000;
 }
 
-/** The most Dependencies a Task has. */
+/** The most Dependencies a Task has; on the server, the most Tasks and questions it waits on. */
 export const maxDependencies = 20;
+
+/**
+ * The gates a write sets on a Task (ADR-0023): a date before which it may not be leased, and
+ * `question` Messages of the Project, addressed to someone, that must be answered first.
+ */
+export interface Gates {
+  readonly notBefore?: number | undefined;
+  readonly questions?: ReadonlyArray<string> | undefined;
+}
+
+/** A change of a Task's priority and gates (ADR-0023). */
+export type TaskChange = {
+  readonly priority?: Priority | undefined;
+  /** A date to wait for, or `null` to lift the date it waits for. */
+  readonly notBefore?: number | null | undefined;
+  readonly questions?: ReadonlyArray<string> | undefined;
+  readonly liftQuestions?: ReadonlyArray<string> | undefined;
+};
+
+/** One thing a Task still waits on (ADR-0023). */
+export type Waiting =
+  | { readonly kind: "task"; readonly id: string; readonly state: TaskState }
+  | { readonly kind: "question"; readonly id: string }
+  | { readonly kind: "date"; readonly at: number };
 
 export const taskStates = ["open", "in_progress", "in_review", "done", "cancelled"] as const;
 export type TaskState = (typeof taskStates)[number];
@@ -122,6 +146,11 @@ export interface TaskRecord {
   readonly priority?: Priority | undefined;
   /** The Task that replaces it, if it was cancelled with one (ADR-0023). */
   readonly replacedBy?: string | undefined;
+  /**
+   * What it still waits on, where the store runs ADR-0023: its Dependencies neither done nor
+   * cancelled, its questions not answered yet, and its date if it has not come.
+   */
+  readonly waitingOn?: ReadonlyArray<Waiting> | undefined;
   /** Its latest `progress` and `handoff`, where the store runs ADR-0023. */
   readonly latestProgress?: Excerpt | undefined;
   readonly latestHandoff?: Excerpt | undefined;

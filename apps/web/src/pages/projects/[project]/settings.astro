@@ -126,9 +126,6 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
             {project.review.designated.length > 0 && (
               <li>Designated: {project.review.designated.join(", ")}</li>
             )}
-            {project.review.required_reviewers.length > 0 && (
-              <li>Required: {project.review.required_reviewers.join(", ")}</li>
-            )}
             <li>Independence: {project.review.independence}</li>
           </ul>
         )}

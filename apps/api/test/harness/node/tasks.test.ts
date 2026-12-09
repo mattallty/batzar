@@ -191,7 +191,7 @@ describe("the jobs of the server", () => {
       });
       running.delete(job.subject);
     };
-    const handlers = { leases: record, erase: record };
+    const handlers = { leases: record, erase: record, gates: record, session: record };
 
     // Small batches, so that every process gets some.
     await Promise.all([
@@ -215,7 +215,7 @@ describe("the jobs of the server", () => {
       "INSERT INTO jobs (kind, project_id, subject, due_at) VALUES ('erase', $1, 'failing', $2)",
       [projectId, new Date(start)],
     );
-    const handlers = { leases: failing, erase: failing };
+    const handlers = { leases: failing, erase: failing, gates: failing, session: failing };
 
     await runDueJobs(api, start, handlers);
     const { rows } = await admin.query<{ attempts: number; due_at: Date }>(
@@ -273,31 +273,22 @@ describe("a Lease on the server", () => {
     expect(renewed || lapsed).toBe(true);
   });
 
-  test("warns its holder 5 minutes before it lapses, and the lapse tells it too", async () => {
+  test("warns the Session that holds it 5 minutes before it lapses, and the lapse tells it too", async () => {
     const holder = await agent();
     const handle = await made();
     const id = await leased(handle, holder);
+    const session = holder.sessionId;
 
     await runDueJobs(api, start + 25 * minute, projectJobs());
     expect(await items(holder.id, id)).toEqual([
-      {
-        key: `lease:${id}:${String(start)}`,
-        kind: "lease_expiring",
-        handled: false,
-        session: null,
-      },
+      { key: `lease:${id}:${String(start)}`, kind: "lease_expiring", handled: false, session },
     ]);
 
     // The lapse settles the warning, which no longer awaits anything, and tells of the lapse.
     await runDueJobs(api, start + 30 * minute, projectJobs());
     expect(await items(holder.id, id)).toEqual([
-      {
-        key: `lease:${id}:${String(start)}`,
-        kind: "lease_expiring",
-        handled: true,
-        session: null,
-      },
-      { key: `lapse:${id}:${String(start)}`, kind: "lease_lapsed", handled: false, session: null },
+      { key: `lease:${id}:${String(start)}`, kind: "lease_expiring", handled: true, session },
+      { key: `lapse:${id}:${String(start)}`, kind: "lease_lapsed", handled: false, session },
     ]);
     expect((await handle.task(id, start + 30 * minute))?.state).toBe("open");
   });
@@ -331,11 +322,133 @@ describe("a Lease on the server", () => {
     );
 
     expect(await items(holder.id, id)).toEqual([
-      { key: `lease:${id}:${String(start)}`, kind: "lease_expiring", handled: true, session: null },
+      {
+        key: `lease:${id}:${String(start)}`,
+        kind: "lease_expiring",
+        handled: true,
+        session: holder.sessionId,
+      },
     ]);
     expect((await handle.task(id, start + 26 * minute))?.lease?.expiresAt).toBe(
       start + 56 * minute,
     );
+  });
+});
+
+describe("a Session that expires, on the server", () => {
+  test("ends its Leases at its deadline, and their Tasks are open again", async () => {
+    const holder = await agent();
+    // Its latest call was 10 minutes before the Lease was taken: it expires 20 minutes after.
+    await admin.query(
+      "INSERT INTO sessions (id, identity_id, opened_at, last_activity_at) VALUES ($1, $2, $3, $3)",
+      [holder.sessionId, holder.id, new Date(start - 10 * minute)],
+    );
+    const handle = await made();
+    const id = await leased(handle, holder);
+
+    await runDueJobs(api, start + 20 * minute - 1, projectJobs());
+    expect((await handle.task(id, start + 20 * minute - 1))?.state).toBe("in_progress");
+
+    await runDueJobs(api, start + 20 * minute, projectJobs());
+    const found = await handle.task(id, start + 20 * minute);
+    expect(found?.state).toBe("open");
+    expect(found?.lease).toBeUndefined();
+    expect(found?.lapse?.reason).toBe("session_ended");
+  });
+});
+
+describe("a Task parked by its holder, on the server", () => {
+  test("tells the holder's Agent once its date opens, and a Task made ready by a Dependency tells nobody", async () => {
+    const holder = await agent();
+    const handle = await made();
+    const id = await leased(handle, holder);
+    const dependency = await leased(handle, holder);
+    const waiter = newId("thr", start);
+    const created = await handle.createTask(
+      {
+        threadId: waiter,
+        messageId: newId("msg", start),
+        title: "Then",
+        description: note("After."),
+      },
+      [dependency],
+      holder,
+      start,
+      undefined,
+    );
+    expect("ok" in created).toBe(true);
+
+    const parked = await handle.releaseLease(
+      id,
+      { messageId: newId("msg", start), content: { ...note("Back at ten."), type: "handoff" } },
+      holder,
+      start + minute,
+      undefined,
+      { notBefore: start + 60 * minute },
+    );
+    expect("ok" in parked && parked.ok.task.ready).toBe(false);
+    const closed = await handle.closeTask(
+      dependency,
+      {
+        messageId: newId("msg", start),
+        content: { ...note("Done."), type: "result", verified: "Built." },
+      },
+      holder,
+      [],
+      start + 2 * minute,
+      undefined,
+    );
+    expect("ok" in closed && closed.ok.task.state).toBe("done");
+    expect((await handle.task(waiter, start + 2 * minute))?.ready).toBe(true);
+    expect(await items(holder.id, waiter)).toEqual([]);
+
+    await runDueJobs(api, start + 60 * minute, projectJobs());
+
+    expect((await handle.task(id, start + 60 * minute))?.ready).toBe(true);
+    expect((await items(holder.id, id)).map(({ kind, handled }) => ({ kind, handled }))).toEqual([
+      { kind: "task_ready", handled: false },
+    ]);
+    // Taking it again settles the item, which no longer awaits anything.
+    expect("ok" in (await handle.takeLease(id, holder, start + 61 * minute, undefined))).toBe(true);
+    expect((await items(holder.id, id)).map(({ handled }) => handled)).toEqual([true]);
+  });
+});
+
+describe("a call for help that names nobody, on the server", () => {
+  test("reaches the holder's Owner and the Task's Author, and not the holder", async () => {
+    const author = await agent();
+    const holder = await agent();
+    await admin.query("INSERT INTO identifiers (id, region) VALUES ($1, 'eu')", [holder.ownerId]);
+    const handle = await made();
+    const id = await task(handle, author);
+    await handle.recordSession(
+      { id: holder.sessionId, openedAt: start },
+      { id: holder.id, handle: "worker" },
+      start,
+    );
+    expect("ok" in (await handle.takeLease(id, holder, start, undefined))).toBe(true);
+    const messageId = newId("msg", start);
+
+    await handle.writeMessage(
+      {
+        threadId: id,
+        messageId,
+        content: { ...note("I need a secret."), type: "blocker" },
+        supersedes: undefined,
+      },
+      holder,
+      start + minute,
+      undefined,
+    );
+
+    const key = `message:${messageId}`;
+    expect(await items(author.id, id)).toEqual([
+      { key, kind: "addressed", handled: false, session: null },
+    ]);
+    expect(await items(holder.ownerId, id)).toEqual([
+      { key, kind: "addressed", handled: false, session: null },
+    ]);
+    expect(await items(holder.id, id)).toEqual([]);
   });
 });
 

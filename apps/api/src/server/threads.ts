@@ -6,6 +6,7 @@ import { limitsInForce, quotaWindowMs, workspaceDefaults } from "../limits.ts";
 import { inboxRecipients } from "../project/holders.ts";
 import type { ProjectRecord } from "../project/store.ts";
 import { byOperationOnly, linkTypes, messageKey } from "../project/threads.ts";
+import { questionEnded, questionPassed } from "./gates.ts";
 import { addressHolders, holderless, holdsItemOf, settleHolders } from "./holders.ts";
 import { deliver, settle } from "./inbox-items.ts";
 import type {
@@ -555,7 +556,7 @@ export async function insertMessage(
       : await readMessage(client, project.id, made.repliesTo);
   const content =
     replied === undefined
-      ? made.content
+      ? await calledForHelp(transaction, made, author)
       : { ...made.content, to: await replyAddressees(transaction, made.content, replied, author) };
   await client.query(
     `INSERT INTO messages (project_id, id, position, thread_id, type, author_id, author_handle,
@@ -600,6 +601,13 @@ export async function insertMessage(
       }
     }
     await settleHolders(transaction, made.supersedes, now);
+    // A question corrected by another question passes on the gates it holds shut; corrected
+    // into another type, it opens them (ADR-0023).
+    if (old?.type === "question") {
+      await (content.type === "question"
+        ? questionPassed(transaction, made.supersedes, made.messageId)
+        : questionEnded(transaction, made.supersedes, now));
+    }
   }
   for (const recipient of inboxRecipients(content.to)) {
     if (recipient !== author.id) {
@@ -627,6 +635,29 @@ export async function insertMessage(
     author,
     now,
   );
+}
+
+/**
+ * The content of a new Message that replies to none, with its addressees: those it names, or, for a
+ * call for help that names nobody, the holder's Owner, and the Task's Author unless that is the
+ * holder itself (ADR-0023). Only the holder of a Task's Lease writes a `blocker` in it.
+ */
+async function calledForHelp(
+  { client, project }: ProjectTransaction,
+  made: { readonly threadId: string; readonly content: MessageContent },
+  author: Author,
+): Promise<MessageContent> {
+  const { content } = made;
+  if (content.type !== "blocker" || content.to.length > 0) {
+    return content;
+  }
+  const { rows } = await client.query<{ author_id: string }>(
+    "SELECT author_id FROM threads WHERE project_id = $1 AND id = $2",
+    [project.id, made.threadId],
+  );
+  const taskAuthor = rows[0]?.author_id;
+  const to = [author.ownerId, ...(taskAuthor === undefined ? [] : [taskAuthor])];
+  return { ...content, to: [...new Set(to)].filter((id) => id !== author.id) };
 }
 
 /**
@@ -678,12 +709,13 @@ async function holdsLease(
  * when it is a `question` nobody of them answered yet.
  */
 async function answer(
-  { client, project }: ProjectTransaction,
+  transaction: ProjectTransaction,
   replied: MessageRecord,
   replyId: string,
   author: Author,
   now: number,
 ): Promise<void> {
+  const { client, project } = transaction;
   if (!replied.to.includes(author.id)) {
     return;
   }
@@ -700,11 +732,15 @@ async function answer(
     );
   }
   if (replied.type === "question") {
-    await client.query(
+    const { rowCount } = await client.query(
       `UPDATE messages SET answered_by = $3
        WHERE project_id = $1 AND id = $2 AND answered_by IS NULL`,
       [project.id, replied.id, replyId],
     );
+    // Its answer opens the gates it held shut (ADR-0023).
+    if (rowCount !== 0) {
+      await questionEnded(transaction, replied.id, now);
+    }
   }
 }
 
@@ -904,6 +940,10 @@ export async function deleteMessage(
           await settle(client, recipient, messageKey(id), now);
         }
         await settleHolders(transaction, id, now);
+        // A question deleted opens the gates it held shut (ADR-0023).
+        if (found.type === "question") {
+          await questionEnded(transaction, id, now);
+        }
       }
       return {
         ok: await mustMessage(client, project.id, id),

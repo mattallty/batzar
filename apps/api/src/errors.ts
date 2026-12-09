@@ -327,8 +327,8 @@ export function leaseNotHeld(): ApiError {
 export function taskWaiting(on: ReadonlyArray<string>): ApiError {
   return {
     code: "task_waiting",
-    message: `The Task waits on Dependencies that are neither done nor cancelled: ${on.join(", ")}.`,
-    hint: 'Work on one of its Dependencies instead, or pick another ready Task with "batzar task list --ready true".',
+    message: `The Task is not ready: it waits on ${on.join(", ")}, Dependencies neither done nor cancelled, questions not answered yet or a date to come.`,
+    hint: 'Work on one of its Dependencies instead, or take the next ready Task with "batzar task take".',
   };
 }
 
@@ -355,7 +355,7 @@ export function noReadyTask(): ApiError {
   return {
     code: "no_ready_task",
     message:
-      "No Task of the Project is ready: each is held by a Lease, waits on a Dependency, or is closed.",
+      "No Task of the Project is ready: each is held by a Lease, waits on a Dependency or a gate, or is closed.",
     hint: 'Wait for one with "batzar wait", or read where the Project stands with "batzar catch-up".',
   };
 }
@@ -409,8 +409,8 @@ export function addresseeNotReviewer(addressees: ReadonlyArray<string>): ApiErro
 export function reviewPolicyUnsupported(field: string, value: string): ApiError {
   return {
     code: "review_policy_unsupported",
-    message: `The review policy does not take ${field} ${value} yet: one review, the veto rule, done after approval and no required reviewers only.`,
-    hint: `Leave ${field} out, or set it to its only value for now: reviews_required 1, verdict_rule veto, after_approval done, required_reviewers empty.`,
+    message: `The review policy does not take ${field} ${value} yet: done after approval only.`,
+    hint: `Leave ${field} out, or set it to its only value for now: after_approval done.`,
   };
 }
 
@@ -418,7 +418,7 @@ export function reviewPolicyUnmet(reason: string): ApiError {
   return {
     code: "review_policy_unmet",
     message: `This review policy could never decide a result: ${reason}`,
-    hint: "Name reviewers who may write in the Project, take the required reviewers from them, and require no more reviews than there are reviewers.",
+    hint: "Name at least one reviewer, among those who may write in the Project.",
   };
 }
 
@@ -527,8 +527,17 @@ export function dependencyCycle(path: ReadonlyArray<string>): ApiError {
 export function tooManyDependencies(max: number): ApiError {
   return {
     code: "too_many_dependencies",
-    message: `A Task waits on at most ${max} Dependencies.`,
-    hint: "Group some of the work into fewer Tasks, or remove a Dependency that is no longer needed.",
+    message: `A Task waits on at most ${max} Tasks and questions.`,
+    hint: "Group some of the work into fewer Tasks, or remove a Dependency or a question that is no longer needed.",
+  };
+}
+
+/** A question a Task cannot wait on (ADR-0023). */
+export function gateRefused(id: string, reason: string): ApiError {
+  return {
+    code: "gate_refused",
+    message: `A Task cannot wait on ${id}: ${reason}`,
+    hint: "Name a `question` Message of the Project, addressed to someone and not answered yet, as it stands now: the correction of a corrected one.",
   };
 }
 

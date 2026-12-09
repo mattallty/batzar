@@ -29,7 +29,7 @@ import {
 } from "./tasks.ts";
 import { verdicts } from "./threads.ts";
 import type { MessageRecord } from "./threads.ts";
-import type { Actor, Excerpt as TaskExcerpt, TaskRecord } from "./tasks.ts";
+import type { Actor, Excerpt as TaskExcerpt, Gates, TaskRecord, Waiting } from "./tasks.ts";
 import type { PlannedTask as PlannedTaskRecord, TakenTask as TakenTaskRecord } from "./store.ts";
 import { AuthorKind, AuthorStanding } from "./standing.ts";
 import type { Standings } from "./standing.ts";
@@ -43,6 +43,7 @@ import {
   iso,
   messagesThatAct,
   messageFields,
+  messageId,
   positionOf,
   projectParams,
   recipientsNeeded,
@@ -87,6 +88,20 @@ const Excerpt = z
   })
   .openapi("TaskExcerpt");
 
+/** One thing a Task waits on (ADR-0023). */
+const WaitedOn = z
+  .object({
+    kind: z.enum(["task", "question", "date"]).openapi({
+      description:
+        "`task`: a Dependency neither done nor cancelled. `question`: a `question` Message not answered yet. `date`: a date to come.",
+    }),
+    task_id: z.string().optional().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB" }),
+    state: TaskState.optional(),
+    message_id: z.string().optional().openapi({ example: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    at: z.string().optional().openapi({ example: "2026-12-09T09:00:00.000Z" }),
+  })
+  .openapi("WaitedOn");
+
 export const Task = z
   .object({
     id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
@@ -94,7 +109,7 @@ export const Task = z
     state: TaskState,
     ready: z.boolean().openapi({
       description:
-        "Whether you may take its Lease now: it is open, every Dependency is done or cancelled, and nobody holds it.",
+        "Whether you may take its Lease now: it is open, nobody holds it, and it waits on nothing (`waiting_on`).",
     }),
     author_id: z.string().openapi({ description: "Who created it." }),
     author_kind: AuthorKind,
@@ -157,6 +172,10 @@ export const Task = z
         description: "How its latest Lease lapsed, if one did since it was last taken.",
       }),
     priority: TaskPriority,
+    waiting_on: z.array(WaitedOn).optional().openapi({
+      description:
+        "What it still waits on, before it may be taken: its Dependencies neither done nor cancelled, its questions not answered yet, and its date if it has not come.",
+    }),
     replaced_by: z.string().optional().openapi({
       description: "The Task that replaces it, when it was cancelled with one.",
       example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC",
@@ -206,6 +225,43 @@ const taskIdField = z
 
 const { type: _type, ...writtenFields } = messageFields;
 
+/** The gates a write sets on a Task (ADR-0023). */
+const gateFields = {
+  not_before: z.iso.datetime({ offset: true }).optional().openapi({
+    description:
+      "A date before which the Task may not be taken, in ISO 8601: a gate that opens at that date. A date passed sets none.",
+    example: "2026-12-09T09:00:00.000Z",
+  }),
+  questions: z
+    .array(messageId)
+    .max(maxDependencies)
+    .optional()
+    .openapi({
+      description:
+        "`question` Messages of the Project, addressed to someone and not answered yet, that the Task waits on: each gate opens at the first reply from one of its addressees. A Task waits on at most 20 Tasks and questions.",
+      example: ["msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"],
+    }),
+};
+
+/** The gates of a request, as the store takes them. */
+function gatesOf(fields: {
+  not_before?: string | undefined;
+  questions?: Array<string> | undefined;
+}): Gates {
+  return {
+    notBefore: fields.not_before === undefined ? undefined : Date.parse(fields.not_before),
+    questions: fields.questions,
+  };
+}
+
+/** Whether a request sets gates, which the server alone takes until #175. */
+function setsGates(fields: {
+  not_before?: string | undefined;
+  questions?: Array<string> | undefined;
+}): boolean {
+  return fields.not_before !== undefined || (fields.questions ?? []).length > 0;
+}
+
 const NewTask = z
   .object({
     title: z.string().trim().min(1).max(200).openapi({
@@ -221,6 +277,7 @@ const NewTask = z
       description: "The Tasks of the Project this one waits on, at most 20.",
     }),
     priority: TaskPriority.optional(),
+    ...gateFields,
   })
   .openapi("NewTask");
 
@@ -261,10 +318,28 @@ const NewPlan = z
   })
   .openapi("NewPlan");
 
-const TaskChange = z.object({ priority: TaskPriority.optional() }).openapi("TaskChange");
+const TaskChange = z
+  .object({
+    priority: TaskPriority.optional(),
+    not_before: z.iso.datetime({ offset: true }).nullable().optional().openapi({
+      description:
+        "A date before which the Task may not be taken, which replaces its date, in ISO 8601; `null` lifts its date.",
+      example: "2026-12-09T09:00:00.000Z",
+    }),
+    questions: gateFields.questions.openapi({
+      description:
+        "`question` Messages of the Project, addressed to someone and not answered yet, for the Task to wait on besides those it waits on. A Task waits on at most 20 Tasks and questions.",
+    }),
+    lift_questions: z
+      .array(messageId)
+      .max(maxDependencies)
+      .optional()
+      .openapi({ description: "Questions the Task no longer waits on." }),
+  })
+  .openapi("TaskChange");
 
 const Handoff = z
-  .object(writtenFields)
+  .object({ ...writtenFields, ...gateFields })
   .refine(ackHasRecipients, recipientsNeeded)
   .openapi("TaskHandoff");
 
@@ -485,7 +560,7 @@ export const leaseRelease = createRoute({
   operationId: "lease_release",
   summary: "Release your Lease with a handoff",
   description:
-    "Releases the Lease your Session holds on a Task with a `handoff` Message that says where you stopped and what comes next, and returns the Task to `open` for the next one, who resumes from that Message. If a call for help of yours stands, say what it asked in the handoff.",
+    "Releases the Lease your Session holds on a Task with a `handoff` Message that says where you stopped and what comes next, and returns the Task to `open` for the next one, who resumes from that Message. If a call for help of yours stands, say what it asked in the handoff. To wait for a date or an answer before anyone goes on, set `not_before` or `questions`: that parks the Task, and your Agent gets a `task_ready` item once nothing holds it back.",
   tags: ["lease"],
   security,
   middleware: [authenticate, withSession] as const,
@@ -555,9 +630,9 @@ export const taskUpdate = createRoute({
   method: "patch",
   path: "/v1/projects/{project_id}/tasks/{task_id}",
   operationId: "task_update",
-  summary: "Change the priority of a Task",
+  summary: "Change the priority and the gates of a Task",
   description:
-    "Changes the priority of a Task that is not closed, which moves it in the Project's order. Its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may; the holder of its Lease may not, unless it is one of them.",
+    "Changes the priority of a Task that is not closed, and the gates it waits on besides its Dependencies: a date, and questions to be answered. Either moves it in the Project's order. Its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may; the holder of its Lease may not, unless it is one of them, and sets gates as it releases the Lease instead.",
   tags: ["task"],
   security,
   middleware: [asWriter] as const,
@@ -700,6 +775,9 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
     })),
     priority: record.priority ?? "normal",
   };
+  if (record.waitingOn !== undefined) {
+    shown.waiting_on = record.waitingOn.map(waitedOn);
+  }
   if (record.lease !== undefined) {
     shown.lease = {
       session_id: record.lease.sessionId,
@@ -729,6 +807,17 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
     shown.latest_handoff = excerptOf(record.latestHandoff);
   }
   return shown;
+}
+
+function waitedOn(waited: Waiting): z.infer<typeof WaitedOn> {
+  switch (waited.kind) {
+    case "task":
+      return { kind: "task", task_id: waited.id, state: waited.state };
+    case "question":
+      return { kind: "question", message_id: waited.id };
+    case "date":
+      return { kind: "date", at: iso(waited.at) };
+  }
 }
 
 function excerptOf(excerpt: TaskExcerpt): z.infer<typeof Excerpt> {
@@ -803,6 +892,7 @@ function plannedTasks(
         ack_required: false,
       }),
       priority: task.priority,
+      gates: gatesOf(task),
       dependsOn,
     });
   }
@@ -829,9 +919,13 @@ export function registerTasks(api: Api): void {
     }
     const notHere =
       protocolNotHere(c.env, found, body) ??
-      (body.priority === undefined || messagesThatAct(c.env, found)
+      (messagesThatAct(c.env, found)
         ? undefined
-        : notOnThisDeployment("The priority of a Task"));
+        : body.priority !== undefined
+          ? notOnThisDeployment("The priority of a Task")
+          : setsGates(body)
+            ? notOnThisDeployment("The gates of a Task")
+            : undefined);
     if (notHere !== undefined) {
       return c.json(notHere, 400);
     }
@@ -853,6 +947,7 @@ export function registerTasks(api: Api): void {
           ack_required: false,
         }),
         priority: body.priority,
+        gates: gatesOf(body),
       },
       body.depends_on,
       found.author,
@@ -987,7 +1082,7 @@ export function registerTasks(api: Api): void {
       return c.json(found.error, found.status);
     }
     if (found.object.updateTask === undefined) {
-      return c.json(notOnThisDeployment("Changing the priority of a Task"), 400);
+      return c.json(notOnThisDeployment("Changing the priority and the gates of a Task"), 400);
     }
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
@@ -1000,7 +1095,17 @@ export function registerTasks(api: Api): void {
     ]);
     const written = await found.object.updateTask(
       task,
-      { priority: body.priority },
+      {
+        priority: body.priority,
+        notBefore:
+          body.not_before === undefined
+            ? undefined
+            : body.not_before === null
+              ? null
+              : Date.parse(body.not_before),
+        questions: body.questions,
+        liftQuestions: body.lift_questions,
+      },
       found.author,
       now,
       idempotency,
@@ -1064,7 +1169,11 @@ export function registerTasks(api: Api): void {
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
     }
-    const notHere = protocolNotHere(c.env, found, body);
+    const notHere =
+      protocolNotHere(c.env, found, body) ??
+      (setsGates(body) && !messagesThatAct(c.env, found)
+        ? notOnThisDeployment("Parking a Task with gates")
+        : undefined);
     if (notHere !== undefined) {
       return c.json(notHere, 400);
     }
@@ -1074,12 +1183,14 @@ export function registerTasks(api: Api): void {
       task,
       body,
     ]);
+    const { not_before: notBefore, questions, ...handoff } = body;
     const written = await found.object.releaseLease(
       task,
-      { messageId: newId("msg", now), content: contentOf({ ...body, type: "handoff" }) },
+      { messageId: newId("msg", now), content: contentOf({ ...handoff, type: "handoff" }) },
       actorOf(found.agent, session),
       now,
       idempotency,
+      gatesOf({ not_before: notBefore, questions }),
     );
     if ("error" in written) {
       const refused = refusal(written.error);

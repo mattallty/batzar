@@ -32,6 +32,7 @@ import {
   noReadyTask,
   taskWaiting,
   tooManyDependencies,
+  gateRefused,
   insufficientScope,
   invalidCursor,
   invalidPageToken,
@@ -731,6 +732,8 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: dependencyCycle(refused.path), status: 409 };
     case "too_many_dependencies":
       return { error: tooManyDependencies(refused.max), status: 422 };
+    case "gate_refused":
+      return { error: gateRefused(refused.id, refused.reason), status: 422 };
     case "not_maintainer":
       return { error: notMaintainer(), status: 403 };
     case "brief_entry_not_found":

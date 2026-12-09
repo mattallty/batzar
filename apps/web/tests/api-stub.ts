@@ -157,9 +157,6 @@ const project = {
   review: {
     reviewers: "off",
     designated: [],
-    required_reviewers: [],
-    reviews_required: 1,
-    verdict_rule: "veto",
     independence: "agent",
     after_approval: "done",
   },
