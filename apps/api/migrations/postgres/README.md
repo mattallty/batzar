@@ -8,5 +8,12 @@ applied is never changed: a change of the schema is a new file.
 Each store brings its tables when it moves to the server (docs/roadmap.md, S.4 to S.8):
 `0001_accounts.sql` holds the account store of the server's Region, its Better Auth tables, the
 email budget and the Directory; `0002_sessions.sql` the Sessions of the Agents, the Projects each
-acted in, and the idempotency keys of opening and ending them. A time is a `timestamptz` and a flag a `boolean`, where D1 kept
-integers and text.
+acted in, and the idempotency keys of opening and ending them; `0003_projects.sql` the Projects,
+their Threads, Messages and Brief, their Sessions, quotas and idempotency keys, the keys of
+`project_create`, and the items of the Inboxes. A time is a `timestamptz` and a flag a `boolean`,
+where D1 kept integers and text.
+
+Every table of a Project's content carries `project_id` and forces a row-level security policy
+that reads the Project the transaction names in `batzar.project_id`. The API connects in the role
+`batzar_api`, which owns no table, so the policy binds it; `0003_projects.sql` creates the role
+where the deployment has not, and grants it what the API reads and writes.

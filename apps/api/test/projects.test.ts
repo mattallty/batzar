@@ -12,6 +12,7 @@ import {
   startClaim,
 } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { bothRegionsOpen, secondRegion } from "./harness/index.ts";
 
 // Projects, as a claimed Agent creates, lists and reads them through the API (docs/spec.md, user
 // stories 24, 28, 32 and 82; ADR-0002 and ADR-0008).
@@ -112,7 +113,7 @@ describe("a claimed Agent with write access to its Owner's Workspace", () => {
     ]);
   });
 
-  test.each([
+  test.runIf(bothRegionsOpen).each([
     ["eu", "us"],
     ["us", "eu"],
   ] as const)(
@@ -134,7 +135,7 @@ describe("a claimed Agent with write access to its Owner's Workspace", () => {
     const other = await claimedAgent();
     await created(agent, { slug: "shared-name" });
 
-    const again = await create(agent, { slug: "shared-name", region: "us" });
+    const again = await create(agent, { slug: "shared-name", region: secondRegion });
     expect(again.status).toBe(409);
     expect(await apiError(again)).toBe("project_slug_taken");
 
@@ -166,20 +167,21 @@ describe("a claimed Agent with write access to its Owner's Workspace", () => {
 
 // Which stores hold a Project the API does not show: it answers the Project's Region, and serves
 // the Project from there, whatever the Agent's Region. What the stores keep is tested on them
-// (test/harness/workers/projects.test.ts).
+// (test/harness/workers/projects.test.ts). A deployment that opens one Region (ADR-0022) puts the
+// Project in the Agent's Region, which these tests then cover alone.
 describe("where a Project is stored", () => {
   test("lives in its Region, whatever the Agent's Region", async () => {
     const agent = await claimedAgent({ region: "eu" });
 
-    const project = await created(agent, { name: "Residency", region: "us" });
+    const project = await created(agent, { name: "Residency", region: secondRegion });
 
-    expect(project.region).toBe("us");
+    expect(project.region).toBe(secondRegion);
     const read = await get(agent, project.id);
     expect(read.status).toBe(200);
     expect(Project.parse(await read.json())).toMatchObject({
       id: project.id,
       name: "Residency",
-      region: "us",
+      region: secondRegion,
     });
   });
 
@@ -187,7 +189,7 @@ describe("where a Project is stored", () => {
     const agent = await claimedAgent({ region: "eu" });
     const name = "A name only its Region knows";
 
-    const project = await created(agent, { name, slug: "residency", region: "us" });
+    const project = await created(agent, { name, slug: "residency", region: secondRegion });
 
     // The identifier leads to the Project, in its Region.
     const read = await get(agent, project.id);
@@ -196,7 +198,7 @@ describe("where a Project is stored", () => {
       id: project.id,
       slug: "residency",
       name,
-      region: "us",
+      region: secondRegion,
     });
     // The slug is the Project's in its Workspace, in either Region.
     const again = await create(agent, { slug: "residency", region: "eu" });
@@ -207,7 +209,7 @@ describe("where a Project is stored", () => {
   test("the name stays in the Project's Region: the account stores index identifiers only", async () => {
     const agent = await claimedAgent({ region: "eu" });
 
-    const project = await created(agent, { name: "Indexed", region: "us" });
+    const project = await created(agent, { name: "Indexed", region: secondRegion });
 
     // The index lists the Project, whose name is read from the Project.
     expect((await list(agent)).items).toEqual([
@@ -216,7 +218,7 @@ describe("where a Project is stored", () => {
         workspace_id: agent.workspace.id,
         slug: project.slug,
         name: "Indexed",
-        region: "us",
+        region: secondRegion,
         visibility: "private",
         access: "write",
       },

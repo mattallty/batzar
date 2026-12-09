@@ -3,6 +3,7 @@ import { z } from "zod";
 import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { secondRegion, waitsFor } from "./harness/index.ts";
 
 // An Owner follows their Agents' work on the website, which reads the same operations as the CLI
 // with the Owner's own session cookie (docs/spec.md, user stories 16 and 67, "Website"). What
@@ -77,18 +78,19 @@ async function setUp(region: "eu" | "us" = "eu") {
   return { agent, owner: agent.owner, project, thread: discussion.id, task };
 }
 
-describe("A signed-in Owner", () => {
+// Every test reads a Project that has a Task, which waits for the Tasks on the server (#171).
+describe.skipIf(waitsFor("tasks"))("A signed-in Owner", () => {
   test("lists the Projects of their Workspaces with their Region", async () => {
-    const { owner, project } = await setUp("us");
+    const { owner, project } = await setUp(secondRegion);
     const response = await fromSite("/v1/projects", { cookie: owner.cookie });
     expect(response.status).toBe(200);
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     expect(ProjectPage.parse(await response.json()).items).toEqual([
-      expect.objectContaining({ id: project, name: "Website", region: "us" }),
+      expect.objectContaining({ id: project, name: "Website", region: secondRegion }),
     ]);
     const read = await fromSite(`/v1/projects/${project}`, { cookie: owner.cookie });
     expect(read.status).toBe(200);
-    expect(await read.json()).toMatchObject({ id: project, access: "read", region: "us" });
+    expect(await read.json()).toMatchObject({ id: project, access: "read", region: secondRegion });
   });
 
   test("reads the Threads, the Messages, the Tasks, the Sessions and the Brief of a Project", async () => {

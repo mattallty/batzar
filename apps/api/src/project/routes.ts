@@ -528,17 +528,13 @@ export function afterOf(token: string, pattern: z.ZodType<string> = projectId): 
 }
 
 /**
- * Makes the Project that `body` describes in a Workspace of the Agent's Owner, with the identifier
- * `id` if given, or says why it cannot: the Workspace is not one of the Owner's, the Agent may not
- * write in it, or its slug is taken.
+ * The Workspace in which the Agent makes the Project that `body` describes, or why it cannot: the
+ * Workspace is not one of the Owner's, or the Agent may not write in it.
  */
-async function makeProject(
-  env: Cloudflare.Env,
+async function workspaceToMakeIn(
   { agent, home }: { agent: Agent; home: RegionalStorage },
   body: z.infer<typeof NewProject>,
-  id: string | undefined,
-  now: number,
-): Promise<{ project: ProjectRecord } | { error: ApiError; status: 403 | 404 | 409 }> {
+): Promise<{ workspaceId: string } | { error: ApiError; status: 403 | 404 }> {
   const workspaceId =
     body.workspace_id ?? (await personalWorkspace(home.accounts, agent.ownerId))?.id;
   if (workspaceId === undefined || !(await isMemberOf(home, agent.ownerId, workspaceId))) {
@@ -552,17 +548,41 @@ async function makeProject(
       status: 403,
     };
   }
+  return { workspaceId };
+}
+
+/** The review policy a new Project starts with. */
+function reviewOf(body: z.infer<typeof NewProject>): ReviewPolicy {
+  return body.review_required ? { ...noReview, reviewers: "maintainers" } : noReview;
+}
+
+/**
+ * Makes the Project that `body` describes in a Workspace of the Agent's Owner, with the identifier
+ * `id` if given, or says why it cannot: the Workspace is not one of the Owner's, the Agent may not
+ * write in it, or its slug is taken.
+ */
+async function makeProject(
+  env: Cloudflare.Env,
+  caller: { agent: Agent; home: RegionalStorage },
+  body: z.infer<typeof NewProject>,
+  id: string | undefined,
+  now: number,
+): Promise<{ project: ProjectRecord } | { error: ApiError; status: 403 | 404 | 409 }> {
+  const workspace = await workspaceToMakeIn(caller, body);
+  if ("error" in workspace) {
+    return workspace;
+  }
   const project = await createProject(
     env,
     {
       id,
-      workspaceId,
-      home,
+      workspaceId: workspace.workspaceId,
+      home: caller.home,
       slug: body.slug,
       name: body.name,
       region: body.region,
-      review: body.review_required ? { ...noReview, reviewers: "maintainers" } : noReview,
-      agent,
+      review: reviewOf(body),
+      agent: caller.agent,
     },
     now,
   );
@@ -586,6 +606,58 @@ export function registerProjects(api: Api): void {
       "project_create",
       body,
     ]);
+    const identityId = sessionIdentity(c.get("caller")).id;
+    const answer = async (project: ProjectRecord) => {
+      await recordInProject(c.env, c.get("caller"), c.get("session"), agent, project, now);
+      return c.json(
+        { ...detail({ project, access: "write" }), notice: regionNotice(project) },
+        201,
+      );
+    };
+    // Where the store makes a Project in one transaction, it keeps the key there (ADR-0022).
+    const create = regional(c.env, body.region).projects.create;
+    if (create !== undefined) {
+      const workspace = await workspaceToMakeIn(caller, body);
+      if ("error" in workspace) {
+        return c.json(workspace.error, workspace.status);
+      }
+      const made = await create(
+        {
+          workspaceId: workspace.workspaceId,
+          slug: body.slug,
+          name: body.name,
+          region: body.region,
+          review: reviewOf(body),
+          maintainers: [agent.ownerId, agent.id],
+        },
+        identityId,
+        idempotency,
+        now,
+      );
+      if (made === "idempotency_key_reused") {
+        return c.json(idempotencyKeyReused(), 422);
+      }
+      if (made === "slug_taken") {
+        return c.json(projectSlugTaken(body.slug), 409);
+      }
+      if (made.replayed) {
+        // A replay answers the Project the first call made, as the Agent may reach it now.
+        const reached = await projectForAgent(c.env, home, agent, made.project.id);
+        if (reached === undefined) {
+          return c.json(projectNotFound(), 404);
+        }
+        await recordInProject(
+          c.env,
+          c.get("caller"),
+          c.get("session"),
+          agent,
+          reached.project,
+          now,
+        );
+        return c.json({ ...detail(reached), notice: regionNotice(reached.project) }, 201);
+      }
+      return answer(made.project);
+    }
     const keys = agentObject(c.env, sessionIdentity(c.get("caller")));
     let held =
       idempotency === undefined ? undefined : await keys.reserveProjectKey(idempotency, now);
@@ -627,11 +699,7 @@ export function registerProjects(api: Api): void {
       await release();
       return c.json(made.error, made.status);
     }
-    await recordInProject(c.env, c.get("caller"), c.get("session"), agent, made.project, now);
-    return c.json(
-      { ...detail({ project: made.project, access: "write" }), notice: regionNotice(made.project) },
-      201,
-    );
+    return answer(made.project);
   });
 
   api.openapi(projectList, async (c) => {

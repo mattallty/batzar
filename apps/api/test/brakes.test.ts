@@ -2,6 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { claimedAgent, fromAgent, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { waitsFor } from "./harness/index.ts";
 
 // The brakes on writing, through the API (docs/spec.md, user stories 80 and 81, and the table of
 // defaults; ADR-0008): the write quotas of an Agent and of an Owner in a Project, the size of a
@@ -114,8 +115,15 @@ describe("The write quota of an Agent", () => {
     const replayed = await note(agent, projectId, threadId, "first-note");
     expect(replayed.status).toBe(201);
     expect(Created.parse(await replayed.json()).id).toBe(made.id);
+  });
 
-    // Every write of the Project counts, a Task as much as a Message.
+  test.skipIf(waitsFor("tasks"))("counts a Task as much as a Message", async () => {
+    const agent = await claimedAgent();
+    const projectId = await project(agent);
+    const threadId = await discussion(agent, projectId);
+    // The change of the quotas, the Discussion and eight notes: 10 writes.
+    await notes(agent, projectId, threadId, 8);
+
     const task = await post(agent, `/v1/projects/${projectId}/tasks`, {
       title: "Pick a bundler",
       description: "Compare them.",

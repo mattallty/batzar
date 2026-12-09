@@ -105,7 +105,7 @@ async function columnsOf(...types: ReadonlyArray<string>): Promise<ReadonlyArray
   return rows.map((row) => row.name);
 }
 
-describe("the account tables", () => {
+describe("the tables", () => {
   test("keep every time as a timestamptz, which D1 kept as an integer or as text", async () => {
     const { rows } = await pool.query<{ name: string; type: string }>(
       `SELECT table_name || '.' || column_name AS name, data_type AS type
@@ -116,8 +116,9 @@ describe("the account tables", () => {
     expect(rows.filter((row) => row.type !== "timestamp with time zone")).toEqual([]);
   });
 
-  test("keep their flags as booleans, and integers for counts and limits only", async () => {
+  test("keep their flags as booleans, and integers for counts, ranks, limits and row numbers only", async () => {
     expect(await columnsOf("boolean")).toEqual([
+      "messages.ack_required",
       "oauth_clients.backchannel_logout_session_required",
       "oauth_clients.disabled",
       "oauth_clients.dpop_bound_access_tokens",
@@ -131,17 +132,31 @@ describe("the account tables", () => {
     ]);
     // A time or a flag kept as a number would appear here.
     expect(await columnsOf("smallint", "integer", "bigint")).toEqual([
+      "brief_entries.place",
       "claim_attempts.wrong_codes",
       "counters.value",
       "email_budget.sent",
+      "messages.position",
       "oauth_resources.access_token_ttl",
       "oauth_resources.policy_version",
       "oauth_resources.refresh_token_ttl",
       "passkeys.counter",
+      "project_maintainers.rank",
+      "project_records.last_position",
+      "project_records.lease_timeout_minutes",
+      "project_records.workspace_lease_timeout_minutes",
+      "project_records.workspace_limits_version",
+      "project_records.workspace_writes_per_agent",
+      "project_records.workspace_writes_per_owner",
+      "project_records.writes_per_agent",
+      "project_records.writes_per_owner",
+      "threads.message_count",
+      "threads.rank",
       "workspaces.lease_timeout_minutes",
       "workspaces.limits_version",
       "workspaces.writes_per_agent",
       "workspaces.writes_per_owner",
+      "writes.id",
     ]);
   });
 });

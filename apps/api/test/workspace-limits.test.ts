@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, seed, waitsFor } from "./harness/index.ts";
+import { clock, openRegions, secondRegion, seed, waitsFor } from "./harness/index.ts";
 
 // Workspace brakes (issue #105): an `owner` or an `admin` of a Workspace sets the limits its
 // Projects start from, between the same floors and platform ceilings as a Project's. A Project
@@ -132,7 +132,7 @@ function note(actor: Actor, id: string, thread: string) {
 }
 
 // Each test writes to a Project, which waits for Projects on the server.
-describe.skipIf(waitsFor("projects"))("The brakes of a Workspace", () => {
+describe("The brakes of a Workspace", () => {
   test("are those of the platform until it sets its own, and a Project says so", async () => {
     const { actor } = await setUp();
     const id = await project(actor);
@@ -146,14 +146,15 @@ describe.skipIf(waitsFor("projects"))("The brakes of a Workspace", () => {
 
   test("set by its owner, reach its Projects in each Region, made before or after", async () => {
     const { actor, owner, workspace } = await setUp();
-    const before = { eu: await project(actor, "eu"), us: await project(actor, "us") };
+    const made = async () => Promise.all(openRegions.map(async (region) => project(actor, region)));
+    const before = await made();
 
     const limits = await tuned(owner, workspace, { writes_per_agent: 300, writes_per_owner: 900 });
 
     expect(limits.writes_per_agent).toEqual({ value: 300, default: 120, floor: 10, ceiling: 1200 });
     expect(limits.lease_timeout_minutes.value).toBeNull();
-    const after = { eu: await project(actor, "eu"), us: await project(actor, "us") };
-    for (const id of [before.eu, before.us, after.eu, after.us]) {
+    const after = await made();
+    for (const id of [...before, ...after]) {
       const inForce = await limitsOf(actor, id);
       expect(inForce.writes_per_agent).toMatchObject({
         value: 300,
@@ -170,7 +171,7 @@ describe.skipIf(waitsFor("projects"))("The brakes of a Workspace", () => {
 
   test("apply to a Project without its own value from its next write", async () => {
     const { actor, owner, workspace } = await setUp();
-    const id = await project(actor, "us");
+    const id = await project(actor, secondRegion);
     const thread = await discussion(actor, id);
     for (let written = 1; written < 10; written++) {
       expect((await note(actor, id, thread)).status).toBe(201);
@@ -222,26 +223,29 @@ describe.skipIf(waitsFor("projects"))("The brakes of a Workspace", () => {
     expect(inForce.lease_timeout_minutes).toMatchObject({ value: 20, source: "workspace" });
   });
 
-  test("give a Lease of its Projects the Workspace's timeout from its next renewal", async () => {
-    const { actor, owner, workspace } = await setUp();
-    const id = await project(actor, "us");
-    clock.stop();
-    await tuned(owner, workspace, { lease_timeout_minutes: 10 });
-    const task = await send(actor, "POST", `/v1/projects/${id}/tasks`, {
-      title: "Move the website to Astro 6",
-      description: "Done when it deploys.",
-    });
-    const taskId = Created.parse(await task.json()).id;
+  test.skipIf(waitsFor("tasks"))(
+    "give a Lease of its Projects the Workspace's timeout from its next renewal",
+    async () => {
+      const { actor, owner, workspace } = await setUp();
+      const id = await project(actor, secondRegion);
+      clock.stop();
+      await tuned(owner, workspace, { lease_timeout_minutes: 10 });
+      const task = await send(actor, "POST", `/v1/projects/${id}/tasks`, {
+        title: "Move the website to Astro 6",
+        description: "Done when it deploys.",
+      });
+      const taskId = Created.parse(await task.json()).id;
 
-    expect((await send(actor, "POST", `/v1/projects/${id}/tasks/${taskId}/lease`)).status).toBe(
-      200,
-    );
+      expect((await send(actor, "POST", `/v1/projects/${id}/tasks/${taskId}/lease`)).status).toBe(
+        200,
+      );
 
-    const taken = clock.now();
-    const read = await call(actor, `/v1/projects/${id}/tasks/${taskId}`);
-    const lease = Task.parse(await read.json()).lease;
-    expect(Date.parse(lease?.expires_at ?? "")).toBe(taken + 10 * minute);
-  });
+      const taken = clock.now();
+      const read = await call(actor, `/v1/projects/${id}/tasks/${taskId}`);
+      const lease = Task.parse(await read.json()).lease;
+      expect(Date.parse(lease?.expires_at ?? "")).toBe(taken + 10 * minute);
+    },
+  );
 
   test("are set by an admin, and refused to a member and to an Owner outside it", async () => {
     const { actor, owner, workspace } = await setUp();

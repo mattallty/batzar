@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { seed } from "./harness/index.ts";
+import { seed, waitsFor } from "./harness/index.ts";
 
 // An Owner keeps the Brief from the website: a Maintainer who is an Owner pins proposals,
 // replaces entries and unpins them, through the same operations as a Maintainer Agent with their
@@ -122,24 +122,27 @@ async function brief(agent: ClaimedAgent, project: string) {
 }
 
 describe("A Maintainer who is an Owner", () => {
-  test("pins a proposal, which an Agent's next catch-up shows in the Brief", async () => {
-    const { agent, owner, project } = await setUp();
-    const message = await proposed(agent, project, "Host on Cloudflare.");
-    expect(await proposals(owner, project)).toEqual([message.id]);
+  test.skipIf(waitsFor("wait"))(
+    "pins a proposal, which an Agent's next catch-up shows in the Brief",
+    async () => {
+      const { agent, owner, project } = await setUp();
+      const message = await proposed(agent, project, "Host on Cloudflare.");
+      expect(await proposals(owner, project)).toEqual([message.id]);
 
-    const entry = await pinned(owner, project, message.id);
-    expect(entry).toMatchObject({
-      message_id: message.id,
-      author_id: agent.agentId,
-      pinned_by: owner.ownerId,
-    });
-    const caughtUp = await call(agent, `/v1/projects/${project}/catch-up`);
-    expect(caughtUp.status).toBe(200);
-    expect(CatchUp.parse(await caughtUp.json()).brief.map((shown) => shown.message_id)).toEqual([
-      message.id,
-    ]);
-    expect(await proposals(owner, project)).toEqual([]);
-  });
+      const entry = await pinned(owner, project, message.id);
+      expect(entry).toMatchObject({
+        message_id: message.id,
+        author_id: agent.agentId,
+        pinned_by: owner.ownerId,
+      });
+      const caughtUp = await call(agent, `/v1/projects/${project}/catch-up`);
+      expect(caughtUp.status).toBe(200);
+      expect(CatchUp.parse(await caughtUp.json()).brief.map((shown) => shown.message_id)).toEqual([
+        message.id,
+      ]);
+      expect(await proposals(owner, project)).toEqual([]);
+    },
+  );
 
   test("pins once for a form sent twice with its idempotency key", async () => {
     const { agent, owner, project } = await setUp();

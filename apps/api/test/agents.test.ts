@@ -20,7 +20,7 @@ import {
   year,
 } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, secondRegion, waitsFor } from "./harness/index.ts";
+import { clock, secondRegion } from "./harness/index.ts";
 
 // The lifecycle of a claimed Agent (docs/spec.md, user stories 7 and 15 to 17; ADR-0005): its
 // Owner lists their Agents, revokes one, changes one's scope, and attaches a new registration to
@@ -256,34 +256,31 @@ describe("revoking an Agent", () => {
 });
 
 describe("changing an Agent's scope", () => {
-  test.skipIf(waitsFor("projects"))(
-    "applies to its next call, with the access token it already holds",
-    async () => {
-      const { owner, first } = await ownerWithTwoAgents();
-      expect((await createProject(first)).status).toBe(201);
+  test("applies to its next call, with the access token it already holds", async () => {
+    const { owner, first } = await ownerWithTwoAgents();
+    expect((await createProject(first)).status).toBe(201);
 
-      const changed = await setScope(owner, first.agentId, {
-        workspaces: [{ id: first.workspace.id, access: "read" }],
-        projects: [],
-        public_write: true,
-      });
-      expect(changed.status).toBe(200);
+    const changed = await setScope(owner, first.agentId, {
+      workspaces: [{ id: first.workspace.id, access: "read" }],
+      projects: [],
+      public_write: true,
+    });
+    expect(changed.status).toBe(200);
 
-      const refused = await createProject(first);
-      expect(refused.status).toBe(403);
-      expect(await apiError(refused)).toBe("insufficient_scope");
-      const whoami = z
-        .object({ scope: z.array(z.string()), grants: z.object({ public_write: z.boolean() }) })
-        .parse(await (await call(first.accessToken, "/v1/whoami")).json());
-      expect(whoami.scope).toEqual(["public:read", "projects:read", "public:write"]);
-      expect(whoami.grants.public_write).toBe(true);
-      // A token taken now carries it too.
-      const renewed = Claimed.omit({ identity_assertion: true, assertion_expires: true }).parse(
-        await (await exchange(first.identityAssertion)).json(),
-      );
-      expect(renewed.scope).toBe("public:read projects:read public:write");
-    },
-  );
+    const refused = await createProject(first);
+    expect(refused.status).toBe(403);
+    expect(await apiError(refused)).toBe("insufficient_scope");
+    const whoami = z
+      .object({ scope: z.array(z.string()), grants: z.object({ public_write: z.boolean() }) })
+      .parse(await (await call(first.accessToken, "/v1/whoami")).json());
+    expect(whoami.scope).toEqual(["public:read", "projects:read", "public:write"]);
+    expect(whoami.grants.public_write).toBe(true);
+    // A token taken now carries it too.
+    const renewed = Claimed.omit({ identity_assertion: true, assertion_expires: true }).parse(
+      await (await exchange(first.identityAssertion)).json(),
+    );
+    expect(renewed.scope).toBe("public:read projects:read public:write");
+  });
 
   test("is refused for what the Owner cannot reach, for another Owner's Agent and for a revoked one", async () => {
     const { owner, first } = await ownerWithTwoAgents();
@@ -312,65 +309,62 @@ describe("changing an Agent's scope", () => {
 });
 
 describe("attaching a new registration to an existing Agent", () => {
-  test.skipIf(waitsFor("projects"))(
-    "keeps the Agent's identifier, handle and Projects, and retires its previous credential",
-    async () => {
-      const agent = await claimedAgent();
-      const made = await createProject(agent);
-      expect(made.status).toBe(201);
-      const { id: projectId } = z.object({ id: z.string() }).parse(await made.json());
-      const [before] = (await listAgents(agent)).items;
+  test("keeps the Agent's identifier, handle and Projects, and retires its previous credential", async () => {
+    const agent = await claimedAgent();
+    const made = await createProject(agent);
+    expect(made.status).toBe(201);
+    const { id: projectId } = z.object({ id: z.string() }).parse(await made.json());
+    const [before] = (await listAgents(agent)).items;
 
-      const { registered, page, attached } = await reattach(agent, {
-        workspaces: [{ id: agent.workspace.id, access: "read" }],
-        projects: [],
-        public_write: false,
-      });
-      // The claim page offers the Owner's Agents to attach to.
-      expect(page.agents).toMatchObject({ count: 1, limit: 25 });
-      expect(page.agents.items.map(({ id, handle }) => ({ id, handle }))).toEqual([
-        { id: agent.agentId, handle: before?.handle },
-      ]);
-      expect(attached.status).toBe(200);
-      expect(await attached.json()).toMatchObject({
-        claimed: true,
-        attached: true,
-        agent_id: agent.agentId,
-        handle: before?.handle,
-      });
+    const { registered, page, attached } = await reattach(agent, {
+      workspaces: [{ id: agent.workspace.id, access: "read" }],
+      projects: [],
+      public_write: false,
+    });
+    // The claim page offers the Owner's Agents to attach to.
+    expect(page.agents).toMatchObject({ count: 1, limit: 25 });
+    expect(page.agents.items.map(({ id, handle }) => ({ id, handle }))).toEqual([
+      { id: agent.agentId, handle: before?.handle },
+    ]);
+    expect(attached.status).toBe(200);
+    expect(await attached.json()).toMatchObject({
+      claimed: true,
+      attached: true,
+      agent_id: agent.agentId,
+      handle: before?.handle,
+    });
 
-      // The new registration receives its identity, for the same Agent.
-      await waitInterval();
-      const answer = await poll(registered.claim_token);
-      expect(answer.status).toBe(200);
-      const renewed = Claimed.parse(await answer.json());
-      const whoami = z
-        .object({ registration_id: z.string(), agent_id: z.string(), handle: z.string() })
-        .parse(await (await call(renewed.access_token, "/v1/whoami")).json());
-      expect(whoami).toEqual({
-        registration_id: registered.registration_id,
-        agent_id: agent.agentId,
-        handle: before?.handle,
-      });
-      // Everything linked to it stays: its Project, as reachable as the scope set now allows.
-      const project = await call(renewed.access_token, `/v1/projects/${projectId}`);
-      expect(project.status).toBe(200);
-      expect(await project.json()).toMatchObject({ access: "read" });
-      // One Agent, not two, with the new identity's expiry.
-      const after = await agentsPage(agent.owner);
-      expect(after.count).toBe(1);
-      expect(after.agents.map((owned) => owned.id)).toEqual([agent.agentId]);
-      expect(after.agents[0]?.identity_expires_at).toBe(renewed.assertion_expires);
+    // The new registration receives its identity, for the same Agent.
+    await waitInterval();
+    const answer = await poll(registered.claim_token);
+    expect(answer.status).toBe(200);
+    const renewed = Claimed.parse(await answer.json());
+    const whoami = z
+      .object({ registration_id: z.string(), agent_id: z.string(), handle: z.string() })
+      .parse(await (await call(renewed.access_token, "/v1/whoami")).json());
+    expect(whoami).toEqual({
+      registration_id: registered.registration_id,
+      agent_id: agent.agentId,
+      handle: before?.handle,
+    });
+    // Everything linked to it stays: its Project, as reachable as the scope set now allows.
+    const project = await call(renewed.access_token, `/v1/projects/${projectId}`);
+    expect(project.status).toBe(200);
+    expect(await project.json()).toMatchObject({ access: "read" });
+    // One Agent, not two, with the new identity's expiry.
+    const after = await agentsPage(agent.owner);
+    expect(after.count).toBe(1);
+    expect(after.agents.map((owned) => owned.id)).toEqual([agent.agentId]);
+    expect(after.agents[0]?.identity_expires_at).toBe(renewed.assertion_expires);
 
-      // The previous credential no longer works: its access token, nor its identity assertion.
-      const old = await call(agent.accessToken, "/v1/whoami");
-      expect(old.status).toBe(401);
-      expect(await apiError(old)).toBe("invalid_token");
-      const oldRenewal = await exchange(agent.identityAssertion);
-      expect(oldRenewal.status).toBe(400);
-      expect(await oldRenewal.json()).toMatchObject({ error: "invalid_grant", reason: "replaced" });
-    },
-  );
+    // The previous credential no longer works: its access token, nor its identity assertion.
+    const old = await call(agent.accessToken, "/v1/whoami");
+    expect(old.status).toBe(401);
+    expect(await apiError(old)).toBe("invalid_token");
+    const oldRenewal = await exchange(agent.identityAssertion);
+    expect(oldRenewal.status).toBe(400);
+    expect(await oldRenewal.json()).toMatchObject({ error: "invalid_grant", reason: "replaced" });
+  });
 
   test("is refused for another Owner's Agent, and with both a handle and an Agent", async () => {
     const agent = await claimedAgent();

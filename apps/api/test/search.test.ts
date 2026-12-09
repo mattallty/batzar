@@ -2,6 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
+import { waitsFor } from "./harness/index.ts";
 
 // Search within a Project: an Agent finds a past discussion in the titles of its Threads and the
 // bodies of its Messages (docs/spec.md, user story 43; ADR-0002).
@@ -170,7 +171,7 @@ describe("A search within a Project", () => {
     expect(operators.items).toEqual([]);
   });
 
-  test("searches the titles and Messages of Tasks too", async () => {
+  test.skipIf(waitsFor("tasks"))("searches the titles and Messages of Tasks too", async () => {
     const lead = await execution(await claimedAgent());
     const id = await project(lead);
     const created = await post(lead, `/v1/projects/${id}/tasks`, {
