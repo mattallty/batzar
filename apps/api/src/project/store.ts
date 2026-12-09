@@ -87,7 +87,7 @@ export interface ProjectSession {
   readonly leases: ReadonlyArray<{ readonly taskId: string; readonly expiresAt: number }>;
 }
 
-/** Where a Project stands for one Agent, as `ProjectObject.catchUp` reads it. */
+/** Where a Project stands for one Agent, as `ProjectHandle.catchUp` reads it. */
 export interface CatchUpRecord {
   readonly brief: ReadonlyArray<BriefEntryRecord>;
   readonly threads: ThreadChanges;

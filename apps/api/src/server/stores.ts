@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import { answers } from "../routes/health.ts";
 import { RegionNotOpen } from "../regions.ts";
 import type { Region } from "../regions.ts";
-import type { ProjectHandle, ProjectStore } from "../project/store.ts";
+import type { ProjectStore } from "../project/store.ts";
 import type { HealthStore, Stores } from "../stores.ts";
 import { NotOnTheServer } from "./bindings.ts";
 import { serverAccountStore } from "./accounts.ts";
@@ -22,7 +22,13 @@ export const serverRegion: Region = "eu";
 export function serverStores(pool: Pool): Stores {
   const accounts = serverAccountStore(pool, serverRegion);
   const sessions = serverSessions(pool);
-  const projects: ProjectStore = { of: () => notMoved<ProjectHandle>("The Project store") };
+  // Reaching a Project throws at once, before an operation such as `project_create` writes
+  // anything elsewhere that it would then have to undo.
+  const projects: ProjectStore = {
+    of: () => {
+      throw new NotOnTheServer("The Project store");
+    },
+  };
   return {
     openRegions: [serverRegion],
     health: serverHealth(pool),
@@ -32,21 +38,6 @@ export function serverStores(pool: Pool): Stores {
     sessions: (region) => ofServerRegion(region, sessions),
     emailBudget: serverEmailBudget(pool),
   };
-}
-
-/** A store that has not moved to the server: using any part of it throws. */
-function notMoved<T extends object>(store: string): T {
-  // Every property of the stand-in throws, as the Proxy says.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return new Proxy({} as T, {
-    get(_target, property) {
-      // `then` is read by `await`, which must find no thenable here.
-      if (typeof property !== "string" || property === "then") {
-        return undefined;
-      }
-      throw new NotOnTheServer(store);
-    },
-  });
 }
 
 /** The store of the server's Region, asked for `region`: another Region is refused. */

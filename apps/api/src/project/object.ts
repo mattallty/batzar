@@ -72,7 +72,8 @@ type ProjectSessionRow = {
 /**
  * The Project object: everything inside one Project lives in one SQLite-backed Durable
  * Object, created in the jurisdiction of the Project's Region (ADR-0002). Reach it through
- * `regional()` in `src/regions.ts`, never through the binding, and by the Project's identifier.
+ * `regional().projects.of()` in `src/regions.ts`, by the Project's identifier, never through the
+ * binding; only the tests of the objects reach them through `projectObjects()`.
  */
 export class ProjectObject extends DurableObject<Cloudflare.Env> {
   #schemaVersion = 0;
