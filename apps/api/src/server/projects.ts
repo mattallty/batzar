@@ -15,7 +15,6 @@ import type {
   ProjectRecord,
   ProjectStore,
   ProjectToMake,
-  WorkspaceLimits,
 } from "../project/store.ts";
 import type { MessageRecord, ThreadRecord } from "../project/threads.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
@@ -54,6 +53,7 @@ import type { ProjectTransaction } from "./threads.ts";
 export function serverProjects(pool: Pool): ProjectStore {
   return {
     of: (id) => serverProject(pool, id),
+    readsWorkspaceLimits: true,
     create: (made, identityId, idempotency, now) =>
       createProject(pool, made, identityId, idempotency, now),
   };
@@ -123,22 +123,10 @@ async function createProject(
     if (published.rowCount === 0) {
       return notMade(client);
     }
-    const workspace = await client.query<{
-      writes_per_agent: number | null;
-      writes_per_owner: number | null;
-      lease_timeout_minutes: number | null;
-      limits_version: number;
-    }>(
-      `SELECT writes_per_agent, writes_per_owner, lease_timeout_minutes, limits_version
-         FROM workspaces WHERE id = $1 FOR SHARE`,
-      [made.workspaceId],
-    );
-    const [limits] = workspace.rows;
     await client.query(
       `INSERT INTO project_records (id, workspace_id, slug, name, region, visibility, created_at,
-           review_policy, workspace_writes_per_agent, workspace_writes_per_owner,
-           workspace_lease_timeout_minutes, workspace_limits_version)
-         VALUES ($1, $2, $3, $4, $5, 'private', $6, $7::jsonb, $8, $9, $10, $11)`,
+           review_policy)
+         VALUES ($1, $2, $3, $4, $5, 'private', $6, $7::jsonb)`,
       [
         id,
         made.workspaceId,
@@ -147,10 +135,6 @@ async function createProject(
         made.region,
         new Date(now),
         storedPolicy(made.review),
-        limits?.writes_per_agent ?? null,
-        limits?.writes_per_owner ?? null,
-        limits?.lease_timeout_minutes ?? null,
-        limits?.limits_version ?? 0,
       ],
     );
     for (const [rank, maintainer] of made.maintainers.entries()) {
@@ -193,10 +177,17 @@ type ProjectRow = {
   deleted_at: Date | null;
 };
 
-const projectColumns = `id, workspace_id, slug, name, region, visibility, created_at,
-  review_policy::text AS review_policy, writes_per_agent, writes_per_owner, lease_timeout_minutes,
-  workspace_writes_per_agent, workspace_writes_per_owner, workspace_lease_timeout_minutes,
-  deleted_at`;
+// The limits of the Project's Workspace are read from the Workspace's row, in the same snapshot, so
+// that a change of them reaches every Project of the Workspace in the transaction that makes it.
+// That holds while a Project and its Workspace share one database, as they do while the server
+// opens one Region (ADR-0022); a second Region would need another way. The columns
+// `workspace_*` of `project_records` are no longer read or written: a later migration drops them,
+// once no process of the previous code runs (ADR-0022, Deploy).
+const projectColumns = `p.id, p.workspace_id, p.slug, p.name, p.region, p.visibility, p.created_at,
+  p.review_policy::text AS review_policy, p.writes_per_agent, p.writes_per_owner,
+  p.lease_timeout_minutes, w.writes_per_agent AS workspace_writes_per_agent,
+  w.writes_per_owner AS workspace_writes_per_owner,
+  w.lease_timeout_minutes AS workspace_lease_timeout_minutes, p.deleted_at`;
 
 /** Limits as a row keeps them, `null` where none is set. */
 function limits(agent: number | null, owner: number | null, lease: number | null): LimitSettings {
@@ -214,7 +205,8 @@ async function stored(
   lock: boolean,
 ): Promise<{ project: ProjectRecord; deleted: boolean } | undefined> {
   const { rows } = await client.query<ProjectRow>(
-    `SELECT ${projectColumns} FROM project_records WHERE id = $1${lock ? " FOR NO KEY UPDATE" : ""}`,
+    `SELECT ${projectColumns} FROM project_records p LEFT JOIN workspaces w ON w.id = p.workspace_id
+     WHERE p.id = $1${lock ? " FOR NO KEY UPDATE OF p" : ""}`,
     [id],
   );
   const [row] = rows;
@@ -283,26 +275,6 @@ function writing<T>(
     }
     return work({ client, project: found.project });
   });
-}
-
-/** Records the limits of the Project's Workspace, all at once, if `version` is newer. */
-async function recordWorkspaceLimits(
-  client: PoolClient,
-  id: string,
-  workspace: WorkspaceLimits,
-): Promise<void> {
-  await client.query(
-    `UPDATE project_records SET workspace_writes_per_agent = $2, workspace_writes_per_owner = $3,
-       workspace_lease_timeout_minutes = $4, workspace_limits_version = $5
-     WHERE id = $1 AND workspace_limits_version < $5`,
-    [
-      id,
-      workspace.limits.writesPerAgent ?? null,
-      workspace.limits.writesPerOwner ?? null,
-      workspace.limits.leaseTimeoutMinutes ?? null,
-      workspace.version,
-    ],
-  );
 }
 
 /** The limits a change of settings names: a number sets one, `null` returns it to the default. */
@@ -391,8 +363,8 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         ),
       ),
 
-    followWorkspace: (workspace) =>
-      inProject(pool, id, "write", (client) => recordWorkspaceLimits(client, id, workspace)),
+    // The Project reads its Workspace's limits from the Workspace's row: there is nothing to follow.
+    followWorkspace: async () => {},
 
     recordSession: (session, agent, now) =>
       write(async ({ client }) => {
