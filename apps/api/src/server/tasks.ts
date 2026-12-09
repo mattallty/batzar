@@ -4,10 +4,13 @@ import type { Idempotency } from "../idempotency.ts";
 import { limitsInForce, workspaceDefaults } from "../limits.ts";
 import { independent, reviewersOf, unmet } from "../project/review-policy.ts";
 import type { Reviewer, ReviewPolicy } from "../project/review-policy.ts";
-import { leaseWarning, maxDependencies } from "../project/tasks.ts";
+import { excerptLength, leaseWarning, maxDependencies, priorities } from "../project/tasks.ts";
+import type { PlannedTask, TakenTask } from "../project/store.ts";
 import type {
   Actor,
+  Excerpt,
   LapseReason,
+  Priority,
   TaskChanges,
   TaskFilter,
   TaskPage,
@@ -73,7 +76,55 @@ type TaskRow = {
   help_id: string | null;
   help_author_id: string | null;
   help_at: Date | null;
+  priority: number;
+  replaced_by: string | null;
+  progress_id: string | null;
+  progress_author_id: string | null;
+  progress_at: Date | null;
+  progress_body: string | null;
+  progress_truncated: boolean | null;
+  handoff_id: string | null;
+  handoff_author_id: string | null;
+  handoff_at: Date | null;
+  handoff_body: string | null;
+  handoff_truncated: boolean | null;
 };
+
+/** A priority as the column `priority` keeps it: 0 the most urgent, 3 the least. */
+function storedPriority(priority: Priority): number {
+  return priorities.indexOf(priority);
+}
+
+/** The latest Message of `type` in the Task `t` that stands, with the start of its body. */
+function latest(type: "progress" | "handoff"): string {
+  return `SELECT m.id, m.author_id, m.created_at, left(coalesce(m.body, ''), ${String(excerptLength)}) AS body,
+      length(coalesce(m.body, '')) > ${String(excerptLength)} AS truncated
+    FROM messages AS m
+    WHERE m.project_id = t.project_id AND m.thread_id = t.thread_id AND m.type = '${type}'
+      AND m.deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM messages AS n
+        WHERE n.project_id = m.project_id AND n.supersedes = m.id)
+    ORDER BY m.position DESC LIMIT 1`;
+}
+
+/** The latest Message of a type, read from the columns `latest()` gives, if the Task has one. */
+function excerptOf(
+  id: string | null,
+  authorId: string | null,
+  at: Date | null,
+  body: string | null,
+  truncated: boolean | null,
+): Excerpt | undefined {
+  return id === null || authorId === null || at === null
+    ? undefined
+    : {
+        messageId: id,
+        authorId,
+        createdAt: at.getTime(),
+        body: body ?? "",
+        truncated: truncated === true,
+      };
+}
 
 const storedDependencies = z.array(
   z.tuple([z.string(), z.enum(["open", "in_progress", "in_review", "done", "cancelled"])]),
@@ -115,11 +166,18 @@ function selectTasks(where: string): string {
     l.session_id AS lease_session_id, l.agent_id AS lease_agent_id,
     l.agent_handle AS lease_agent_handle, l.taken_at AS lease_taken_at,
     l.expires_at AS lease_expires_at,
-    h.id AS help_id, h.author_id AS help_author_id, h.created_at AS help_at
+    h.id AS help_id, h.author_id AS help_author_id, h.created_at AS help_at,
+    t.priority, t.replaced_by,
+    p.id AS progress_id, p.author_id AS progress_author_id, p.created_at AS progress_at,
+    p.body AS progress_body, p.truncated AS progress_truncated,
+    o.id AS handoff_id, o.author_id AS handoff_author_id, o.created_at AS handoff_at,
+    o.body AS handoff_body, o.truncated AS handoff_truncated
   FROM tasks AS t
   JOIN threads AS th ON th.project_id = t.project_id AND th.id = t.thread_id
   LEFT JOIN leases AS l ON l.project_id = t.project_id AND l.task_id = t.thread_id
   LEFT JOIN LATERAL (${standing}) AS h ON true
+  LEFT JOIN LATERAL (${latest("progress")}) AS p ON true
+  LEFT JOIN LATERAL (${latest("handoff")}) AS o ON true
   WHERE t.project_id = $1 AND ${where}`;
 }
 
@@ -164,6 +222,22 @@ function record(row: TaskRow): TaskRecord {
       row.lapse_reason === null || row.lapsed_at === null
         ? undefined
         : { reason: row.lapse_reason, at: row.lapsed_at.getTime() },
+    priority: priorities[row.priority] ?? "normal",
+    replacedBy: row.replaced_by ?? undefined,
+    latestProgress: excerptOf(
+      row.progress_id,
+      row.progress_author_id,
+      row.progress_at,
+      row.progress_body,
+      row.progress_truncated,
+    ),
+    latestHandoff: excerptOf(
+      row.handoff_id,
+      row.handoff_author_id,
+      row.handoff_at,
+      row.handoff_body,
+      row.handoff_truncated,
+    ),
   };
 }
 
@@ -195,13 +269,23 @@ async function mustTask(client: PoolClient, projectId: string, id: string): Prom
   return found;
 }
 
-/** The Tasks after `after` that `filter` keeps, by identifier, so oldest first. */
+/**
+ * The Tasks after `after` that `filter` keeps, by identifier, so oldest first; the ready ones by
+ * priority, then oldest first, the order in which they are taken (ADR-0023). A page of ready Tasks
+ * goes on after the priority that its last Task has now.
+ */
 export async function readTasks(
   client: PoolClient,
   projectId: string,
   page: { after: string | undefined; limit: number; filter: TaskFilter },
 ): Promise<TaskPage> {
-  const conditions = [`t.thread_id COLLATE "C" > $2`];
+  const inOrder = page.filter.ready === true;
+  const conditions = [
+    inOrder
+      ? `(t.priority, t.thread_id COLLATE "C") > (coalesce((SELECT a.priority FROM tasks AS a
+           WHERE a.project_id = $1 AND a.thread_id = $2), -1), $2)`
+      : `t.thread_id COLLATE "C" > $2`,
+  ];
   const values: Array<string | number> = [projectId, page.after ?? ""];
   if (page.filter.state !== undefined) {
     values.push(page.filter.state);
@@ -215,25 +299,32 @@ export async function readTasks(
   }
   values.push(page.limit + 1);
   const { rows } = await client.query<TaskRow>(
-    `${selectTasks(conditions.join(" AND "))} ORDER BY t.thread_id COLLATE "C"
+    `${selectTasks(conditions.join(" AND "))}
+     ORDER BY ${inOrder ? "t.priority, " : ""}t.thread_id COLLATE "C"
      LIMIT $${String(values.length)}`,
     values,
   );
   return { items: rows.slice(0, page.limit).map(record), more: rows.length > page.limit };
 }
 
-/** The Tasks changed after the position `after`, in the order they changed. */
+/**
+ * The Tasks changed after the position `after`, in the order they changed, or the latest changed
+ * first if `latestFirst`: then the cursor stays `after`, from which a read in order finds those left
+ * out.
+ */
 export async function readTaskChanges(
   client: PoolClient,
   projectId: string,
-  page: { after: number; limit: number },
+  page: { after: number; limit: number; latestFirst?: boolean | undefined },
 ): Promise<TaskChanges> {
   const { rows } = await client.query<TaskRow>(
-    `${selectTasks("t.position > $2")} ORDER BY t.position LIMIT $3`,
+    `${selectTasks("t.position > $2")}
+     ORDER BY t.position ${page.latestFirst === true ? "DESC" : ""} LIMIT $3`,
     [projectId, page.after, page.limit + 1],
   );
   const items = rows.slice(0, page.limit).map(record);
-  return { items, cursor: items.at(-1)?.position ?? page.after, more: rows.length > page.limit };
+  const cursor = page.latestFirst === true ? page.after : (items.at(-1)?.position ?? page.after);
+  return { items, cursor, more: rows.length > page.limit };
 }
 
 /** How many Tasks changed after `after`, may be taken now, and are held by `agentId`. */
@@ -454,10 +545,72 @@ async function exists(client: PoolClient, projectId: string, id: string): Promis
   return rows.length > 0;
 }
 
+/** A Task to create, with its description and its Dependencies, the Tasks it waits on. */
+type NewTask = {
+  threadId: string;
+  messageId: string;
+  title: string;
+  description: MessageContent;
+  priority?: Priority | undefined;
+};
+
+/**
+ * Creates the Task `made`, its description as its first Message, and its Dependencies, the
+ * Tasks `targets`, which exist; `planId` names the first Task of the plan that makes it, if one does.
+ */
+async function insertTask(
+  transaction: ProjectTransaction,
+  made: NewTask,
+  actor: Author,
+  now: number,
+  planId: string | undefined,
+): Promise<WriteRefusal | undefined> {
+  const { client, project } = transaction;
+  const refused = await openThread(
+    transaction,
+    "task",
+    { ...made, content: made.description },
+    actor,
+    now,
+  );
+  if (refused !== undefined) {
+    return refused;
+  }
+  await client.query(
+    `INSERT INTO tasks (project_id, thread_id, state, author_owner_id, position, changed_at,
+       priority, plan_id)
+     VALUES ($1, $2, 'open', $3, $4, $5, $6, $7)`,
+    [
+      project.id,
+      made.threadId,
+      actor.ownerId,
+      await nextPosition(client, project.id),
+      new Date(now),
+      storedPriority(made.priority ?? "normal"),
+      planId ?? null,
+    ],
+  );
+  return undefined;
+}
+
+/** Makes the Task `id` wait on each of `targets`. */
+async function insertDependencies(
+  { client, project }: ProjectTransaction,
+  id: string,
+  targets: ReadonlyArray<string>,
+): Promise<void> {
+  for (const target of targets) {
+    await client.query(
+      "INSERT INTO dependencies (project_id, task_id, depends_on) VALUES ($1, $2, $3)",
+      [project.id, id, target],
+    );
+  }
+}
+
 /** Creates a Task, its description as its first Message, and its Dependencies. */
 export async function createTask(
   transaction: ProjectTransaction,
-  made: { threadId: string; messageId: string; title: string; description: MessageContent },
+  made: NewTask,
   dependsOn: ReadonlyArray<string>,
   actor: Author,
   now: number,
@@ -475,33 +628,11 @@ export async function createTask(
           return { error: { code: "task_not_found" } };
         }
       }
-      const refused = await openThread(
-        transaction,
-        "task",
-        { ...made, content: made.description },
-        actor,
-        now,
-      );
+      const refused = await insertTask(transaction, made, actor, now, undefined);
       if (refused !== undefined) {
         return { error: refused };
       }
-      await client.query(
-        `INSERT INTO tasks (project_id, thread_id, state, author_owner_id, position, changed_at)
-         VALUES ($1, $2, 'open', $3, $4, $5)`,
-        [
-          project.id,
-          made.threadId,
-          actor.ownerId,
-          await nextPosition(client, project.id),
-          new Date(now),
-        ],
-      );
-      for (const target of targets) {
-        await client.query(
-          "INSERT INTO dependencies (project_id, task_id, depends_on) VALUES ($1, $2, $3)",
-          [project.id, made.threadId, target],
-        );
-      }
+      await insertDependencies(transaction, made.threadId, targets);
     }
     return madeWith(
       transaction,
@@ -511,13 +642,239 @@ export async function createTask(
 }
 
 /**
+ * Creates the Tasks of a plan in one write, in the order given, each with its description: their
+ * Dependencies name Tasks of the Project or of the same plan, and a cycle among them refuses the
+ * whole plan, which counts one write per Task against the Quota (ADR-0023). Its key replays it
+ * whole, from its first Task, which every Task of the plan names.
+ */
+export async function createPlan(
+  transaction: ProjectTransaction,
+  tasks: ReadonlyArray<PlannedTask>,
+  actor: Author,
+  now: number,
+  idempotency: Idempotency | undefined,
+): Promise<Written<ReadonlyArray<{ task: TaskRecord; message: MessageRecord }>>> {
+  const { client, project } = transaction;
+  const [first] = tasks;
+  if (first === undefined) {
+    throw new Error("A plan has at least one Task.");
+  }
+  const planned = new Set(tasks.map((task) => task.threadId));
+  return keyed<ReadonlyArray<{ task: TaskRecord; message: MessageRecord }>, "task">(
+    transaction,
+    actor,
+    now,
+    idempotency,
+    "task",
+    async (replay) => {
+      if (replay === undefined) {
+        for (const task of tasks) {
+          const targets = [...new Set(task.dependsOn)];
+          if (targets.length > maxDependencies) {
+            return { error: { code: "too_many_dependencies", max: maxDependencies } };
+          }
+          for (const target of targets) {
+            if (!planned.has(target) && !(await exists(client, project.id, target))) {
+              return { error: { code: "task_not_found" } };
+            }
+          }
+          const refused = await insertTask(transaction, task, actor, now, first.threadId);
+          if (refused !== undefined) {
+            return { error: refused };
+          }
+        }
+        for (const task of tasks) {
+          await insertDependencies(transaction, task.threadId, [...new Set(task.dependsOn)]);
+        }
+        for (const task of tasks) {
+          for (const target of new Set(task.dependsOn)) {
+            const cycle = planned.has(target)
+              ? await path(client, project.id, target, task.threadId)
+              : undefined;
+            if (cycle !== undefined) {
+              return { error: { code: "dependency_cycle", path: [task.threadId, ...cycle] } };
+            }
+          }
+        }
+      }
+      const planId = replay?.threadId ?? first.threadId;
+      const { rows } = await client.query<{ thread_id: string; message_id: string }>(
+        `SELECT t.thread_id,
+           (SELECT m.id FROM messages AS m WHERE m.project_id = t.project_id
+              AND m.thread_id = t.thread_id ORDER BY m.position LIMIT 1) AS message_id
+         FROM tasks AS t WHERE t.project_id = $1 AND (t.plan_id = $2 OR t.thread_id = $2)
+         ORDER BY t.thread_id COLLATE "C"`,
+        [project.id, planId],
+      );
+      const made = [];
+      for (const row of rows) {
+        made.push({
+          task: await mustTask(client, project.id, row.thread_id),
+          message: await mustMessage(client, project.id, row.message_id),
+        });
+      }
+      return { ok: made, made: { kind: "task", threadId: planId } };
+    },
+    tasks.length,
+  );
+}
+
+/**
  * Takes the Lease on the Task `id` for the Session of `actor`, if the Task is open, waits on no
- * Dependency and nobody holds it. Taking it again from the same Session renews it.
+ * Dependency and nobody holds it. Taking it again from the same Session renews it. The answer
+ * carries the Task's description (ADR-0023).
  */
 export async function takeLease(
   transaction: ProjectTransaction,
   id: string,
   actor: Actor,
+  now: number,
+  idempotency: Idempotency | undefined,
+): Promise<Written<TakenTask>> {
+  const { client, project } = transaction;
+  return keyed<TakenTask, "task">(transaction, actor, now, idempotency, "task", async (replay) => {
+    if (replay !== undefined) {
+      return taken(transaction, replay.threadId);
+    }
+    const found = await readTask(client, project.id, id);
+    if (found === undefined) {
+      return { error: { code: "task_not_found" } };
+    }
+    const refused = await take(transaction, found, actor, now);
+    return refused === undefined ? taken(transaction, id) : { error: refused };
+  });
+}
+
+/**
+ * Takes the Lease on the first ready Task, by priority then oldest first, for the Session of
+ * `actor`, under the Project's lock, so that Sessions taking at once get different Tasks
+ * (ADR-0023).
+ */
+export async function takeNext(
+  transaction: ProjectTransaction,
+  actor: Actor,
+  now: number,
+  idempotency: Idempotency | undefined,
+): Promise<Written<TakenTask>> {
+  const { client, project } = transaction;
+  return keyed<TakenTask, "task">(transaction, actor, now, idempotency, "task", async (replay) => {
+    if (replay !== undefined) {
+      return taken(transaction, replay.threadId);
+    }
+    const { rows } = await client.query<{ thread_id: string }>(
+      `SELECT t.thread_id FROM tasks AS t WHERE t.project_id = $1 AND ${ready}
+       ORDER BY t.priority, t.thread_id COLLATE "C" LIMIT 1`,
+      [project.id],
+    );
+    const [first] = rows;
+    if (first === undefined) {
+      return { error: { code: "no_ready_task" } };
+    }
+    const refused = await take(
+      transaction,
+      await mustTask(client, project.id, first.thread_id),
+      actor,
+      now,
+    );
+    return refused === undefined ? taken(transaction, first.thread_id) : { error: refused };
+  });
+}
+
+/** The Task `id` as a take answers it, with its description, and the pointer its key keeps. */
+async function taken(
+  { client, project }: ProjectTransaction,
+  id: string,
+): Promise<{ ok: TakenTask; made: MadeOf<"task"> }> {
+  const { rows } = await client.query<{ id: string }>(
+    `WITH RECURSIVE versions AS (
+       (SELECT m.id FROM messages AS m WHERE m.project_id = $1 AND m.thread_id = $2
+        ORDER BY m.position LIMIT 1)
+       UNION ALL
+       SELECT n.id FROM messages AS n JOIN versions AS v ON n.project_id = $1 AND n.supersedes = v.id)
+     SELECT v.id FROM versions AS v
+     WHERE NOT EXISTS (SELECT 1 FROM messages AS n WHERE n.project_id = $1 AND n.supersedes = v.id)`,
+    [project.id, id],
+  );
+  const description =
+    rows[0] === undefined ? undefined : await mustMessage(client, project.id, rows[0].id);
+  return {
+    ok: { ...(await mustTask(client, project.id, id)), description },
+    made: { kind: "task", threadId: id },
+  };
+}
+
+/** Takes the Lease on the Task `found` for the Session of `actor`, or says why it may not. */
+async function take(
+  transaction: ProjectTransaction,
+  found: TaskRecord,
+  actor: Actor,
+  now: number,
+): Promise<TaskRefusal | undefined> {
+  const { client, project } = transaction;
+  const { id } = found;
+  if (await ended(client, project.id, actor.sessionId)) {
+    return { code: "session_ended" };
+  }
+  if (found.lease !== undefined) {
+    if (found.lease.sessionId === actor.sessionId) {
+      await renew(transaction, actor.sessionId, now);
+      return undefined;
+    }
+    return {
+      code: "lease_held",
+      holder: {
+        sessionId: found.lease.sessionId,
+        agentId: found.lease.agentId,
+        until: found.lease.expiresAt,
+      },
+    };
+  }
+  const refused = settled(found);
+  if (refused !== undefined) {
+    return refused;
+  }
+  const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
+  if (on.length > 0) {
+    return { code: "task_waiting", on: on.map((dependency) => dependency.id) };
+  }
+  const position = await nextPosition(client, project.id);
+  await client.query(
+    `INSERT INTO leases (project_id, task_id, session_id, agent_id, agent_handle, taken_at,
+       taken_position, renewed_at, expires_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $6, $8)`,
+    [
+      project.id,
+      id,
+      actor.sessionId,
+      actor.id,
+      actor.handle ?? "",
+      new Date(now),
+      position,
+      new Date(now + leaseTimeout(transaction)),
+    ],
+  );
+  await client.query(
+    `UPDATE tasks SET state = 'in_progress', position = $3, changed_at = $4, lapsed_at = NULL,
+       lapse_reason = NULL, holder_agent_id = $5
+     WHERE project_id = $1 AND thread_id = $2`,
+    [project.id, id, position, new Date(now), actor.id],
+  );
+  // The items for the holder of the Task go to the Session that took it (ADR-0019).
+  await followLease(transaction, id, now);
+  return undefined;
+}
+
+/**
+ * Changes the priority of the Task `id`, which moves it in the Project's order. Its Author, its
+ * Author's Owner and that Owner's other Agents, and the Maintainers may; its Lease holder may not,
+ * unless it is one of them (ADR-0023). Open Projects, where only a Maintainer would set it above
+ * `normal`, come with the public launch: until then every writer is a member.
+ */
+export async function updateTask(
+  transaction: ProjectTransaction,
+  id: string,
+  change: { priority?: Priority | undefined },
+  actor: Author,
   now: number,
   idempotency: Idempotency | undefined,
 ): Promise<Written<TaskRecord>> {
@@ -526,61 +883,30 @@ export async function takeLease(
     if (replay !== undefined) {
       return taskWith(transaction, replay.threadId);
     }
-    const found = await readTask(client, project.id, id);
-    if (found === undefined) {
+    const row = await taskRow(client, project.id, id);
+    if (row === undefined) {
       return { error: { code: "task_not_found" } };
     }
-    if (await ended(client, project.id, actor.sessionId)) {
-      return { error: { code: "session_ended" } };
+    const found = record(row);
+    if (found.state === "done" || found.state === "cancelled") {
+      return { error: { code: "task_closed", state: found.state } };
     }
-    if (found.lease !== undefined) {
-      if (found.lease.sessionId === actor.sessionId) {
-        await renew(transaction, actor.sessionId, now);
-        return taskWith(transaction, id);
-      }
+    if (!steers(transaction, row, actor)) {
       return {
         error: {
-          code: "lease_held",
-          holder: {
-            sessionId: found.lease.sessionId,
-            agentId: found.lease.agentId,
-            until: found.lease.expiresAt,
-          },
+          code: "not_allowed",
+          reason:
+            "Only its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may change the priority of a Task.",
         },
       };
     }
-    const refused = settled(found);
-    if (refused !== undefined) {
-      return { error: refused };
+    if (change.priority !== undefined && change.priority !== found.priority) {
+      await client.query(
+        "UPDATE tasks SET priority = $3 WHERE project_id = $1 AND thread_id = $2",
+        [project.id, id, storedPriority(change.priority)],
+      );
+      await move(transaction, id, found.state, now);
     }
-    const on = found.dependsOn.filter((dependency) => holdsBack(dependency.state));
-    if (on.length > 0) {
-      return { error: { code: "task_waiting", on: on.map((dependency) => dependency.id) } };
-    }
-    const position = await nextPosition(client, project.id);
-    await client.query(
-      `INSERT INTO leases (project_id, task_id, session_id, agent_id, agent_handle, taken_at,
-         taken_position, renewed_at, expires_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $6, $8)`,
-      [
-        project.id,
-        id,
-        actor.sessionId,
-        actor.id,
-        actor.handle ?? "",
-        new Date(now),
-        position,
-        new Date(now + leaseTimeout(transaction)),
-      ],
-    );
-    await client.query(
-      `UPDATE tasks SET state = 'in_progress', position = $3, changed_at = $4, lapsed_at = NULL,
-         lapse_reason = NULL, holder_agent_id = $5
-       WHERE project_id = $1 AND thread_id = $2`,
-      [project.id, id, position, new Date(now), actor.id],
-    );
-    // The items for the holder of the Task go to the Session that took it (ADR-0019).
-    await followLease(transaction, id, now);
     return taskWith(transaction, id);
   });
 }
@@ -714,7 +1040,9 @@ export async function reviewTask(
 /**
  * Cancels the Task `id` with a reason, written as a `note` Message, and ends its Lease. Its Author,
  * its Author's Owner and that Owner's other Agents, and the Maintainers may; its Lease holder hands
- * it off instead.
+ * it off instead. It may name the Task `replacedBy` that replaces it: the Tasks that waited on it
+ * then wait on that one, unless that closes a cycle. Without one, the answer
+ * lists the Tasks it released (ADR-0023).
  */
 export async function cancelTask(
   transaction: ProjectTransaction,
@@ -723,11 +1051,29 @@ export async function cancelTask(
   actor: Author,
   now: number,
   idempotency: Idempotency | undefined,
-): Promise<Written<{ task: TaskRecord; message: MessageRecord }>> {
+  replacedBy?: string,
+): Promise<
+  Written<{ task: TaskRecord; message: MessageRecord; released?: ReadonlyArray<string> }>
+> {
   const { client, project } = transaction;
+  const cancelled = async (made: MadeOf<"message">) => {
+    const { ok } = await madeWith(transaction, made);
+    if (ok.task.replacedBy !== undefined) {
+      return { ok, made };
+    }
+    // The Tasks it released: those that waited on it and are not closed.
+    const { rows } = await client.query<{ task_id: string }>(
+      `SELECT d.task_id FROM dependencies AS d JOIN tasks AS t
+         ON t.project_id = d.project_id AND t.thread_id = d.task_id
+       WHERE d.project_id = $1 AND d.depends_on = $2 AND t.state NOT IN ('done', 'cancelled')
+       ORDER BY d.task_id COLLATE "C"`,
+      [project.id, made.threadId],
+    );
+    return { ok: { ...ok, released: rows.map((row) => row.task_id) }, made };
+  };
   return keyed(transaction, actor, now, idempotency, "message", async (replay) => {
     if (replay !== undefined) {
-      return madeWith(transaction, replay);
+      return cancelled(replay);
     }
     const row = await taskRow(client, project.id, id);
     if (row === undefined) {
@@ -756,7 +1102,9 @@ export async function cancelTask(
         },
       };
     }
-    const refused = await operationRefusal(transaction, id, reason.content, actor);
+    const refused =
+      (await operationRefusal(transaction, id, reason.content, actor)) ??
+      (replacedBy === undefined ? undefined : await replace(transaction, id, replacedBy, now));
     if (refused !== undefined) {
       return { error: refused };
     }
@@ -771,8 +1119,76 @@ export async function cancelTask(
     }
     await drop(transaction, id, now);
     await change(transaction, id, "cancelled", now);
-    return madeWith(transaction, { kind: "message", threadId: id, messageId: reason.messageId });
+    if (replacedBy !== undefined) {
+      await client.query(
+        "UPDATE tasks SET replaced_by = $3 WHERE project_id = $1 AND thread_id = $2",
+        [project.id, id, replacedBy],
+      );
+    }
+    return cancelled({ kind: "message", threadId: id, messageId: reason.messageId });
   });
+}
+
+/**
+ * Makes the Tasks still to do that wait on the Task `id` wait on `replacement` instead, or says why
+ * not: a replacement that is not another Task of the Project still to do, or a cycle.
+ */
+async function replace(
+  transaction: ProjectTransaction,
+  id: string,
+  replacement: string,
+  now: number,
+): Promise<TaskRefusal | undefined> {
+  const { client, project } = transaction;
+  if (replacement === id) {
+    return { code: "not_allowed", reason: "A Task cannot replace itself: name another Task." };
+  }
+  const named = await readTask(client, project.id, replacement);
+  if (named === undefined) {
+    return { code: "task_not_found" };
+  }
+  if (named.state === "done" || named.state === "cancelled") {
+    return {
+      code: "not_allowed",
+      reason: `The replacement is ${named.state}: name a Task still to do, or cancel without a replacement, which releases the Tasks that waited.`,
+    };
+  }
+  // The Tasks still to do that wait on it; one that is closed keeps the Dependency it had.
+  const { rows } = await client.query<{ task_id: string; has: boolean }>(
+    `SELECT d.task_id,
+       EXISTS (SELECT 1 FROM dependencies AS r WHERE r.project_id = d.project_id
+         AND r.task_id = d.task_id AND r.depends_on = $3) AS has
+     FROM dependencies AS d JOIN tasks AS t
+       ON t.project_id = d.project_id AND t.thread_id = d.task_id
+     WHERE d.project_id = $1 AND d.depends_on = $2 AND t.state NOT IN ('done', 'cancelled')
+     ORDER BY d.task_id COLLATE "C"`,
+    [project.id, id, replacement],
+  );
+  for (const row of rows) {
+    if (row.task_id === replacement) {
+      continue;
+    }
+    // Its Dependency on the cancelled Task becomes one on the replacement, in its place, so it
+    // never waits on more Tasks than before: only a cycle refuses it.
+    const cycle = await path(client, project.id, replacement, row.task_id);
+    if (cycle !== undefined) {
+      return { code: "dependency_cycle", path: [row.task_id, ...cycle] };
+    }
+  }
+  for (const row of rows) {
+    if (row.task_id === replacement) {
+      continue;
+    }
+    await client.query(
+      row.has
+        ? "DELETE FROM dependencies WHERE project_id = $1 AND task_id = $2 AND depends_on = $3"
+        : "UPDATE dependencies SET depends_on = $4 WHERE project_id = $1 AND task_id = $2 AND depends_on = $3",
+      row.has ? [project.id, row.task_id, id] : [project.id, row.task_id, id, replacement],
+    );
+    const dependent = await mustTask(client, project.id, row.task_id);
+    await move(transaction, row.task_id, dependent.state, now);
+  }
+  return undefined;
 }
 
 /**

@@ -69,11 +69,11 @@ const CatchUp = z
         }),
         task_count: count("Tasks changed after the cursor"),
         tasks: z.array(Task).openapi({
-          description: `The Tasks changed after the cursor, as they stand now, in the order they changed, ${String(catchUpLimit)} at most.`,
+          description: `The Tasks changed after the cursor, as they stand now, in the order they changed, ${String(catchUpLimit)} at most; without a cursor, the latest changed first.`,
         }),
         tasks_cursor: z.string().nullable().openapi({
           description:
-            'When Tasks are left out, the cursor from which "task_read" returns the rest. `null` when every changed Task is listed.',
+            'When Tasks are left out, the cursor from which "task_read" reads on: past the last one listed, or, without a cursor, the start, from which it reads every changed Task. `null` when every changed Task is listed.',
         }),
       })
       .openapi({ description: "What changed after the cursor `after`; everything if left out." }),

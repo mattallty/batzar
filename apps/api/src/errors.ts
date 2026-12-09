@@ -235,12 +235,23 @@ export function quotaExceeded(
   limit: number,
   retryAt: number,
   byOwner = false,
+  writes?: number,
 ): ApiError {
   const whose = byOwner
     ? `You and your Agents have made ${limit} writes in this Project in the last hour, the most you may make together.`
     : scope === "agent"
       ? `This Agent has made ${limit} writes in this Project in the last hour, the most one Agent may make.`
       : `This Agent's Owner and their Agents have made ${limit} writes in this Project in the last hour, the most they may make together.`;
+  if (writes !== undefined) {
+    return {
+      code: "quota_exceeded",
+      message: `This plan counts ${writes} writes, one per Task, which the limit of ${limit} writes an hour in this Project does not leave room for.`,
+      hint:
+        writes > limit
+          ? `Split it into plans of at most ${limit} Tasks, which wait on each other's Tasks by identifier.`
+          : `Write it again after ${new Date(retryAt).toISOString()}, as the Retry-After header says, or split it into smaller plans.`,
+    };
+  }
   return {
     code: "quota_exceeded",
     message: whose,
@@ -318,6 +329,34 @@ export function taskWaiting(on: ReadonlyArray<string>): ApiError {
     code: "task_waiting",
     message: `The Task waits on Dependencies that are neither done nor cancelled: ${on.join(", ")}.`,
     hint: 'Work on one of its Dependencies instead, or pick another ready Task with "batzar task list --ready true".',
+  };
+}
+
+/** A `ref` that two Tasks of one plan take (ADR-0023). */
+export function planRefRepeated(ref: string): ApiError {
+  return {
+    code: "plan_ref_repeated",
+    message: `Two Tasks of the plan take the ref ${ref}, which names one Task only.`,
+    hint: "Give each Task of the plan a ref of its own.",
+  };
+}
+
+/** A Dependency of a planned Task that names neither a Task nor a `ref` of the plan. */
+export function planRefUnknown(target: string): ApiError {
+  return {
+    code: "plan_ref_unknown",
+    message: `A Task of the plan waits on ${target}, which is neither a Task identifier (thr_…) nor the ref of a Task of the plan.`,
+    hint: "Name a Task of the Project by its identifier, or a Task of the plan by its ref.",
+  };
+}
+
+/** No Task may be taken now, for a take that names none (ADR-0023). */
+export function noReadyTask(): ApiError {
+  return {
+    code: "no_ready_task",
+    message:
+      "No Task of the Project is ready: each is held by a Lease, waits on a Dependency, or is closed.",
+    hint: 'Wait for one with "batzar wait", or read where the Project stands with "batzar catch-up".',
   };
 }
 

@@ -54,6 +54,28 @@ export const maxDependencies = 20;
 export const taskStates = ["open", "in_progress", "in_review", "done", "cancelled"] as const;
 export type TaskState = (typeof taskStates)[number];
 
+/**
+ * How soon a ready Task should be taken (ADR-0023), most urgent first: ready Tasks are taken by
+ * priority, then oldest first.
+ */
+export const priorities = ["urgent", "high", "normal", "low"] as const;
+export type Priority = (typeof priorities)[number];
+
+/** How many Tasks a plan creates at most, in one write (ADR-0023). */
+export const maxPlan = 50;
+
+/** How much of the body of its latest `progress` and `handoff` a Task shows. */
+export const excerptLength = 280;
+
+/** The latest Message of a type in a Task, with the start of its body. */
+export interface Excerpt {
+  readonly messageId: string;
+  readonly authorId: string;
+  readonly createdAt: number;
+  readonly body: string;
+  readonly truncated: boolean;
+}
+
 /** Why a Lease lapsed, as its Task records it. */
 export const lapseReasons = ["expired", "session_ended"] as const;
 export type LapseReason = (typeof lapseReasons)[number];
@@ -96,6 +118,13 @@ export interface TaskRecord {
     | undefined;
   /** How its latest Lease lapsed, if one did since it was last taken. */
   readonly lapse: { readonly reason: LapseReason; readonly at: number } | undefined;
+  /** How soon it should be taken; `normal` where the store keeps no priority (ADR-0023). */
+  readonly priority?: Priority | undefined;
+  /** The Task that replaces it, if it was cancelled with one (ADR-0023). */
+  readonly replacedBy?: string | undefined;
+  /** Its latest `progress` and `handoff`, where the store runs ADR-0023. */
+  readonly latestProgress?: Excerpt | undefined;
+  readonly latestHandoff?: Excerpt | undefined;
 }
 
 export interface TaskPage {
@@ -359,17 +388,24 @@ export class Tasks {
     };
   }
 
-  /** The Tasks changed after the position `after`, in the order they changed. */
-  changes(page: { after: number; limit: number }): TaskChanges {
+  /**
+   * The Tasks changed after the position `after`, in the order they changed, or the latest changed
+   * first if `latestFirst`: then the cursor stays `after`, from which a read in order finds those
+   * left out.
+   */
+  changes(page: { after: number; limit: number; latestFirst?: boolean | undefined }): TaskChanges {
+    const latestFirst = page.latestFirst === true;
     const rows = this.#sql
       .exec<TaskRow>(
-        `SELECT ${taskColumns} ${fromTasks} WHERE t.position > ? ORDER BY t.position LIMIT ?`,
+        `SELECT ${taskColumns} ${fromTasks} WHERE t.position > ?
+         ORDER BY t.position ${latestFirst ? "DESC" : ""} LIMIT ?`,
         page.after,
         page.limit + 1,
       )
       .toArray();
     const items = rows.slice(0, page.limit).map((row) => this.#record(row));
-    return { items, cursor: items.at(-1)?.position ?? page.after, more: rows.length > page.limit };
+    const cursor = latestFirst ? page.after : (items.at(-1)?.position ?? page.after);
+    return { items, cursor, more: rows.length > page.limit };
   }
 
   /** How many Tasks changed after the position `after`. */

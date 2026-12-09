@@ -197,6 +197,8 @@ export interface QuotaExceeded {
   readonly retryAt: number;
   /** Whether the Owner wrote it themself: their writes count with their Agents' only. */
   readonly byOwner: boolean;
+  /** How many writes it counted as, when more than one: a plan of Tasks (ADR-0023). */
+  readonly writes?: number | undefined;
 }
 
 /** What the protocol of ADR-0023 refuses a new Message for, on the server. */
@@ -244,6 +246,7 @@ export type TaskRefusal =
       };
     }
   | { readonly code: "task_waiting"; readonly on: ReadonlyArray<string> }
+  | { readonly code: "no_ready_task" }
   | { readonly code: "task_closed"; readonly state: "done" | "cancelled" }
   | { readonly code: "evidence_required" }
   | { readonly code: "task_not_in_review"; readonly state: string }

@@ -362,13 +362,15 @@ const pointers: Pointers = {
 };
 
 /**
- * The write quota `writer` has reached at `now`, if any: the writes of the last hour by the Agent,
- * and by all the Agents of its Owner, in a sliding window (ADR-0008). Purges the older rows.
+ * The write quota `writer` has reached at `now`, if any, for `weight` more writes: the writes of the
+ * last hour by the Agent, and by all the Agents of its Owner, in a sliding window (ADR-0008).
+ * Purges the older rows.
  */
 async function overQuota(
   { client, project }: ProjectTransaction,
   writer: Writer,
   now: number,
+  weight: number,
 ): Promise<QuotaExceeded | undefined> {
   const quotas = limitsInForce(project.limits, workspaceDefaults(project.workspaceLimits));
   const since = new Date(now - quotaWindowMs);
@@ -384,15 +386,24 @@ async function overQuota(
       [project.id, id],
     );
     const count = rows[0]?.count ?? 0;
-    if (count >= limit) {
-      // Room for one more write comes when all but `limit - 1` of the writes counted have left.
+    if (count + weight > limit) {
+      // Room for `weight` more writes comes when all but `limit - weight` of those counted have
+      // left. A write of more than the limit, a plan larger than the Quota, never fits: it is
+      // told to retry after the whole window, and its hint says to split it.
       const oldest = await client.query<{ at: Date }>(
         `SELECT at FROM writes WHERE project_id = $1 AND ${column} = $2
          ORDER BY at LIMIT 1 OFFSET $3`,
-        [project.id, id, count - limit],
+        [project.id, id, Math.max(0, count + weight - limit - 1)],
       );
       const at = oldest.rows[0]?.at.getTime() ?? now;
-      return { code: "quota_exceeded", scope, limit, retryAt: at + quotaWindowMs, byOwner };
+      return {
+        code: "quota_exceeded",
+        scope,
+        limit,
+        retryAt: at + quotaWindowMs,
+        byOwner,
+        writes: weight > 1 ? weight : undefined,
+      };
     }
   }
   return undefined;
@@ -407,8 +418,8 @@ export type KeyedWrite<T, K extends MadeKind> = (
  * Runs `write` with the idempotency key, if any, as `keyed()` does in the Project object
  * (src/project/threads.ts): a key already used for the same request hands `write` what the first
  * write made, one used for another request is refused, a refused write records no key, and a first
- * write counts against the quotas of `writer` and is refused over them, but for a change of the
- * Project's settings. A refused write undoes what it wrote before it was refused.
+ * write counts as `weight` writes against the quotas of `writer` and is refused over them, but for
+ * a change of the Project's settings. A refused write undoes what it wrote before it was refused.
  */
 export async function keyed<T, K extends MadeKind>(
   transaction: ProjectTransaction,
@@ -417,6 +428,7 @@ export async function keyed<T, K extends MadeKind>(
   idempotency: Idempotency | undefined,
   kind: K,
   write: KeyedWrite<T, K>,
+  weight = 1,
 ): Promise<Written<T>> {
   const { client, project } = transaction;
   await client.query("SAVEPOINT keyed_write");
@@ -425,7 +437,8 @@ export async function keyed<T, K extends MadeKind>(
     return { error };
   };
   const first = async (): Promise<Written<T>> => {
-    const exceeded = kind === "project" ? undefined : await overQuota(transaction, writer, now);
+    const exceeded =
+      kind === "project" ? undefined : await overQuota(transaction, writer, now, weight);
     if (exceeded !== undefined) {
       return refused(exceeded);
     }
@@ -437,8 +450,9 @@ export async function keyed<T, K extends MadeKind>(
       throw new Error(`A write keyed as ${kind} made a pointer of kind ${result.made.kind}.`);
     }
     await client.query(
-      "INSERT INTO writes (project_id, author_id, owner_id, at) VALUES ($1, $2, $3, $4)",
-      [project.id, writer.id, writer.ownerId, new Date(now)],
+      `INSERT INTO writes (project_id, author_id, owner_id, at)
+       SELECT $1, $2, $3, $4 FROM generate_series(1, $5)`,
+      [project.id, writer.id, writer.ownerId, new Date(now), weight],
     );
     if (idempotency !== undefined) {
       const stored = pointers[kind].columns(result.made);

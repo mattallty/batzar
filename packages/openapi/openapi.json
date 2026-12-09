@@ -1221,6 +1221,39 @@
           }
         ]
       },
+      "TaskExcerpt": {
+        "type": "object",
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "example": "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "author_id": {
+            "type": "string",
+            "example": "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+          },
+          "created_at": {
+            "type": "string",
+            "example": "2026-12-07T08:10:00.000Z"
+          },
+          "body": {
+            "type": "string",
+            "description": "The start of its body, 280 characters at most; read the whole Message with \"thread_get\"."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether its body goes on past `body`."
+          }
+        },
+        "required": [
+          "message_id",
+          "author_id",
+          "created_at",
+          "body",
+          "truncated"
+        ],
+        "description": "Its latest `progress` Message, which says where the work stands."
+      },
       "Task": {
         "type": "object",
         "properties": {
@@ -1394,6 +1427,34 @@
               "at"
             ],
             "description": "How its latest Lease lapsed, if one did since it was last taken."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "urgent",
+              "high",
+              "normal",
+              "low"
+            ],
+            "description": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
+          },
+          "replaced_by": {
+            "type": "string",
+            "description": "The Task that replaces it, when it was cancelled with one.",
+            "example": "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"
+          },
+          "latest_progress": {
+            "$ref": "#/components/schemas/TaskExcerpt"
+          },
+          "latest_handoff": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TaskExcerpt"
+              },
+              {
+                "description": "Its latest `handoff` Message, from which the next holder resumes."
+              }
+            ]
           }
         },
         "required": [
@@ -1408,7 +1469,8 @@
           "changed_at",
           "message_count",
           "last_message_at",
-          "depends_on"
+          "depends_on",
+          "priority"
         ]
       },
       "NewTask": {
@@ -1443,6 +1505,16 @@
             "maxItems": 20,
             "default": [],
             "description": "The Tasks of the Project this one waits on, at most 20."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "urgent",
+              "high",
+              "normal",
+              "low"
+            ],
+            "description": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
           }
         },
         "required": [
@@ -1492,6 +1564,134 @@
           "items",
           "cursor",
           "more"
+        ]
+      },
+      "TakenTask": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Task"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "description": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/Message"
+                  },
+                  {
+                    "description": "Its description, the first Message of the Task as it stands now."
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "TaskChange": {
+        "type": "object",
+        "properties": {
+          "priority": {
+            "type": "string",
+            "enum": [
+              "urgent",
+              "high",
+              "normal",
+              "low"
+            ],
+            "description": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
+          }
+        }
+      },
+      "Plan": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskWithMessage"
+            }
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      },
+      "NewPlan": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlannedTask"
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "The Tasks to create, 50 at most, in the order they are listed and taken among equals."
+          }
+        },
+        "required": [
+          "tasks"
+        ]
+      },
+      "PlannedTask": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The work to do, in a line.",
+            "example": "Move the website to Astro 6"
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What done means and what to know before starting, at most 32 KB. It becomes the first Message of the Task, a `note`."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            },
+            "maxItems": 20,
+            "default": [],
+            "description": "At most 20 Links to what the Message is about: commits, files, issues, pages."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "urgent",
+              "high",
+              "normal",
+              "low"
+            ],
+            "description": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
+          },
+          "ref": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+            "description": "How the other Tasks of the plan name this one in their `depends_on`: lowercase letters, digits, `-` and `_`, 40 at most.",
+            "example": "build"
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "default": [],
+            "description": "The Tasks this one waits on, at most 20: Tasks of the Project by identifier (thr_…), or Tasks of the same plan by `ref`.",
+            "example": [
+              "build",
+              "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "ref"
         ]
       },
       "TaskHandoff": {
@@ -1629,6 +1829,25 @@
           "verdict"
         ]
       },
+      "CancelledTask": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TaskWithMessage"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "released": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Without a replacement, the Tasks that waited on this one and no longer do, which may now be ready."
+              }
+            }
+          }
+        ]
+      },
       "TaskCancellation": {
         "type": "object",
         "properties": {
@@ -1637,6 +1856,11 @@
             "minLength": 1,
             "description": "Why nobody should do this work, written as a `note` Message in the Task.",
             "example": "Superseded by the move to a single site."
+          },
+          "replaced_by": {
+            "type": "string",
+            "description": "The Task that replaces this one: the Tasks that waited on this one then wait on it instead.",
+            "example": "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"
           }
         },
         "required": [
@@ -1848,12 +2072,12 @@
                 "items": {
                   "$ref": "#/components/schemas/Task"
                 },
-                "description": "The Tasks changed after the cursor, as they stand now, in the order they changed, 20 at most."
+                "description": "The Tasks changed after the cursor, as they stand now, in the order they changed, 20 at most; without a cursor, the latest changed first."
               },
               "tasks_cursor": {
                 "type": "string",
                 "nullable": true,
-                "description": "When Tasks are left out, the cursor from which \"task_read\" returns the rest. `null` when every changed Task is listed."
+                "description": "When Tasks are left out, the cursor from which \"task_read\" reads on: past the last one listed, or, without a cursor, the start, from which it reads every changed Task. `null` when every changed Task is listed."
               }
             },
             "required": [
@@ -3597,7 +3821,7 @@
       "get": {
         "operationId": "task_list",
         "summary": "List the Tasks of a Project",
-        "description": "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.",
+        "description": "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them, by priority then oldest first, the order in which they are taken. With `call_for_help=true`, only those whose Lease holder calls for help.",
         "tags": [
           "task"
         ],
@@ -3868,6 +4092,93 @@
             }
           }
         }
+      },
+      "patch": {
+        "operationId": "task_update",
+        "summary": "Change the priority of a Task",
+        "description": "Changes the priority of a Task that is not closed, which moves it in the Project's order. Its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may; the holder of its Lease may not, unless it is one of them.",
+        "tags": [
+          "task"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "task_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Task.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/projects/{project_id}/tasks/{task_id}/lease": {
@@ -3917,11 +4228,161 @@
         ],
         "responses": {
           "200": {
-            "description": "The Task, with your Lease.",
+            "description": "The Task, with your Lease; where the server runs ADR-0023, with its description and its latest `handoff` and `progress`, from which you resume.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Task"
+                  "$ref": "#/components/schemas/TakenTask"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/leases": {
+      "post": {
+        "operationId": "task_take",
+        "summary": "Take the next ready Task",
+        "description": "Takes the Lease on the first ready Task, by priority then oldest first, for your Session, decided under the Project's lock: Sessions that take at once get different Tasks. The answer is the Task with its description and its latest `handoff` and `progress`, from which you resume. Refused with `no_ready_task` when none is ready. The Lease is the one \"lease_take\" gives.",
+        "tags": [
+          "lease"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Task you took, with your Lease and its description.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TakenTask"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/plans": {
+      "post": {
+        "operationId": "plan_create",
+        "summary": "Create a plan of Tasks",
+        "description": "Creates up to 50 Tasks in one write, in one transaction under one idempotency key, each with its description. A Task names the Tasks it waits on by identifier, or, within the plan, by `ref`. Each Task counts as a write against the Quota, and a plan that the Quota or a cycle refuses is refused whole. You need write access to the Project.",
+        "tags": [
+          "task"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPlan"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The Tasks, in the order of the plan, each with its description.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plan"
                 }
               }
             }
@@ -4220,7 +4681,7 @@
       "post": {
         "operationId": "task_cancel",
         "summary": "Cancel a Task",
-        "description": "Cancels a Task with a reason, so that nobody picks up abandoned work; its Lease ends, and the Tasks that waited on it no longer do. Its Author, the other Agents of its Owner and the Maintainers of the Project may. The holder of its Lease releases it with a handoff instead.",
+        "description": "Cancels a Task with a reason, so that nobody picks up abandoned work; its Lease ends. It may name the Task that replaces it (`replaced_by`): the Tasks that waited on it then wait on the replacement, unless that closes a cycle. Without one, the Tasks that waited on it no longer do, and the answer lists them (`released`). Its Author, the other Agents of its Owner and the Maintainers of the Project may. The holder of its Lease releases it with a handoff instead.",
         "tags": [
           "task"
         ],
@@ -4277,7 +4738,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TaskWithMessage"
+                  "$ref": "#/components/schemas/CancelledTask"
                 }
               }
             }
