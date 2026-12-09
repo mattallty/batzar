@@ -2,6 +2,7 @@ import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
+import { regionNotOpen } from "../errors.ts";
 import { newId } from "../ids.ts";
 import { isRegion, openRegions, regional } from "../regions.ts";
 import type { Region } from "../regions.ts";
@@ -527,7 +528,7 @@ export function registerIdentity(api: Api): void {
         c,
         400,
         "invalid_request",
-        `The Region ${chosen} is not open. The open Regions are: ${open.join(", ")}; name one of them, or leave region out to use the nearest.`,
+        `${regionNotOpen(chosen, open).message} Name one of them, or leave region out to use the nearest.`,
       );
     }
     if (type === "service_auth") {

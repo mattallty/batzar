@@ -359,7 +359,7 @@ CREATE TABLE jwks (
 -- (src/email.ts). Kinds, hours and counts only.
 CREATE TABLE email_budget (
   kind text NOT NULL CHECK (kind IN ('code', 'claim', 'notice')),
-  hour timestamptz NOT NULL CHECK (hour = date_trunc('hour', hour)),
+  hour timestamptz NOT NULL CHECK (hour = date_trunc('hour', hour, 'UTC')),
   sent integer NOT NULL,
   PRIMARY KEY (kind, hour)
 );

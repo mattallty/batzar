@@ -87,7 +87,8 @@ function one(result: { rowCount: number | null }): boolean {
 
 /** Locks an Owner's row until the transaction ends: what counts against an Owner's ceiling waits. */
 async function lockOwner(client: PoolClient, ownerId: string): Promise<void> {
-  await client.query("SELECT 1 FROM owners WHERE id = $1 FOR UPDATE", [ownerId]);
+  // NO KEY: the rows that refer to the Owner, such as its sessions, are not held up.
+  await client.query("SELECT 1 FROM owners WHERE id = $1 FOR NO KEY UPDATE", [ownerId]);
 }
 
 interface RegistrationRow {
@@ -363,7 +364,8 @@ function agents(pool: Pool): AgentStore {
     },
     async writers(workspaceId, projectId) {
       const { rows } = await pool.query<{ id: string; owner_id: string }>(
-        `SELECT owner_id AS id, owner_id FROM workspace_members WHERE workspace_id = $1
+        `SELECT id, owner_id FROM (
+         SELECT owner_id AS id, owner_id FROM workspace_members WHERE workspace_id = $1
          UNION
          SELECT agents.id, agents.owner_id FROM agents
          JOIN workspace_members ON workspace_members.owner_id = agents.owner_id
@@ -374,6 +376,7 @@ function agents(pool: Pool): AgentStore {
            OR EXISTS (SELECT 1 FROM jsonb_array_elements(agents.scope -> 'projects') AS g
              WHERE g ->> 'id' = $2 AND g ->> 'access' = 'write')
          )
+         ) AS writers
          ORDER BY id COLLATE "C"`,
         [workspaceId, projectId],
       );
@@ -643,7 +646,7 @@ function passkeys(pool: Pool): PasskeyStore {
         created_at: Date | null;
         last_used_at: Date | null;
       }>(
-        "SELECT id, name, created_at, last_used_at FROM passkeys WHERE owner_id = $1 ORDER BY created_at, id",
+        "SELECT id, name, created_at, last_used_at FROM passkeys WHERE owner_id = $1 ORDER BY created_at NULLS FIRST, id",
         [ownerId],
       );
       return rows.map((row) => ({

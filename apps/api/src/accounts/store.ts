@@ -206,7 +206,10 @@ export interface VerificationStore {
 export interface PasskeyStore {
   hasCredential(credentialId: string): Promise<boolean>;
   count(ownerId: string): Promise<number>;
-  /** The passkeys of an Owner, oldest first; their creation as ISO 8601 text. */
+  /**
+   * The passkeys of an Owner, oldest first, those of unknown creation before; their creation as
+   * ISO 8601 text, or null where it is unknown.
+   */
   ofOwner(ownerId: string): Promise<
     Array<{
       id: string;

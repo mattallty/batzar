@@ -1,4 +1,3 @@
-import { regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 
 /** The location Cloudflare attaches to a request, of which only these fields are read. */
@@ -13,7 +12,7 @@ export type RequestLocation = Pick<IncomingRequestCfProperties, "continent" | "l
  */
 export function nearestRegion(
   location: Partial<RequestLocation> | undefined,
-  open: ReadonlyArray<Region> = regions,
+  open: ReadonlyArray<Region>,
 ): Region {
   const nearest = nearestOfAll(location);
   return open.includes(nearest) ? nearest : (open[0] ?? nearest);
