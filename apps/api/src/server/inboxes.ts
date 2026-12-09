@@ -129,18 +129,22 @@ async function handled(
   id: string,
   now: number,
 ): Promise<InboxItem | undefined> {
-  const { rows } = await db.query<ItemRow>(
-    `WITH marked AS (
-       UPDATE inbox_items SET handled_at = $4
-       WHERE ${visible} AND id = $3 AND handled_at IS NULL
-       RETURNING ${itemColumns}
-     )
-     SELECT ${itemColumns} FROM marked
-     UNION ALL
-     SELECT ${itemColumns} FROM inbox_items
-     WHERE ${visible} AND id = $3 AND NOT EXISTS (SELECT 1 FROM marked)`,
-    [...readerOf(reader), id, new Date(now)],
+  // Two statements, not one: a handle that waited on a concurrent one finds the item handled,
+  // and the second reads it as that one left it, handled.
+  const params = [...readerOf(reader), id];
+  const marked = await db.query<ItemRow>(
+    `UPDATE inbox_items SET handled_at = $4
+     WHERE ${visible} AND id = $3 AND handled_at IS NULL
+     RETURNING ${itemColumns}`,
+    [...params, new Date(now)],
   );
+  const { rows } =
+    marked.rows.length > 0
+      ? marked
+      : await db.query<ItemRow>(
+          `SELECT ${itemColumns} FROM inbox_items WHERE ${visible} AND id = $3`,
+          params,
+        );
   const [row] = rows;
   return row === undefined ? undefined : item(row);
 }

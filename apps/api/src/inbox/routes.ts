@@ -139,8 +139,8 @@ async function reachable(env: Cloudflare.Env, caller: Caller, id: string): Promi
 
 export function registerInbox(api: Api): void {
   // The wait is a WebSocket, which OpenAPI does not describe: `batzar wait` is written by hand
-  // (ADR-0003, ADR-0009). The Inbox store holds it: an Agent object that hibernates while the wait
-  // is idle on the Workers runtime, a process woken through NOTIFY on the server (ADR-0022).
+  // (ADR-0003, ADR-0009). The Inbox store holds it: on the Workers runtime, an Agent object that
+  // hibernates while the wait is idle.
   api.get("/v1/inbox/wait", authenticate, withSession, async (c) => {
     if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
       return c.json(websocketRequired(), 426);

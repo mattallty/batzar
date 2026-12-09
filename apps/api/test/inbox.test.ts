@@ -142,6 +142,15 @@ describe("A Message addressed to an Agent", () => {
     expect(twice.handled_at).toBe(first.handled_at);
     expect((await inbox(other)).items).toEqual([]);
     expect((await inbox(other, "?handled=true")).items).toEqual([first]);
+    // The key sent again with another item is refused, and handles nothing.
+    const second = await discussion(actor, project, { to: [other.agent.agentId] });
+    await deliver();
+    const [next] = (await inbox(other)).items;
+    expect(next?.message_id).toBe(second.message.id);
+    const reused = await post(other, `/v1/inbox/${next?.id ?? ""}/handle`, {}, "handle-once");
+    expect(reused.status).toBe(422);
+    expect(await apiError(reused)).toBe("idempotency_key_reused");
+    expect((await inbox(other)).items.map((item) => item.id)).toEqual([next?.id]);
     // That the same Message sent again, as a retried delivery sends it, adds no second item is
     // checked in the store test: no request makes a delivery fail.
   });
@@ -347,6 +356,40 @@ describe("A Lease about to lapse", () => {
       expect((await inbox(actor, "?handled=true")).items.map((item) => item.kind)).toEqual([
         "lease_expiring",
       ]);
+    },
+  );
+
+  test.runIf(messagesThatAct)(
+    "once it lapsed, tells the Session that held it, and no other Session of its Agent",
+    async () => {
+      const { actor, project } = await setUp();
+      clock.stop();
+      const created = await post(actor, `/v1/projects/${project}/tasks`, {
+        title: "Move the website to Astro 6",
+        description: "Done when it deploys.",
+      });
+      const task = z.object({ id: z.string() }).parse(await created.json()).id;
+      expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
+      const watcher = await execution(actor.agent);
+
+      // Reading its Inbox keeps the Session open, and renews no Lease: that takes a call in the
+      // Project.
+      await clock.advance(25 * minute);
+      expect((await inbox(actor)).items.map((item) => item.kind)).toEqual(["lease_expiring"]);
+      expect((await inbox(watcher)).items).toEqual([]);
+      await clock.advance(5 * minute);
+
+      expect((await inbox(actor)).items).toEqual([
+        expect.objectContaining({
+          kind: "lease_lapsed",
+          thread_id: task,
+          session_id: actor.session,
+        }),
+      ]);
+      expect((await inbox(actor, "?handled=true")).items.map((item) => item.kind)).toEqual([
+        "lease_expiring",
+      ]);
+      expect((await inbox(watcher)).items).toEqual([]);
     },
   );
 });
