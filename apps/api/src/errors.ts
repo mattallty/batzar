@@ -327,8 +327,8 @@ export function leaseNotHeld(): ApiError {
 export function taskWaiting(on: ReadonlyArray<string>): ApiError {
   return {
     code: "task_waiting",
-    message: `The Task is not ready: it waits on ${on.join(", ")}, Dependencies neither done nor cancelled, questions not answered yet or a date to come.`,
-    hint: 'Work on one of its Dependencies instead, or take the next ready Task with "batzar task take".',
+    message: `The Task is not ready: it waits on ${on.join(", ")}: Tasks (thr_…) neither done nor cancelled, questions (msg_…) not answered yet, or a date to come.`,
+    hint: 'Take the next ready Task with "batzar task take"; "batzar task get" lists what this one waits on in `waiting_on`.',
   };
 }
 

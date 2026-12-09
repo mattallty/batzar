@@ -601,10 +601,11 @@ export async function insertMessage(
       }
     }
     await settleHolders(transaction, made.supersedes, now);
-    // A question corrected by another question passes on the gates it holds shut; corrected
-    // into another type, it opens them (ADR-0023).
+    // A question corrected by another question addressed to someone passes on the gates it holds
+    // shut; corrected into another type or to nobody, it opens them, since no reply answers it
+    // (ADR-0023).
     if (old?.type === "question") {
-      await (content.type === "question"
+      await (content.type === "question" && inboxRecipients(content.to ?? []).length > 0
         ? questionPassed(transaction, made.supersedes, made.messageId)
         : questionEnded(transaction, made.supersedes, now));
     }

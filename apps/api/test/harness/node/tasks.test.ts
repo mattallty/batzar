@@ -414,6 +414,31 @@ describe("a Task parked by its holder, on the server", () => {
   });
 });
 
+describe("a holder that parks its Task on a gate it set before", () => {
+  test("is told once that gate opens", async () => {
+    const holder = await agent();
+    const handle = await made();
+    const id = await leased(handle, holder);
+    const notBefore = start + 60 * minute;
+    expect(
+      "ok" in ((await handle.updateTask?.(id, { notBefore }, holder, start, undefined)) ?? {}),
+    ).toBe(true);
+
+    const parked = await handle.releaseLease(
+      id,
+      { messageId: newId("msg", start), content: { ...note("Back at ten."), type: "handoff" } },
+      holder,
+      start + minute,
+      undefined,
+      { notBefore },
+    );
+    expect("ok" in parked).toBe(true);
+    await runDueJobs(api, notBefore, projectJobs());
+
+    expect((await items(holder.id, id)).map(({ kind }) => kind)).toEqual(["task_ready"]);
+  });
+});
+
 describe("a call for help that names nobody, on the server", () => {
   test("reaches the holder's Owner and the Task's Author, and not the holder", async () => {
     const author = await agent();

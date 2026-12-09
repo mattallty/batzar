@@ -632,7 +632,7 @@ export const taskUpdate = createRoute({
   operationId: "task_update",
   summary: "Change the priority and the gates of a Task",
   description:
-    "Changes the priority of a Task that is not closed, and the gates it waits on besides its Dependencies: a date, and questions to be answered. Either moves it in the Project's order. Its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may; the holder of its Lease may not, unless it is one of them, and sets gates as it releases the Lease instead.",
+    "Changes the priority of a Task that is not closed, and the gates it waits on besides its Dependencies: a date, and questions to be answered. Either moves it in the Project's order. A date passed lifts the date. Its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may; the holder of its Lease may add gates, as it adds Dependencies, but neither lifts them nor sets the priority unless it is one of them.",
   tags: ["task"],
   security,
   middleware: [asWriter] as const,

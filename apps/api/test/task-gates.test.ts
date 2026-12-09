@@ -230,6 +230,25 @@ describe.runIf(messagesThatAct)("A Task that waits on a question (ADR-0023)", ()
     expect((await read(maintainer, project, waiting.id)).ready).toBe(true);
   });
 
+  test("no longer waits once its question is corrected to nobody", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const asked = await question(maintainer, project, [colleague.agentId]);
+    const waiting = await task(maintainer, project, { questions: [asked.id] });
+
+    expect(
+      (
+        await call(maintainer, `/v1/projects/${project}/threads/${asked.thread}/messages`, {
+          type: "question",
+          body: "Never mind: should the page ship at all?",
+          to: [],
+          supersedes: asked.id,
+        })
+      ).status,
+    ).toBe(201);
+
+    expect((await read(maintainer, project, waiting.id)).ready).toBe(true);
+  });
+
   test("is refused for a Message that is no question to answer", async () => {
     const { maintainer, colleague, project } = await setUp();
     const nobody = await question(maintainer, project, []);
@@ -254,21 +273,23 @@ describe.runIf(messagesThatAct)("A Task that waits on a question (ADR-0023)", ()
 });
 
 describe.runIf(messagesThatAct)("The gates of a Task (ADR-0023)", () => {
-  test("are changed by those who steer it, not by its holder, and moved past by lifting them", async () => {
+  test("are added by its holder too, lifted only by those who steer it", async () => {
     const { maintainer, colleague, worker, project } = await setUp();
     const { id } = await task(maintainer, project);
     const asked = await question(maintainer, project, [colleague.agentId]);
     expect((await call(worker, `/v1/projects/${project}/tasks/${id}/lease`, {})).status).toBe(200);
     const at = new Date(clock.now() + wait).toISOString();
 
-    const byHolder = await update(worker, project, id, { not_before: at });
-    expect(byHolder.status).toBe(403);
-    expect(await apiError(byHolder)).toBe("not_allowed");
+    expect(
+      (await json(await update(worker, project, id, { not_before: at }), Task)).waiting_on,
+    ).toEqual([{ kind: "date", at }]);
+    for (const change of [{ not_before: null }, { priority: "high" }]) {
+      const byHolder = await update(worker, project, id, change);
+      expect(byHolder.status).toBe(403);
+      expect(await apiError(byHolder)).toBe("not_allowed");
+    }
 
-    const gated = await json(
-      await update(colleague, project, id, { not_before: at, questions: [asked.id] }),
-      Task,
-    );
+    const gated = await json(await update(colleague, project, id, { questions: [asked.id] }), Task);
     expect(gated.waiting_on).toEqual([
       { kind: "question", message_id: asked.id },
       { kind: "date", at },
@@ -287,6 +308,23 @@ describe.runIf(messagesThatAct)("The gates of a Task (ADR-0023)", () => {
     );
     expect(lifted.ready).toBe(true);
     expect(lifted.waiting_on).toEqual([]);
+  });
+
+  test("end when the Task closes", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const asked = await question(maintainer, project, [colleague.agentId]);
+    const at = new Date(clock.now() + wait).toISOString();
+    const { id } = await task(maintainer, project, { not_before: at, questions: [asked.id] });
+
+    expect(
+      (
+        await call(maintainer, `/v1/projects/${project}/tasks/${id}/cancel`, {
+          reason: "No longer needed.",
+        })
+      ).status,
+    ).toBe(200);
+
+    expect((await read(maintainer, project, id)).waiting_on).toEqual([]);
   });
 
   test("count with its Dependencies: 20 Tasks and questions at most", async () => {

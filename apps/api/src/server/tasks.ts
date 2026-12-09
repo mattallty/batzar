@@ -32,7 +32,17 @@ import type {
   WriteRefusal,
   Written,
 } from "../project/threads.ts";
-import { gateRefusal, gated, liftGates, park, readySettled, setGates, unblocked } from "./gates.ts";
+import {
+  clearGates,
+  dependencyOpen,
+  gateRefusal,
+  gated,
+  liftGates,
+  park,
+  readySettled,
+  setGates,
+  unblocked,
+} from "./gates.ts";
 import { followLease } from "./holders.ts";
 import { deliver, settle } from "./inbox-items.ts";
 import { schedule } from "./jobs.ts";
@@ -141,10 +151,7 @@ const storedDependencies = z.array(
  * A Task with a Dependency neither done nor cancelled, or a gate still shut (ADR-0023), as an SQL
  * condition on `t`.
  */
-const waiting = `(EXISTS (SELECT 1 FROM dependencies AS d JOIN tasks AS dt
-  ON dt.project_id = d.project_id AND dt.thread_id = d.depends_on
-  WHERE d.project_id = t.project_id AND d.task_id = t.thread_id
-    AND dt.state NOT IN ('done', 'cancelled')) OR ${gated})`;
+const waiting = `(${dependencyOpen} OR ${gated})`;
 
 /** A Task that may be taken: open, waiting on nothing, as an SQL condition on `t`. */
 const ready = `(t.state = 'open' AND NOT ${waiting})`;
@@ -961,9 +968,10 @@ async function take(
 
 /**
  * Changes the priority and the gates of the Task `id`, which moves it in the Project's order: a date
- * to come replaces its date and `null` lifts it, `questions` are added and `liftQuestions` lifted.
- * Its Author, its Author's Owner and that Owner's other Agents, and the Maintainers may; its Lease
- * holder may not, unless it is one of them: it sets gates as it releases the Lease (ADR-0023). Open
+ * to come replaces its date, a date passed or `null` lifts it, `questions` are added and
+ * `liftQuestions` lifted. Its Author, its Author's Owner and that Owner's other Agents, and the
+ * Maintainers may; its Lease holder adds gates, as it adds Dependencies, and does no more unless it
+ * is one of them (ADR-0023). Open
  * Projects, where only a Maintainer would set a priority above `normal`, come with the public
  * launch: until then every writer is a member.
  */
@@ -988,18 +996,26 @@ export async function updateTask(
     if (found.state === "done" || found.state === "cancelled") {
       return { error: { code: "task_closed", state: found.state } };
     }
-    if (!steers(transaction, row, actor)) {
+    // The holder adds gates, as it adds Dependencies; it neither lifts one nor sets a priority.
+    const lifted = change.liftQuestions ?? [];
+    const lifts = change.notBefore === null || lifted.length > 0;
+    if (
+      !steers(transaction, row, actor) &&
+      !(holds(found, actor) && change.priority === undefined && !lifts)
+    ) {
       return {
         error: {
           code: "not_allowed",
           reason:
-            "Only its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may change the priority or the gates of a Task. Its holder sets gates as it releases the Lease.",
+            "Only its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may change the priority of a Task or lift its gates; its holder may add gates.",
         },
       };
     }
-    const lifted = change.liftQuestions ?? [];
+    // A date passed lifts the date: the Task waits for none.
+    const passed =
+      change.notBefore !== undefined && change.notBefore !== null && change.notBefore <= now;
     const gates = {
-      notBefore: change.notBefore ?? undefined,
+      notBefore: passed ? undefined : (change.notBefore ?? undefined),
       questions: change.questions ?? [],
     };
     const refused = await gateRefusal(transaction, id, gates, 0, lifted);
@@ -1014,7 +1030,8 @@ export async function updateTask(
       );
       moved = true;
     }
-    moved = (await liftGates(transaction, id, change.notBefore === null, lifted)) || moved;
+    moved =
+      (await liftGates(transaction, id, change.notBefore === null || passed, lifted)) || moved;
     moved = (await setGates(transaction, id, gates, now)) || moved;
     if (moved) {
       await move(transaction, id, found.state, now);
@@ -1064,8 +1081,17 @@ export function releaseLease(
     async () => (await gateRefusal(transaction, id, gates, 0)) ?? "open",
     undefined,
     async () => {
-      if (await setGates(transaction, id, gates, now)) {
+      const added = await setGates(transaction, id, gates, now);
+      // Parked by the gates it names that hold the Task, those it waited on already included.
+      const held = (await mustTask(transaction.client, transaction.project.id, id)).waitingOn?.some(
+        (waited) =>
+          (waited.kind === "date" && gates.notBefore !== undefined) ||
+          (waited.kind === "question" && (gates.questions ?? []).includes(waited.id)),
+      );
+      if (held === true) {
         await park(transaction, id, actor.id);
+      }
+      if (added) {
         await move(transaction, id, "open", now);
       }
     },
@@ -1622,6 +1648,7 @@ async function change(
   const { client, project } = transaction;
   await move(transaction, id, state, now);
   if (!holdsBack(state)) {
+    await clearGates(transaction, id);
     const { rows } = await client.query<{ task_id: string }>(
       `SELECT d.task_id FROM dependencies AS d JOIN tasks AS t
          ON t.project_id = d.project_id AND t.thread_id = d.task_id

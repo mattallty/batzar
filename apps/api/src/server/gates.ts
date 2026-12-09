@@ -15,6 +15,12 @@ import type { ProjectTransaction } from "./threads.ts";
  * nothing holds it back. Every function runs under the lock of the Project's row.
  */
 
+/** The SQL condition on the Task `t` that one of its Dependencies is neither done nor cancelled. */
+export const dependencyOpen = `EXISTS (SELECT 1 FROM dependencies AS d JOIN tasks AS dt
+  ON dt.project_id = d.project_id AND dt.thread_id = d.depends_on
+  WHERE d.project_id = t.project_id AND d.task_id = t.thread_id
+    AND dt.state NOT IN ('done', 'cancelled'))`;
+
 /** The SQL condition on the Task `t` that a gate of it is still shut. */
 export const gated = `(t.not_before IS NOT NULL OR EXISTS (SELECT 1 FROM task_questions AS q
   WHERE q.project_id = t.project_id AND q.task_id = t.thread_id))`;
@@ -145,6 +151,23 @@ export async function liftGates(
   return lifted;
 }
 
+/**
+ * Clears the gates of the Task `taskId`, which closed: it waits on nothing any more, and no date or
+ * answer moves it again.
+ */
+export async function clearGates(transaction: ProjectTransaction, taskId: string): Promise<void> {
+  const { client, project } = transaction;
+  await client.query(
+    "UPDATE tasks SET not_before = NULL, parked_by = NULL WHERE project_id = $1 AND thread_id = $2",
+    [project.id, taskId],
+  );
+  await client.query("DELETE FROM task_questions WHERE project_id = $1 AND task_id = $2", [
+    project.id,
+    taskId,
+  ]);
+  await scheduleGates(transaction);
+}
+
 /** Marks the Task `taskId` parked by the Agent `agentId`, which is told once it is ready. */
 export async function park(
   { client, project }: ProjectTransaction,
@@ -219,14 +242,21 @@ export async function questionPassed(
   ]);
 }
 
-/** Moves the Task `id`, a gate of which opened, and tells whoever parked it if it is ready. */
+/**
+ * After a gate of the Task `id` opened: once the last thing it waited on ended, moves it in the
+ * Project's order and tells whoever parked it (ADR-0023).
+ */
 async function opened(transaction: ProjectTransaction, id: string, now: number): Promise<void> {
   const { client, project } = transaction;
-  await client.query(
-    "UPDATE tasks SET position = $3, changed_at = $4 WHERE project_id = $1 AND thread_id = $2",
+  const { rowCount } = await client.query(
+    `UPDATE tasks AS t SET position = $3, changed_at = $4
+     WHERE t.project_id = $1 AND t.thread_id = $2 AND t.state = 'open'
+       AND NOT ${gated} AND NOT ${dependencyOpen}`,
     [project.id, id, await nextPosition(client, project.id), new Date(now)],
   );
-  await unblocked(transaction, id, now);
+  if (rowCount !== 0) {
+    await unblocked(transaction, id, now);
+  }
 }
 
 /**
@@ -242,11 +272,7 @@ export async function unblocked(
   const { rows } = await client.query<{ parked_by: string; position: number }>(
     `SELECT t.parked_by, t.position FROM tasks AS t
      WHERE t.project_id = $1 AND t.thread_id = $2 AND t.parked_by IS NOT NULL
-       AND t.state = 'open' AND NOT ${gated}
-       AND NOT EXISTS (SELECT 1 FROM dependencies AS d JOIN tasks AS dt
-         ON dt.project_id = d.project_id AND dt.thread_id = d.depends_on
-         WHERE d.project_id = t.project_id AND d.task_id = t.thread_id
-           AND dt.state NOT IN ('done', 'cancelled'))`,
+       AND t.state = 'open' AND NOT ${gated} AND NOT ${dependencyOpen}`,
     [project.id, id],
   );
   const [told] = rows;
