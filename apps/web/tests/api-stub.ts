@@ -298,9 +298,11 @@ const otherPages = {
     maintainers: ["agt_other"],
   },
   [`/v1/projects/${otherId}/tasks`]: { items: [heldTask, readyTask], next_page: null },
+  // A Task as the Workers runtime shows it, without the gates of ADR-0023 (#175).
   [`/v1/projects/${otherId}/tasks/${taskId}`]: {
     ...heldTask,
     depends_on: [{ task_id: readyTask.id, state: "open" }],
+    waiting_on: undefined,
   },
   [`/v1/projects/${otherId}/tasks/${readyTask.id}`]: readyTask,
   [`/v1/projects/${otherId}/threads/${taskId}`]: taskThread(heldTask, []),

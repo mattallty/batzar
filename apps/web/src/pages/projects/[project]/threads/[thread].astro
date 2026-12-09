@@ -8,6 +8,7 @@ import {
   ThreadWithMessages,
   authorLinkRel,
   isIdentifier,
+  priorities,
   readAsOwner,
   safeHref,
   shownTime,
@@ -33,7 +34,6 @@ import {
   dependenciesOpen,
   emptySteer,
   maySteer,
-  priorities,
   steerValuesOf,
   steerWrite,
   steers,
@@ -178,7 +178,8 @@ const candidates =
           !closed(item) &&
           !task.depends_on.some((dependency) => dependency.task_id === item.id),
       );
-// The Tasks that may replace this one when it is cancelled: any other Task not closed.
+// The Tasks that may replace this one when it is cancelled: any other Task not closed. Offered
+// only where the API runs ADR-0023, which a Task's `waiting_on` shows: Workers refuses it (#175).
 const replacements =
   task === undefined
     ? []
@@ -456,7 +457,7 @@ const threadLinkHref = (target: string): string | undefined => {
                   Why nobody should do this work
                   <textarea name="reason" required rows="3">{steerValues.reason}</textarea>
                 </label>
-                {replacements.length > 0 && (
+                {replacements.length > 0 && task.waiting_on !== undefined && (
                   <label>
                     The Task that replaces it, which the Tasks waiting on it then wait on
                     <select name="replaced_by">

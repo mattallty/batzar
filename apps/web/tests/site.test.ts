@@ -1216,6 +1216,9 @@ describe("the sign-in area", () => {
     ).text();
     expect(mine).toContain("<h3>Cancel it</h3>");
     expect(mine).toContain("Stop waiting on it");
+    // Without the gates of ADR-0023, as on Workers until #175: no gate, no replacement.
+    expect(mine).not.toContain('name="replaced_by"');
+    expect(mine).not.toContain("Add the gate");
   });
 
   test("offers a Maintainer Owner to delete the Project by typing its slug, and says what follows", async () => {

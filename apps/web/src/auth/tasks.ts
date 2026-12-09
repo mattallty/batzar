@@ -40,9 +40,6 @@ export const emptySteer: SteerValues = {
   question: "",
 };
 
-/** The priorities of a Task, the most urgent first (ADR-0023). */
-export const priorities = ["urgent", "high", "normal", "low"] as const;
-
 function text(form: FormData, name: string): string {
   const value = form.get(name);
   return typeof value === "string" ? value.trim() : "";
@@ -116,9 +113,8 @@ export function steerWrite(
       return {
         method: "PATCH",
         path: task,
-        body: {
-          priority: (priorities as ReadonlyArray<string>).includes(priority) ? priority : "normal",
-        },
+        // Sent as typed: the API refuses a priority it does not know.
+        body: { priority },
       };
     case "gate":
       return { method: "PATCH", path: task, body: gates(values) };
@@ -140,9 +136,11 @@ export function steerWrite(
       return {
         method: "POST",
         path: `${task}/cancel`,
-        body: isIdentifier(values.replacedBy)
-          ? { reason: values.reason, replaced_by: values.replacedBy }
-          : { reason: values.reason },
+        // Sent as typed when given: the API refuses a replacement it does not know.
+        body:
+          values.replacedBy === ""
+            ? { reason: values.reason }
+            : { reason: values.reason, replaced_by: values.replacedBy },
       };
     case "review":
       return {
@@ -155,16 +153,16 @@ export function steerWrite(
   }
 }
 
-/**
- * The gates the form adds: a date, read in UTC, and a question, each when given. The API refuses
- * a write that adds neither, and a date it cannot read, with what to do instead.
- */
 /** The gates a form of a Task's page adds, as `task_update` takes them. */
 interface Gates {
   not_before?: string;
   questions?: Array<string>;
 }
 
+/**
+ * The gates the form adds: a date, read in UTC, and a question, each when given. The API refuses
+ * a date it cannot read, with what to do instead.
+ */
 function gates(values: SteerValues): Gates {
   const added: Gates = {};
   if (values.notBefore !== "") {
