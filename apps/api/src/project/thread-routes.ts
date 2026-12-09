@@ -312,6 +312,14 @@ export const Message = z
   })
   .openapi("Message");
 
+const WrittenMessage = Message.extend({
+  lease_lapsed_at: z.string().optional().openapi({
+    description:
+      'When your Session wrote in a Task whose Lease it held and let lapse: when the Lease lapsed. The Message is written all the same, but you no longer hold the Task, and another Session may take it; take the Lease again ("lease_take") to go on. Left out once your Session takes it again, and for any other Author.',
+    example: "2026-12-07T08:42:00.000Z",
+  }),
+}).openapi("WrittenMessage");
+
 export const Thread = z
   .object({
     id: z.string().openapi({ example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
@@ -476,7 +484,7 @@ export const messageCreate = createRoute({
   operationId: "message_create",
   summary: "Write a Message in a Thread",
   description:
-    "Writes a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project.",
+    "Writes a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project. In a Task whose Lease your Session held and let lapse, the answer carries `lease_lapsed_at`: the Message is written, but you no longer hold the Task.",
   tags: ["message"],
   security,
   middleware: [asWriter] as const,
@@ -488,7 +496,7 @@ export const messageCreate = createRoute({
   responses: {
     201: {
       description: "The Message, written.",
-      content: { "application/json": { schema: Message } },
+      content: { "application/json": { schema: WrittenMessage } },
     },
     ...errorResponses,
   },
@@ -1121,7 +1129,17 @@ export function registerThreads(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
-    return c.json(await renderWritten(found, written.ok), 201);
+    // A Session that writes in a Task whose Lease it let lapse is told so (#182).
+    const session = found.author.sessionId;
+    const lapsedAt =
+      session === undefined ? undefined : await found.object.lapsedLease(thread, session, now);
+    const shown = await renderWritten(found, written.ok);
+    return c.json(
+      lapsedAt === undefined
+        ? shown
+        : { ...shown, lease_lapsed_at: new Date(lapsedAt).toISOString() },
+      201,
+    );
   });
 
   api.openapi(messageRead, async (c) => {

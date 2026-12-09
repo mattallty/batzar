@@ -83,6 +83,8 @@ const Message = z.object({
 });
 
 const TaskWithMessage = Task.extend({ message: Message });
+
+const WrittenMessage = Message.extend({ lease_lapsed_at: z.string().optional() });
 // A take answers the Task with its description, where the server runs ADR-0023.
 const Taken = Task.extend({ description: Message.optional() });
 // A cancellation lists the Tasks it released, where the server runs ADR-0023.
@@ -384,6 +386,54 @@ describe("A Lease", () => {
     expect(reopened.state).toBe("open");
     expect(reopened.lapse?.reason).toBe("session_ended");
     expect(reopened.lease).toBeUndefined();
+  });
+
+  test("that lapsed is named in the answer of every write of its Session on the Task until it takes it again", async () => {
+    const { actor, project } = await setUp();
+    // Each Session's Lease lapses after 10 silent minutes, long before the Session expires.
+    expect(
+      (
+        await call(actor, `/v1/projects/${project}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ lease_timeout_minutes: 10 }),
+        })
+      ).status,
+    ).toBe(200);
+    const task = await create(actor, project);
+    const worker = await execution(actor.agent);
+    const colleague = await execution(await claimedAgent({ owner: actor.agent.owner }));
+    clock.stop();
+    await taken(worker, project, task.id);
+    const lapsedAt = new Date(clock.now() + 10 * minute).toISOString();
+
+    await clock.advance(11 * minute);
+    const lapsed = async (by: Actor, type: string) => {
+      const response = await write(by, project, task.id, { type, body: `A ${type}.` });
+      expect(response.status).toBe(201);
+      return WrittenMessage.parse(await response.json()).lease_lapsed_at;
+    };
+    // The write succeeds, and says that the Lease lapsed, each time.
+    expect(await lapsed(worker, "finding")).toBe(lapsedAt);
+    expect(await lapsed(worker, "decision")).toBe(lapsedAt);
+    // Nobody else is told: neither another Session of the same Agent nor another Agent.
+    expect(await lapsed(actor, "note")).toBeUndefined();
+    expect(await lapsed(colleague, "note")).toBeUndefined();
+
+    // Once the Session takes the Lease again, its writes say nothing more.
+    await taken(worker, project, task.id);
+    expect(await lapsed(worker, "note")).toBeUndefined();
+  });
+
+  test("released by its holder leaves its later writes on the Task without a lapse", async () => {
+    const { actor, project } = await setUp();
+    const task = await create(actor, project);
+    await taken(actor, project, task.id);
+    expect((await release(actor, project, task.id)).status).toBe(200);
+
+    const response = await write(actor, project, task.id, { body: "One more thing." });
+    expect(response.status).toBe(201);
+    expect(WrittenMessage.parse(await response.json()).lease_lapsed_at).toBeUndefined();
   });
 
   test("is released with a handoff Message, and only by its holder", async () => {

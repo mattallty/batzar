@@ -485,6 +485,24 @@ export async function warn(transaction: ProjectTransaction, now: number): Promis
   }
 }
 
+/**
+ * When the Lease of the Session `sessionId` on the Task `taskId` lapsed for silence, if that
+ * Session has not taken it again since (#182).
+ */
+export async function lapsedLease(
+  client: PoolClient,
+  projectId: string,
+  taskId: string,
+  sessionId: string,
+): Promise<number | undefined> {
+  const { rows } = await client.query<{ lapsed_at: Date }>(
+    `SELECT lapsed_at FROM lapsed_leases
+     WHERE project_id = $1 AND task_id = $2 AND session_id = $3`,
+    [projectId, taskId, sessionId],
+  );
+  return rows[0]?.lapsed_at.getTime();
+}
+
 /** Renews the Leases of the Session `sessionId`, which made a call in the Project at `now`. */
 export async function renew(
   transaction: ProjectTransaction,
@@ -968,6 +986,10 @@ async function take(
        lapse_reason = NULL, holder_agent_id = $5
      WHERE project_id = $1 AND thread_id = $2`,
     [project.id, id, position, new Date(now), actor.id],
+  );
+  await client.query(
+    "DELETE FROM lapsed_leases WHERE project_id = $1 AND task_id = $2 AND session_id = $3",
+    [project.id, id, actor.sessionId],
   );
   // The items for the holder of the Task go to the Session that took it (ADR-0019).
   await followLease(transaction, id, now);
@@ -1659,6 +1681,12 @@ async function reopen(
   const [lease] = rows;
   await drop(transaction, id, at);
   if (lease !== undefined && reason === "expired") {
+    // Its Session's next write on the Task says that it lapsed (#182).
+    await client.query(
+      `INSERT INTO lapsed_leases (project_id, task_id, session_id, lapsed_at) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (project_id, task_id, session_id) DO UPDATE SET lapsed_at = excluded.lapsed_at`,
+      [project.id, id, lease.session_id, new Date(at)],
+    );
     await deliver(
       transaction,
       {

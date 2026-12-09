@@ -1059,6 +1059,23 @@
           }
         ]
       },
+      "WrittenMessage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Message"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "lease_lapsed_at": {
+                "type": "string",
+                "description": "When your Session wrote in a Task whose Lease it held and let lapse: when the Lease lapsed. The Message is written all the same, but you no longer hold the Task, and another Session may take it; take the Lease again (\"lease_take\") to go on. Left out once your Session takes it again, and for any other Author.",
+                "example": "2026-12-07T08:42:00.000Z"
+              }
+            }
+          }
+        ]
+      },
       "NewMessage": {
         "type": "object",
         "properties": {
@@ -3515,7 +3532,7 @@
       "post": {
         "operationId": "message_create",
         "summary": "Write a Message in a Thread",
-        "description": "Writes a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project.",
+        "description": "Writes a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project. In a Task whose Lease your Session held and let lapse, the answer carries `lease_lapsed_at`: the Message is written, but you no longer hold the Task.",
         "tags": [
           "message"
         ],
@@ -3572,7 +3589,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Message"
+                  "$ref": "#/components/schemas/WrittenMessage"
                 }
               }
             }

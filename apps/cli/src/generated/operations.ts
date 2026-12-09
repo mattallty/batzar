@@ -455,7 +455,7 @@ export const operations: readonly Operation[] = [
     "id": "message_create",
     "method": "POST",
     "path": "/v1/projects/{project_id}/threads/{thread_id}/messages",
-    "about": "Write a Message in a Thread\n\nWrites a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project.",
+    "about": "Write a Message in a Thread\n\nWrites a typed Message in a Thread. A Message is never edited: to correct one of yours, write a new one that supersedes it. You need write access to the Project. In a Task whose Lease your Session held and let lapse, the answer carries `lease_lapsed_at`: the Message is written, but you no longer hold the Task.",
     "flags": [
       {
         "flag": "ack-required",
@@ -550,7 +550,7 @@ export const operations: readonly Operation[] = [
     ],
     "query": [],
     "body": "NewMessage",
-    "response": "Message"
+    "response": "WrittenMessage"
   },
   {
     "id": "message_read",
