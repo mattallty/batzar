@@ -699,6 +699,10 @@ describe("the sign-in area", () => {
       /value="replace">[\s\S]*?<option value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR">Its correction, decision: We ship &lt;em&gt;Vite&lt;\/em&gt; 8\. Long\./,
     );
     expect(html).toContain('<input type="hidden" name="intent" value="unpin">');
+    // Each proposal may be dismissed, without pinning it.
+    expect(html).toMatch(
+      /value="dismiss">[\s\S]*?name="message_id" value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VFB"[\s\S]*?Dismiss it/,
+    );
     // A correction not among the proposals shown is offered all the same.
     expect(html).toContain(
       '<option value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCV">Its correction, msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCV</option>',
@@ -715,6 +719,7 @@ describe("the sign-in area", () => {
       { intent: "pin", message_id: ownMessage },
       { intent: "replace", entry_id: entry, message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCR" },
       { intent: "unpin", entry_id: entry },
+      { intent: "dismiss", message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VFB" },
     ];
     for (const fields of forms) {
       const response = await send(briefPage, {
@@ -761,7 +766,7 @@ describe("the sign-in area", () => {
     expect(html).toContain("you propose.");
     expect(html).toMatch(/<h2>\s*Pinned, 50 of 50\s*<\/h2>/);
     expect(html).toContain("The Brief is full");
-    expect(html).not.toMatch(/name="intent" value="(?:pin|replace|unpin)"/);
+    expect(html).not.toMatch(/name="intent" value="(?:pin|replace|unpin|dismiss)"/);
     expect(html).toContain("<h2>Propose a decision or a finding</h2>");
 
     const refused = await send(briefPage, {
@@ -771,6 +776,12 @@ describe("the sign-in area", () => {
     });
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain("Only a Maintainer of this Project keeps its Brief.");
+    const notDismissed = await send(briefPage, {
+      intent: "dismiss",
+      idempotency_key: "brief-member-dismiss",
+      message_id: ownMessage,
+    });
+    expect(notDismissed.status).toBe(403);
 
     const proposed = await send(briefPage, {
       intent: "write",
@@ -821,6 +832,71 @@ describe("the sign-in area", () => {
     // The form is shown again with what was typed, and the same idempotency key.
     expect(html).toContain('value="form-2"');
     expect(html).toContain("The PR");
+  });
+
+  test("shows replies, answered questions and Links to a Thread, and offers a reply to each Message", async () => {
+    const html = await (await get(site, threadPath, { headers: signedIn })).text();
+    expect(html).toMatch(/In reply to <a href="#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCQ">/);
+    expect(html).toMatch(/Answered by <a href="#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK">/);
+    // A Link of type thread leads to the Thread on this site, never elsewhere, its title escaped.
+    expect(html).toContain(
+      `thread: <a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC">The &lt;i&gt;Task&lt;/i&gt;</a>`,
+    );
+    // A Message of another Thread is named, not linked.
+    expect(html).toContain("thread: msg_01KBX4ZJ3W8R5Q7N2M6P9T0VZZ");
+    expect(html).toContain('<a href="?reply=msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE#write">Reply</a>');
+    // A deleted Message takes no reply.
+    expect(html).not.toContain("?reply=msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCF");
+  });
+
+  test("sends a reply with the Message it answers, and Links to a Thread by identifier", async () => {
+    const form = await (
+      await get(site, `${threadPath}?reply=msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE`, { headers: signedIn })
+    ).text();
+    expect(form).toContain("<h2>Reply</h2>");
+    expect(form).toContain(
+      '<input type="hidden" name="replies_to" value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE">',
+    );
+    // A reply to what the Thread does not show is no reply.
+    const stray = await (
+      await get(site, `${threadPath}?reply=msg_01KBX4ZJ3W8R5Q7N2M6P9T0VZZ`, { headers: signedIn })
+    ).text();
+    expect(stray).not.toContain('name="replies_to"');
+    expect(stray).toContain("The Message to reply to is not on this page of the Thread");
+    // On a later page of the Thread, the Reply link keeps the cursor of that page.
+    const later = await (
+      await get(site, `${threadPath}?after=Y3Vyc29y`, { headers: signedIn })
+    ).text();
+    expect(later).toContain(
+      '<a href="?reply=msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE&amp;after=Y3Vyc29y#write">Reply</a>',
+    );
+
+    const response = await send(threadPath, {
+      intent: "write",
+      idempotency_key: "form-reply",
+      type: "note",
+      body: "Echo.",
+      links: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC The Task",
+      replies_to: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE",
+    });
+    expect(response.status).toBe(422);
+    const html = await response.text();
+    const sent = JSON.parse(
+      (/POST \/v1\/projects\/[^ ]+\/messages (\{.*?\})<\/p>/.exec(html)?.[1] ?? "{}").replaceAll(
+        "&quot;",
+        '"',
+      ),
+    ) as unknown;
+    expect(sent).toEqual({
+      type: "note",
+      body: "Echo.",
+      links: [{ type: "thread", url: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC", title: "The Task" }],
+      to: [],
+      ack_required: false,
+      replies_to: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE",
+    });
+    // Shown again after the refusal, the form still replies.
+    expect(html).toContain('name="replies_to" value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE"');
   });
 
   test("shows the Thread at the Message once written", async () => {

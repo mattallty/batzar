@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
+import { isIdentifier } from "./projects.ts";
 
 /**
  * What the signed-in Owner writes in their Projects from the website's forms, through the same
@@ -62,8 +63,14 @@ export function valuesOf(form: FormData): MessageValues {
   };
 }
 
-/** The type of a Link, from its address: a pull request, an issue or a commit on GitHub, or a page. */
+/**
+ * The type of a Link, from its address: a Thread or a Message of the Project by its identifier, a
+ * pull request, an issue or a commit on GitHub, or a page.
+ */
 function linkType(url: string): string {
+  if (isIdentifier(url) && (url.startsWith("thr_") || url.startsWith("msg_"))) {
+    return "thread";
+  }
   if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(url)) {
     return "pull_request";
   }
@@ -84,14 +91,16 @@ export interface MessageFields {
   to: Array<string>;
   ack_required: boolean;
   supersedes?: string;
+  replies_to?: string;
 }
 
 /**
- * The fields of a Message for the API: its Links one per line, an address and an optional title
- * after a space, and its addressees separated by spaces or commas; with the Message of the Owner
- * it corrects, if any.
+ * The fields of a Message for the API: its Links one per line, an address (or the identifier of a
+ * Thread or a Message of the Project) and an optional title after a space, and its addressees
+ * separated by spaces or commas; with the Message of the Owner it corrects, and the Message it
+ * replies to, if any.
  */
-export function messageFields(values: MessageValues, supersedes?: string) {
+export function messageFields(values: MessageValues, supersedes?: string, repliesTo?: string) {
   const links = values.links
     .split("\n")
     .map((line) => line.trim())
@@ -112,6 +121,9 @@ export function messageFields(values: MessageValues, supersedes?: string) {
   };
   if (supersedes !== undefined) {
     fields.supersedes = supersedes;
+  }
+  if (repliesTo !== undefined) {
+    fields.replies_to = repliesTo;
   }
   return fields;
 }

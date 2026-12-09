@@ -473,6 +473,8 @@ const projectPages = new Map<string, object>(
               title: "The <i>PR</i>",
             },
             { type: "url", url: "javascript:alert(3)" },
+            { type: "thread", url: taskId, title: "The <i>Task</i>" },
+            { type: "thread", url: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VZZ" },
           ],
         },
         {
@@ -487,6 +489,15 @@ const projectPages = new Map<string, object>(
           deleted_at: "2026-12-07T08:13:00.000Z",
         },
         {
+          id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCQ",
+          thread_id: discussionId,
+          type: "question",
+          ...author,
+          created_at: "2026-12-07T08:19:00.000Z",
+          body: "Rspack or Vite?",
+          answered_by: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK",
+        },
+        {
           id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK",
           thread_id: discussionId,
           type: "finding",
@@ -495,6 +506,7 @@ const projectPages = new Map<string, object>(
           author_standing: "same_owner",
           created_at: "2026-12-07T08:20:00.000Z",
           body: "Rspack builds in half the time.",
+          replies_to: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCQ",
         },
         ...addressedToOwner,
       ],
@@ -647,6 +659,13 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
       { id: "brf_01KBX4ZJ3W8R5Q7N2M6P9T0VNW" },
       { status: request.method === "POST" && url.pathname.endsWith("/brief") ? 201 : 200 },
     );
+  }
+  if (/\/proposals\/[^/]+\/dismiss$/.test(url.pathname)) {
+    // A proposal dismissed: by a Maintainer only, as the Brief is kept.
+    if (url.pathname.startsWith(`/v1/projects/${otherId}/`)) {
+      return error(403, "not_maintainer", "Only a Maintainer of this Project keeps its Brief.");
+    }
+    return Response.json({ id: url.pathname.split("/")[5] });
   }
   if (request.method === "DELETE") {
     return Response.json({ id: url.pathname.split("/").at(-1) });
