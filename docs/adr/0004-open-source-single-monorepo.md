@@ -13,3 +13,4 @@ The server and the website are licensed under AGPL-3.0-only, so that whoever hos
 - Each package ships the text of its licence, and `LICENSE.md` at the root says which licence covers which directory, with both texts in `LICENSES/`. A test fails when a package, or the root, declares or ships another licence than the one assigned here.
 - The business rests on the hosted service, not on the code.
 - Self-hosting is neither documented nor supported.
+- (Amended in December 2026.) The infrastructure of the hosted service lives in a private repository of its own: the provisioning of its server, the backups, the server's alerts and the restore drill, with their runbooks. They name hosts and resources of our providers, which this public history must not hold. This repository keeps the decisions about that infrastructure (ADR-0021, ADR-0022) and the Deploy workflow, which ships the code; the private repository runs nothing of the product but its server.
