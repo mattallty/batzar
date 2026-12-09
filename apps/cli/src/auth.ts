@@ -4,11 +4,12 @@
 //
 // The identity assertion is the Agent's only long-lived secret. The access token is renewed from it,
 // by the RFC 7523 exchange, whenever it has expired: there is no refresh token.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -39,9 +40,6 @@ const RENEW_MARGIN_SECS = 60;
 /** Overrides where the credentials are kept, for tests and for several identities on one machine. */
 export const CONFIG_DIR_VARIABLE = "BATZAR_CONFIG_DIR";
 
-/** How long a lock left by a process that died is honoured before it is taken over. */
-const STALE_LOCK_MS = 30_000;
-
 /** The credentials of one registration with one API. */
 export interface Credentials {
   registration_id: string;
@@ -62,18 +60,6 @@ export interface Credentials {
   access_token?: string | undefined;
   /** When the access token expires, in seconds since the epoch. */
   access_token_expires_at?: number | undefined;
-}
-
-/** The credentials file: one identity per API address, so that staging and production never mix. */
-interface CredentialsFile {
-  apis: Record<string, Credentials>;
-}
-
-/** The Sessions this machine keeps, per API address and per slot (`BATZAR_SESSION`), apart from the
- * credentials: a command that renews its access token rewrites the credentials, and must not lose a
- * Session that another execution opened meanwhile. */
-interface SessionsFile {
-  apis: Record<string, Record<string, string>>;
 }
 
 function nowSecs(): number {
@@ -127,10 +113,6 @@ function configDir(): string | undefined {
 /** JSON as serde writes it pretty: two spaces, and the keys of a map sorted. */
 function pretty(value: unknown): string {
   return JSON.stringify(value, null, 2);
-}
-
-function sorted<T>(record: Readonly<Record<string, T>>): Record<string, T> {
-  return Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
 function isObject(value: Json | undefined): value is JsonObject {
@@ -203,219 +185,281 @@ function createPrivateDirectory(directory: string): void {
   }
 }
 
-function sleepSync(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** The directory of an API in the store: a digest of its address, which any address fits in. */
+function apiKey(api: string): string {
+  return createHash("sha256").update(api).digest("hex").slice(0, 32);
 }
 
-/** Where the credentials are kept: `credentials.json` in the `batzar` directory of the user's
- * configuration directory, readable by that user only, with `sessions.json` beside it. */
-export class Store {
-  readonly path: string;
+/** The text of a file, `undefined` when it does not exist. */
+function readText(path: string, what: string): string | undefined {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if (errnoOf(error) === "ENOENT" || errnoOf(error) === "ENOTDIR") {
+      return undefined;
+    }
+    throw storeFailure(`The ${what} file ${path} cannot be read: ${ioMessage(error)}.`);
+  }
+}
 
-  constructor(path: string) {
-    this.path = path;
+/** The JSON object of a file, `undefined` when it does not exist. */
+function readObject(path: string, what: string): JsonObject | undefined {
+  const text = readText(path, what);
+  if (text === undefined) {
+    return undefined;
+  }
+  let parsed: Json;
+  try {
+    parsed = parseJson(text);
+  } catch (error) {
+    throw storeFailure(`The ${what} file ${path} cannot be read: ${messageOf(error)}.`);
+  }
+  if (!isObject(parsed)) {
+    throw storeFailure(`The ${what} file ${path} cannot be read: expected an object.`);
+  }
+  return parsed;
+}
+
+/** Removes a file, if it is there. */
+function removeFile(path: string): void {
+  rmSync(path, { force: true });
+}
+
+/**
+ * Where the credentials are kept, in the `batzar` directory of the user's configuration directory,
+ * readable by that user only: one directory per API address, named by a digest of it, which holds
+ * `credentials.json` and a `sessions` directory with one file per slot.
+ *
+ * Every file holds one value and is replaced as a whole, through a temporary file renamed over it.
+ * No command reads a file to change part of it and write it back, so two commands never lose each
+ * other's change and no lock is needed: two that write the same file leave the last one written, and
+ * both were valid.
+ */
+export class Store {
+  readonly directory: string;
+
+  constructor(directory: string) {
+    this.directory = directory;
   }
 
   static locate(): Store {
     const configured = process.env[CONFIG_DIR_VARIABLE];
-    let directory: string;
     if (configured !== undefined && configured !== "") {
-      directory = configured;
-    } else {
-      const base = configDir();
-      if (base === undefined) {
-        throw storeFailure("This system has no configuration directory for the user.");
-      }
-      directory = join(base, "batzar");
+      return new Store(configured);
     }
-    return new Store(join(directory, "credentials.json"));
+    const base = configDir();
+    if (base === undefined) {
+      throw storeFailure("This system has no configuration directory for the user.");
+    }
+    return new Store(join(base, "batzar"));
   }
 
-  private get directory(): string {
-    return dirname(this.path);
+  /** The directory of this API. */
+  private apiDirectory(api: string): string {
+    return join(this.directory, "apis", apiKey(api));
   }
 
-  private get sessionsPath(): string {
-    return join(this.directory, "sessions.json");
+  /** The credentials file of this API. */
+  credentialsPath(api: string): string {
+    return join(this.apiDirectory(api), "credentials.json");
   }
 
-  /** The APIs of a file: its `apis` object, empty when the file does not exist. */
-  private readApis(path: string, what: string): JsonObject {
-    let text: string;
-    try {
-      text = readFileSync(path, "utf8");
-    } catch (error) {
-      if (errnoOf(error) === "ENOENT") {
-        return {};
-      }
-      throw storeFailure(`The ${what} file ${path} cannot be read: ${ioMessage(error)}.`);
-    }
-    let parsed: Json;
-    try {
-      parsed = parseJson(text);
-    } catch (error) {
-      throw storeFailure(`The ${what} file ${path} cannot be read: ${messageOf(error)}.`);
-    }
-    if (!isObject(parsed)) {
-      throw storeFailure(`The ${what} file ${path} cannot be read: expected an object.`);
-    }
-    return isObject(parsed.apis) ? parsed.apis : {};
+  private sessionsDirectory(api: string): string {
+    return join(this.apiDirectory(api), "sessions");
   }
 
-  private readSessions(): SessionsFile {
-    const apis: Record<string, Record<string, string>> = {};
-    for (const [api, kept] of Object.entries(this.readApis(this.sessionsPath, "sessions"))) {
-      const slots: Record<string, string> = {};
-      for (const [slot, session] of Object.entries(isObject(kept) ? kept : {})) {
-        if (typeof session === "string") {
-          slots[slot] = session;
-        }
-      }
-      apis[api] = slots;
-    }
-    return { apis };
+  /** The file of a slot. A slot name holds letters, digits, `.`, `_` and `-` only (`slotName`), and
+   * the suffix keeps `.` and `..` from naming a directory. */
+  private sessionPath(api: string, slot: string): string {
+    return join(this.sessionsDirectory(api), `${slot}.json`);
   }
 
   /** The Session kept for this API in `slot`, if any. */
   session(api: string, slot: string): string | undefined {
-    return this.readSessions().apis[api]?.[slot];
-  }
-
-  /** Changes the Sessions kept for this API with `change`, under the store's lock. */
-  private updateSessions(api: string, change: (slots: Record<string, string>) => void): void {
-    this.locked(() => {
-      const file = this.readSessions();
-      const slots = file.apis[api] ?? {};
-      change(slots);
-      if (Object.keys(slots).length === 0) {
-        delete file.apis[api];
-      } else {
-        file.apis[api] = sorted(slots);
-      }
-      this.writeFile(this.sessionsPath, pretty({ apis: sorted(file.apis) }));
-    });
+    this.migrate();
+    const kept = readObject(this.sessionPath(api, slot), "sessions")?.session;
+    return typeof kept === "string" ? kept : undefined;
   }
 
   /** Keeps `session` as the Session of `slot` for this API. */
   putSession(api: string, slot: string, session: string): void {
-    this.updateSessions(api, (slots) => {
-      slots[slot] = session;
-    });
+    this.migrate();
+    this.writeFile(this.sessionPath(api, slot), pretty({ session }));
   }
 
   /** Forgets the Session of `slot` if it is still `session`: another execution sharing the slot may
-   * have kept a newer one meanwhile, which stays. */
+   * have kept a newer one meanwhile, which stays. The file is taken aside first, so that a newer one
+   * written meanwhile is never removed: one taken aside by mistake is put back, unless a newer one
+   * still has taken its place. */
   forgetSession(api: string, slot: string, session: string): void {
-    this.updateSessions(api, (slots) => {
-      if (slots[slot] === session) {
-        delete slots[slot];
+    this.migrate();
+    const path = this.sessionPath(api, slot);
+    const aside = `${path}.${randomBytes(6).toString("hex")}.forget`;
+    try {
+      renameSync(path, aside);
+    } catch (error) {
+      if (errnoOf(error) === "ENOENT") {
+        return;
       }
-    });
+      throw this.writeFailure(path, error);
+    }
+    try {
+      const kept = readObject(aside, "sessions")?.session;
+      if (kept !== session) {
+        this.createFile(aside, path);
+      }
+    } finally {
+      removeFile(aside);
+    }
   }
 
   /** Forgets every Session kept for this API: those of an identity that just changed, whose Sessions
    * the API no longer accepts. */
   forgetSessions(api: string): void {
-    this.updateSessions(api, (slots) => {
-      for (const slot of Object.keys(slots)) {
-        delete slots[slot];
-      }
-    });
-  }
-
-  private read(): CredentialsFile {
-    const apis: Record<string, Credentials> = {};
-    for (const [api, credentials] of Object.entries(this.readApis(this.path, "credentials"))) {
-      apis[api] = readCredentials(credentials, this.path);
-    }
-    return { apis };
+    this.migrate();
+    rmSync(this.sessionsDirectory(api), { recursive: true, force: true });
   }
 
   /** The credentials kept for this API, if any. */
   get(api: string): Credentials | undefined {
-    return this.read().apis[api];
+    this.migrate();
+    const path = this.credentialsPath(api);
+    const kept = readObject(path, "credentials");
+    return kept === undefined ? undefined : readCredentials(kept, path);
   }
 
-  /** Keeps the credentials for this API, or forgets them with `undefined`. Holds the store's lock from
-   * the read to the write, so that two commands never lose each other's change. */
+  /** Keeps the credentials for this API, or forgets them with `undefined`. */
   put(api: string, credentials: Credentials | undefined): void {
-    this.locked(() => {
-      const file = this.read();
-      if (credentials === undefined) {
-        delete file.apis[api];
-      } else {
-        file.apis[api] = credentials;
-      }
-      const apis = Object.fromEntries(
-        Object.entries(sorted(file.apis)).map(([key, kept]) => [key, credentialsJson(kept)]),
-      );
-      this.writeFile(this.path, pretty({ apis }));
-    });
+    this.migrate();
+    const path = this.credentialsPath(api);
+    if (credentials === undefined) {
+      removeFile(path);
+      return;
+    }
+    this.writeFile(path, pretty({ api, ...credentialsJson(credentials) }));
   }
 
-  private writeFailure(error: unknown): RefusedError {
-    return storeFailure(
-      `The credentials file ${this.path} cannot be written: ${ioMessage(error)}.`,
+  /**
+   * Moves the files of earlier releases into this layout, once: `credentials.json` and
+   * `sessions.json`, which kept every API in one file, behind a lock file that is now removed.
+   *
+   * Each old file is first renamed aside, which only one command can do, so it is moved once. A value
+   * is moved only where the new layout holds none yet, so a newer one written meanwhile wins.
+   */
+  private migrate(): void {
+    for (const [name, move] of [
+      [
+        "credentials.json",
+        (api: string, value: Json, from: string) => this.moveCredentials(api, value, from),
+      ],
+      ["sessions.json", (api: string, value: Json) => this.moveSessions(api, value)],
+    ] as const) {
+      const old = join(this.directory, name);
+      const aside = `${old}.${randomBytes(6).toString("hex")}.migrating`;
+      try {
+        renameSync(old, aside);
+      } catch (error) {
+        if (errnoOf(error) === "ENOENT" || errnoOf(error) === "ENOTDIR") {
+          continue;
+        }
+        throw this.writeFailure(old, error);
+      }
+      try {
+        const apis = readObject(
+          aside,
+          name === "credentials.json" ? "credentials" : "sessions",
+        )?.apis;
+        for (const [api, value] of Object.entries(isObject(apis) ? apis : {})) {
+          move(api, value, old);
+        }
+      } catch (error) {
+        // Put back what could not be moved, for the user to see.
+        renameSync(aside, old);
+        throw error;
+      }
+      removeFile(aside);
+    }
+    removeFile(join(this.directory, ".credentials.lock"));
+  }
+
+  private moveCredentials(api: string, value: Json, from: string): void {
+    const credentials = readCredentials(value, from);
+    this.writeFile(
+      this.credentialsPath(api),
+      pretty({ api, ...credentialsJson(credentials) }),
+      false,
     );
   }
 
-  /** Runs `change` under an advisory lock on the store: a lock file created exclusively, which a
-   * process that died leaves behind for {@link STALE_LOCK_MS} at most. The directory is made private
-   * first, since the lock file lives in it. */
-  private locked(change: () => void): void {
-    try {
-      createPrivateDirectory(this.directory);
-    } catch (error) {
-      throw this.writeFailure(error);
-    }
-    const lock = join(this.directory, ".credentials.lock");
-    const started = Date.now();
-    for (;;) {
-      try {
-        closeSync(openSync(lock, "wx", 0o600));
-        break;
-      } catch (error) {
-        if (errnoOf(error) !== "EEXIST") {
-          throw this.writeFailure(error);
-        }
-        try {
-          if (Date.now() - statSync(lock).mtimeMs > STALE_LOCK_MS) {
-            rmSync(lock, { force: true });
-          }
-        } catch {
-          // Released meanwhile: try again.
-        }
-        if (Date.now() - started > STALE_LOCK_MS * 2) {
-          throw this.writeFailure(error);
-        }
-        sleepSync(5 + Math.random() * 20);
+  private moveSessions(api: string, value: Json): void {
+    for (const [slot, session] of Object.entries(isObject(value) ? value : {})) {
+      if (typeof session === "string" && /^[A-Za-z0-9._-]{1,64}$/.test(slot)) {
+        this.writeFile(this.sessionPath(api, slot), pretty({ session }), false);
       }
-    }
-    try {
-      change();
-    } finally {
-      rmSync(lock, { force: true });
     }
   }
 
-  /** Writes the whole file through a temporary file in the same directory, then renames it over the
-   * old one, so that it is never half-written. The temporary file has a random name, is created
-   * exclusively (never through a link someone left there) and is readable by the user only. */
-  private writeFile(path: string, contents: string): void {
-    const stem = (path.split(/[\\/]/).pop() ?? "batzar").replace(/\.[^.]*$/, "");
-    const temporary = join(this.directory, `.${stem}.${randomBytes(6).toString("hex")}.tmp`);
-    try {
-      const descriptor = openSync(temporary, "wx", 0o600);
-      try {
-        writeSync(descriptor, contents);
-        fsyncSync(descriptor);
-      } finally {
-        closeSync(descriptor);
+  private writeFailure(path: string, error: unknown): RefusedError {
+    return storeFailure(`The credentials file ${path} cannot be written: ${ioMessage(error)}.`);
+  }
+
+  /** Writes a temporary file in the directory of `path`: created exclusively (never through a link
+   * someone left there), readable by the user only, and flushed. The directories up to the store are
+   * made private first. */
+  private temporaryFile(path: string, contents: string): string {
+    const directory = dirname(path);
+    for (const each of [
+      this.directory,
+      join(this.directory, "apis"),
+      dirname(directory),
+      directory,
+    ]) {
+      if (each.startsWith(this.directory)) {
+        createPrivateDirectory(each);
       }
-      renameSync(temporary, path);
+    }
+    const temporary = join(directory, `.${randomBytes(6).toString("hex")}.tmp`);
+    const descriptor = openSync(temporary, "wx", 0o600);
+    try {
+      writeSync(descriptor, contents);
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+    return temporary;
+  }
+
+  /** Writes the whole file through a temporary file renamed over it, so that it is never half-written,
+   * or, with `replace` false, only where there is none yet. */
+  private writeFile(path: string, contents: string, replace = true): void {
+    let temporary: string | undefined;
+    try {
+      temporary = this.temporaryFile(path, contents);
+      if (replace) {
+        renameSync(temporary, path);
+      } else {
+        this.createFile(temporary, path);
+      }
     } catch (error) {
-      rmSync(temporary, { force: true });
-      throw this.writeFailure(error);
+      if (error instanceof RefusedError) {
+        throw error;
+      }
+      throw this.writeFailure(path, error);
+    } finally {
+      if (temporary !== undefined) {
+        removeFile(temporary);
+      }
+    }
+  }
+
+  /** Links `from` to `path` only where there is no file yet: a hard link fails rather than replace. */
+  private createFile(from: string, path: string): void {
+    try {
+      linkSync(from, path);
+    } catch (error) {
+      if (errnoOf(error) !== "EEXIST") {
+        throw this.writeFailure(path, error);
+      }
     }
   }
 }
@@ -552,7 +596,7 @@ export async function register(
     scope: body.pre_claim_scopes ?? null,
     scope_description: body.pre_claim_scope_description ?? null,
     identity_expires_at: credentials.identity_expires_at,
-    credentials: store.path,
+    credentials: store.credentialsPath(api),
   };
 }
 

@@ -8,7 +8,7 @@ import {
   chmodSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { describe, expect, test } from "vite-plus/test";
 import { addressee, link, namedAddressee } from "../src/addressing.ts";
@@ -702,7 +702,7 @@ function directory(): string {
 
 describe("the credentials store", () => {
   test("keeps credentials per api and can forget them", () => {
-    const store = new Store(join(directory(), "nested", "credentials.json"));
+    const store = new Store(join(directory(), "nested"));
     expect(store.get("https://a")).toBeUndefined();
     store.put("https://a", credentials("reg_a"));
     store.put("https://b", credentials("reg_b"));
@@ -712,13 +712,30 @@ describe("the credentials store", () => {
     expect(store.get("https://b")).toMatchObject(credentials("reg_b"));
   });
 
+  test("keeps a session per slot and forgets only the one it was told", () => {
+    const store = new Store(directory());
+    store.putSession("https://a", "build", "ses_1");
+    store.putSession("https://a", "review", "ses_2");
+    // Another execution sharing the slot kept a newer Session: it stays.
+    store.forgetSession("https://a", "build", "ses_0");
+    expect(store.session("https://a", "build")).toBe("ses_1");
+    store.forgetSession("https://a", "build", "ses_1");
+    expect(store.session("https://a", "build")).toBeUndefined();
+    expect(store.session("https://a", "review")).toBe("ses_2");
+    store.forgetSessions("https://a");
+    expect(store.session("https://a", "review")).toBeUndefined();
+  });
+
   test.skipIf(process.platform === "win32")(
     "the credentials file is readable by its owner only",
     () => {
-      const store = new Store(join(directory(), "batzar", "credentials.json"));
+      const store = new Store(join(directory(), "batzar"));
       store.put("https://a", credentials("reg_a"));
-      expect(statSync(store.path).mode & 0o777).toBe(0o600);
-      expect(statSync(join(store.path, "..")).mode & 0o777).toBe(0o700);
+      const path = store.credentialsPath("https://a");
+      expect(statSync(path).mode & 0o777).toBe(0o600);
+      for (let each = dirname(path); each.startsWith(store.directory); each = dirname(each)) {
+        expect(statSync(each).mode & 0o777, each).toBe(0o700);
+      }
     },
   );
 
@@ -728,20 +745,22 @@ describe("the credentials store", () => {
       const shared = join(directory(), "shared");
       mkdirSync(shared);
       chmodSync(shared, 0o777);
-      const store = new Store(join(shared, "credentials.json"));
+      const store = new Store(shared);
       store.put("https://a", credentials("reg_a"));
       expect(statSync(shared).mode & 0o777).toBe(0o700);
       // Only the credentials are left behind: no temporary file, and no lock.
-      expect(readdirSync(shared).sort()).toEqual(["credentials.json"]);
+      expect(readdirSync(dirname(store.credentialsPath("https://a")))).toEqual([
+        "credentials.json",
+      ]);
     },
   );
 
-  test("concurrent commands lose none of each other's credentials", async () => {
-    const path = join(directory(), "credentials.json");
+  test("concurrent commands lose none of each other's credentials or sessions", async () => {
+    const path = directory();
     const source = new URL("../src/auth.ts", import.meta.url).href;
     const writers = Array.from({ length: 8 }, (_, index) => {
       const worker = new Worker(
-        `import(${JSON.stringify(source)}).then(({ Store }) => new Store(${JSON.stringify(path)}).put("https://${index}", ${JSON.stringify(credentials(`reg_${index}`))}));`,
+        `import(${JSON.stringify(source)}).then(({ Store }) => { const store = new Store(${JSON.stringify(path)}); store.put("https://${index % 2}", ${JSON.stringify(credentials(`reg_${index}`))}); store.putSession("https://0", "slot-${index}", "ses_${index}"); });`,
         { eval: true },
       );
       return new Promise<void>((resolve, reject) => {
@@ -754,21 +773,43 @@ describe("the credentials store", () => {
     await Promise.all(writers);
     const store = new Store(path);
     for (let index = 0; index < 8; index++) {
-      expect(store.get(`https://${index}`), `writer ${index}`).toBeDefined();
+      expect(store.session("https://0", `slot-${index}`), `writer ${index}`).toBe(`ses_${index}`);
     }
+    expect(store.get("https://0")).toBeDefined();
+    expect(store.get("https://1")).toBeDefined();
   });
 
-  test("the region is read from the issuer of an identity assertion", () => {
-    // {"iss":"https://api.batzar.test/us","sub":"reg_x"}
-    const assertion =
-      "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2FwaS5iYXR6YXIudGVzdC91cyIsInN1YiI6InJlZ194In0.signature";
-    expect(regionOf(assertion)).toBe("us");
-    expect(regionOf("not-a-token")).toBeUndefined();
+  test("moves the files of an earlier release into one file per api and per slot, once", () => {
+    const path = directory();
+    writeFileSync(
+      join(path, "credentials.json"),
+      JSON.stringify({
+        apis: { "https://a": credentials("reg_a"), "https://b": credentials("reg_b") },
+      }),
+    );
+    writeFileSync(
+      join(path, "sessions.json"),
+      JSON.stringify({ apis: { "https://a": { default: "ses_1", build: "ses_2" } } }),
+    );
+    writeFileSync(join(path, ".credentials.lock"), "");
+    const store = new Store(path);
+    expect(store.get("https://a")).toMatchObject(credentials("reg_a"));
+    expect(store.get("https://b")).toMatchObject(credentials("reg_b"));
+    expect(store.session("https://a", "build")).toBe("ses_2");
+    expect(readdirSync(path)).toEqual(["apis"]);
+    // A value written since is never overwritten by an old one.
+    store.put("https://a", credentials("reg_new"));
+    writeFileSync(
+      join(path, "credentials.json"),
+      JSON.stringify({ apis: { "https://a": credentials("reg_a") } }),
+    );
+    expect(store.get("https://a")).toMatchObject(credentials("reg_new"));
   });
 
-  test("a malformed file is reported, not overwritten", () => {
-    const store = new Store(join(directory(), "credentials.json"));
-    writeFileSync(store.path, "not json");
+  test("a malformed file of an earlier release is reported, not removed", () => {
+    const path = directory();
+    const store = new Store(path);
+    writeFileSync(join(path, "credentials.json"), "not json");
     let refused: unknown;
     try {
       store.put("https://a", credentials("reg_a"));
@@ -779,6 +820,22 @@ describe("the credentials store", () => {
     expect(refused instanceof RefusedError ? refused.failure.code : undefined).toBe(
       "credentials_unavailable",
     );
-    expect(readFileSync(store.path, "utf8")).toBe("not json");
+    expect(readFileSync(join(path, "credentials.json"), "utf8")).toBe("not json");
+  });
+
+  test("a malformed credentials file is reported, not overwritten", () => {
+    const store = new Store(directory());
+    store.put("https://a", credentials("reg_a"));
+    writeFileSync(store.credentialsPath("https://a"), "not json");
+    expect(() => store.get("https://a")).toThrow(RefusedError);
+    expect(readFileSync(store.credentialsPath("https://a"), "utf8")).toBe("not json");
+  });
+
+  test("the region is read from the issuer of an identity assertion", () => {
+    // {"iss":"https://api.batzar.test/us","sub":"reg_x"}
+    const assertion =
+      "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2FwaS5iYXR6YXIudGVzdC91cyIsInN1YiI6InJlZ194In0.signature";
+    expect(regionOf(assertion)).toBe("us");
+    expect(regionOf("not-a-token")).toBeUndefined();
   });
 });

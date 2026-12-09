@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
 import {
   apiAnswering,
@@ -183,10 +184,21 @@ function sessionOpened(id: string): string {
 const SESSION_A = "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VAA";
 const SESSION_B = "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VBB";
 
+/** The file that keeps the credentials for `url`: in the directory of the API, named by a digest of
+ * its address. */
+function credentialsFile(config: string, url: string): string {
+  const key = createHash("sha256").update(url).digest("hex").slice(0, 32);
+  return join(config, "apis", key, "credentials.json");
+}
+
 /** The credentials kept for `url`, or `null`. */
 function kept(config: string, url: string): any {
-  const file = parsed(readFileSync(join(config, "credentials.json"), "utf8"));
-  return file?.apis?.[url] ?? null;
+  if (!existsSync(credentialsFile(config, url))) {
+    return null;
+  }
+  const file = parsed(readFileSync(credentialsFile(config, url), "utf8"));
+  expect(file.api).toBe(url);
+  return file;
 }
 
 test("auth register registers, keeps the credentials and takes an access token", async () => {
@@ -223,7 +235,7 @@ test("auth register registers, keeps the credentials and takes an access token",
   expect(credentials.access_token).toBe("first-token");
   expect(credentials.claim_token).toBe("clm_secret");
   if (process.platform !== "win32") {
-    expect(statSync(join(config, "credentials.json")).mode & 0o777).toBe(0o600);
+    expect(statSync(credentialsFile(config, url)).mode & 0o777).toBe(0o600);
   }
 });
 
@@ -622,7 +634,7 @@ test("a refused registration prints the error of the identity service", async ()
     output.stderr,
     "error [rate_limited]: Too many registrations from this network address.\nhint: ",
   );
-  expect(existsSync(join(config, "credentials.json"))).toBe(false);
+  expect(existsSync(join(config, "apis"))).toBe(false);
 });
 
 const CLAIM_STARTED =
@@ -971,13 +983,11 @@ test("project list sends the page token and prints each project", async () => {
 
 /** The Session kept for `url` in `slot`, if any. */
 function keptSession(config: string, url: string, slot: string): string | undefined {
-  let text: string;
-  try {
-    text = readFileSync(join(config, "sessions.json"), "utf8");
-  } catch {
+  const file = join(dirname(credentialsFile(config, url)), "sessions", `${slot}.json`);
+  if (!existsSync(file)) {
     return undefined;
   }
-  const kept = parsed(text)?.apis?.[url]?.[slot];
+  const kept = parsed(readFileSync(file, "utf8")).session;
   return typeof kept === "string" ? kept : undefined;
 }
 
