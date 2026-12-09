@@ -53,7 +53,8 @@ function backoff(attempts: number): number {
  * Sets the job `kind` about `subject` in the Project `projectId` due at `dueAt`, or removes it when
  * `dueAt` is `undefined`. Call it in the transaction of the change that calls for it, under the lock
  * of the Project's row. A job a process claimed stays claimed: that process reads it again before
- * it runs it.
+ * it runs it. A job that failed keeps its count of failures, and is never due before its backoff
+ * ends: only a run that succeeds sets it again from zero.
  */
 export async function schedule(
   client: PoolClient,
@@ -72,7 +73,9 @@ export async function schedule(
   }
   await client.query(
     `INSERT INTO jobs (kind, project_id, subject, due_at) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (kind, project_id, subject) DO UPDATE SET due_at = excluded.due_at, attempts = 0`,
+     ON CONFLICT (kind, project_id, subject) DO UPDATE SET due_at = CASE
+       WHEN jobs.attempts = 0 THEN excluded.due_at
+       ELSE greatest(jobs.due_at, excluded.due_at) END`,
     [kind, projectId, subject, new Date(dueAt)],
   );
 }
@@ -146,37 +149,66 @@ async function run(
       await handlers[job.kind](client, job, now);
     });
   } catch {
-    const attempts = job.attempts + 1;
-    const event = attempts >= maxAttempts ? "job_given_up" : "job_failed";
-    logServerEvent({
-      event,
-      pid: process.pid,
-      job_id: job.id,
-      kind: job.kind,
-      project_id: job.projectId,
-      subject: job.subject,
-      attempts,
-    });
-    await (attempts >= maxAttempts
-      ? pool.query("DELETE FROM jobs WHERE id = $1", [job.id])
-      : pool.query(
-          "UPDATE jobs SET attempts = $2, due_at = $3, claimed_until = NULL WHERE id = $1",
-          [job.id, attempts, new Date(now + backoff(job.attempts))],
-        ));
+    await failed(pool, job, now);
   }
 }
 
 /**
- * Runs every job due at `now`, those that running others made due included, batch after batch,
- * until none is left or a hundred batches ran.
+ * Counts a failure of `job`, in a transaction that takes the locks in the order a run does: it is
+ * due again after its backoff, or given up after `maxAttempts` failures. A write that planned the
+ * job again since keeps its count, so the failures of a job that writes keep moving add up.
+ */
+async function failed(pool: Pool, job: Job, now: number): Promise<void> {
+  const attempts = await inTransaction(pool, async (client) => {
+    await client.query("SELECT set_config('batzar.project_id', $1, true)", [job.projectId]);
+    await client.query("SELECT 1 FROM project_records WHERE id = $1 FOR NO KEY UPDATE", [
+      job.projectId,
+    ]);
+    const { rows } = await client.query<{ attempts: number }>(
+      "SELECT attempts FROM jobs WHERE id = $1 FOR UPDATE",
+      [job.id],
+    );
+    const [current] = rows;
+    // Removed by a write since: nothing is due any more.
+    if (current === undefined) {
+      return undefined;
+    }
+    const count = current.attempts + 1;
+    await (count >= maxAttempts
+      ? client.query("DELETE FROM jobs WHERE id = $1", [job.id])
+      : client.query(
+          `UPDATE jobs SET attempts = $2, due_at = greatest(due_at, $3), claimed_until = NULL
+           WHERE id = $1`,
+          [job.id, count, new Date(now + backoff(current.attempts))],
+        ));
+    return count;
+  });
+  if (attempts === undefined) {
+    return;
+  }
+  logServerEvent({
+    event: attempts >= maxAttempts ? "job_given_up" : "job_failed",
+    pid: process.pid,
+    job_id: job.id,
+    kind: job.kind,
+    project_id: job.projectId,
+    subject: job.subject,
+    attempts,
+  });
+}
+
+/**
+ * Runs every job due at `now`, those that running others made due included, batch after batch of
+ * `limit` jobs, until none is left or a hundred batches ran.
  */
 export async function runDueJobs(
   pool: Pool,
   now: number,
   handlers: Readonly<Record<JobKind, JobHandler>>,
+  limit = batch,
 ): Promise<void> {
   for (let round = 0; round < 100; round++) {
-    const due = await claimDue(pool, now);
+    const due = await claimDue(pool, now, limit);
     if (due.length === 0) {
       return;
     }

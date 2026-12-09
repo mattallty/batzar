@@ -5,7 +5,7 @@ import { noReview } from "../../../src/project/review-policy.ts";
 import type { ProjectHandle, ProjectStore } from "../../../src/project/store.ts";
 import type { Actor } from "../../../src/project/tasks.ts";
 import type { MessageContent } from "../../../src/project/threads.ts";
-import { claimDue, runDueJobs } from "../../../src/server/jobs.ts";
+import { claimDue, runDueJobs, schedule } from "../../../src/server/jobs.ts";
 import type { Job, JobHandler } from "../../../src/server/jobs.ts";
 import { projectJobs, serverProjects } from "../../../src/server/projects.ts";
 import { fileDatabaseUrl } from "./runtime.ts";
@@ -165,38 +165,43 @@ describe("the jobs of the server", () => {
   });
 
   test("are never run by two processes at once, and each runs once", async () => {
-    const handle = await made();
-    const project = await handle.read();
-    const projectId = project?.id ?? "";
+    // Jobs of ten Projects, so that the runs of the processes overlap: the lock of one Project's
+    // row would put them in a line.
+    const projects = await Promise.all(Array.from({ length: 10 }, () => made()));
+    const ids = await Promise.all(projects.map(async (handle) => (await handle.read())?.id ?? ""));
     for (let subject = 0; subject < 30; subject++) {
       await admin.query(
         "INSERT INTO jobs (kind, project_id, subject, due_at) VALUES ('erase', $1, $2, $3)",
-        [projectId, `run-${String(subject)}`, new Date(start)],
+        [ids[subject % ids.length], `run-${String(subject)}`, new Date(start)],
       );
     }
     const running = new Set<string>();
     const runs: Array<string> = [];
     let overlapped = false;
+    let together = 0;
     const record: JobHandler = async (_client, job: Job) => {
       if (running.has(job.subject)) {
         overlapped = true;
       }
       running.add(job.subject);
+      together = Math.max(together, running.size);
       runs.push(job.subject);
       await new Promise((resolve) => {
-        setTimeout(resolve, 2);
+        setTimeout(resolve, 5);
       });
       running.delete(job.subject);
     };
     const handlers = { leases: record, erase: record };
 
+    // Small batches, so that every process gets some.
     await Promise.all([
-      runDueJobs(api, start, handlers),
-      runDueJobs(other, start, handlers),
-      runDueJobs(api, start, handlers),
-      runDueJobs(other, start, handlers),
+      runDueJobs(api, start, handlers, 3),
+      runDueJobs(other, start, handlers, 3),
+      runDueJobs(api, start, handlers, 3),
+      runDueJobs(other, start, handlers, 3),
     ]);
 
+    expect(together).toBeGreaterThan(1);
     expect(overlapped).toBe(false);
     expect(runs.toSorted()).toEqual(
       Array.from({ length: 30 }, (_, subject) => `run-${String(subject)}`).toSorted(),
@@ -218,6 +223,19 @@ describe("the jobs of the server", () => {
       [projectId],
     );
     expect(rows).toEqual([{ attempts: 1, due_at: new Date(start + 5000) }]);
+
+    // A write that plans the job again keeps its failures, and does not bring it before its backoff.
+    const client = await api.connect();
+    try {
+      await schedule(client, "erase", projectId, "failing", start + 1000);
+    } finally {
+      client.release();
+    }
+    const planned = await admin.query<{ attempts: number; due_at: Date }>(
+      "SELECT attempts, due_at FROM jobs WHERE project_id = $1 AND subject = 'failing'",
+      [projectId],
+    );
+    expect(planned.rows).toEqual([{ attempts: 1, due_at: new Date(start + 5000) }]);
 
     await admin.query("UPDATE jobs SET attempts = 32 WHERE project_id = $1", [projectId]);
     await runDueJobs(api, start + 5000, handlers);
@@ -282,6 +300,22 @@ describe("a Lease on the server", () => {
       { key: `lapse:${id}:${String(start)}`, kind: "lease_lapsed", handled: false, session: null },
     ]);
     expect((await handle.task(id, start + 30 * minute))?.state).toBe("open");
+  });
+
+  test("past its time lapses at a read, before its job runs, and at the end of its Session", async () => {
+    const holder = await agent();
+    const handle = await made();
+    const read = await leased(handle, holder);
+    const elsewhere = await made();
+    const ended = await leased(elsewhere, holder);
+
+    const found = await handle.task(read, start + 30 * minute);
+    expect(found?.state).toBe("open");
+    expect(found?.lapse?.reason).toBe("expired");
+
+    await elsewhere.endSession(holder.sessionId, start + 31 * minute);
+    expect((await elsewhere.task(ended, start + 31 * minute))?.lapse?.reason).toBe("expired");
+    expect((await items(holder.id, ended)).map((item) => item.kind)).toContain("lease_lapsed");
   });
 
   test("renewed after its warning settles it", async () => {
@@ -412,25 +446,24 @@ describe("a Project deleted on the server", () => {
       {
         threadId: id,
         messageId,
-        content: { ...note("Read this."), to: [reader.id] },
+        content: { ...note("Read this."), to: [reader.id, `holder:${id}`] },
         supersedes: undefined,
       },
-      holder,
+      reader,
       start,
       undefined,
     );
-    expect(await items(reader.id, id)).toEqual([
-      { key: `message:${messageId}`, kind: "addressed", handled: false, session: null },
-    ]);
+    expect((await items(holder.id, id)).map((item) => item.handled)).toEqual([false]);
 
     const deleted = await handle.delete(owner, start + minute, start + 30 * 24 * 60 * minute);
 
     expect(typeof deleted).toBe("object");
-    expect(await items(reader.id, id)).toEqual([
-      { key: `message:${messageId}`, kind: "addressed", handled: true, session: null },
-    ]);
+    expect((await items(holder.id, id)).map((item) => item.handled)).toEqual([true]);
     const leases = await admin.query("SELECT 1 FROM leases WHERE task_id = $1", [id]);
     expect(leases.rows).toEqual([]);
+    // Nothing for the holder of the Task is left to follow a Lease after a restore.
+    const holderItems = await admin.query("SELECT 1 FROM holder_items WHERE task_id = $1", [id]);
+    expect(holderItems.rows).toEqual([]);
   });
 
   test("is erased by its job at the end of its grace, and not before", async () => {

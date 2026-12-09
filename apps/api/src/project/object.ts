@@ -180,6 +180,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       new Tasks(this.ctx.storage).endAll(now);
       sql.exec("UPDATE project SET deleted_at = ?, erase_at = ?", now, eraseAt);
       settleEverywhere(sql, now);
+      // The items for a Task's holder are settled too: none follows a Lease after a restore.
+      sql.exec("DELETE FROM holder_items");
       return undefined;
     });
     if (refused !== undefined) {

@@ -9,7 +9,7 @@ import {
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { newId } from "../ids.ts";
-import { ProjectGone } from "../project/store.ts";
+import { isProjectGone, ProjectGone } from "../project/store.ts";
 import type {
   DeletedProject,
   ProjectHandle,
@@ -437,6 +437,25 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
   const read = <T>(work: (client: PoolClient) => Promise<T>) => inProject(pool, id, "read", work);
   const write = <T>(now: number, work: (transaction: ProjectTransaction) => Promise<T>) =>
     writing(pool, id, now, work);
+  // A read of Tasks first lapses the Leases past their time, as a write would, so that it never
+  // shows a Lease held after it lapsed while its job is still to run.
+  const readTasksAt = async <T>(now: number, work: (client: PoolClient) => Promise<T>) => {
+    const due = await read(async (client) => {
+      const { rows } = await client.query(
+        "SELECT 1 FROM leases WHERE project_id = $1 AND expires_at <= $2 LIMIT 1",
+        [id, new Date(now)],
+      );
+      return rows.length > 0;
+    });
+    if (due) {
+      await write(now, () => Promise.resolve()).catch((error: unknown) => {
+        if (!isProjectGone(error)) {
+          throw error;
+        }
+      });
+    }
+    return read(work);
+  };
   return {
     // The rows of every Project are in the server's one Region (ADR-0022).
     probe: async () => ({ jurisdiction: serverRegion, schemaVersion: 0 }),
@@ -487,6 +506,8 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
           [id, new Date(now), new Date(eraseAt)],
         );
         await settleProject(client, id, now);
+        // The items for a Task's holder are settled too: none follows a Lease after a restore.
+        await client.query("DELETE FROM holder_items WHERE project_id = $1", [id]);
         await schedule(client, "erase", id, "", eraseAt);
         logProjectEvent({ event: "project_deleted", project_id: id });
         return { project: found.project, deletedAt: now, eraseAt };
@@ -593,6 +614,10 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
           [id, sessionId, new Date(now)],
         );
         const transaction = { client, project: found.project };
+        // A Lease past its time lapsed before the Session ended: it is told so, as a lapse.
+        if (!found.deleted) {
+          await lapse(transaction, now);
+        }
         await endLeasesOf(transaction, sessionId, now);
         await scheduleLeases(transaction);
       }),
@@ -709,9 +734,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         ),
       ),
 
-    task: (taskId) => read((client) => readTask(client, id, taskId)),
-    tasks: (page) => read((client) => readTasks(client, id, page)),
-    taskChanges: (page) => read((client) => readTaskChanges(client, id, page)),
+    task: (taskId, now) => readTasksAt(now, (client) => readTask(client, id, taskId)),
+    tasks: (page, now) => readTasksAt(now, (client) => readTasks(client, id, page)),
+    taskChanges: (page, now) => readTasksAt(now, (client) => readTaskChanges(client, id, page)),
 
     createTask: (made, dependsOn, actor, now, idempotency) =>
       write(now, (transaction) =>
@@ -761,8 +786,8 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         return deleted;
       }),
 
-    catchUp: (after, agentId, limit) =>
-      read(async (client) => {
+    catchUp: (after, agentId, limit, now) =>
+      readTasksAt(now, async (client) => {
         const counts = await taskCounts(client, id, after, agentId);
         return {
           proposalsWaiting: (await isMaintainer(client, id, agentId))
