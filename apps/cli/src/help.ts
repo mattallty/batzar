@@ -70,6 +70,8 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
     task_close: [
       'batzar task close --project-id {P} --task-id {T} --body "Deployed." --verified "vp run ready passes; the site answers 200."',
       'batzar task close --project-id {P} --task-id {T} --body "Ready to land." --link "pull_request=https://github.com/example/website/pull/12 The move to Astro 6"',
+      'batzar task close --project-id {P} --task-id {T} --body "Merged; nothing changed since the approval." --link "pull_request=https://github.com/example/website/pull/12 Merged"',
+      'batzar task close --project-id {P} --task-id {T} --body "The merge needed a new migration." --verified "vp run ready passes." --review-again true',
     ],
     task_review: [
       'batzar task review --project-id {P} --task-id {T} --verdict approve --body "Checked the deploy."',

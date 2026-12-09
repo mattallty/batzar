@@ -901,7 +901,7 @@ function review(
 function settings(
   actor: Actor,
   project: string,
-  body: { review_required?: boolean; review?: { reviewers?: string } },
+  body: { review_required?: boolean; review?: { reviewers?: string; after_approval?: string } },
   key?: string,
 ) {
   const headers = new Headers({ "content-type": "application/json" });
@@ -916,12 +916,13 @@ function settings(
 }
 
 /**
- * A Project whose writers review, as those that required review before the policy do, a Task in
- * review there, its holder and a sibling reviewer.
+ * A Project whose writers review and whose approvals make a Task done at once, as those that
+ * required review before the policy do, a Task in review there, its holder and a sibling reviewer.
  */
 async function inReview() {
   const { actor, project } = await setUp({ review_required: true });
-  expect((await settings(actor, project, { review: { reviewers: "writers" } })).status).toBe(200);
+  const policy = { reviewers: "writers", after_approval: "done" };
+  expect((await settings(actor, project, { review: policy })).status).toBe(200);
   const task = await create(actor, project);
   await taken(actor, project, task.id);
   const closed = await close(actor, project, task.id, verified);

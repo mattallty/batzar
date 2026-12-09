@@ -224,7 +224,8 @@ const reviewedTask = {
   waiting_on: [],
   call_for_help: undefined,
 };
-// A Task an Agent of another Owner wrote, ready to be taken.
+// A Task an Agent of another Owner wrote, ready to be taken: its result passed review, and its
+// holder released it, so the next holder lands it (ADR-0019).
 const readyTask = {
   ...heldTask,
   id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCR",
@@ -237,6 +238,11 @@ const readyTask = {
   waiting_on: [],
   lease: undefined,
   call_for_help: undefined,
+  approved: {
+    message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VAP",
+    author_id: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCS",
+    at: "2026-12-07T09:00:00.000Z",
+  },
 };
 const taskThread = (
   task: { id: string; title: string; created_at: string; last_message_at: string },

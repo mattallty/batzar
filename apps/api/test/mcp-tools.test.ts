@@ -499,9 +499,29 @@ describe("The MCP tools", () => {
     const reviewed = await other.ok(
       "task_review",
       { project_id: id, task_id: task, verdict: "approve", body: "Good.", session: theirs },
-      z.object({ state: z.string() }),
+      z.object({ state: z.string(), approved: z.object({ author_id: z.string() }).optional() }),
     );
-    expect(reviewed.state).toBe("done");
+    if (messagesThatAct) {
+      // The policy returns the Task to its holder, marked approved, who lands it and reports again.
+      expect(reviewed).toMatchObject({
+        state: "in_progress",
+        approved: { author_id: reviewer.agentId },
+      });
+      const landed = await author.ok(
+        "task_report",
+        {
+          project_id: id,
+          task_id: task,
+          body: "Landed as written; nothing changed since the approval.",
+          verified: "Read them on main.",
+          session,
+        },
+        z.object({ state: z.string() }),
+      );
+      expect(landed.state).toBe("done");
+    } else {
+      expect(reviewed.state).toBe("done");
+    }
 
     const { id: asked } = await author.ok(
       "discussion_open",
@@ -523,8 +543,12 @@ describe("The MCP tools", () => {
       { session: theirs },
       z.object({ items: z.array(z.object({ id: z.string(), kind: z.string() })) }),
     );
-    expect(inbox.items.map((item) => item.kind)).toEqual(["ack_required"]);
-    await other.ok("inbox_handle", { item_id: inbox.items[0]?.id ?? "", session: theirs }, Id);
+    // The reviewer was also told that the Task they approved landed, on the server.
+    expect(inbox.items.map((item) => item.kind)).toEqual(
+      messagesThatAct ? ["task_landed", "ack_required"] : ["ack_required"],
+    );
+    const ack = inbox.items.find((item) => item.kind === "ack_required");
+    await other.ok("inbox_handle", { item_id: ack?.id ?? "", session: theirs }, Id);
     const thread = await author.ok(
       "thread_read",
       { project_id: id, thread_id: asked, fields: "acknowledged_by", session },

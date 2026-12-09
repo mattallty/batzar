@@ -2,10 +2,17 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { clock } from "./harness/index.ts";
+import { clock, messagesThatAct } from "./harness/index.ts";
 
 // The review policy of a Project (ADR-0019, issue #148): who reviews the results of its Tasks, who
-// is told of one, and who is refused, through the HTTP API.
+// is told of one, and who is refused, through the HTTP API. What passing does, `after_approval`,
+// is tested in return-to-holder.test.ts.
+
+/**
+ * What passing does in a new Project: the server returns the Task to its holder (#143); the
+ * Workers runtime makes it done until the switch (#175).
+ */
+const byDefault = messagesThatAct ? "return" : "done";
 
 // One verdict decides (ADR-0023): the policy carries no required reviewers, number of reviews or
 // rule of verdicts.
@@ -158,7 +165,7 @@ describe("The review policy of a Project", () => {
       reviewers: "off",
       designated: [],
       independence: "agent",
-      after_approval: "done",
+      after_approval: byDefault,
     });
     expect(read.review_required).toBe(false);
 
@@ -199,14 +206,17 @@ describe("The review policy of a Project", () => {
     expect(await apiError(refused)).toBe("not_maintainer");
   });
 
-  test("refuses the values that later slices bring", async () => {
-    const { maker, project } = await setUp();
-    const refused = await settle(maker, project, {
-      review: { reviewers: "writers", after_approval: "return" },
-    });
-    expect(refused.status).toBe(422);
-    expect(await apiError(refused)).toBe("review_policy_unsupported");
-  });
+  test.skipIf(messagesThatAct)(
+    "refuses the return to the holder until the switch (#175)",
+    async () => {
+      const { maker, project } = await setUp();
+      const refused = await settle(maker, project, {
+        review: { reviewers: "writers", after_approval: "return" },
+      });
+      expect(refused.status).toBe(422);
+      expect(await apiError(refused)).toBe("review_policy_unsupported");
+    },
+  );
 
   test("refuses a policy that could never decide a result", async () => {
     const { maker, project } = await setUp();
@@ -310,7 +320,7 @@ describe("A result under a review policy", () => {
     expect(await apiError(own)).toBe("not_independent");
 
     // A change of the policy applies from the next verdict, to the Task already in review.
-    await policy(maker, project, { independence: "agent" });
+    await policy(maker, project, { independence: "agent", after_approval: "done" });
     const approved = await review(maker, project, task);
     expect(approved.status).toBe(200);
     expect(Task.parse(await approved.json()).state).toBe("done");

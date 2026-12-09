@@ -572,7 +572,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
               }
               if (settings.review !== undefined) {
                 const review = changed(project.review, settings.review);
-                const refused = policyRefusal(review, project.maintainers, writers);
+                const refused = policyRefusal(review, project.maintainers, writers, {
+                  returns: true,
+                });
                 if (refused !== undefined) {
                   return { error: refused };
                 }
@@ -776,9 +778,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
       write(now, (transaction) =>
         releaseLease(transaction, taskId, handoff, actor, now, idempotency, gates),
       ),
-    closeTask: (taskId, result, actor, writers, now, idempotency) =>
+    closeTask: (taskId, result, actor, writers, now, idempotency, reviewAgain) =>
       write(now, (transaction) =>
-        closeTask(transaction, taskId, result, actor, writers, now, idempotency),
+        closeTask(transaction, taskId, result, actor, writers, now, idempotency, reviewAgain),
       ),
     reviewTask: (taskId, review, actor, writers, now, idempotency) =>
       write(now, (transaction) =>

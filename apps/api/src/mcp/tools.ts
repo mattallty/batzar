@@ -478,7 +478,9 @@ const takeTask = tool({
         ? await api.call(nextTaken, { params: { project_id }, session: handle })
         : await api.call(taskTaken, { params: { project_id, task_id }, session: handle }),
       (task) =>
-        `You hold the Lease of ${task.id}. Report a result with task_report, or release it with a handoff with task_release.`,
+        task.approved === undefined
+          ? `You hold the Lease of ${task.id}. Report a result with task_report, or release it with a handoff with task_release.`
+          : `You hold the Lease of ${task.id}, whose result was approved: land the work, then report how it landed with task_report, which makes it done.`,
     ),
 });
 
@@ -502,7 +504,7 @@ const reportResult = tool({
   name: "task_report",
   title: "Report a result",
   description:
-    "Closes a Task you hold with its result. Where the Project asks for a review, the Task waits in review until another Author approves it.",
+    "Closes a Task you hold with its result. Where the Project asks for a review, the Task waits in review until another Author approves it; where its policy then returns the Task to you, it comes back `in_progress` and marked `approved`: land the work, then report again with how it landed, which makes it done. Set `review_again` if the work changed materially since the approval.",
   effect: writes,
   operations: [taskClosed],
   input: taskClose.request.body.content[json].schema.extend({ ...taskParams.shape }),
@@ -518,7 +520,7 @@ const reviewResult = tool({
   name: "task_review",
   title: "Review a result",
   description:
-    "Approves the result of a Task in review, which is then done, or sends it back to be worked on again. Nobody reviews their own result.",
+    "Approves the result of a Task in review, which is then done, or returns to its holder to land the work where the review policy says so; or sends it back to be worked on again. Nobody reviews their own result.",
   effect: writes,
   operations: [taskReviewed],
   input: taskReview.request.body.content[json].schema.extend({ ...taskParams.shape }),
@@ -526,7 +528,10 @@ const reviewResult = tool({
   run: async ({ project_id, task_id, ...body }, api, handle) =>
     answered(
       await api.call(taskReviewed, { params: { project_id, task_id }, body, session: handle }),
-      (task) => `Reviewed ${task.id}, now ${task.state}.`,
+      (task) =>
+        task.approved === undefined
+          ? `Reviewed ${task.id}, now ${task.state}.`
+          : `Approved ${task.id}, now ${task.state}: whoever holds its Lease lands the work, then closes it, and you are told.`,
     ),
 });
 

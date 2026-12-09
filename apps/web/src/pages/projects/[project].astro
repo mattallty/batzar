@@ -194,6 +194,7 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
                 <li>
                   <a href={threadLink(task.id)}>{task.title}</a>{" "}
                   <strong class="state">{stateName(task.state)}</strong>
+                  {task.approved !== undefined && " approved, to land"}
                   <span class="meta">
                     {task.lease === undefined
                       ? task.lapse === undefined

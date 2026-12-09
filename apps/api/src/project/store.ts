@@ -314,7 +314,11 @@ export interface ProjectHandle {
     idempotency: Idempotency | undefined,
     gates?: Gates,
   ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>>;
-  /** Closes a Task with a result Message that carries evidence. */
+  /**
+   * Closes a Task with a result Message that carries evidence. On the server, the result that
+   * closes a Task marked approved makes it done without another review, unless `reviewAgain`
+   * asks for one (ADR-0019).
+   */
   closeTask(
     id: string,
     result: { messageId: string; content: MessageContent },
@@ -322,6 +326,7 @@ export interface ProjectHandle {
     writers: ReadonlyArray<Reviewer>,
     now: number,
     idempotency: Idempotency | undefined,
+    reviewAgain?: boolean,
   ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>>;
   /** Reviews the result of a Task in review: approves it, or asks for changes. */
   reviewTask(
@@ -508,7 +513,9 @@ export function objectProjects(namespace: ProjectNamespace): ProjectStore {
         // Workers keeps the earlier protocol until #175: the route refuses gates there.
         releaseLease: async (id, handoff, actor, now, idempotency) =>
           object.releaseLease(id, handoff, actor, now, idempotency),
-        closeTask: async (...args) => object.closeTask(...args),
+        // No Task is marked approved there until #175: the route refuses `review_again`.
+        closeTask: async (id, result, actor, writers, now, idempotency) =>
+          object.closeTask(id, result, actor, writers, now, idempotency),
         reviewTask: async (...args) => object.reviewTask(...args),
         // A replacement is the server's (ADR-0023): the route refuses it elsewhere.
         cancelTask: async (id, reason, actor, now, idempotency) =>
