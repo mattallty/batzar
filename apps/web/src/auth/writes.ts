@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
+import { isIdentifier } from "./projects.ts";
 
 /**
  * What the signed-in Owner writes in their Projects from the website's forms, through the same
@@ -67,7 +68,7 @@ export function valuesOf(form: FormData): MessageValues {
  * pull request, an issue or a commit on GitHub, or a page.
  */
 function linkType(url: string): string {
-  if (/^(?:thr|msg)_[0-9A-HJKMNP-TV-Z]{26}$/.test(url)) {
+  if (isIdentifier(url) && (url.startsWith("thr_") || url.startsWith("msg_"))) {
     return "thread";
   }
   if (/^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/.test(url)) {

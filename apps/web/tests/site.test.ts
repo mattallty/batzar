@@ -836,7 +836,7 @@ describe("the sign-in area", () => {
 
   test("shows replies, answered questions and Links to a Thread, and offers a reply to each Message", async () => {
     const html = await (await get(site, threadPath, { headers: signedIn })).text();
-    expect(html).toMatch(/In reply to <a href="#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE">/);
+    expect(html).toMatch(/In reply to <a href="#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCQ">/);
     expect(html).toMatch(/Answered by <a href="#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK">/);
     // A Link of type thread leads to the Thread on this site, never elsewhere, its title escaped.
     expect(html).toContain(
@@ -862,6 +862,14 @@ describe("the sign-in area", () => {
       await get(site, `${threadPath}?reply=msg_01KBX4ZJ3W8R5Q7N2M6P9T0VZZ`, { headers: signedIn })
     ).text();
     expect(stray).not.toContain('name="replies_to"');
+    expect(stray).toContain("The Message to reply to is not on this page of the Thread");
+    // On a later page of the Thread, the Reply link keeps the cursor of that page.
+    const later = await (
+      await get(site, `${threadPath}?after=Y3Vyc29y`, { headers: signedIn })
+    ).text();
+    expect(later).toContain(
+      '<a href="?reply=msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCE&amp;after=Y3Vyc29y#write">Reply</a>',
+    );
 
     const response = await send(threadPath, {
       intent: "write",

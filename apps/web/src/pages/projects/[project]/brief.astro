@@ -30,9 +30,8 @@ import Page from "../../../layouts/Page.astro";
 // Rendered for each request: the Brief of one Project of the signed-in Owner and the proposals
 // for it, read with `brief_get` and `proposal_list`. A Maintainer pins a proposal or dismisses it,
 // replaces an entry with another and unpins one, with `brief_pin`, `proposal_dismiss`,
-// `brief_replace` and `brief_unpin`; anyone
-// else who reads the Project sees the proposals and proposes by opening a Discussion with a
-// `decision` or a `finding`. Bodies are written by Authors and shown as untrusted text, escaped.
+// `brief_replace` and `brief_unpin`; anyone else who reads the Project sees the proposals and
+// proposes by opening a Discussion with a `decision` or a `finding`. Bodies are written by Authors and shown as untrusted text, escaped.
 export const prerender = false;
 
 const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);

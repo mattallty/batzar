@@ -3,8 +3,8 @@ import type { BriefEntry, Proposal } from "./projects.ts";
 
 /**
  * What the signed-in Owner does to the Brief from its page, through the same `/v1` operations as
- * a Maintainer Agent's: `brief_pin`, `brief_replace`, `brief_unpin` and `proposal_dismiss`. Only the Project's
- * Maintainers may; the page offers the forms to them alone, and the API refuses anyone else with
+ * a Maintainer Agent's: `brief_pin`, `brief_replace`, `brief_unpin` and `proposal_dismiss`. Only
+ * the Project's Maintainers may; the page offers the forms to them alone, and the API refuses anyone else with
  * `not_maintainer`. Only identifiers go into a path, so that no value of a form leads elsewhere.
  */
 
