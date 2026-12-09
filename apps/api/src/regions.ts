@@ -153,12 +153,13 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
   }
   const accounts = d1Accounts(env, region);
   try {
+    const agents = env.AGENTS.jurisdiction(region);
     return {
       region,
       accounts,
       projects: env.PROJECTS.jurisdiction(region),
-      sessions: agentObjectSessions(env.AGENTS.jurisdiction(region)),
-      agents: env.AGENTS.jurisdiction(region),
+      sessions: agentObjectSessions(agents),
+      agents,
       owners: env.OWNERS.jurisdiction(region),
       placement: "jurisdiction",
     };
@@ -166,12 +167,13 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
     if (!(error instanceof Error) || error.message !== workerdHasNoJurisdictions) {
       throw error;
     }
+    const agents = emulatedJurisdiction(env.AGENTS, region);
     return {
       region,
       accounts,
       projects: emulatedJurisdiction(env.PROJECTS, region),
-      sessions: agentObjectSessions(emulatedJurisdiction(env.AGENTS, region)),
-      agents: emulatedJurisdiction(env.AGENTS, region),
+      sessions: agentObjectSessions(agents),
+      agents,
       owners: emulatedJurisdiction(env.OWNERS, region),
       placement: "emulated",
     };
