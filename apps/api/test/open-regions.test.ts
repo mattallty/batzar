@@ -1,6 +1,15 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { api, freshMailbox, fromAgent, fromSite, human, json, postFromSite } from "./ceremony.ts";
+import {
+  api,
+  claimedAgent,
+  freshMailbox,
+  fromAgent,
+  fromSite,
+  human,
+  json,
+  postFromSite,
+} from "./ceremony.ts";
 import { bothRegionsOpen, openRegions } from "./harness/index.ts";
 
 // The Regions a deployment opens (ADR-0022): the Workers runtime opens both; the server opens the
@@ -44,6 +53,29 @@ describe.skipIf(bothRegionsOpen)("a deployment that opens one Region", () => {
 
     expect(response.status).toBe(400);
     expect(ApiError.parse(await response.json()).code).toBe("region_not_open");
+  });
+
+  test("refuses a Project in another Region before anything is written, naming the open one", async () => {
+    const agent = await claimedAgent();
+    const asked = { name: "Abroad", slug: "abroad", region: "us" };
+
+    const response = await fromAgent("/v1/projects", {
+      method: "POST",
+      headers: { authorization: `Bearer ${agent.accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify(asked),
+    });
+
+    expect(response.status).toBe(400);
+    const error = ApiError.parse(await response.json());
+    expect(error.code).toBe("region_not_open");
+    expect(error.message).toBe("The Region us is not open. The open Regions are: eu.");
+    // The slug stays free: the refused call wrote nothing.
+    const again = await fromAgent("/v1/projects", {
+      method: "POST",
+      headers: { authorization: `Bearer ${agent.accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ ...asked, region: "eu" }),
+    });
+    expect(again.status).toBe(201);
   });
 
   test("lists only the open Region as an authorization server", async () => {
