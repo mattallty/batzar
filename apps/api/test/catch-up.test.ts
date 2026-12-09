@@ -276,11 +276,13 @@ describe("A catch-up", () => {
         `/v1/projects/${id}/tasks?ready=true&page_token=${stands.ready_tasks.next_page ?? ""}`,
       );
       expect(z.object({ items: z.array(Task) }).parse(await rest.json()).items).toHaveLength(2);
+      // Read without a cursor, the latest changed Tasks come first, and the rest from the cursor
+      // sent, the start (ADR-0023).
       const changed = await call(
         actor,
         `/v1/projects/${id}/task-changes?limit=100&after=${stands.changes.tasks_cursor ?? ""}`,
       );
-      expect(z.object({ items: z.array(Task) }).parse(await changed.json()).items).toHaveLength(24);
+      expect(z.object({ items: z.array(Task) }).parse(await changed.json()).items).toHaveLength(44);
       const written = await call(
         actor,
         `/v1/projects/${id}/messages?limit=100&after=${stands.changes.messages_cursor ?? ""}`,

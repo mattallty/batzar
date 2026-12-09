@@ -613,7 +613,8 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
     return {
       brief: new Brief(this.ctx.storage).entries(),
       threads: threads.changes(after, limit),
-      tasks: tasks.changes({ after, limit }),
+      // Read without a cursor, the latest changed first (ADR-0023).
+      tasks: tasks.changes({ after, limit, latestFirst: after === 0 }),
       taskCount: tasks.changeCount(after),
       ready: tasks.tasks({ after: undefined, limit, filter: { ready: true } }),
       readyCount: tasks.readyCount(),

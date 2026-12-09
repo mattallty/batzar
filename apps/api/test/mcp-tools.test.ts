@@ -433,6 +433,45 @@ describe("The MCP tools", () => {
     await talk.client.close();
   });
 
+  test.runIf(messagesThatAct)(
+    "plan Tasks, set a priority and take the next ready Task",
+    async () => {
+      const agent = await mcpAgent();
+      const talk = await conversation(agent, "2026-07-28");
+      const { session, id } = await project(talk);
+      const planned = await talk.ok(
+        "task_plan",
+        {
+          project_id: id,
+          tasks: [
+            { ref: "build", title: "Build", description: "Built." },
+            { ref: "ship", title: "Ship", description: "Shipped.", depends_on: ["build"] },
+            { ref: "docs", title: "Docs", description: "Written." },
+          ],
+          session,
+        },
+        z.object({ tasks: z.array(Id) }),
+      );
+      const docs = planned.tasks[2]?.id ?? "";
+
+      const urgent = await talk.ok(
+        "task_update",
+        { project_id: id, task_id: docs, priority: "urgent", session },
+        z.object({ id: z.string(), priority: z.string() }),
+      );
+      expect(urgent.priority).toBe("urgent");
+
+      const taken = await talk.ok(
+        "task_take",
+        { project_id: id, session },
+        z.object({ id: z.string(), description: z.object({ body: z.string() }) }),
+      );
+      expect(taken.id).toBe(docs);
+      expect(taken.description.body).toBe("Written.");
+      await talk.client.close();
+    },
+  );
+
   test("review a result and acknowledge a Message, between two Agents", async () => {
     const owner = await mcpAgent();
     const reviewer = await mcpAgent(owner.owner);

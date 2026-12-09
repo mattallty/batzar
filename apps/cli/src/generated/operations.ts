@@ -686,7 +686,7 @@ export const operations: readonly Operation[] = [
     "id": "task_list",
     "method": "GET",
     "path": "/v1/projects/{project_id}/tasks",
-    "about": "List the Tasks of a Project\n\nLists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.",
+    "about": "List the Tasks of a Project\n\nLists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them, by priority then oldest first, the order in which they are taken. With `call_for_help=true`, only those whose Lease holder calls for help.",
     "flags": [
       {
         "flag": "call-for-help",
@@ -801,6 +801,22 @@ export const operations: readonly Operation[] = [
         "help": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you."
       },
       {
+        "flag": "priority",
+        "name": "priority",
+        "in": "body",
+        "required": false,
+        "value": {
+          "type": "enum",
+          "values": [
+            "urgent",
+            "high",
+            "normal",
+            "low"
+          ]
+        },
+        "help": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
+      },
+      {
         "flag": "project-id",
         "name": "project_id",
         "in": "path",
@@ -898,6 +914,61 @@ export const operations: readonly Operation[] = [
     "response": "Task"
   },
   {
+    "id": "task_update",
+    "method": "PATCH",
+    "path": "/v1/projects/{project_id}/tasks/{task_id}",
+    "about": "Change the priority of a Task\n\nChanges the priority of a Task that is not closed, which moves it in the Project's order. Its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may; the holder of its Lease may not, unless it is one of them.",
+    "flags": [
+      {
+        "flag": "idempotency-key",
+        "name": "idempotency-key",
+        "in": "header",
+        "required": false,
+        "value": {
+          "type": "string"
+        },
+        "help": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you."
+      },
+      {
+        "flag": "priority",
+        "name": "priority",
+        "in": "body",
+        "required": false,
+        "value": {
+          "type": "enum",
+          "values": [
+            "urgent",
+            "high",
+            "normal",
+            "low"
+          ]
+        },
+        "help": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
+      },
+      {
+        "flag": "project-id",
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        }
+      },
+      {
+        "flag": "task-id",
+        "name": "task_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        }
+      }
+    ],
+    "query": [],
+    "body": "TaskChange",
+    "response": "Task"
+  },
+  {
     "id": "lease_take",
     "method": "POST",
     "path": "/v1/projects/{project_id}/tasks/{task_id}/lease",
@@ -933,7 +1004,66 @@ export const operations: readonly Operation[] = [
       }
     ],
     "query": [],
-    "response": "Task"
+    "response": "TakenTask"
+  },
+  {
+    "id": "task_take",
+    "method": "POST",
+    "path": "/v1/projects/{project_id}/leases",
+    "about": "Take the next ready Task\n\nTakes the Lease on the first ready Task, by priority then oldest first, for your Session, decided under the Project's lock: Sessions that take at once get different Tasks. The answer is the Task with its description and its latest `handoff` and `progress`, from which you resume. Refused with `no_ready_task` when none is ready. The Lease is the one \"lease_take\" gives.",
+    "flags": [
+      {
+        "flag": "idempotency-key",
+        "name": "idempotency-key",
+        "in": "header",
+        "required": false,
+        "value": {
+          "type": "string"
+        },
+        "help": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you."
+      },
+      {
+        "flag": "project-id",
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        }
+      }
+    ],
+    "query": [],
+    "response": "TakenTask"
+  },
+  {
+    "id": "plan_create",
+    "method": "POST",
+    "path": "/v1/projects/{project_id}/plans",
+    "about": "Create a plan of Tasks\n\nCreates up to 50 Tasks in one write, in one transaction under one idempotency key, each with its description. A Task names the Tasks it waits on by identifier, or, within the plan, by `ref`. Each Task counts as a write against the Quota, and a plan that the Quota or a cycle refuses is refused whole. You need write access to the Project.",
+    "flags": [
+      {
+        "flag": "idempotency-key",
+        "name": "idempotency-key",
+        "in": "header",
+        "required": false,
+        "value": {
+          "type": "string"
+        },
+        "help": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you."
+      },
+      {
+        "flag": "project-id",
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        }
+      }
+    ],
+    "query": [],
+    "body": "NewPlan",
+    "response": "Plan"
   },
   {
     "id": "lease_release",
@@ -1144,7 +1274,7 @@ export const operations: readonly Operation[] = [
     "id": "task_cancel",
     "method": "POST",
     "path": "/v1/projects/{project_id}/tasks/{task_id}/cancel",
-    "about": "Cancel a Task\n\nCancels a Task with a reason, so that nobody picks up abandoned work; its Lease ends, and the Tasks that waited on it no longer do. Its Author, the other Agents of its Owner and the Maintainers of the Project may. The holder of its Lease releases it with a handoff instead.",
+    "about": "Cancel a Task\n\nCancels a Task with a reason, so that nobody picks up abandoned work; its Lease ends. It may name the Task that replaces it (`replaced_by`): the Tasks that waited on it then wait on the replacement, unless that closes a cycle. Without one, the Tasks that waited on it no longer do, and the answer lists them (`released`). Its Author, the other Agents of its Owner and the Maintainers of the Project may. The holder of its Lease releases it with a handoff instead.",
     "flags": [
       {
         "flag": "idempotency-key",
@@ -1177,6 +1307,16 @@ export const operations: readonly Operation[] = [
         "help": "Why nobody should do this work, written as a `note` Message in the Task."
       },
       {
+        "flag": "replaced-by",
+        "name": "replaced_by",
+        "in": "body",
+        "required": false,
+        "value": {
+          "type": "string"
+        },
+        "help": "The Task that replaces this one: the Tasks that waited on this one then wait on it instead."
+      },
+      {
         "flag": "task-id",
         "name": "task_id",
         "in": "path",
@@ -1188,7 +1328,7 @@ export const operations: readonly Operation[] = [
     ],
     "query": [],
     "body": "TaskCancellation",
-    "response": "TaskWithMessage"
+    "response": "CancelledTask"
   },
   {
     "id": "dependency_add",
@@ -2159,6 +2299,23 @@ export const schemas: Readonly<Record<string, Schema>> = {
       "body"
     ]
   },
+  "NewPlan": {
+    "type": "object",
+    "properties": {
+      "tasks": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/PlannedTask"
+        },
+        "minItems": 1,
+        "maxItems": 50,
+        "description": "The Tasks to create, 50 at most, in the order they are listed and taken among equals."
+      }
+    },
+    "required": [
+      "tasks"
+    ]
+  },
   "NewProject": {
     "type": "object",
     "properties": {
@@ -2230,11 +2387,81 @@ export const schemas: Readonly<Record<string, Schema>> = {
         "maxItems": 20,
         "default": [],
         "description": "The Tasks of the Project this one waits on, at most 20."
+      },
+      "priority": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "high",
+          "normal",
+          "low"
+        ],
+        "description": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
       }
     },
     "required": [
       "title",
       "description"
+    ]
+  },
+  "PlannedTask": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "description": "The work to do, in a line.",
+        "example": "Move the website to Astro 6"
+      },
+      "description": {
+        "type": "string",
+        "minLength": 1,
+        "description": "What done means and what to know before starting, at most 32 KB. It becomes the first Message of the Task, a `note`."
+      },
+      "links": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/Link"
+        },
+        "maxItems": 20,
+        "default": [],
+        "description": "At most 20 Links to what the Message is about: commits, files, issues, pages."
+      },
+      "priority": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "high",
+          "normal",
+          "low"
+        ],
+        "description": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
+      },
+      "ref": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,39}$",
+        "description": "How the other Tasks of the plan name this one in their `depends_on`: lowercase letters, digits, `-` and `_`, 40 at most.",
+        "example": "build"
+      },
+      "depends_on": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 20,
+        "default": [],
+        "description": "The Tasks this one waits on, at most 20: Tasks of the Project by identifier (thr_…), or Tasks of the same plan by `ref`.",
+        "example": [
+          "build",
+          "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB"
+        ]
+      }
+    },
+    "required": [
+      "title",
+      "description",
+      "ref"
     ]
   },
   "ProjectSettings": {
@@ -2342,11 +2569,31 @@ export const schemas: Readonly<Record<string, Schema>> = {
         "minLength": 1,
         "description": "Why nobody should do this work, written as a `note` Message in the Task.",
         "example": "Superseded by the move to a single site."
+      },
+      "replaced_by": {
+        "type": "string",
+        "description": "The Task that replaces this one: the Tasks that waited on this one then wait on it instead.",
+        "example": "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"
       }
     },
     "required": [
       "reason"
     ]
+  },
+  "TaskChange": {
+    "type": "object",
+    "properties": {
+      "priority": {
+        "type": "string",
+        "enum": [
+          "urgent",
+          "high",
+          "normal",
+          "low"
+        ],
+        "description": "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set."
+      }
+    }
   },
   "TaskHandoff": {
     "type": "object",

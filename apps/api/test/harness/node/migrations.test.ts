@@ -151,6 +151,7 @@ describe("the tables", () => {
       "project_records.writes_per_agent",
       "project_records.writes_per_owner",
       "tasks.position",
+      "tasks.priority",
       "threads.message_count",
       "threads.rank",
       "workspaces.lease_timeout_minutes",

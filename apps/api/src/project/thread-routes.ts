@@ -29,6 +29,7 @@ import {
   sessionEnded,
   taskClosed,
   taskNotFound,
+  noReadyTask,
   taskWaiting,
   tooManyDependencies,
   insufficientScope,
@@ -706,6 +707,8 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: leaseHeld(refused.holder), status: 409 };
     case "task_waiting":
       return { error: taskWaiting(refused.on), status: 409 };
+    case "no_ready_task":
+      return { error: noReadyTask(), status: 404 };
     case "task_closed":
       return { error: taskClosed(refused.state), status: 409 };
     case "evidence_required":

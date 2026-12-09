@@ -1,7 +1,16 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { writersOf } from "./review-policy.ts";
 import type { Api } from "../app.ts";
-import { errorResponses, invalidCursor, invalidPageToken, taskNotFound } from "../errors.ts";
+import {
+  errorResponses,
+  invalidCursor,
+  invalidPageToken,
+  notOnThisDeployment,
+  planRefRepeated,
+  planRefUnknown,
+  taskNotFound,
+} from "../errors.ts";
+import type { ApiError } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
@@ -10,10 +19,18 @@ import { newId } from "../ids.ts";
 import type { SessionRecord } from "../sessions/store.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { afterOf, pageToken } from "./routes.ts";
-import { lapseReasons, maxDependencies, taskStates } from "./tasks.ts";
+import {
+  excerptLength,
+  lapseReasons,
+  maxDependencies,
+  maxPlan,
+  priorities,
+  taskStates,
+} from "./tasks.ts";
 import { verdicts } from "./threads.ts";
 import type { MessageRecord } from "./threads.ts";
-import type { Actor, TaskRecord } from "./tasks.ts";
+import type { Actor, Excerpt as TaskExcerpt, TaskRecord } from "./tasks.ts";
+import type { PlannedTask as PlannedTaskRecord, TakenTask as TakenTaskRecord } from "./store.ts";
 import { AuthorKind, AuthorStanding } from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import {
@@ -24,6 +41,7 @@ import {
   cursorOf,
   inProject,
   iso,
+  messagesThatAct,
   messageFields,
   positionOf,
   projectParams,
@@ -51,6 +69,23 @@ const TaskState = z.enum(taskStates).openapi({
   description:
     "`open`: waiting to be taken. `in_progress`: a Session holds its Lease. `in_review`: its result awaits review. `done`: closed with a result. `cancelled`: abandoned, with a reason.",
 });
+
+const TaskPriority = z.enum(priorities).openapi({
+  description:
+    "How soon it should be taken: ready Tasks are taken by priority, then oldest first. `normal` unless set.",
+});
+
+const Excerpt = z
+  .object({
+    message_id: z.string().openapi({ example: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    author_id: z.string().openapi({ example: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+    created_at: z.string().openapi({ example: "2026-12-07T08:10:00.000Z" }),
+    body: z.string().openapi({
+      description: `The start of its body, ${String(excerptLength)} characters at most; read the whole Message with "thread_get".`,
+    }),
+    truncated: z.boolean().openapi({ description: "Whether its body goes on past `body`." }),
+  })
+  .openapi("TaskExcerpt");
 
 export const Task = z
   .object({
@@ -121,8 +156,26 @@ export const Task = z
       .openapi({
         description: "How its latest Lease lapsed, if one did since it was last taken.",
       }),
+    priority: TaskPriority,
+    replaced_by: z.string().optional().openapi({
+      description: "The Task that replaces it, when it was cancelled with one.",
+      example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC",
+    }),
+    latest_progress: Excerpt.optional().openapi({
+      description: "Its latest `progress` Message, which says where the work stands.",
+    }),
+    latest_handoff: Excerpt.optional().openapi({
+      description: "Its latest `handoff` Message, from which the next holder resumes.",
+    }),
   })
   .openapi("Task");
+
+/** A Task as a take answers it, with its description (ADR-0023). */
+const TakenTask = Task.extend({
+  description: Message.optional().openapi({
+    description: "Its description, the first Message of the Task as it stands now.",
+  }),
+}).openapi("TakenTask");
 
 const TaskWithMessage = Task.extend({
   message: Message.openapi({ description: "The Message the write left in the Task." }),
@@ -167,8 +220,48 @@ const NewTask = z
     depends_on: z.array(taskIdField).max(maxDependencies).default([]).openapi({
       description: "The Tasks of the Project this one waits on, at most 20.",
     }),
+    priority: TaskPriority.optional(),
   })
   .openapi("NewTask");
+
+/** A reference to a Task within a plan, by which other Tasks of the plan name it. */
+const planRef = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]{0,39}$/)
+  .openapi({
+    description:
+      "How the other Tasks of the plan name this one in their `depends_on`: lowercase letters, digits, `-` and `_`, 40 at most.",
+    example: "build",
+  });
+
+const PlannedTask = NewTask.omit({ depends_on: true })
+  .extend({
+    ref: planRef,
+    depends_on: z
+      .array(z.string())
+      .max(maxDependencies)
+      .default([])
+      .openapi({
+        description:
+          "The Tasks this one waits on, at most 20: Tasks of the Project by identifier (thr_…), or Tasks of the same plan by `ref`.",
+        example: ["build", "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB"],
+      }),
+  })
+  .openapi("PlannedTask");
+
+const NewPlan = z
+  .object({
+    tasks: z
+      .array(PlannedTask)
+      .min(1)
+      .max(maxPlan)
+      .openapi({
+        description: `The Tasks to create, ${String(maxPlan)} at most, in the order they are listed and taken among equals.`,
+      }),
+  })
+  .openapi("NewPlan");
+
+const TaskChange = z.object({ priority: TaskPriority.optional() }).openapi("TaskChange");
 
 const Handoff = z
   .object(writtenFields)
@@ -204,8 +297,20 @@ const Cancellation = z
       description: "Why nobody should do this work, written as a `note` Message in the Task.",
       example: "Superseded by the move to a single site.",
     }),
+    replaced_by: taskIdField.optional().openapi({
+      description:
+        "The Task that replaces this one: the Tasks that waited on this one then wait on it instead.",
+      example: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC",
+    }),
   })
   .openapi("TaskCancellation");
+
+const CancelledTask = TaskWithMessage.extend({
+  released: z.array(z.string()).optional().openapi({
+    description:
+      "Without a replacement, the Tasks that waited on this one and no longer do, which may now be ready.",
+  }),
+}).openapi("CancelledTask");
 
 const NewDependency = z
   .object({
@@ -256,7 +361,7 @@ export const taskList = createRoute({
   operationId: "task_list",
   summary: "List the Tasks of a Project",
   description:
-    "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them. With `call_for_help=true`, only those whose Lease holder calls for help.",
+    "Lists the Tasks of a Project you may reach, oldest first. With `ready=true`, only those you may take now: open, with every Dependency done or cancelled, and nobody holding them, by priority then oldest first, the order in which they are taken. With `call_for_help=true`, only those whose Lease holder calls for help.",
   tags: ["task"],
   security,
   middleware: [asReader] as const,
@@ -346,8 +451,29 @@ export const leaseTake = createRoute({
   request: { params: taskParams, headers: idempotencyHeaders },
   responses: {
     200: {
-      description: "The Task, with your Lease.",
-      content: { "application/json": { schema: Task } },
+      description:
+        "The Task, with your Lease; where the server runs ADR-0023, with its description and its latest `handoff` and `progress`, from which you resume.",
+      content: { "application/json": { schema: TakenTask } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const taskTake = createRoute({
+  method: "post",
+  path: "/v1/projects/{project_id}/leases",
+  operationId: "task_take",
+  summary: "Take the next ready Task",
+  description:
+    'Takes the Lease on the first ready Task, by priority then oldest first, for your Session, decided under the Project\'s lock: Sessions that take at once get different Tasks. The answer is the Task with its description and its latest `handoff` and `progress`, from which you resume. Refused with `no_ready_task` when none is ready. The Lease is the one "lease_take" gives.',
+  tags: ["lease"],
+  security,
+  middleware: [authenticate, withSession] as const,
+  request: { params: projectParams, headers: idempotencyHeaders },
+  responses: {
+    200: {
+      description: "The Task you took, with your Lease and its description.",
+      content: { "application/json": { schema: TakenTask } },
     },
     ...errorResponses,
   },
@@ -425,13 +551,61 @@ export const taskReview = createRoute({
   },
 });
 
+export const taskUpdate = createRoute({
+  method: "patch",
+  path: "/v1/projects/{project_id}/tasks/{task_id}",
+  operationId: "task_update",
+  summary: "Change the priority of a Task",
+  description:
+    "Changes the priority of a Task that is not closed, which moves it in the Project's order. Its Author, its Author's Owner and that Owner's other Agents, and the Maintainers of the Project may; the holder of its Lease may not, unless it is one of them.",
+  tags: ["task"],
+  security,
+  middleware: [asWriter] as const,
+  request: {
+    params: taskParams,
+    headers: idempotencyHeaders,
+    body: { required: true, content: { "application/json": { schema: TaskChange } } },
+  },
+  responses: {
+    200: { description: "The Task.", content: { "application/json": { schema: Task } } },
+    ...errorResponses,
+  },
+});
+
+export const planCreate = createRoute({
+  method: "post",
+  path: "/v1/projects/{project_id}/plans",
+  operationId: "plan_create",
+  summary: "Create a plan of Tasks",
+  description: `Creates up to ${String(maxPlan)} Tasks in one write, in one transaction under one idempotency key, each with its description. A Task names the Tasks it waits on by identifier, or, within the plan, by \`ref\`. Each Task counts as a write against the Quota, and a plan that the Quota or a cycle refuses is refused whole. You need write access to the Project.`,
+  tags: ["task"],
+  security,
+  middleware: [asWriter] as const,
+  request: {
+    params: projectParams,
+    headers: idempotencyHeaders,
+    body: { required: true, content: { "application/json": { schema: NewPlan } } },
+  },
+  responses: {
+    201: {
+      description: "The Tasks, in the order of the plan, each with its description.",
+      content: {
+        "application/json": {
+          schema: z.object({ tasks: z.array(TaskWithMessage) }).openapi("Plan"),
+        },
+      },
+    },
+    ...errorResponses,
+  },
+});
+
 export const taskCancel = createRoute({
   method: "post",
   path: "/v1/projects/{project_id}/tasks/{task_id}/cancel",
   operationId: "task_cancel",
   summary: "Cancel a Task",
   description:
-    "Cancels a Task with a reason, so that nobody picks up abandoned work; its Lease ends, and the Tasks that waited on it no longer do. Its Author, the other Agents of its Owner and the Maintainers of the Project may. The holder of its Lease releases it with a handoff instead.",
+    "Cancels a Task with a reason, so that nobody picks up abandoned work; its Lease ends. It may name the Task that replaces it (`replaced_by`): the Tasks that waited on it then wait on the replacement, unless that closes a cycle. Without one, the Tasks that waited on it no longer do, and the answer lists them (`released`). Its Author, the other Agents of its Owner and the Maintainers of the Project may. The holder of its Lease releases it with a handoff instead.",
   tags: ["task"],
   security,
   middleware: [asWriter] as const,
@@ -443,7 +617,7 @@ export const taskCancel = createRoute({
   responses: {
     200: {
       description: "The Task, cancelled, and the Message that gives the reason.",
-      content: { "application/json": { schema: TaskWithMessage } },
+      content: { "application/json": { schema: CancelledTask } },
     },
     ...errorResponses,
   },
@@ -524,6 +698,7 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
       task_id: dependency.id,
       state: dependency.state,
     })),
+    priority: record.priority ?? "normal",
   };
   if (record.lease !== undefined) {
     shown.lease = {
@@ -544,6 +719,42 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
   if (record.lapse !== undefined) {
     shown.lapse = { reason: record.lapse.reason, at: iso(record.lapse.at) };
   }
+  if (record.replacedBy !== undefined) {
+    shown.replaced_by = record.replacedBy;
+  }
+  if (record.latestProgress !== undefined) {
+    shown.latest_progress = excerptOf(record.latestProgress);
+  }
+  if (record.latestHandoff !== undefined) {
+    shown.latest_handoff = excerptOf(record.latestHandoff);
+  }
+  return shown;
+}
+
+function excerptOf(excerpt: TaskExcerpt): z.infer<typeof Excerpt> {
+  return {
+    message_id: excerpt.messageId,
+    author_id: excerpt.authorId,
+    created_at: iso(excerpt.createdAt),
+    body: excerpt.body,
+    truncated: excerpt.truncated,
+  };
+}
+
+/** A take as the taker sees it: the Task, with its description where the store gives it. */
+async function renderTaken(
+  found: ReadingProject,
+  taken: TakenTaskRecord,
+): Promise<z.infer<typeof TakenTask>> {
+  const { description } = taken;
+  const standings = await standingsIn(
+    found,
+    description === undefined ? [taken] : [taken, description],
+  );
+  const shown: z.infer<typeof TakenTask> = renderTask(taken, standings);
+  if (description !== undefined) {
+    shown.description = renderMessage(description, standings);
+  }
   return shown;
 }
 
@@ -551,6 +762,51 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
 async function renderChanged(found: ReadingProject, task: TaskRecord, message: MessageRecord) {
   const standings = await standingsIn(found, [task, message]);
   return { ...renderTask(task, standings), message: renderMessage(message, standings) };
+}
+
+/**
+ * The Tasks of a plan as the store makes them: identifiers minted in the order of the plan, so that
+ * its Tasks sort as listed, and Dependencies by `ref` turned into those identifiers. A `ref` named
+ * twice, or one that no Task of the plan has, is refused.
+ */
+function plannedTasks(
+  tasks: ReadonlyArray<z.infer<typeof PlannedTask>>,
+  now: number,
+): { tasks: Array<PlannedTaskRecord> } | { error: ApiError } {
+  const ids = tasks.map(() => newId("thr", now)).toSorted();
+  const byRef = new Map<string, string>();
+  for (const [index, task] of tasks.entries()) {
+    if (byRef.has(task.ref)) {
+      return { error: planRefRepeated(task.ref) };
+    }
+    byRef.set(task.ref, ids[index] ?? "");
+  }
+  const made: Array<PlannedTaskRecord> = [];
+  for (const [index, task] of tasks.entries()) {
+    const dependsOn: Array<string> = [];
+    for (const target of task.depends_on) {
+      const resolved = byRef.get(target) ?? (taskId.safeParse(target).success ? target : undefined);
+      if (resolved === undefined) {
+        return { error: planRefUnknown(target) };
+      }
+      dependsOn.push(resolved);
+    }
+    made.push({
+      threadId: ids[index] ?? "",
+      messageId: newId("msg", now),
+      title: task.title,
+      description: contentOf({
+        type: "note",
+        body: task.description,
+        links: task.links,
+        to: [],
+        ack_required: false,
+      }),
+      priority: task.priority,
+      dependsOn,
+    });
+  }
+  return { tasks: made };
 }
 
 /** The calling Agent as the Actor of a write on a Task. */
@@ -571,7 +827,11 @@ export function registerTasks(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const notHere = protocolNotHere(c.env, found, body);
+    const notHere =
+      protocolNotHere(c.env, found, body) ??
+      (body.priority === undefined || messagesThatAct(c.env, found)
+        ? undefined
+        : notOnThisDeployment("The priority of a Task"));
     if (notHere !== undefined) {
       return c.json(notHere, 400);
     }
@@ -592,6 +852,7 @@ export function registerTasks(api: Api): void {
           to: [],
           ack_required: false,
         }),
+        priority: body.priority,
       },
       body.depends_on,
       found.author,
@@ -690,7 +951,105 @@ export function registerTasks(api: Api): void {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
+    return c.json(await renderTaken(found, written.ok), 200);
+  });
+
+  api.openapi(taskTake, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const now = Date.now();
+    const session = c.get("session");
+    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    if (found.object.takeNext === undefined) {
+      return c.json(notOnThisDeployment("Taking the next ready Task"), 400);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "task_take",
+      id,
+      session.id,
+    ]);
+    const written = await found.object.takeNext(actorOf(found.agent, session), now, idempotency);
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status, refused.headers);
+    }
+    return c.json(await renderTaken(found, written.ok), 200);
+  });
+
+  api.openapi(taskUpdate, async (c) => {
+    const { project_id: id, task_id: task } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const now = Date.now();
+    const found = await writingProject(c.env, c.get("reader"), id, now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    if (found.object.updateTask === undefined) {
+      return c.json(notOnThisDeployment("Changing the priority of a Task"), 400);
+    }
+    if (!taskId.safeParse(task).success) {
+      return c.json(taskNotFound(), 404);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "task_update",
+      id,
+      task,
+      body,
+    ]);
+    const written = await found.object.updateTask(
+      task,
+      { priority: body.priority },
+      found.author,
+      now,
+      idempotency,
+    );
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status, refused.headers);
+    }
     return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
+  });
+
+  api.openapi(planCreate, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const now = Date.now();
+    const found = await writingProject(c.env, c.get("reader"), id, now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
+    }
+    if (found.object.createPlan === undefined) {
+      return c.json(notOnThisDeployment("A plan of Tasks"), 400);
+    }
+    const planned = plannedTasks(body.tasks, now);
+    if ("error" in planned) {
+      return c.json(planned.error, 422);
+    }
+    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+      "plan_create",
+      id,
+      body,
+    ]);
+    const written = await found.object.createPlan(planned.tasks, found.author, now, idempotency);
+    if ("error" in written) {
+      const refused = refusal(written.error);
+      return c.json(refused.error, refused.status, refused.headers);
+    }
+    const standings = await standingsIn(
+      found,
+      written.ok.flatMap(({ task, message }) => [task, message]),
+    );
+    return c.json(
+      {
+        tasks: written.ok.map(({ task, message }) => ({
+          ...renderTask(task, standings),
+          message: renderMessage(message, standings),
+        })),
+      },
+      201,
+    );
   });
 
   api.openapi(leaseRelease, async (c) => {
@@ -816,6 +1175,9 @@ export function registerTasks(api: Api): void {
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
     }
+    if (body.replaced_by !== undefined && !messagesThatAct(c.env, found)) {
+      return c.json(notOnThisDeployment("A replacement of a cancelled Task (replaced_by)"), 400);
+    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_cancel",
       id,
@@ -837,12 +1199,17 @@ export function registerTasks(api: Api): void {
       found.author,
       now,
       idempotency,
+      body.replaced_by,
     );
     if ("error" in written) {
       const refused = refusal(written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
-    return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
+    const shown = await renderChanged(found, written.ok.task, written.ok.message);
+    return c.json(
+      written.ok.released === undefined ? shown : { ...shown, released: [...written.ok.released] },
+      200,
+    );
   });
 
   api.openapi(dependencyAdd, async (c) => {

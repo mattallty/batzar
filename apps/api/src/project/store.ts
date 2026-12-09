@@ -4,7 +4,7 @@ import type { ProjectNamespace } from "../regions.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Reviewer, ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
 import type { SearchFilter, SearchPage } from "./search.ts";
-import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
+import type { Actor, Priority, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type {
   Author,
   MessageContent,
@@ -27,6 +27,19 @@ export interface ProjectObjectProbe {
 }
 
 /** A Project as its object holds it. Times are milliseconds since the epoch. */
+/** A Task as a take answers it: on the server, with its description (ADR-0023). */
+export type TakenTask = TaskRecord & { readonly description?: MessageRecord | undefined };
+
+/** A Task of a plan, whose Dependencies name Tasks of the Project or of the same plan. */
+export interface PlannedTask {
+  readonly threadId: string;
+  readonly messageId: string;
+  readonly title: string;
+  readonly description: MessageContent;
+  readonly priority: Priority | undefined;
+  readonly dependsOn: ReadonlyArray<string>;
+}
+
 export interface ProjectRecord {
   readonly id: string;
   readonly workspaceId: string;
@@ -217,16 +230,25 @@ export interface ProjectHandle {
   ): Promise<Written<MessageRecord>>;
   /** The Task `id`, if the Project has one, as it stands at `now`. */
   task(id: string, now: number): Promise<TaskRecord | undefined>;
-  /** One page of the Tasks that `filter` keeps, oldest first, as they stand at `now`. */
+  /**
+   * One page of the Tasks that `filter` keeps, oldest first, as they stand at `now`; on the server,
+   * the ready ones by priority, then oldest first (ADR-0023).
+   */
   tasks(
     page: { after: string | undefined; limit: number; filter: TaskFilter },
     now: number,
   ): Promise<TaskPage>;
   /** The Tasks changed after the position `after`, as they stand at `now`. */
   taskChanges(page: { after: number; limit: number }, now: number): Promise<TaskChanges>;
-  /** Creates a Task with its description and its Dependencies. */
+  /** Creates a Task with its description, its Dependencies and, on the server, its priority. */
   createTask(
-    made: { threadId: string; messageId: string; title: string; description: MessageContent },
+    made: {
+      threadId: string;
+      messageId: string;
+      title: string;
+      description: MessageContent;
+      priority?: Priority | undefined;
+    },
     dependsOn: ReadonlyArray<string>,
     actor: Author,
     now: number,
@@ -238,7 +260,34 @@ export interface ProjectHandle {
     actor: Actor,
     now: number,
     idempotency: Idempotency | undefined,
+  ): Promise<Written<TakenTask>>;
+  /**
+   * Takes the Lease on the first ready Task, by priority then oldest first, for the Session of
+   * `actor` (ADR-0023; the server only).
+   */
+  takeNext?(
+    actor: Actor,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Promise<Written<TakenTask>>;
+  /** Changes the priority of a Task (ADR-0023; the server only). */
+  updateTask?(
+    id: string,
+    change: { priority?: Priority | undefined },
+    actor: Author,
+    now: number,
+    idempotency: Idempotency | undefined,
   ): Promise<Written<TaskRecord>>;
+  /**
+   * Creates the Tasks of a plan in one write, each with its description, under one idempotency
+   * key; their Dependencies may name each other (ADR-0023; the server only).
+   */
+  createPlan?(
+    tasks: ReadonlyArray<PlannedTask>,
+    actor: Author,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Promise<Written<ReadonlyArray<{ task: TaskRecord; message: MessageRecord }>>>;
   /** Releases the Lease on a Task with a handoff Message. */
   releaseLease(
     id: string,
@@ -265,14 +314,20 @@ export interface ProjectHandle {
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>>;
-  /** Cancels a Task with a reason. */
+  /**
+   * Cancels a Task with a reason. On the server, it may name the Task that replaces it, on which
+   * the Tasks that waited on it then wait; without one, the answer lists the Tasks it released.
+   */
   cancelTask(
     id: string,
     reason: { messageId: string; content: MessageContent },
     actor: Author,
     now: number,
     idempotency: Idempotency | undefined,
-  ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>>;
+    replacedBy?: string,
+  ): Promise<
+    Written<{ task: TaskRecord; message: MessageRecord; released?: ReadonlyArray<string> }>
+  >;
   /** Makes a Task wait on another. */
   addDependency(
     id: string,
@@ -435,7 +490,9 @@ export function objectProjects(namespace: ProjectNamespace): ProjectStore {
         releaseLease: async (...args) => object.releaseLease(...args),
         closeTask: async (...args) => object.closeTask(...args),
         reviewTask: async (...args) => object.reviewTask(...args),
-        cancelTask: async (...args) => object.cancelTask(...args),
+        // A replacement is the server's (ADR-0023): the route refuses it elsewhere.
+        cancelTask: async (id, reason, actor, now, idempotency) =>
+          object.cancelTask(id, reason, actor, now, idempotency),
         addDependency: async (...args) => object.addDependency(...args),
         removeDependency: async (...args) => object.removeDependency(...args),
         replayed: async (...args) => object.replayed(...args),

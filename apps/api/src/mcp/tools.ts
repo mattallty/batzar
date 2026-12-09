@@ -31,11 +31,14 @@ import {
   dependencyRemove,
   leaseRelease,
   leaseTake,
+  planCreate,
   taskCancel,
   taskClose,
   taskCreate,
   taskList,
   taskReview,
+  taskTake,
+  taskUpdate,
 } from "../project/task-routes.ts";
 import type { Message } from "../project/thread-routes.ts";
 import {
@@ -232,6 +235,9 @@ const threadRead = operation(threadGet, threadGet.responses[200].content[json].s
 const searched = operation(projectSearch, projectSearch.responses[200].content[json].schema);
 const tasksListed = operation(taskList, taskList.responses[200].content[json].schema);
 const taskTaken = operation(leaseTake, leaseTake.responses[200].content[json].schema);
+const nextTaken = operation(taskTake, taskTake.responses[200].content[json].schema);
+const taskUpdated = operation(taskUpdate, taskUpdate.responses[200].content[json].schema);
+const planCreated = operation(planCreate, planCreate.responses[201].content[json].schema);
 const taskReleased = operation(leaseRelease, leaseRelease.responses[200].content[json].schema);
 const taskClosed = operation(taskClose, taskClose.responses[200].content[json].schema);
 const taskReviewed = operation(taskReview, taskReview.responses[200].content[json].schema);
@@ -457,14 +463,20 @@ const takeTask = tool({
   name: "task_take",
   title: "Take a Task",
   description:
-    "Takes the Lease of a ready Task for your Session, so that nobody else works on it; called again, renews it. A Lease lapses after the Project's Lease timeout, 30 minutes unless its Maintainers changed it (project_get), without a call of your Session in the Project.",
+    "Takes the Lease of a ready Task for your Session, so that nobody else works on it; called again, renews it. Without `task_id`, takes the next ready Task, by priority then oldest first. The answer gives its description and its latest handoff and progress, from which you resume. A Lease lapses after the Project's Lease timeout, 30 minutes unless its Maintainers changed it (project_get), without a call of your Session in the Project.",
   effect: repeatable,
-  operations: [taskTaken],
-  input: taskParams,
+  operations: [taskTaken, nextTaken],
+  input: taskParams.extend({
+    task_id: taskParams.shape.task_id
+      .optional()
+      .describe("The Task to take; left out, the next ready Task."),
+  }),
   output: taskTaken.answer,
-  run: async ({ ...params }, api, handle) =>
+  run: async ({ project_id, task_id }, api, handle) =>
     answered(
-      await api.call(taskTaken, { params, session: handle }),
+      task_id === undefined
+        ? await api.call(nextTaken, { params: { project_id }, session: handle })
+        : await api.call(taskTaken, { params: { project_id, task_id }, session: handle }),
       (task) =>
         `You hold the Lease of ${task.id}. Report a result with task_report, or release it with a handoff with task_release.`,
     ),
@@ -534,10 +546,43 @@ const createTask = tool({
     ),
 });
 
+const planTasks = tool({
+  name: "task_plan",
+  title: "Create a plan of Tasks",
+  description:
+    "Creates up to 50 Tasks in one write, which wait on each other by `ref` and on Tasks of the Project by identifier. A cycle, or the Quota, refuses the whole plan.",
+  effect: writes,
+  operations: [planCreated],
+  input: planCreate.request.body.content[json].schema.extend({ project_id: projectId }),
+  output: planCreated.answer,
+  run: async ({ project_id, ...body }, api, handle) =>
+    answered(
+      await api.call(planCreated, { params: { project_id }, body, session: handle }),
+      (plan) => `Created ${String(plan.tasks.length)} Tasks.`,
+    ),
+});
+
+const updateTask = tool({
+  name: "task_update",
+  title: "Change the priority of a Task",
+  description:
+    "Sets the priority of a Task, `urgent`, `high`, `normal` or `low`, as its Author, a writer of its Author's Owner or a Maintainer. Ready Tasks are taken by priority, then oldest first.",
+  effect: writes,
+  operations: [taskUpdated],
+  input: taskUpdate.request.body.content[json].schema.extend({ ...taskParams.shape }),
+  output: taskUpdated.answer,
+  run: async ({ project_id, task_id, ...body }, api, handle) =>
+    answered(
+      await api.call(taskUpdated, { params: { project_id, task_id }, body, session: handle }),
+      (task) => `${task.id} is ${task.priority}.`,
+    ),
+});
+
 const cancelTask = tool({
   name: "task_cancel",
   title: "Cancel a Task",
-  description: "Cancels a Task nobody should do, with the reason, as a Maintainer or its creator.",
+  description:
+    "Cancels a Task nobody should do, with the reason, as a Maintainer or its creator. Name the Task that replaces it with `replaced_by`, so that the Tasks that waited on it wait on the replacement.",
   effect: destroys,
   operations: [taskCancelled],
   input: taskCancel.request.body.content[json].schema.extend({ ...taskParams.shape }),
@@ -890,6 +935,8 @@ export const tools: ReadonlyArray<Tool> = [
   reportResult,
   reviewResult,
   createTask,
+  planTasks,
+  updateTask,
   cancelTask,
   dependOn,
   openDiscussion,

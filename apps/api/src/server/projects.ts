@@ -65,6 +65,7 @@ import {
   callForHelpChanged,
   cancelTask,
   closeTask,
+  createPlan,
   createTask,
   endAllLeases,
   endLeasesOf,
@@ -83,6 +84,8 @@ import {
   taskCounts,
   taskGuard,
   takeLease,
+  takeNext,
+  updateTask,
   warn,
 } from "./tasks.ts";
 import type { ProjectTransaction } from "./threads.ts";
@@ -744,6 +747,12 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
       ),
     takeLease: (taskId, actor, now, idempotency) =>
       write(now, (transaction) => takeLease(transaction, taskId, actor, now, idempotency)),
+    takeNext: (actor, now, idempotency) =>
+      write(now, (transaction) => takeNext(transaction, actor, now, idempotency)),
+    updateTask: (taskId, change, actor, now, idempotency) =>
+      write(now, (transaction) => updateTask(transaction, taskId, change, actor, now, idempotency)),
+    createPlan: (tasks, actor, now, idempotency) =>
+      write(now, (transaction) => createPlan(transaction, tasks, actor, now, idempotency)),
     releaseLease: (taskId, handoff, actor, now, idempotency) =>
       write(now, (transaction) =>
         releaseLease(transaction, taskId, handoff, actor, now, idempotency),
@@ -756,8 +765,10 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
       write(now, (transaction) =>
         reviewTask(transaction, taskId, review, actor, writers, now, idempotency),
       ),
-    cancelTask: (taskId, reason, actor, now, idempotency) =>
-      write(now, (transaction) => cancelTask(transaction, taskId, reason, actor, now, idempotency)),
+    cancelTask: (taskId, reason, actor, now, idempotency, replacedBy) =>
+      write(now, (transaction) =>
+        cancelTask(transaction, taskId, reason, actor, now, idempotency, replacedBy),
+      ),
     addDependency: (taskId, target, actor, now, idempotency) =>
       write(now, (transaction) =>
         addDependency(transaction, taskId, target, actor, now, idempotency),
@@ -795,7 +806,8 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
             : undefined,
           brief: await briefEntries(client, id),
           threads: await threadChanges(client, id, after, limit),
-          tasks: await readTaskChanges(client, id, { after, limit }),
+          // Read without a cursor, the latest changed first (ADR-0023).
+          tasks: await readTaskChanges(client, id, { after, limit, latestFirst: after === 0 }),
           taskCount: counts.changed,
           ready: await readTasks(client, id, { after: undefined, limit, filter: { ready: true } }),
           readyCount: counts.ready,

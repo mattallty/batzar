@@ -244,6 +244,7 @@ export type TaskRefusal =
       };
     }
   | { readonly code: "task_waiting"; readonly on: ReadonlyArray<string> }
+  | { readonly code: "no_ready_task" }
   | { readonly code: "task_closed"; readonly state: "done" | "cancelled" }
   | { readonly code: "evidence_required" }
   | { readonly code: "task_not_in_review"; readonly state: string }

@@ -321,6 +321,34 @@ export function taskWaiting(on: ReadonlyArray<string>): ApiError {
   };
 }
 
+/** A `ref` that two Tasks of one plan take (ADR-0023). */
+export function planRefRepeated(ref: string): ApiError {
+  return {
+    code: "plan_ref_repeated",
+    message: `Two Tasks of the plan take the ref ${ref}, which names one Task only.`,
+    hint: "Give each Task of the plan a ref of its own.",
+  };
+}
+
+/** A Dependency of a planned Task that names neither a Task nor a `ref` of the plan. */
+export function planRefUnknown(target: string): ApiError {
+  return {
+    code: "plan_ref_unknown",
+    message: `A Task of the plan waits on ${target}, which is neither a Task identifier (thr_…) nor the ref of a Task of the plan.`,
+    hint: "Name a Task of the Project by its identifier, or a Task of the plan by its ref.",
+  };
+}
+
+/** No Task may be taken now, for a take that names none (ADR-0023). */
+export function noReadyTask(): ApiError {
+  return {
+    code: "no_ready_task",
+    message:
+      "No Task of the Project is ready: each is held by a Lease, waits on a Dependency, or is closed.",
+    hint: 'Wait for one with "batzar wait", or read where the Project stands with "batzar catch-up".',
+  };
+}
+
 export function taskClosed(state: "done" | "cancelled"): ApiError {
   return {
     code: "task_closed",

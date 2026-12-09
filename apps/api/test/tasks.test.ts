@@ -37,6 +37,26 @@ const Task = z
     lapse: z
       .object({ reason: z.enum(["expired", "session_ended"]), at: z.iso.datetime() })
       .optional(),
+    priority: z.enum(["urgent", "high", "normal", "low"]),
+    replaced_by: z.string().optional(),
+    latest_progress: z
+      .object({
+        message_id: z.string(),
+        author_id: z.string(),
+        created_at: z.iso.datetime(),
+        body: z.string(),
+        truncated: z.boolean(),
+      })
+      .optional(),
+    latest_handoff: z
+      .object({
+        message_id: z.string(),
+        author_id: z.string(),
+        created_at: z.iso.datetime(),
+        body: z.string(),
+        truncated: z.boolean(),
+      })
+      .optional(),
   })
   .strict();
 
@@ -52,6 +72,10 @@ const Message = z.object({
 });
 
 const TaskWithMessage = Task.extend({ message: Message });
+// A take answers the Task with its description, where the server runs ADR-0023.
+const Taken = Task.extend({ description: Message.optional() });
+// A cancellation lists the Tasks it released, where the server runs ADR-0023.
+const Cancelled = TaskWithMessage.extend({ released: z.array(z.string()).optional() });
 const TaskPage = z.object({ items: z.array(Task), next_page: z.string().nullable() });
 const TaskChanges = z.object({ items: z.array(Task), cursor: z.string(), more: z.boolean() });
 const MessagePage = z.object({ items: z.array(Message), cursor: z.string(), more: z.boolean() });
@@ -136,7 +160,7 @@ function take(actor: Actor, project: string, task: string, key?: string) {
 async function taken(actor: Actor, project: string, task: string) {
   const response = await take(actor, project, task);
   expect(response.status).toBe(200);
-  return Task.parse(await response.json());
+  return Taken.parse(await response.json());
 }
 
 async function get(actor: Actor, project: string, task: string) {
@@ -291,7 +315,7 @@ describe("A Lease", () => {
     const refused = answers.filter((answer) => answer.status === 409);
     expect(granted).toHaveLength(1);
     expect(refused).toHaveLength(7);
-    const holder = Task.parse(await granted[0]?.json());
+    const holder = Taken.parse(await granted[0]?.json());
     expect(holder.state).toBe("in_progress");
     const lease = holder.lease;
     expect(lease).toBeDefined();
@@ -397,7 +421,7 @@ describe("A Lease", () => {
 
     // The replay answers the Task as it stands, released, and takes nothing again.
     expect(replay.status).toBe(200);
-    const replayed = Task.parse(await replay.json());
+    const replayed = Taken.parse(await replay.json());
     expect(replayed.state).toBe("open");
     expect(replayed.lease).toBeUndefined();
   });
@@ -506,7 +530,7 @@ describe("Cancelling a Task", () => {
 
     const response = await cancel(actor, project, task.id);
     expect(response.status).toBe(200);
-    const cancelled = TaskWithMessage.parse(await response.json());
+    const cancelled = Cancelled.parse(await response.json());
     expect(cancelled.state).toBe("cancelled");
     expect(cancelled.lease).toBeUndefined();
     expect(cancelled.message).toMatchObject({ type: "note", body: "Nobody needs it any more." });
@@ -521,7 +545,7 @@ describe("Cancelling a Task", () => {
     const response = await cancel(actor, project, task.id);
 
     expect(response.status).toBe(200);
-    expect(TaskWithMessage.parse(await response.json()).state).toBe("cancelled");
+    expect(Cancelled.parse(await response.json()).state).toBe("cancelled");
     expect((await get(actor, project, waiting.id)).ready).toBe(true);
     expect((await cancel(actor, project, task.id)).status).toBe(409);
   });
@@ -772,7 +796,7 @@ describe("Idempotent writes on Tasks", () => {
         "cancel-once",
       );
       expect(cancelled.status).toBe(200);
-      reasons.push(TaskWithMessage.parse(await cancelled.json()).message.id);
+      reasons.push(Cancelled.parse(await cancelled.json()).message.id);
     }
     expect(reasons[1]).toBe(reasons[0]);
     const thread = await call(actor, `/v1/projects/${project}/threads/${task.id}`);
@@ -1000,7 +1024,7 @@ describe("A result in a Project that requires review", () => {
     const cancelled = await cancel(reviewer, project, task.id);
 
     expect(cancelled.status).toBe(200);
-    const closed = TaskWithMessage.parse(await cancelled.json());
+    const closed = Cancelled.parse(await cancelled.json());
     expect(closed.state).toBe("cancelled");
     expect(closed.lease).toBeUndefined();
   });

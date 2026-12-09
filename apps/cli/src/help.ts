@@ -52,7 +52,11 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
     message_ack: ["batzar message ack --project-id {P} --message-id {M}"],
     task_create: [
       'batzar task create --project-id {P} --title "Move the website to Astro 6" --description "Done when it deploys."',
+      'batzar task create --project-id {P} --title "Fix the broken deploy" --description "Done when it deploys." --priority urgent',
     ],
+    task_update: ["batzar task update --project-id {P} --task-id {T} --priority high"],
+    plan_create: ["batzar plan create --project-id {P} --json-body plan.json"],
+    task_take: ["batzar task take --project-id {P}"],
     task_list: ["batzar task list --project-id {P} --ready true"],
     task_read: ["batzar task read --project-id {P} --after 0"],
     task_get: ["batzar task get --project-id {P} --task-id {T}"],
@@ -69,6 +73,7 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
     ],
     task_cancel: [
       'batzar task cancel --project-id {P} --task-id {T} --reason "Superseded by the Astro move."',
+      'batzar task cancel --project-id {P} --task-id {T} --reason "A duplicate." --replaced-by {TH}',
     ],
     dependency_add: ["batzar dependency add --project-id {P} --task-id {T} --depends-on {TH}"],
     dependency_remove: [
