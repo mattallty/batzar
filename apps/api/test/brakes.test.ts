@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { api, claimedAgent, fromAgent, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { send } from "./harness/index.ts";
+import { send, waitsFor } from "./harness/index.ts";
 
 // The brakes on writing, through the API (docs/spec.md, user stories 80 and 81, and the table of
 // defaults; ADR-0008): the write quotas of an Agent and of an Owner in a Project, the coarse rate
@@ -116,6 +116,9 @@ describe("The write quota of an Agent", () => {
     expect(Created.parse(await replayed.json()).id).toBe(made.id);
 
     // Every write of the Project counts, a Task as much as a Message.
+    if (waitsFor("tasks")) {
+      return;
+    }
     const task = await post(agent, `/v1/projects/${projectId}/tasks`, {
       title: "Pick a bundler",
       description: "Compare them.",

@@ -16,7 +16,7 @@ import {
   waitInterval,
 } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { bothRegionsOpen, clock, openRegions, secondRegion, waitsFor } from "./harness/index.ts";
+import { bothRegionsOpen, clock, openRegions, secondRegion } from "./harness/index.ts";
 
 // Sessions, as an Agent opens, uses and ends them through the API (docs/spec.md, user stories 65
 // to 67 and "Domain rules"; ADR-0007 and ADR-0013).
@@ -385,7 +385,7 @@ describe("an idempotency key", () => {
   });
 });
 
-describe.skipIf(waitsFor("projects"))("a handoff", () => {
+describe("a handoff", () => {
   test("writes a handoff Message in a Thread, then ends the Session", async () => {
     const agent = await claimedAgent();
     const session = await open(agent.accessToken);
@@ -488,7 +488,7 @@ describe.skipIf(waitsFor("projects"))("a handoff", () => {
   });
 });
 
-describe.skipIf(waitsFor("projects"))("the active Sessions of a Project", () => {
+describe("the active Sessions of a Project", () => {
   test("show each Session that acted in it: its Agent, its start and its latest call there", async () => {
     const owner = await claimedAgent();
     const colleague = await claimedAgent({ owner: owner.owner });

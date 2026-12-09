@@ -59,7 +59,13 @@ export async function startServer(
     "databaseUrl" | "poolSize" | "processes" | "port" | "host" | "settings"
   > & { readonly purgeEveryMs?: number },
 ): Promise<RunningServer> {
-  const pool = new Pool({ connectionString: config.databaseUrl, max: config.poolSize });
+  // The API acts as a role that owns no table, so that the policies of row-level security hold
+  // for it (ADR-0022): the one the deployment logs in as, or that a superuser takes, as in tests.
+  const pool = new Pool({
+    connectionString: config.databaseUrl,
+    max: config.poolSize,
+    options: "-c role=batzar_api",
+  });
   // An idle connection that PostgreSQL drops is replaced by the pool on the next query; the log
   // says it happened, without the error, whose text may quote a query.
   pool.on("error", () => {

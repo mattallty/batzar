@@ -312,9 +312,36 @@ export interface ProjectHandle {
   destroy(): Promise<void>;
 }
 
+/** A Project to make: what its first creator says of it, and its first Maintainers. */
+export type ProjectToMake = Omit<
+  ProjectRecord,
+  "id" | "visibility" | "createdAt" | "limits" | "workspaceLimits"
+>;
+
+/**
+ * What making a Project came to: the Project, made or replayed from its idempotency key, or why
+ * it was not made.
+ */
+export type ProjectMade =
+  | { readonly project: ProjectRecord; readonly replayed: boolean }
+  | "slug_taken"
+  | "idempotency_key_reused";
+
 /** The Projects of one Region (ADR-0022): reach one by its identifier. */
 export interface ProjectStore {
   of(id: string): ProjectHandle;
+  /**
+   * Makes a Project in one transaction: its identifier and slug in the Directory, the Project, and
+   * its entry in its Workspace's index, with the limits its Workspace set, and the idempotency key
+   * kept by `identityId` (ADR-0022). `undefined` where the store cannot, on the Workers runtime,
+   * whose `project_create` reserves its key in the Agent object (ADR-0014).
+   */
+  readonly create?: (
+    made: ProjectToMake,
+    identityId: string,
+    idempotency: Idempotency | undefined,
+    now: number,
+  ) => Promise<ProjectMade>;
 }
 
 /** The Projects of one Region on the Workers runtime: one Durable Object each (ADR-0002). */
