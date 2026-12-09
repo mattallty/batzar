@@ -793,13 +793,15 @@ describe("the skill file", () => {
 
   test("teaches only commands and flags that parse", () => {
     // Every command line between backticks that gives options, with its placeholders given a value.
-    const lines = [...SKILL.matchAll(/`(batzar [^`]*)`/g)]
-      .map(([, line = ""]) =>
-        line
-          .replaceAll(/(prj|thr|msg|itm|agt|own)_…/g, "$1_01KBX4ZJ3W8R5Q7N2M6P9T0VCA")
-          .replaceAll("https://…", "https://github.com/example/website/pull/12"),
-      )
-      .filter((line) => line.includes(" --") && !line.includes("<"));
+    const lines = [...SKILL.matchAll(/`(batzar [^`]*)`/g)].flatMap(([, line = ""]) =>
+      line.includes(" --") && !line.includes("<")
+        ? [
+            line
+              .replaceAll(/(prj|thr|msg|itm|agt|own)_…/g, "$1_01KBX4ZJ3W8R5Q7N2M6P9T0VCA")
+              .replaceAll("https://…", "https://github.com/example/website/pull/12"),
+          ]
+        : [],
+    );
     expect(lines.length).toBeGreaterThan(20);
     for (const line of lines) {
       const argv = words(line);
