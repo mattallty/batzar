@@ -8,6 +8,7 @@ import type { Located } from "../regions.ts";
 import { migrate } from "../project/migrations.ts";
 import type { Migration } from "../project/migrations.ts";
 import { sessionIdleTimeout } from "./policy.ts";
+import type { EndedSession, Keyed, SessionRecord } from "./store.ts";
 import {
   Inbox,
   inboxMigration,
@@ -29,25 +30,6 @@ function waitingOn(socket: WebSocket): Waiting | undefined {
 
 /** How many items a wait sends at most when it opens on items already waiting. */
 const waitBacklog = 20;
-
-/** A Session as its Agent object holds it. Times are milliseconds since the epoch. */
-export interface SessionRecord {
-  readonly id: string;
-  readonly openedAt: number;
-  readonly lastActivityAt: number;
-}
-
-/** A Session that has ended, and the Projects it acted in, which have to learn of its end. */
-export interface EndedSession extends SessionRecord {
-  readonly endedAt: number;
-  readonly projects: ReadonlyArray<Located>;
-}
-
-/**
- * What a write with an idempotency key did, or `idempotency_key_reused` when the key was kept for
- * another request, and nothing was written. A replay answers what the first write made.
- */
-export type Keyed<T> = T | "idempotency_key_reused";
 
 /**
  * The key of a `project_create`: the identifier the Project takes, fixed when the key is first

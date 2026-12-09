@@ -6,30 +6,36 @@ import type { HealthStore, Stores } from "../stores.ts";
 import { serverAccountStore } from "./accounts.ts";
 import { serverDirectory } from "./directory.ts";
 import { serverEmailBudget } from "./email-budget.ts";
+import { serverSessions } from "./sessions.ts";
 
 /** The one Region of the server's database: the EU opens alone (ADR-0022). */
 export const serverRegion: Region = "eu";
 
 /**
- * The stores of the server, on PostgreSQL (ADR-0022): the account store of its one open Region and
- * the Directory, in one database. What has not moved yet is a binding of the Workers runtime that
- * throws on the server (src/server/bindings.ts); test/harness/node/pending.ts lists the tests that
- * wait for it.
+ * The stores of the server, on PostgreSQL (ADR-0022): the account store and the Sessions of its
+ * one open Region, and the Directory, in one database. What has not moved yet is a binding of the
+ * Workers runtime that throws on the server (src/server/bindings.ts); test/harness/node/pending.ts
+ * lists the tests that wait for it.
  */
 export function serverStores(pool: Pool): Stores {
   const accounts = serverAccountStore(pool, serverRegion);
+  const sessions = serverSessions(pool);
   return {
     openRegions: [serverRegion],
     health: serverHealth(pool),
     directory: serverDirectory(pool),
-    accounts(region) {
-      if (region !== serverRegion) {
-        throw new RegionNotOpen(region, [serverRegion]);
-      }
-      return accounts;
-    },
+    accounts: (region) => ofServerRegion(region, accounts),
+    sessions: (region) => ofServerRegion(region, sessions),
     emailBudget: serverEmailBudget(pool),
   };
+}
+
+/** The store of the server's Region, asked for `region`: another Region is refused. */
+function ofServerRegion<T>(region: Region, store: T): T {
+  if (region !== serverRegion) {
+    throw new RegionNotOpen(region, [serverRegion]);
+  }
+  return store;
 }
 
 /**

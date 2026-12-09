@@ -393,7 +393,7 @@ describe("an Agent in a team Workspace", () => {
     },
   );
 
-  test.skipIf(waitsFor("sessions"))(
+  test.skipIf(waitsFor("projects"))(
     "is offered at Claim and on the Agents page, so that an Owner grants an Agent the Workspace",
     async () => {
       const ada = await owner();

@@ -1,9 +1,22 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import type { Region } from "../src/regions.ts";
-import { apiError, claimedAgent, form, fromAgent, jwtBearer, register } from "./ceremony.ts";
+import {
+  apiError,
+  claimPage,
+  claimedAgent,
+  complete,
+  form,
+  fromAgent,
+  jwtBearer,
+  poll,
+  register,
+  signUp,
+  startClaim,
+  waitInterval,
+} from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { clock } from "./harness/index.ts";
+import { bothRegionsOpen, clock, openRegions, secondRegion, waitsFor } from "./harness/index.ts";
 
 // Sessions, as an Agent opens, uses and ends them through the API (docs/spec.md, user stories 65
 // to 67 and "Domain rules"; ADR-0007 and ADR-0013).
@@ -99,7 +112,7 @@ describe("a Session", () => {
   });
 
   test("is opened by an Agent that no Owner has claimed yet, which may then say who it is", async () => {
-    const registered = await register("us");
+    const registered = await register(secondRegion);
     const tokens = await fromAgent("/oauth2/token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -115,6 +128,40 @@ describe("a Session", () => {
     const session = await open(token);
 
     expect((await whoami(token, session.id)).status).toBe(200);
+  });
+
+  test("of an Agent that no Owner has claimed yet ends for it at the Claim, which starts its Sessions afresh", async () => {
+    const owner = await signUp("eu");
+    const registered = await register("eu");
+    const before = await form("/oauth2/token", {
+      grant_type: jwtBearer,
+      assertion: registered.identity_assertion,
+    });
+    const token = z.object({ access_token: z.string() }).parse(await before.json()).access_token;
+    const unclaimed = await open(token);
+    const started = await startClaim(registered.claim_token);
+    const page = await claimPage(owner.cookie, started.attempt);
+    const [workspace] = page.workspaces;
+    expect(workspace).toBeDefined();
+    const completed = await complete(owner.cookie, {
+      attempt: started.attempt,
+      code: started.claim_attempt.user_code,
+      workspaces: [{ id: workspace?.id ?? "", access: "write" }],
+      projects: [],
+      public_write: false,
+    });
+    expect(completed.status).toBe(200);
+    await waitInterval();
+    const answer = await poll(registered.claim_token);
+    expect(answer.status).toBe(200);
+    const claimed = z.object({ access_token: z.string() }).parse(await answer.json());
+
+    const refused = await whoami(claimed.access_token, unclaimed.id);
+
+    expect(refused.status).toBe(410);
+    expect(await apiError(refused)).toBe("session_ended");
+    const afresh = await open(claimed.access_token);
+    expect((await whoami(claimed.access_token, afresh.id)).status).toBe(200);
   });
 
   test("must be named by every call of an Agent, with a hint that says how to open one", async () => {
@@ -219,7 +266,7 @@ describe("a Session", () => {
     expect(await apiError(refused)).toBe("session_ended");
   });
 
-  test.each(["eu", "us"] as const)(
+  test.each(openRegions)(
     "of an Agent of the %s Region names the calls of that Agent, in its Region",
     async (region) => {
       const agent = await claimedAgent({ region });
@@ -338,7 +385,7 @@ describe("an idempotency key", () => {
   });
 });
 
-describe("a handoff", () => {
+describe.skipIf(waitsFor("projects"))("a handoff", () => {
   test("writes a handoff Message in a Thread, then ends the Session", async () => {
     const agent = await claimedAgent();
     const session = await open(agent.accessToken);
@@ -441,7 +488,7 @@ describe("a handoff", () => {
   });
 });
 
-describe("the active Sessions of a Project", () => {
+describe.skipIf(waitsFor("projects"))("the active Sessions of a Project", () => {
   test("show each Session that acted in it: its Agent, its start and its latest call there", async () => {
     const owner = await claimedAgent();
     const colleague = await claimedAgent({ owner: owner.owner });
@@ -480,19 +527,22 @@ describe("the active Sessions of a Project", () => {
     expect(sessions.items.map((session) => session.id)).toEqual([here.id]);
   });
 
-  test("leave out a Session once its Agent ended it, in the other Region too", async () => {
-    const agent = await claimedAgent({ region: "eu" });
-    const watcher = await open(agent.accessToken);
-    const leaving = await open(agent.accessToken);
-    const project = await createProject(agent, watcher.id, "us");
-    const read = await call(agent.accessToken, leaving.id, `/v1/projects/${project}`);
-    expect(read.status).toBe(200);
+  test.runIf(bothRegionsOpen)(
+    "leave out a Session once its Agent ended it, in the other Region too",
+    async () => {
+      const agent = await claimedAgent({ region: "eu" });
+      const watcher = await open(agent.accessToken);
+      const leaving = await open(agent.accessToken);
+      const project = await createProject(agent, watcher.id, "us");
+      const read = await call(agent.accessToken, leaving.id, `/v1/projects/${project}`);
+      expect(read.status).toBe(200);
 
-    expect((await end(agent.accessToken, leaving.id)).status).toBe(200);
+      expect((await end(agent.accessToken, leaving.id)).status).toBe(200);
 
-    const sessions = await activeSessions(agent, watcher.id, project);
-    expect(sessions.items.map((session) => session.id)).toEqual([watcher.id]);
-  });
+      const sessions = await activeSessions(agent, watcher.id, project);
+      expect(sessions.items.map((session) => session.id)).toEqual([watcher.id]);
+    },
+  );
 
   // A Session whose end reaches the Project before a call it made earlier is left out too: no
   // request arranges that order on demand, so test/harness/workers/sessions.test.ts asks the
