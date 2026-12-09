@@ -1,10 +1,12 @@
 import { regions } from "../../src/regions.ts";
 import type { Region } from "../../src/regions.ts";
 import { now, shiftBy, stop } from "../../src/server/clock.ts";
+import { windowMs } from "../../src/server/rate-limits.ts";
 import {
   accept as acceptSocket,
   answer,
   captureLog as captureApiLog,
+  inOneLimitWindow,
   joinWorkspace,
   joinWorkspaceAcrossRegions,
   leaveWorkspace,
@@ -127,6 +129,21 @@ export const clock = {
    */
   runDue,
 };
+
+/**
+ * Runs `observe`, which calls the API past one of its rate limits, inside one window of that limit,
+ * and gives back what it saw: the test checks it once `observe` is done. The clock stops, then
+ * moves a minute on, so that every window opened before has ended. On the server, whose limiters
+ * count on that clock, nothing a test sent before counts and no window rolls over. In the Workers
+ * runtime, Cloudflare's limiters count in windows of the wall clock instead: where one rolled over
+ * while `observe` ran, it runs again. So `observe` calls from keys of its own each time it runs:
+ * network addresses, email addresses and access tokens that nothing else sends from.
+ */
+export async function withinOneLimitWindow<T>(observe: () => Promise<T>): Promise<T> {
+  stop();
+  await clock.advance(windowMs);
+  return inOneLimitWindow(observe);
+}
 
 /**
  * States that no operation of the API creates yet, written where the API keeps them. Each goes

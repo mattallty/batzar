@@ -53,6 +53,14 @@ export function now(): number {
   return current();
 }
 
+/**
+ * The time of the real clock, which nothing moves, in milliseconds since the epoch. Only the test
+ * harness reads it, to tell where Cloudflare's rate limiters, which count on it, are.
+ */
+export function wallClock(): number {
+  return RealDate.now();
+}
+
 /** Holds the clock still where it stands until the test ends: moving it keeps it still. */
 export function stop(): void {
   stoppedAt = current();

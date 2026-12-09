@@ -4,7 +4,7 @@ import { clock } from "../index.ts";
 
 // The coarse limits of the server (ADR-0022), per access token and per network address, counted in
 // each process's memory: each process allows its share, for a window of a minute. Their tests
-// through the API wait for Projects on the server (brakes.test.ts); these check the share.
+// through the API are in edge-rate-limit.test.ts; these check the share.
 
 async function calls(limiter: RateLimit, key: string, count: number): Promise<Array<boolean>> {
   const answers: Array<boolean> = [];

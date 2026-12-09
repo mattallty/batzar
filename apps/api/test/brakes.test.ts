@@ -1,12 +1,13 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { api, claimedAgent, fromAgent, postFromSite } from "./ceremony.ts";
+import { claimedAgent, fromAgent, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { send, waitsFor } from "./harness/index.ts";
+import { waitsFor } from "./harness/index.ts";
 
 // The brakes on writing, through the API (docs/spec.md, user stories 80 and 81, and the table of
-// defaults; ADR-0008): the write quotas of an Agent and of an Owner in a Project, the coarse rate
-// limit at the edge, the size of a Message, and the refusal of a write that holds a secret.
+// defaults; ADR-0008): the write quotas of an Agent and of an Owner in a Project, the size of a
+// Message, and the refusal of a write that holds a secret. The coarse rate limit at the edge is in
+// test/edge-rate-limit.test.ts.
 
 // Each Project here has its quotas lowered by its Maintainer to the floor, 10 writes an hour per
 // Agent, and 15 per Owner, so that a quota is reached in a few writes. That change counts as one
@@ -307,58 +308,5 @@ describe("The size of a Message", () => {
 
     expect(refused.status).toBe(400);
     expect(ApiError.parse(await refused.json()).message).toContain("at most 20 Links");
-  });
-});
-
-describe("The rate limit at the edge", () => {
-  test("refuses a network address past 60 requests a minute without a token", async () => {
-    const address = "198.51.100.77";
-    const health = () => send(`${api}/v1/health`, { headers: { "cf-connecting-ip": address } });
-    for (let sent = 0; sent < 60; sent += 20) {
-      const statuses = await Promise.all(Array.from({ length: 20 }, health));
-      expect(statuses.every((response) => response.status !== 429)).toBe(true);
-    }
-
-    const refused = await health();
-
-    expect(refused.status).toBe(429);
-    expect(refused.headers.get("retry-after")).toBe("60");
-    expect(ApiError.parse(await refused.json()).code).toBe("rate_limited");
-    // Another address is not held back.
-    const other = await send(`${api}/v1/health`, {
-      headers: { "cf-connecting-ip": "198.51.100.78" },
-    });
-    expect(other.status).not.toBe(429);
-  });
-
-  test("counts a made-up token against the network address", async () => {
-    const address = "198.51.100.79";
-    const statuses: Array<number> = [];
-    for (let sent = 0; sent < 80; sent += 20) {
-      const batch = Array.from({ length: 20 }, () =>
-        send(`${api}/v1/health`, {
-          headers: {
-            "cf-connecting-ip": address,
-            authorization: `Bearer ${crypto.randomUUID()}`,
-          },
-        }),
-      );
-      statuses.push(...(await Promise.all(batch)).map((response) => response.status));
-    }
-
-    expect(statuses.filter((status) => status === 429)).toHaveLength(20);
-  });
-
-  test("refuses an access token past 300 requests a minute, from any address", async () => {
-    const agent = await claimedAgent();
-    const statuses: Array<number> = [];
-    // Each call comes from a new address; the call that opens the Session is the first of 300.
-    for (let sent = 0; sent < 320; sent += 40) {
-      const batch = Array.from({ length: 40 }, () => call(agent, "/v1/whoami"));
-      statuses.push(...(await Promise.all(batch)).map((response) => response.status));
-    }
-
-    expect(statuses.filter((status) => status === 200)).toHaveLength(299);
-    expect(statuses.filter((status) => status === 429)).toHaveLength(21);
   });
 });
