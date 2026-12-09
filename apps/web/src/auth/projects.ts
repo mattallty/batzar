@@ -95,6 +95,8 @@ export const Message = z.object({
   to: z.array(z.string()).optional(),
   ack_required: z.boolean().optional(),
   acknowledged_by: z.array(z.object({ id: z.string(), at: z.string() })).optional(),
+  replies_to: z.string().optional(),
+  answered_by: z.string().optional(),
 });
 
 export type Message = z.infer<typeof Message>;

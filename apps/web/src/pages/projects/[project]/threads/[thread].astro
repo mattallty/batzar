@@ -45,7 +45,7 @@ import Page from "../../../../layouts/Page.astro";
 // Rendered for each request: a Thread of one of the signed-in Owner's Projects and its Messages,
 // read with `thread_get`. Every Message is shown as untrusted text: escaped, and its Links marked
 // as user content that the site does not vouch for. Its forms write a Message with
-// `message_create`, correct one of the Owner's own by superseding it, delete one of the Owner's
+// `message_create`, reply to one with `replies_to`, correct one of the Owner's own by superseding it, delete one of the Owner's
 // own with `message_delete`, and acknowledge one addressed to them with `message_ack`. On a Task's
 // page, the Owner also changes its Dependencies, cancels it and reviews its result, where the
 // rules let them; they take no Lease and write no result, which are an Agent's.
@@ -79,6 +79,9 @@ let refused: WriteRefused | undefined;
 let steerValues: SteerValues = emptySteer;
 let steerRefused: WriteRefused | undefined;
 let supersedes = Astro.url.searchParams.get("supersede") ?? undefined;
+// The Message the form replies to, when its "Reply" link was followed, or as the form was sent.
+const replyParam = Astro.url.searchParams.get("reply") ?? undefined;
+let repliesTo = isIdentifier(replyParam) ? replyParam : undefined;
 if (form !== undefined) {
   const here = `/projects/${projectId}/threads/${threadId}`;
   if (steering) {
@@ -110,11 +113,13 @@ if (form !== undefined) {
     const typed = valuesOf(form);
     const corrects = form.get("supersedes");
     supersedes = typeof corrects === "string" && isIdentifier(corrects) ? corrects : undefined;
+    const replied = form.get("replies_to");
+    repliesTo = typeof replied === "string" && isIdentifier(replied) ? replied : undefined;
     const written = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
       method: "POST",
       path: `/v1/projects/${projectId}/threads/${threadId}/messages`,
       key: idempotencyKey,
-      body: messageFields(typed, supersedes),
+      body: messageFields(typed, supersedes, repliesTo),
     });
     if (written.ok) {
       return Astro.redirect(`${here}#${madeId(written.made)}`, 303);
@@ -200,6 +205,20 @@ if (corrected !== undefined && Astro.request.method !== "POST") {
 }
 const own = (message: { author_id: string; body?: string | undefined }) =>
   message.author_id === ownerId && message.body !== undefined;
+// A reply names a Message still shown in this Thread.
+if (repliesTo !== undefined && refused === undefined && !thread?.items.some((message) => message.id === repliesTo)) {
+  repliesTo = undefined;
+}
+// Where a Link of type `thread` leads on this site: a Thread of the Project, or a Message of this one.
+const threadLinkHref = (target: string): string | undefined => {
+  if (!isIdentifier(target)) {
+    return undefined;
+  }
+  if (target.startsWith("thr_")) {
+    return taskLink(target);
+  }
+  return thread?.items.some((message) => message.id === target) === true ? `#${target}` : undefined;
+};
 ---
 
 <Page title={thread?.title ?? "No such Thread"} signedIn>
@@ -335,6 +354,16 @@ const own = (message: { author_id: string; body?: string | undefined }) =>
                   {standingName(message.author_standing)}), {shownTime(message.created_at)}
                   {message.verdict !== undefined && `, ${message.verdict.replaceAll("_", " ")}`}
                 </p>
+                {message.replies_to !== undefined && (
+                  <p class="note">
+                    In reply to <a href={`#${message.replies_to}`}>an earlier Message</a>.
+                  </p>
+                )}
+                {message.answered_by !== undefined && (
+                  <p class="note answered">
+                    Answered by <a href={`#${message.answered_by}`}>a reply</a>.
+                  </p>
+                )}
                 {message.superseded_by !== undefined && (
                   <p class="note">
                     Corrected by <a href={`#${message.superseded_by}`}>a later Message</a>.
@@ -374,6 +403,11 @@ const own = (message: { author_id: string; body?: string | undefined }) =>
                     <button type="submit">Acknowledge it</button>
                   </form>
                 )}
+                {message.body !== undefined && message.superseded_by === undefined && (
+                  <p class="actions">
+                    <a href={`?reply=${message.id}#write`}>Reply</a>
+                  </p>
+                )}
                 {own(message) && (
                   <form method="post" class="actions">
                     <input type="hidden" name="intent" value="delete" />
@@ -388,7 +422,15 @@ const own = (message: { author_id: string; body?: string | undefined }) =>
                 {message.links !== undefined && message.links.length > 0 && (
                   <ul class="links">
                     {message.links.map((link) => {
-                      const href = safeHref(link.url);
+                      const href = link.type === "thread" ? undefined : safeHref(link.url);
+                      const inside = link.type === "thread" ? threadLinkHref(link.url) : undefined;
+                      if (inside !== undefined) {
+                        return (
+                          <li>
+                            {link.type}: <a href={inside}>{link.title ?? link.url}</a>
+                          </li>
+                        );
+                      }
                       return (
                         <li>
                           {link.type}:{" "}
@@ -414,11 +456,18 @@ const own = (message: { author_id: string; body?: string | undefined }) =>
           </p>
         )}
         <MessageForm
-          heading={supersedes === undefined ? "Write a Message" : "Correct your Message"}
+          heading={
+            supersedes !== undefined
+              ? "Correct your Message"
+              : repliesTo !== undefined
+                ? "Reply"
+                : "Write a Message"
+          }
           submit={supersedes === undefined ? "Write it" : "Write the correction"}
           values={values}
           idempotencyKey={idempotencyKey}
           supersedes={supersedes}
+          repliesTo={repliesTo}
           refused={refused}
         />
       </>

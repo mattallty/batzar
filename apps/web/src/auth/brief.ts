@@ -3,7 +3,7 @@ import type { BriefEntry, Proposal } from "./projects.ts";
 
 /**
  * What the signed-in Owner does to the Brief from its page, through the same `/v1` operations as
- * a Maintainer Agent's: `brief_pin`, `brief_replace` and `brief_unpin`. Only the Project's
+ * a Maintainer Agent's: `brief_pin`, `brief_replace`, `brief_unpin` and `proposal_dismiss`. Only the Project's
  * Maintainers may; the page offers the forms to them alone, and the API refuses anyone else with
  * `not_maintainer`. Only identifiers go into a path, so that no value of a form leads elsewhere.
  */
@@ -15,7 +15,7 @@ export const maxBriefEntries = 50;
 export const shownCharacters = 1000;
 
 /** The intents of the forms of the Brief's page that change the Brief. */
-const briefIntents = ["pin", "replace", "unpin"] as const;
+const briefIntents = ["pin", "replace", "unpin", "dismiss"] as const;
 
 /** Whether a form of the Brief's page changes the Brief, rather than writing a proposal. */
 export function keepsBrief(form: FormData): boolean {
@@ -46,6 +46,8 @@ export function briefWrite(form: FormData, projectId: string): BriefWrite {
       return { method: "POST", path: `${brief}/${entry}/replace`, body: { message_id: message } };
     case "unpin":
       return { method: "DELETE", path: `${brief}/${entry}` };
+    case "dismiss":
+      return { method: "POST", path: `/v1/projects/${projectId}/proposals/${message}/dismiss` };
     default:
       throw new Error("This form changes no Brief: ask `keepsBrief` first.");
   }

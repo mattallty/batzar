@@ -15,6 +15,8 @@ interface Props {
   withTitle?: boolean;
   /** The Message of the Owner that this one corrects, if any. */
   supersedes?: string | undefined;
+  /** The Message of the Thread that this one replies to, if any. */
+  repliesTo?: string | undefined;
   /** The types it offers, all an Owner writes unless narrowed. */
   types?: ReadonlyArray<string>;
   refused?: WriteRefused | undefined;
@@ -26,6 +28,7 @@ const {
   idempotencyKey,
   withTitle = false,
   supersedes,
+  repliesTo,
   types = ownerMessageTypes,
   refused,
 } = Astro.props;
@@ -42,10 +45,19 @@ const {
       </p>
     )
   }
+  {
+    repliesTo !== undefined && (
+      <p class="note">
+        This Message replies to <a href={`#${repliesTo}`}>a Message of this Thread</a>. Addressed
+        to nobody, it goes to that Message's Author; from one it was addressed to, it answers it.
+      </p>
+    )
+  }
   <form method="post">
     <input type="hidden" name="intent" value="write" />
     <input type="hidden" name="idempotency_key" value={idempotencyKey} />
     {supersedes !== undefined && <input type="hidden" name="supersedes" value={supersedes} />}
+    {repliesTo !== undefined && <input type="hidden" name="replies_to" value={repliesTo} />}
     {
       withTitle && (
         <label>
@@ -71,7 +83,8 @@ const {
       <textarea name="body" required rows="6">{values.body}</textarea>
     </label>
     <label>
-      Links, one per line: an address, then a title if you like
+      Links, one per line: an address, or a Thread (thr_…) or a Message (msg_…) of this Project,
+      then a title if you like
       <textarea name="links" rows="2">{values.links}</textarea>
     </label>
     <label>
