@@ -18,6 +18,7 @@ export function workersStores(env: Cloudflare.Env): Stores {
       health: workersHealth(env),
       directory: d1Directory(env.DIRECTORY),
       accounts: (region) => d1Accounts(env, region),
+      projects: (region) => regional(env, region).projects,
       sessions: (region) => regional(env, region).sessions,
       emailBudget: {
         take: (kind, limit) =>

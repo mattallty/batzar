@@ -16,19 +16,27 @@ import {
   setLimits,
   workspaceLimitSettings,
 } from "./limits.ts";
-import type { LimitSettings } from "../limits.ts";
 import type { SearchFilter, SearchPage } from "./search.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { Actor, TaskChanges, TaskFilter, TaskPage, TaskRecord } from "./tasks.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { keyed } from "./threads.ts";
 import { changed, readPolicy, refusal as policyRefusal, storedPolicy } from "./review-policy.ts";
-import type { Reviewer, ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
+import type { Reviewer } from "./review-policy.ts";
+import type {
+  ActiveSessionPage,
+  CatchUpRecord,
+  DeletedProject,
+  DeletionRefusal,
+  ProjectObjectProbe,
+  ProjectRecord,
+  ProjectSettings,
+  WorkspaceLimits,
+} from "./store.ts";
 import type {
   MessageContent,
   MessagePage,
   MessageRecord,
-  ThreadChanges,
   ThreadPage,
   ThreadRecord,
   Author,
@@ -37,60 +45,8 @@ import type {
   Written,
 } from "./threads.ts";
 
-/** What a probe of a Project object returns: where the object runs and the schema it reached. */
-export interface ProjectObjectProbe {
-  /** The jurisdiction the object was created in, such as `eu`. */
-  jurisdiction: string | undefined;
-  schemaVersion: number;
-}
-
-/** A Project as its object holds it. Times are milliseconds since the epoch. */
-export interface ProjectRecord {
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly slug: string;
-  readonly name: string;
-  readonly region: "eu" | "us";
-  readonly visibility: "private";
-  readonly createdAt: number;
-  /** Owners and Agents, by identifier, in the order they became Maintainers. */
-  readonly maintainers: ReadonlyArray<string>;
-  /** Who reviews the results of its Tasks, and how (ADR-0019). */
-  readonly review: ReviewPolicy;
-  /** The limits its Maintainers set; those left out follow its Workspace's, then the platform's. */
-  readonly limits: LimitSettings;
-  /** The limits its Workspace set for its Projects; those left out follow the platform's. */
-  readonly workspaceLimits: LimitSettings;
-}
-
-/** The limits a Workspace set for its Projects, and the version of them, which grows at each change. */
-export interface WorkspaceLimits {
-  readonly limits: LimitSettings;
-  readonly version: number;
-}
-
 /** How long an erasure that failed waits before it is tried again. */
 const eraseRetry = 60 * 60 * 1000;
-
-/** A Project a Maintainer Owner deleted, hidden until it is erased or restored (ADR-0017). */
-export interface DeletedProject {
-  readonly project: ProjectRecord;
-  readonly deletedAt: number;
-  readonly eraseAt: number;
-}
-
-/** Why a deletion or a restoration is refused. */
-export type DeletionRefusal = "project_not_found" | "not_maintainer";
-
-/**
- * The settings of a Project that its Maintainers change, those left out staying as they are. A
- * limit set to `null` returns to the default.
- */
-export interface ProjectSettings {
-  /** The fields of the review policy that change. */
-  readonly review?: ReviewPolicyChange | undefined;
-  readonly limits?: { readonly [K in keyof LimitSettings]?: number | null | undefined };
-}
 
 type ProjectRow = {
   id: string;
@@ -105,23 +61,6 @@ type ProjectRow = {
   erase_at: number | null;
 };
 
-/** One page of the Sessions active in a Project, and whether more follow. */
-export interface ActiveSessionPage {
-  readonly items: ReadonlyArray<ProjectSession>;
-  readonly more: boolean;
-}
-
-/** A Session active in a Project. Times are milliseconds since the epoch. */
-export interface ProjectSession {
-  readonly id: string;
-  readonly agentId: string;
-  readonly agentHandle: string;
-  readonly openedAt: number;
-  readonly lastActivityAt: number;
-  /** The Leases it holds in the Project. */
-  readonly leases: ReadonlyArray<{ readonly taskId: string; readonly expiresAt: number }>;
-}
-
 type ProjectSessionRow = {
   id: string;
   agent_id: string;
@@ -129,20 +68,6 @@ type ProjectSessionRow = {
   opened_at: number;
   last_activity_at: number;
 };
-
-/** Where a Project stands for one Agent, as `ProjectObject.catchUp` reads it. */
-export interface CatchUpRecord {
-  readonly brief: ReadonlyArray<BriefEntryRecord>;
-  readonly threads: ThreadChanges;
-  readonly tasks: TaskChanges;
-  readonly taskCount: number;
-  readonly ready: TaskPage;
-  readonly readyCount: number;
-  readonly held: TaskPage;
-  readonly heldCount: number;
-  /** The position past everything read. */
-  readonly head: number;
-}
 
 /**
  * The Project object: everything inside one Project lives in one SQLite-backed Durable

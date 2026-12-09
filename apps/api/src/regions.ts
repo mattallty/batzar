@@ -5,6 +5,8 @@ import type { AgentObject } from "./sessions/object.ts";
 import { agentObjectSessions } from "./sessions/store.ts";
 import type { SessionStore } from "./sessions/store.ts";
 import type { OwnerObject } from "./inbox/owner-object.ts";
+import { objectProjects } from "./project/store.ts";
+import type { ProjectStore } from "./project/store.ts";
 
 /**
  * The Regions in which data is stored at rest and its stateful processing runs (ADR-0001).
@@ -35,7 +37,7 @@ export type AgentNamespace = RegionalNamespace<AgentObject>;
 /** The Owner objects of one Region: the Inbox of each Owner whose Home Region it is. */
 export type OwnerNamespace = RegionalNamespace<OwnerObject>;
 
-/** The storage of one Region: its account store, its Sessions, and its Project, Agent and Owner objects. */
+/** The storage of one Region: its account store, its Projects, its Sessions, and its Agent and Owner objects. */
 export interface RegionalStorage {
   readonly region: Region;
   /**
@@ -43,8 +45,11 @@ export interface RegionalStorage {
    * Region's jurisdiction.
    */
   readonly accounts: AccountStore;
-  /** The Project objects of the Region: every object this namespace reaches is in its jurisdiction. */
-  readonly projects: ProjectNamespace;
+  /**
+   * The Projects of the Region: the server's, or else the Project objects of the Region's
+   * jurisdiction.
+   */
+  readonly projects: ProjectStore;
   /** The Sessions of the Agents whose Home Region it is: the server's, or else their Agent objects. */
   readonly sessions: SessionStore;
   /** The Agent objects of the Region, one per Agent whose Home Region it is: their Inbox. */
@@ -60,7 +65,7 @@ export interface RegionalStorage {
 
 /**
  * The bindings this module reads. No other module reads `ACCOUNTS_EU`, `ACCOUNTS_US`, `PROJECTS`
- * `AGENTS` or `OWNERS`, nor the account and Session stores of `STORES`.
+ * `AGENTS` or `OWNERS`, nor the account, Project and Session stores of `STORES`.
  */
 export interface RegionalBindings extends Pick<
   Cloudflare.Env,
@@ -138,10 +143,8 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
     return {
       region,
       accounts: env.STORES.accounts(region),
+      projects: env.STORES.projects(region),
       sessions: env.STORES.sessions(region),
-      get projects() {
-        return env.PROJECTS.jurisdiction(region);
-      },
       get agents() {
         return env.AGENTS.jurisdiction(region);
       },
@@ -151,32 +154,47 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
       placement: "jurisdiction",
     };
   }
-  const accounts = d1Accounts(env, region);
+  const agents = placed(env.AGENTS, region);
+  return {
+    region,
+    accounts: d1Accounts(env, region),
+    projects: objectProjects(placed(env.PROJECTS, region).namespace),
+    sessions: agentObjectSessions(agents.namespace),
+    agents: agents.namespace,
+    owners: placed(env.OWNERS, region).namespace,
+    placement: agents.placement,
+  };
+}
+
+/**
+ * The Project objects of a Region, on the Workers runtime. Only the stores of the Workers runtime
+ * and the tests of its objects reach them: everything else reaches a Project through `regional()`.
+ */
+export function projectObjects(
+  env: Pick<RegionalBindings, "PROJECTS">,
+  region: Region,
+): ProjectNamespace {
+  return placed(env.PROJECTS, region).namespace;
+}
+
+/** The objects of one Region, and whether they are placed in its jurisdiction or emulated. */
+interface Placed<T extends Rpc.DurableObjectBranded | undefined> {
+  readonly namespace: RegionalNamespace<T>;
+  readonly placement: RegionalStorage["placement"];
+}
+
+/** The objects of `namespace` in the jurisdiction of `region`, or under workerd, emulated. */
+function placed<T extends Rpc.DurableObjectBranded | undefined>(
+  namespace: RegionalNamespace<T> & { jurisdiction(jurisdiction: Region): RegionalNamespace<T> },
+  region: Region,
+): Placed<T> {
   try {
-    const agents = env.AGENTS.jurisdiction(region);
-    return {
-      region,
-      accounts,
-      projects: env.PROJECTS.jurisdiction(region),
-      sessions: agentObjectSessions(agents),
-      agents,
-      owners: env.OWNERS.jurisdiction(region),
-      placement: "jurisdiction",
-    };
+    return { namespace: namespace.jurisdiction(region), placement: "jurisdiction" };
   } catch (error) {
     if (!(error instanceof Error) || error.message !== workerdHasNoJurisdictions) {
       throw error;
     }
-    const agents = emulatedJurisdiction(env.AGENTS, region);
-    return {
-      region,
-      accounts,
-      projects: emulatedJurisdiction(env.PROJECTS, region),
-      sessions: agentObjectSessions(agents),
-      agents,
-      owners: emulatedJurisdiction(env.OWNERS, region),
-      placement: "emulated",
-    };
+    return { namespace: emulatedJurisdiction(namespace, region), placement: "emulated" };
   }
 }
 

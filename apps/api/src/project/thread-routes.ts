@@ -1,5 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
+import type { ProjectHandle } from "./store.ts";
 import {
   briefEntryNotFound,
   addresseeNotReviewer,
@@ -678,7 +679,7 @@ export function refusal(refused: WriteRefusal): Refused {
 /** What a call needs to read in a Project. */
 export interface ReadingProject {
   readonly reached: ReachedProject;
-  readonly object: ReturnType<typeof projectObject>;
+  readonly object: ProjectHandle;
   /** What Authors are to the reader in the Project (ADR-0008). */
   readonly standings: (authorIds: ReadonlyArray<string>) => Promise<Standings>;
 }
@@ -688,8 +689,8 @@ export interface InProject extends ReadingProject {
   readonly agent: Agent;
 }
 
-function projectObject(env: Cloudflare.Env, reached: ReachedProject) {
-  return regional(env, reached.project).projects.getByName(reached.project.id);
+function projectObject(env: Cloudflare.Env, reached: ReachedProject): ProjectHandle {
+  return regional(env, reached.project).projects.of(reached.project.id);
 }
 
 /**

@@ -7,7 +7,7 @@ import type { Access, AgentScope } from "../identity/scope.ts";
 import { regional } from "../regions.ts";
 import type { Located, Region, RegionalStorage } from "../regions.ts";
 import { workspaceLimits } from "../owners/workspace-limits.ts";
-import type { ProjectRecord, WorkspaceLimits } from "./object.ts";
+import type { ProjectRecord, WorkspaceLimits } from "./store.ts";
 import type { ReviewPolicy } from "./review-policy.ts";
 
 /**
@@ -83,7 +83,7 @@ async function read(
   entries: ReadonlyArray<IndexedProject>,
 ): Promise<Array<ProjectRecord>> {
   const projects = await Promise.all(
-    entries.map((entry) => regional(env, entry).projects.getByName(entry.id).read()),
+    entries.map((entry) => regional(env, entry).projects.of(entry.id).read()),
   );
   return projects.filter((project) => project !== undefined);
 }
@@ -250,7 +250,7 @@ export async function createProject(
     value: made.slug,
   };
   const directory = new Directory(env);
-  const object = regional(env, located).projects.getByName(id);
+  const object = regional(env, located).projects.of(id);
   // Undoes what was written. When that fails too, it throws, so that the failure is seen rather
   // than a slug left taken for good.
   const undo = async () => {

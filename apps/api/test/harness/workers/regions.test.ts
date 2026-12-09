@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test, vi } from "vite-plus/test";
 import { projectMigrations } from "../../../src/project/migrations.ts";
-import { isRegion, regional, regions } from "../../../src/regions.ts";
+import { isRegion, projectObjects, regional, regions } from "../../../src/regions.ts";
 import type {
   ProjectNamespace,
   Region,
@@ -60,7 +60,7 @@ describe("regional storage, as deployed", () => {
   test.each(regions)("a Project object created for %s comes from the %s jurisdiction", (region) => {
     const bindings = deployedBindings();
 
-    const id = regional(bindings, region).projects.newUniqueId();
+    const id = projectObjects(bindings, region).newUniqueId();
 
     expect(bindings.PROJECTS.jurisdiction).toHaveBeenCalledExactlyOnceWith(region);
     expect(id.jurisdiction).toBe(region);
@@ -78,13 +78,13 @@ describe("regional storage, as deployed", () => {
   test("an identifier whose Region is known reaches that Region's jurisdiction", () => {
     const bindings = deployedBindings();
 
-    const { region, projects } = regional(bindings, {
-      id: "prj_01KBX00000000000000000000A",
+    const { region, agents } = regional(bindings, {
+      id: "agt_01KBX00000000000000000000A",
       region: "us",
     });
 
     expect(region).toBe("us");
-    expect(projects.idFromName("anything").jurisdiction).toBe("us");
+    expect(agents.idFromName("anything").jurisdiction).toBe("us");
   });
 
   test("the health probe accepts a Project object only in the Region's jurisdiction", () => {
@@ -140,14 +140,14 @@ describe("regional storage", () => {
   });
 
   test("the same name reaches a different Project object in each Region", () => {
-    const eu = regional(env, "eu").projects.idFromName("same");
-    const us = regional(env, "us").projects.idFromName("same");
+    const eu = projectObjects(env, "eu").idFromName("same");
+    const us = projectObjects(env, "us").idFromName("same");
 
     expect(eu.equals(us)).toBe(false);
   });
 
   test("a Project object runs its migrations on first access", async () => {
-    const stub = regional(env, "eu").projects.getByName("first-access");
+    const stub = projectObjects(env, "eu").getByName("first-access");
 
     const migrationsTable = await runInDurableObject(stub, (_instance, state) =>
       state.storage.sql.exec("SELECT name FROM sqlite_master WHERE name = '_migrations'").toArray(),

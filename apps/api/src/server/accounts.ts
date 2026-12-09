@@ -19,7 +19,7 @@ import type { Agent } from "../identity/agents.ts";
 import type { ClaimAttempt, ClaimStatus } from "../identity/claims.ts";
 import type { Registration, RegistrationType } from "../identity/registrations.ts";
 import { AgentScope } from "../identity/scope.ts";
-import type { WorkspaceLimits } from "../project/object.ts";
+import type { WorkspaceLimits } from "../project/store.ts";
 import { isRegion } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { inTransaction } from "./sql.ts";

@@ -37,7 +37,7 @@ import { Access } from "../identity/scope.ts";
 import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
 import type { RegionalStorage } from "../regions.ts";
-import type { ProjectRecord } from "./object.ts";
+import type { ProjectRecord } from "./store.ts";
 import {
   afterApprovals,
   independences,

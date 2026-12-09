@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { regional } from "../../../src/regions.ts";
+import { projectObjects } from "../../../src/regions.ts";
 import { claimedAgent, fromAgent } from "../../ceremony.ts";
 import type { ClaimedAgent } from "../../ceremony.ts";
 
@@ -40,7 +40,7 @@ describe("the active Sessions of a Project", () => {
     expect(created.status).toBe(201);
     const project = z.object({ id: z.string() }).parse(await created.json()).id;
     const late = await open(agent);
-    const object = regional(env, "eu").projects.getByName(project);
+    const object = projectObjects(env, "eu").getByName(project);
     const now = Date.now();
 
     await object.endSession(late.id, now);
