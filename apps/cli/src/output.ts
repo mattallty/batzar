@@ -435,17 +435,35 @@ function catchUp(whole: JsonObject, you: string | undefined): string {
     `batzar inbox list --project-id <project> --page-token ${text(inbox, "next_page")}`,
   );
 
+  // The Leases of this Session come first, then those of the Agent's other Sessions, which are
+  // not this Session's to resume (#115). An API that does not tell them apart counts them all as
+  // this Session's.
   const leases = at(whole, "leases");
   const leaseItems = list(leases, "items");
-  shown += `\nLeases you hold: ${count(leases, "count")}\n`;
-  for (const task of leaseItems) {
+  const total = count(leases, "count");
+  const here =
+    typeof at(leases, "this_session_count") === "number"
+      ? count(leases, "this_session_count")
+      : total;
+  const held = (task: Json): string => {
     const lease = at(task, "lease");
-    shown += titled(
+    return titled(
       task,
       `held by Session ${text(lease, "session_id")}, expires at ${text(lease, "expires_at")}`,
     );
+  };
+  const others = leaseItems.filter((task) => at(at(task, "lease"), "this_session") === false);
+  shown += `\nLeases you hold: ${here}\n`;
+  for (const task of leaseItems.filter((each) => !others.includes(each))) {
+    shown += held(task);
   }
-  shown += leftOut(count(leases, "count"), leaseItems.length, "batzar task get reads any Task");
+  if (total > here) {
+    shown += `\nLeases your other Sessions hold: ${total - here}\n`;
+    for (const task of others) {
+      shown += held(task);
+    }
+  }
+  shown += leftOut(total, leaseItems.length, "batzar task get reads any Task");
 
   shown += `\ncursor: ${text(whole, "cursor")}\nSend it as --after next time, once you have dealt with this.\n`;
   return shown;

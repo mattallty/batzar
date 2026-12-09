@@ -3,8 +3,10 @@ import type { Context } from "hono";
 import type { Api, ApiEnv } from "../app.ts";
 import { failure, ownerOfChange, readJson } from "../identity/claim-page.ts";
 import { regional } from "../regions.ts";
+import { storesOf } from "../stores.ts";
 import { currentOwner } from "./routes.ts";
-import { tunable } from "../limits.ts";
+import { deploymentCeilingPassed, tunable } from "../limits.ts";
+import { leaseTimeoutAboveCeiling } from "../errors.ts";
 import type { TunableLimit } from "../limits.ts";
 import { shownLimits, snake, tuneWorkspace } from "./workspace-limits.ts";
 import {
@@ -223,6 +225,18 @@ export function registerWorkspaces(api: Api): void {
       );
     }
     const body = asked.value;
+    const ceiling = deploymentCeilingPassed(
+      "leaseTimeoutMinutes",
+      body.lease_timeout_minutes,
+      storesOf(c.env),
+    );
+    if (ceiling !== undefined) {
+      return invalid(
+        c,
+        leaseTimeoutAboveCeiling(tunable.leaseTimeoutMinutes.floor, ceiling).message,
+        '{"lease_timeout_minutes":30}',
+      );
+    }
     const changes = {
       writesPerAgent: body.writes_per_agent,
       writesPerOwner: body.writes_per_owner,
@@ -262,7 +276,7 @@ export function registerWorkspaces(api: Api): void {
         );
       default:
         c.header("Cache-Control", "no-store");
-        return c.json({ limits: shownLimits(tuned.limits.limits) });
+        return c.json({ limits: shownLimits(tuned.limits.limits, storesOf(c.env)) });
     }
   });
 }

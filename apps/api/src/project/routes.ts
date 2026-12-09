@@ -9,6 +9,7 @@ import {
   retryAfterSeconds,
   insufficientScope,
   invalidPageToken,
+  leaseTimeoutAboveCeiling,
   reviewPolicyUnmet,
   reviewPolicyUnsupported,
   settingsForMaintainers,
@@ -22,7 +23,14 @@ import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
-import { limitsInForce, sourceOf, tunable, workspaceDefaults } from "../limits.ts";
+import {
+  ceilingOf,
+  deploymentCeilingPassed,
+  limitsInForce,
+  sourceOf,
+  tunable,
+  workspaceDefaults,
+} from "../limits.ts";
 import type { TunableLimit } from "../limits.ts";
 import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
@@ -36,6 +44,8 @@ import {
 import { Access } from "../identity/scope.ts";
 import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
+import { storesOf } from "../stores.ts";
+import type { Stores } from "../stores.ts";
 import type { RegionalStorage } from "../regions.ts";
 import type { ProjectRecord } from "./store.ts";
 import {
@@ -256,7 +266,7 @@ const ProjectSettings = z
     lease_timeout_minutes: limitSetting(
       "leaseTimeoutMinutes",
       "minutes",
-      "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal.",
+      "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases; project_get gives the ceiling of this deployment, which may be lower.",
     ),
   })
   .openapi("ProjectSettings");
@@ -418,19 +428,19 @@ function summary({ project, access }: ReachedProject) {
   };
 }
 
-function detail(reached: ReachedProject) {
+function detail(reached: ReachedProject, stores: Stores) {
   return {
     ...summary(reached),
     maintainers: [...reached.project.maintainers],
     created_at: new Date(reached.project.createdAt).toISOString(),
     review: shownPolicy(reached.project.review),
     review_required: reached.project.review.reviewers !== "off",
-    limits: limitsOf(reached.project),
+    limits: limitsOf(reached.project, stores),
   };
 }
 
 /** The limits in force in `project`, with where each comes from, its default and its bounds. */
-function limitsOf(project: ProjectRecord) {
+function limitsOf(project: ProjectRecord, stores: Stores) {
   const defaults = workspaceDefaults(project.workspaceLimits);
   const inForce = limitsInForce(project.limits, defaults);
   const shown = (name: TunableLimit) => ({
@@ -438,7 +448,7 @@ function limitsOf(project: ProjectRecord) {
     source: sourceOf(name, project.limits, project.workspaceLimits),
     default: defaults[name],
     floor: tunable[name].floor,
-    ceiling: tunable[name].ceiling,
+    ceiling: ceilingOf(name, stores),
   });
   return {
     writes_per_agent: shown("writesPerAgent"),
@@ -596,7 +606,7 @@ export function registerProjects(api: Api): void {
     const answer = async (project: ProjectRecord) => {
       await recordInProject(c.env, c.get("caller"), c.get("session"), agent, project, now);
       return c.json(
-        { ...detail({ project, access: "write" }), notice: regionNotice(project) },
+        { ...detail({ project, access: "write" }, storesOf(c.env)), notice: regionNotice(project) },
         201,
       );
     };
@@ -641,7 +651,10 @@ export function registerProjects(api: Api): void {
           reached.project,
           now,
         );
-        return c.json({ ...detail(reached), notice: regionNotice(reached.project) }, 201);
+        return c.json(
+          { ...detail(reached, storesOf(c.env)), notice: regionNotice(reached.project) },
+          201,
+        );
       }
       return answer(made.project);
     }
@@ -663,7 +676,10 @@ export function registerProjects(api: Api): void {
           reached.project,
           now,
         );
-        return c.json({ ...detail(reached), notice: regionNotice(reached.project) }, 201);
+        return c.json(
+          { ...detail(reached, storesOf(c.env)), notice: regionNotice(reached.project) },
+          201,
+        );
       }
       // Not made yet: another call is making it, or failed to and left its reservation.
       held = await keys.takeOverProjectKey(idempotency, held, now);
@@ -711,7 +727,7 @@ export function registerProjects(api: Api): void {
     if (reached === undefined) {
       return c.json(projectNotFound(), 404);
     }
-    return c.json(detail(reached), 200);
+    return c.json(detail(reached, storesOf(c.env)), 200);
   });
 
   api.openapi(projectUpdate, async (c) => {
@@ -721,6 +737,14 @@ export function registerProjects(api: Api): void {
     const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
+    }
+    const ceiling = deploymentCeilingPassed(
+      "leaseTimeoutMinutes",
+      body.lease_timeout_minutes,
+      storesOf(c.env),
+    );
+    if (ceiling !== undefined) {
+      return c.json(leaseTimeoutAboveCeiling(tunable.leaseTimeoutMinutes.floor, ceiling), 400);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "project_update",
@@ -765,6 +789,9 @@ export function registerProjects(api: Api): void {
           throw new Error(`Changing the settings cannot be refused with ${refused.code}.`);
       }
     }
-    return c.json(detail({ project: updated.ok, access: found.reached.access }), 200);
+    return c.json(
+      detail({ project: updated.ok, access: found.reached.access }, storesOf(c.env)),
+      200,
+    );
   });
 }

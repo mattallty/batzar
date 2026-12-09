@@ -3,7 +3,14 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, openRegions, secondRegion, seed } from "./harness/index.ts";
+import {
+  clock,
+  expiredSessionsEndLeases,
+  leaseTimeoutCeiling,
+  openRegions,
+  secondRegion,
+  seed,
+} from "./harness/index.ts";
 
 // Workspace brakes (issue #105): an `owner` or an `admin` of a Workspace sets the limits its
 // Projects start from, between the same floors and platform ceilings as a Project's. A Project
@@ -140,7 +147,13 @@ describe("The brakes of a Workspace", () => {
     expect(await limitsOf(actor, id)).toEqual({
       writes_per_agent: { value: 120, source: "platform", default: 120, floor: 10, ceiling: 1200 },
       writes_per_owner: { value: 600, source: "platform", default: 600, floor: 10, ceiling: 6000 },
-      lease_timeout_minutes: { value: 30, source: "platform", default: 30, floor: 10, ceiling: 30 },
+      lease_timeout_minutes: {
+        value: 30,
+        source: "platform",
+        default: 30,
+        floor: 10,
+        ceiling: leaseTimeoutCeiling,
+      },
     });
   });
 
@@ -281,7 +294,7 @@ describe("The brakes of a Workspace", () => {
     for (const [limits, bounds] of [
       [{ writes_per_agent: 5000 }, "writes_per_agent between 10 and 1200 writes an hour"],
       [{ writes_per_owner: 2 }, "writes_per_owner between 10 and 6000 writes an hour"],
-      [{ lease_timeout_minutes: 45 }, "lease_timeout_minutes between 10 and 30 minutes"],
+      [{ lease_timeout_minutes: 241 }, "lease_timeout_minutes between 10 and 240 minutes"],
       [{ writes_per_agent: "lots" }, "writes_per_agent between 10 and 1200 writes an hour"],
       [{ writes_per_agent: 12.5 }, "writes_per_agent between 10 and 1200 writes an hour"],
     ] as const) {
@@ -290,6 +303,21 @@ describe("The brakes of a Workspace", () => {
       const error = ApiError.parse(await refused.json());
       expect(error.code).toBe("invalid_request");
       expect(error.message).toContain(bounds);
+    }
+    // Where an expired Session does not end its Leases, the ceiling of the Lease timeout is the
+    // Session inactivity timeout (issue #127).
+    const longer = await tuneWorkspace(owner, workspace, { lease_timeout_minutes: 45 });
+    if (expiredSessionsEndLeases) {
+      expect(longer.status).toBe(200);
+      expect((await limitsOf(actor, id)).lease_timeout_minutes).toMatchObject({
+        value: 45,
+        source: "workspace",
+      });
+    } else {
+      expect(longer.status).toBe(400);
+      expect(ApiError.parse(await longer.json()).message).toContain(
+        "lease_timeout_minutes between 10 and 30 minutes on this deployment",
+      );
     }
     const empty = await tuneWorkspace(owner, workspace, {});
     expect(empty.status).toBe(400);

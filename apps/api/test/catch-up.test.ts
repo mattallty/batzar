@@ -41,7 +41,10 @@ const CatchUp = z.object({
   }),
   leases: z.object({
     count: z.number(),
-    items: z.array(Task.extend({ lease: z.object({ session_id: z.string() }) })),
+    this_session_count: z.number(),
+    items: z.array(
+      Task.extend({ lease: z.object({ session_id: z.string(), this_session: z.boolean() }) }),
+    ),
   }),
   cursor: z.string(),
 });
@@ -176,10 +179,16 @@ describe("A catch-up", () => {
       items: [expect.objectContaining({ kind: "addressed", project_id: id, thread_id: asked.id })],
       next_page: null,
     });
+    // The Lease is the earlier Session's, not this one's (issue #115).
     expect(stands.leases.count).toBe(1);
-    expect(stands.leases.items.map((lease) => [lease.id, lease.lease.session_id])).toEqual([
-      [taken, earlier.session],
-    ]);
+    expect(stands.leases.this_session_count).toBe(0);
+    expect(
+      stands.leases.items.map((lease) => [
+        lease.id,
+        lease.lease.session_id,
+        lease.lease.this_session,
+      ]),
+    ).toEqual([[taken, earlier.session, false]]);
 
     // The Inbox lists the items of one Project when asked.
     const listed = await call(now, `/v1/inbox?project_id=${elsewhere}`);
@@ -188,6 +197,53 @@ describe("A catch-up", () => {
       .parse(await listed.json());
     expect(others.items.map((item) => item.project_id)).toEqual([elsewhere]);
     expect((await call(now, "/v1/inbox?project_id=nonsense")).status).toBe(404);
+  });
+
+  test("tells the Leases of its Session from those of its Agent's other Sessions", async () => {
+    const agent = await claimedAgent();
+    const first = await execution(agent);
+    const second = await execution(agent);
+    const id = await project(first);
+    const tasks: Array<string> = [];
+    for (const title of ["Alpha", "Beta", "Gamma"]) {
+      tasks.push(await task(first, id, title));
+    }
+    const [alpha, beta, gamma] = tasks;
+    expect((await post(first, `/v1/projects/${id}/tasks/${alpha ?? ""}/lease`)).status).toBe(200);
+    expect((await post(second, `/v1/projects/${id}/tasks/${beta ?? ""}/lease`)).status).toBe(200);
+    expect((await post(first, `/v1/projects/${id}/tasks/${gamma ?? ""}/lease`)).status).toBe(200);
+
+    const held = async (actor: Actor) => {
+      const { leases } = await catchUp(actor, id);
+      return {
+        count: leases.count,
+        this_session_count: leases.this_session_count,
+        items: leases.items.map((each) => [
+          each.id,
+          each.lease.session_id,
+          each.lease.this_session,
+        ]),
+      };
+    };
+    // Each Session reads its own Leases first, then those of the other.
+    expect(await held(first)).toEqual({
+      count: 3,
+      this_session_count: 2,
+      items: [
+        [alpha, first.session, true],
+        [gamma, first.session, true],
+        [beta, second.session, false],
+      ],
+    });
+    expect(await held(second)).toEqual({
+      count: 3,
+      this_session_count: 1,
+      items: [
+        [beta, second.session, true],
+        [alpha, first.session, false],
+        [gamma, first.session, false],
+      ],
+    });
   });
 
   test("from its cursor counts only what came after, and reading moves nothing", async () => {

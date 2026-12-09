@@ -31,6 +31,11 @@ export interface Stores {
   inboxes(region: Region): InboxStore;
   /** The emails sent over the last 24 hours, for the whole deployment (src/email.ts). */
   readonly emailBudget: EmailBudgetStore;
+  /**
+   * Whether a Session that expires ends its Leases at its deadline (ADR-0023), which lets a
+   * Project's Lease timeout exceed the Session inactivity timeout (src/limits.ts, `ceilingOf`).
+   */
+  readonly expiredSessionsEndLeases: boolean;
 }
 
 /** The count of the emails sent over the last 24 hours, per kind, in hourly buckets. */

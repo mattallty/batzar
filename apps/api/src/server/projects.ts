@@ -664,7 +664,11 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
           last_activity_at: Date;
         }>(
           `SELECT id, agent_id, agent_handle, opened_at, last_activity_at FROM project_sessions
-           WHERE project_id = $1 AND ended_at IS NULL AND last_activity_at > $2
+           WHERE project_id = $1 AND ended_at IS NULL
+             -- A Session that holds a Lease here stays listed past 30 silent minutes, as a Lease
+             -- timeout may be longer (#127); its Session's expiry ends the Lease.
+             AND (last_activity_at > $2 OR EXISTS (SELECT 1 FROM leases AS l
+               WHERE l.project_id = $1 AND l.session_id = project_sessions.id))
              AND id COLLATE "C" > $3
            ORDER BY id COLLATE "C" LIMIT $4`,
           [id, new Date(now - sessionIdleTimeout), page.after ?? "", page.limit + 1],
@@ -821,9 +825,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         return deleted;
       }),
 
-    catchUp: (after, agentId, limit, now) =>
+    catchUp: (after, agentId, sessionId, limit, now) =>
       readTasksAt(now, async (client) => {
-        const counts = await taskCounts(client, id, after, agentId);
+        const counts = await taskCounts(client, id, after, agentId, sessionId);
         return {
           proposalsWaiting: (await isMaintainer(client, id, agentId))
             ? await proposalsWaiting(client, id)
@@ -835,8 +839,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
           taskCount: counts.changed,
           ready: await readTasks(client, id, { after: undefined, limit, filter: { ready: true } }),
           readyCount: counts.ready,
-          held: await heldBy(client, id, agentId, limit),
+          held: await heldBy(client, id, agentId, sessionId, limit),
           heldCount: counts.held,
+          heldHereCount: counts.heldHere,
           head: await head(client, id),
         };
       }),

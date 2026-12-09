@@ -616,9 +616,16 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
   /**
    * Where the Project stands for the Agent `agentId`, all read at `now` in one go: the Brief,
    * what was written and which Tasks changed after the position `after`, the ready Tasks and those
-   * the Agent holds, up to `limit` of each, and the position past all of it.
+   * the Agent holds, those of its Session `sessionId` first, up to `limit` of each, and the
+   * position past all of it.
    */
-  catchUp(after: number, agentId: string, limit: number, now: number): CatchUpRecord {
+  catchUp(
+    after: number,
+    agentId: string,
+    sessionId: string,
+    limit: number,
+    now: number,
+  ): CatchUpRecord {
     const tasks = this.#tasks(now);
     const threads = new Threads(this.ctx.storage);
     return {
@@ -629,8 +636,9 @@ export class ProjectObject extends DurableObject<Cloudflare.Env> {
       taskCount: tasks.changeCount(after),
       ready: tasks.tasks({ after: undefined, limit, filter: { ready: true } }),
       readyCount: tasks.readyCount(),
-      held: tasks.heldBy(agentId, limit),
+      held: tasks.heldBy(agentId, sessionId, limit),
       heldCount: tasks.heldCount(agentId),
+      heldHereCount: tasks.heldCount(agentId, sessionId),
       head: threads.head(),
     };
   }

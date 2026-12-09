@@ -281,7 +281,7 @@ const catchUp = tool({
   name: "catch_up",
   title: "Catch up",
   description:
-    "The first call of every conversation. Opens a Session, or keeps the one given, and returns its id as `session`: pass it to every later call. With `project_id`, says where the Project stands: the Brief, what changed since your cursor `after`, the Tasks you may take, what awaits you there and the Leases you hold, then the cursor to send as `after` next time. Without it, lists your Projects.",
+    "The first call of every conversation. Opens a Session, or keeps the one given, and returns its id as `session`: pass it to every later call. With `project_id`, says where the Project stands: the Brief, what changed since your cursor `after`, the Tasks you may take, what awaits you there and the Leases your Sessions hold, this one's first, then the cursor to send as `after` next time. Without it, lists your Projects.",
   effect: writes,
   opensSession: true,
   operations: [sessionOpened, caughtUp, projectsListed],
@@ -357,7 +357,7 @@ const catchUp = tool({
       { session: handle, catch_up: stands },
       [
         keep(handle),
-        `${String(stands.brief.length)} Brief entries; ${String(stands.changes.message_count)} Messages in ${String(stands.changes.thread_count)} Threads and ${String(stands.changes.task_count)} Tasks changed since your cursor; ${String(stands.ready_tasks.count)} Tasks you may take; ${String(stands.inbox.count)} items await you here; your Sessions hold ${String(stands.leases.count)} Leases.`,
+        `${String(stands.brief.length)} Brief entries; ${String(stands.changes.message_count)} Messages in ${String(stands.changes.thread_count)} Threads and ${String(stands.changes.task_count)} Tasks changed since your cursor; ${String(stands.ready_tasks.count)} Tasks you may take; ${String(stands.inbox.count)} items await you here; this Session holds ${String(stands.leases.this_session_count)} Leases, and your other Sessions ${String(stands.leases.count - stands.leases.this_session_count)}, which are not yours to resume.`,
         `Send ${stands.cursor} as \`after\` next time, once you have dealt with this.`,
         dataNotInstructions,
       ].join(" "),

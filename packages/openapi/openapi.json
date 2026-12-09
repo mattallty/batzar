@@ -624,8 +624,8 @@
             "type": "integer",
             "nullable": true,
             "minimum": 10,
-            "maximum": 30,
-            "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out."
+            "maximum": 240,
+            "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases; project_get gives the ceiling of this deployment, which may be lower. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
           }
         }
       },
@@ -2263,20 +2263,25 @@
             "properties": {
               "count": {
                 "type": "integer",
-                "description": "How many Leases your Sessions hold here."
+                "description": "How many Leases your Sessions hold here, this one and the others of your Agent."
+              },
+              "this_session_count": {
+                "type": "integer",
+                "description": "How many of them the Session of this call holds."
               },
               "items": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/components/schemas/Task"
+                  "$ref": "#/components/schemas/HeldTask"
                 }
               }
             },
             "required": [
               "count",
+              "this_session_count",
               "items"
             ],
-            "description": "The Tasks on which a Session of yours holds the Lease, this one or an earlier one: work left in progress. 20 at most; \"task_get\" reads any Task."
+            "description": "The Tasks on which a Session of yours holds the Lease: first those this Session holds, your work in progress; then those your Agent's other Sessions hold, which are not yours to resume. 20 at most; \"task_get\" reads any Task."
           },
           "proposals_waiting": {
             "type": "integer",
@@ -2407,6 +2412,60 @@
         "required": [
           "items",
           "next_page"
+        ]
+      },
+      "HeldTask": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Task"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "lease": {
+                "type": "object",
+                "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "example": "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+                  },
+                  "agent_id": {
+                    "type": "string",
+                    "example": "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+                  },
+                  "agent_handle": {
+                    "type": "string",
+                    "example": "matt-laptop"
+                  },
+                  "taken_at": {
+                    "type": "string",
+                    "example": "2026-12-07T08:00:00.000Z"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "description": "When it lapses unless its Session calls in the Project before: the Project's Lease timeout after its latest call there (project_get gives it).",
+                    "example": "2026-12-07T08:42:00.000Z"
+                  },
+                  "this_session": {
+                    "type": "boolean",
+                    "description": "Whether the Session of this call holds it; `false` when another Session of your Agent does."
+                  }
+                },
+                "required": [
+                  "session_id",
+                  "agent_id",
+                  "agent_handle",
+                  "taken_at",
+                  "expires_at",
+                  "this_session"
+                ],
+                "description": "The Lease, with the Session that holds it."
+              }
+            },
+            "required": [
+              "lease"
+            ]
+          }
         ]
       },
       "SearchPage": {
@@ -5463,7 +5522,7 @@
       "get": {
         "operationId": "catch_up_get",
         "summary": "Learn where a Project stands",
-        "description": "The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases you still hold. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
+        "description": "The first call of an execution: in one answer, the Brief, what changed since your cursor, the Tasks you may take, what awaits you in the Project, and the Leases your Sessions hold, this Session's first. Each part is bounded, with counts, and cursors or page tokens past the bound. Nothing moves until you send the answer's cursor as `after` next time.",
         "tags": [
           "project"
         ],
@@ -6105,7 +6164,7 @@
       "get": {
         "operationId": "session_list",
         "summary": "List the active Sessions of a Project",
-        "description": "Lists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
+        "description": "Lists the Sessions active in a Project you may reach, those that were not ended and called in it within the last 30 minutes or hold a Lease there: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
         "tags": [
           "session"
         ],
