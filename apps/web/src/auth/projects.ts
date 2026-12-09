@@ -111,6 +111,9 @@ export const Lease = z.object({
   expires_at: z.string(),
 });
 
+/** The priorities of a Task, the most urgent first (ADR-0023). */
+export const priorities = ["urgent", "high", "normal", "low"] as const;
+
 export const Task = z.object({
   id: z.string(),
   title: z.string(),
@@ -129,6 +132,19 @@ export const Task = z.object({
     .object({ message_id: z.string(), author_id: z.string(), since: z.string() })
     .optional(),
   lapse: z.object({ reason: z.string(), at: z.string() }).optional(),
+  // ADR-0023, which the server runs: a Task of the earlier protocol has none of these.
+  priority: z.enum(priorities).optional(),
+  waiting_on: z
+    .array(
+      z.object({
+        kind: z.enum(["task", "question", "date"]),
+        task_id: z.string().optional(),
+        message_id: z.string().optional(),
+        at: z.string().optional(),
+      }),
+    )
+    .optional(),
+  replaced_by: z.string().optional(),
 });
 
 export type Task = z.infer<typeof Task>;
