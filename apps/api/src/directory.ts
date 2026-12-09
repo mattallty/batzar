@@ -1,4 +1,5 @@
 import { isRegion } from "./regions.ts";
+import { storesOf } from "./stores.ts";
 import type { Located, Region } from "./regions.ts";
 
 /**
@@ -38,11 +39,33 @@ export function isPublishedIdentifier(value: string): boolean {
   return publishedIdentifier.test(value);
 }
 
+/**
+ * The storage of the Directory, which the Directory below checks every write for (ADR-0001). It has
+ * two implementations until the switch to the server (ADR-0022): a D1 database
+ * (src/accounts/d1-directory.ts), and a table of the server's PostgreSQL database. `within` is the
+ * identifier a published name is unique within, or the empty string.
+ */
+export interface DirectoryStore {
+  /** Records the Region of an identifier, unless it has one: then it keeps it. */
+  record(id: string, region: Region): Promise<void>;
+  regionOf(id: string): Promise<string | undefined>;
+  regionsOf(ids: ReadonlyArray<string>): Promise<Array<{ id: string; region: string }>>;
+  /** Publishes a name, unless one is published under it: `false` then. */
+  publish(kind: PublishedKind, within: string, value: string, id: string): Promise<boolean>;
+  /** Withdraws a name of `id`, and the record of `id` when nothing else names it, at once. */
+  withdraw(kind: PublishedKind, within: string, value: string, id: string): Promise<void>;
+  resolve(
+    kind: PublishedKind,
+    within: string,
+    value: string,
+  ): Promise<{ id: string; region: string } | undefined>;
+}
+
 export class Directory {
-  readonly #db: D1Database;
+  readonly #store: DirectoryStore;
 
   constructor(env: Cloudflare.Env) {
-    this.#db = env.DIRECTORY;
+    this.#store = storesOf(env).directory;
   }
 
   /** Records the Region of an identifier. A Region is fixed at creation, so a second call with another Region fails. */
@@ -50,12 +73,7 @@ export class Directory {
     if (!isOpaqueIdentifier(id)) {
       throw new RangeError("The Directory holds opaque identifiers only.");
     }
-    await this.#db
-      .prepare(
-        "INSERT INTO identifiers (id, region) VALUES (?1, ?2) ON CONFLICT (id) DO UPDATE SET region = excluded.region WHERE region = excluded.region",
-      )
-      .bind(id, region)
-      .run();
+    await this.#store.record(id, region);
     const located = await this.locate(id);
     if (located?.region !== region) {
       throw new Error(`The identifier ${id} already belongs to another Region.`);
@@ -64,23 +82,14 @@ export class Directory {
 
   /** Finds the Region of an identifier, or `undefined` when the Directory does not know it. */
   async locate(id: string): Promise<Located | undefined> {
-    const row = await this.#db
-      .prepare("SELECT region FROM identifiers WHERE id = ?1")
-      .bind(id)
-      .first<{ region: string }>();
-    if (row === null) {
-      return undefined;
-    }
-    return { id, region: asRegion(row.region) };
+    const region = await this.#store.regionOf(id);
+    return region === undefined ? undefined : { id, region: asRegion(region) };
   }
 
   /** Finds the Region of each identifier the Directory knows among `ids`, in one query. */
   async locateAll(ids: ReadonlyArray<string>): Promise<Map<string, Region>> {
-    const { results } = await this.#db
-      .prepare("SELECT id, region FROM identifiers WHERE id IN (SELECT value FROM json_each(?1))")
-      .bind(JSON.stringify(ids))
-      .all<{ id: string; region: string }>();
-    return new Map(results.map((row) => [row.id, asRegion(row.region)]));
+    const rows = await this.#store.regionsOf(ids);
+    return new Map(rows.map((row) => [row.id, asRegion(row.region)]));
   }
 
   /**
@@ -103,13 +112,10 @@ export class Directory {
         `The Directory has no record of ${id}: record it before publishing a name for it.`,
       );
     }
-    const result = await this.#db
-      .prepare(
-        "INSERT INTO published_identifiers (kind, within, value, id) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (kind, within, value) DO NOTHING",
-      )
-      .bind(name.kind, withinOf(name), name.value, id)
-      .run();
-    return result.meta.changes === 1 || (await this.resolve(name))?.id === id;
+    return (
+      (await this.#store.publish(name.kind, withinOf(name), name.value, id)) ||
+      (await this.resolve(name))?.id === id
+    );
   }
 
   /**
@@ -117,32 +123,13 @@ export class Directory {
    * an operation that published them and then failed undoes.
    */
   async withdraw(name: PublishedName, id: string): Promise<void> {
-    await this.#db.batch([
-      this.#db
-        .prepare(
-          "DELETE FROM published_identifiers WHERE kind = ?1 AND within = ?2 AND value = ?3 AND id = ?4",
-        )
-        .bind(name.kind, withinOf(name), name.value, id),
-      this.#db
-        .prepare(
-          "DELETE FROM identifiers WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM published_identifiers WHERE id = ?1)",
-        )
-        .bind(id),
-    ]);
+    await this.#store.withdraw(name.kind, withinOf(name), name.value, id);
   }
 
   /** Finds the identifier a published name points at, with its Region. */
   async resolve(name: PublishedName): Promise<Located | undefined> {
-    const row = await this.#db
-      .prepare(
-        "SELECT identifiers.id AS id, identifiers.region AS region FROM published_identifiers JOIN identifiers USING (id) WHERE kind = ?1 AND within = ?2 AND value = ?3",
-      )
-      .bind(name.kind, withinOf(name), name.value)
-      .first<{ id: string; region: string }>();
-    if (row === null) {
-      return undefined;
-    }
-    return { id: row.id, region: asRegion(row.region) };
+    const row = await this.#store.resolve(name.kind, withinOf(name), name.value);
+    return row === undefined ? undefined : { id: row.id, region: asRegion(row.region) };
   }
 }
 

@@ -1,4 +1,7 @@
+import type { AccountStore } from "./accounts/store.ts";
+import type { DirectoryStore } from "./directory.ts";
 import type { Region } from "./regions.ts";
+import { workersStores } from "./workers-stores.ts";
 
 /**
  * Where the API keeps its state, store by store (ADR-0022). Each store has one interface and two
@@ -10,10 +13,19 @@ import type { Region } from "./regions.ts";
  */
 export interface Stores {
   readonly health: HealthStore;
+  /** The global Directory (ADR-0001). */
+  readonly directory: DirectoryStore;
+  /** The account store of a Region; only `regional()` asks for it (src/regions.ts). */
+  accounts(region: Region): AccountStore;
 }
 
-/** The stores of a deployment, from its bindings. */
-export type StoresOf = (env: Cloudflare.Env) => Stores;
+/**
+ * The stores of a deployment: those the Node.js entry point gives with its bindings, as `STORES`,
+ * or else those of the Workers runtime's bindings.
+ */
+export function storesOf(env: Cloudflare.Env): Stores {
+  return env.STORES ?? workersStores(env);
+}
 
 /** Whether a part of the storage answers. */
 export type PartStatus = "ok" | "unavailable";

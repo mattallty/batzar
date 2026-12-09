@@ -1,3 +1,4 @@
+import { accountsDatabase } from "./accounts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
@@ -150,8 +151,8 @@ describe("Erasing a deleted Project", () => {
       }),
     ).toBeUndefined();
     // The index of its Workspace, in the Owner's Home Region, holds it no more.
-    const indexed = await regional(env, owner.region)
-      .accounts.prepare("SELECT id FROM projects WHERE id = ?1")
+    const indexed = await accountsDatabase(owner.region)
+      .prepare("SELECT id FROM projects WHERE id = ?1")
       .bind(project)
       .first();
     expect(indexed).toBeNull();

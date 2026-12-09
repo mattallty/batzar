@@ -24,10 +24,7 @@ export async function eraseOutside(env: Cloudflare.Env, project: ProjectRecord):
   const directory = new Directory(env);
   const workspace = await directory.locate(project.workspaceId);
   if (workspace !== undefined) {
-    await regional(env, workspace)
-      .accounts.prepare("DELETE FROM projects WHERE id = ?1")
-      .bind(project.id)
-      .run();
+    await regional(env, workspace).accounts.projects.remove(project.id);
   }
   await directory.withdraw(
     { kind: "project_slug", workspaceId: project.workspaceId, value: project.slug },

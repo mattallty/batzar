@@ -1,4 +1,5 @@
 import { passkey } from "@better-auth/passkey";
+import type { AccountStore } from "../accounts/store.ts";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -104,7 +105,7 @@ function kindOf(model: string): IdKind {
  */
 async function sendNotice(
   env: OwnerAuthBindings,
-  accounts: D1Database,
+  accounts: AccountStore,
   ownerId: string,
   email: Email,
 ): Promise<void> {
@@ -136,22 +137,11 @@ async function claimSignUp(
   email: string,
 ): Promise<boolean> {
   const { accounts } = regional(env, region);
-  const now = new Date();
-  await accounts
-    .prepare(
-      "INSERT INTO sign_up_claims (email, expires_at) VALUES (?1, ?2) ON CONFLICT (email) DO UPDATE SET expires_at = excluded.expires_at",
-    )
-    .bind(email, new Date(now.getTime() + claimSeconds * 1000).toISOString())
-    .run();
+  const now = Date.now();
+  await accounts.owners.claimSignUp(email, now + claimSeconds * 1000);
   for (const other of regions.filter((candidate) => candidate !== region)) {
-    const taken = await regional(env, other)
-      .accounts.prepare(
-        "SELECT 1 FROM owners WHERE email = ?1 UNION ALL SELECT 1 FROM sign_up_claims WHERE email = ?1 AND expires_at > ?2",
-      )
-      .bind(email, now.toISOString())
-      .first();
-    if (taken !== null) {
-      await accounts.prepare("DELETE FROM sign_up_claims WHERE email = ?1").bind(email).run();
+    if (await regional(env, other).accounts.owners.holdsSignUp(email, now)) {
+      await accounts.owners.releaseSignUp(email);
       return false;
     }
   }
@@ -172,7 +162,7 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
     basePath: basePath(region),
     secret,
     trustedOrigins: [origin],
-    database: accounts,
+    database: accounts.authDatabase,
     user: ownerModel,
     session: {
       ...sessionModel,
@@ -242,10 +232,7 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         authentication: {
           afterVerification: async ({ verification, clientData }) => {
             if (verification.verified) {
-              await accounts
-                .prepare("UPDATE passkeys SET last_used_at = ?1 WHERE credential_id = ?2")
-                .bind(Date.now(), clientData.id)
-                .run();
+              await accounts.passkeys.markUsed(clientData.id, Date.now());
             }
           },
         },
@@ -268,11 +255,7 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         ) {
           const session = await getSessionFromCtx(ctx);
           if (session !== null) {
-            const row = await accounts
-              .prepare("SELECT count(*) AS n FROM passkeys WHERE owner_id = ?1")
-              .bind(session.user.id)
-              .first<{ n: number }>();
-            if ((row?.n ?? 0) >= passkeyCeiling) {
+            if ((await accounts.passkeys.count(session.user.id)) >= passkeyCeiling) {
               throw new APIError("FORBIDDEN", {
                 message: `An account holds at most ${passkeyCeiling} passkeys. Remove one first.`,
                 code: "PASSKEY_CEILING_REACHED",
@@ -319,11 +302,7 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         if (ctx.path === "/sign-in/email-otp") {
           const signedIn = ctx.context.newSession?.user;
           if (signedIn !== undefined) {
-            const row = await accounts
-              .prepare("SELECT count(*) AS n FROM passkeys WHERE owner_id = ?1")
-              .bind(signedIn.id)
-              .first<{ n: number }>();
-            if ((row?.n ?? 0) > 0) {
+            if ((await accounts.passkeys.count(signedIn.id)) > 0) {
               await sendNotice(
                 env,
                 accounts,

@@ -1,3 +1,4 @@
+import { accountsDatabase } from "./accounts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, test } from "vite-plus/test";
@@ -5,7 +6,6 @@ import { z } from "zod";
 import { takeFromBudget } from "../../../src/email.ts";
 import type { EmailBudget } from "../../../src/email-budget.ts";
 import { ensurePersonalWorkspace } from "../../../src/owners/workspaces.ts";
-import { regional } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import { SoftwareAuthenticator } from "../../authenticator.ts";
 import type { AuthenticationOptions, RegistrationOptions } from "../../authenticator.ts";
@@ -94,8 +94,8 @@ async function sessionWithWorkspace(cookie: string) {
 }
 
 async function countIn(region: Region, sql: string, ...values: Array<string>): Promise<number> {
-  const row = await regional(env, region)
-    .accounts.prepare(sql)
+  const row = await accountsDatabase(region)
+    .prepare(sql)
     .bind(...values)
     .first<{ n: number }>();
   return row?.n ?? 0;
@@ -174,7 +174,7 @@ describe("sign-up with an emailed code", () => {
     const { cookie } = await signUp("us", email);
     const { owner } = await session(cookie);
     // As if the first sign-in had stopped before making the Workspace.
-    const { accounts } = regional(env, "us");
+    const accounts = accountsDatabase("us");
     await accounts.batch([
       accounts.prepare("DELETE FROM workspace_members WHERE owner_id = ?1").bind(owner.id),
       accounts.prepare(
@@ -189,8 +189,8 @@ describe("sign-up with an emailed code", () => {
   test("refuses an account while the other Region is signing up the same address", async () => {
     const email = freshMailbox();
     // A sign-up of the same address is under way in the US: its claim holds a minute.
-    await regional(env, "us")
-      .accounts.prepare("INSERT INTO sign_up_claims (email, expires_at) VALUES (?1, ?2)")
+    await accountsDatabase("us")
+      .prepare("INSERT INTO sign_up_claims (email, expires_at) VALUES (?1, ?2)")
       .bind(email, new Date(clock.now() + minute).toISOString())
       .run();
     await askForCode(email, "eu");
@@ -224,7 +224,7 @@ describe("sign-up with an emailed code", () => {
   test("sign-ins that overlap make one personal Workspace", async () => {
     const { cookie } = await signUp("eu");
     const { owner } = await session(cookie);
-    const { accounts } = regional(env, "eu");
+    const accounts = accountsDatabase("eu");
     await accounts
       .prepare("DELETE FROM workspaces WHERE personal_owner_id = ?1")
       .bind(owner.id)
@@ -269,8 +269,8 @@ describe("the emailed code", () => {
   test("is stored hashed, not as sent", async () => {
     const email = freshMailbox();
     await askForCode(email, "eu");
-    const row = await regional(env, "eu")
-      .accounts.prepare("SELECT value FROM verifications WHERE identifier = ?1")
+    const row = await accountsDatabase("eu")
+      .prepare("SELECT value FROM verifications WHERE identifier = ?1")
       .bind(`sign-in-otp-${email}`)
       .first<{ value: string }>();
     expect(row?.value).toBeDefined();

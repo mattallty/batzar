@@ -9,6 +9,7 @@ import { sendEmail, takeFromBudget } from "../email.ts";
 import { isRegion, regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { basePath, cookiePrefix, ownerAuth, passkeyChallengeCookie, siteOrigin } from "./auth.ts";
+import type { AccountStore } from "../accounts/store.ts";
 import { addToCount, takeFromCount } from "./counters.ts";
 import { codeEmail } from "./messages.ts";
 import { personalWorkspace } from "./workspaces.ts";
@@ -89,19 +90,18 @@ function forward(
   );
 }
 
-/** The Region whose account store holds a row matching `sql`, if any. */
+/** The Region whose account store answers yes to `holds`, if any. */
 async function regionHolding(
   env: Cloudflare.Env,
-  sql: string,
-  value: string,
+  holds: (accounts: AccountStore) => Promise<boolean>,
 ): Promise<Region | undefined> {
   const found = await Promise.all(
     regions.map(async (region) => ({
       region,
-      row: await regional(env, region).accounts.prepare(sql).bind(value).first(),
+      held: await holds(regional(env, region).accounts),
     })),
   );
-  return found.find(({ row }) => row !== null)?.region;
+  return found.find(({ held }) => held)?.region;
 }
 
 /** Cookie values by name, as the browser sent them. */
@@ -216,12 +216,7 @@ async function forgetChallenges(env: Cloudflare.Env, tokens: Array<string>): Pro
   await Promise.all(
     tokens.flatMap((token) =>
       regions.map((region) =>
-        regional(env, region)
-          .accounts.prepare(
-            `DELETE FROM verifications WHERE identifier = ?1 AND value LIKE '{"type":"authentication"%'`,
-          )
-          .bind(token)
-          .run(),
+        regional(env, region).accounts.verifications.deleteAuthenticationChallenge(token),
       ),
     ),
   );
@@ -233,15 +228,14 @@ async function forgetChallenges(env: Cloudflare.Env, tokens: Array<string>): Pro
  * cookie, the one Region that holds a code, if only one does.
  */
 async function codeRegion(c: OwnerContext, email: string): Promise<Region | undefined> {
-  const existing = await regionHolding(c.env, "SELECT 1 FROM owners WHERE email = ?1", email);
+  const existing = await regionHolding(c.env, (accounts) => accounts.owners.hasEmail(email));
   const pending = (
     await Promise.all(
       regions.map(async (region) => {
-        const row = await regional(c.env, region)
-          .accounts.prepare("SELECT 1 FROM verifications WHERE identifier = ?1")
-          .bind(`sign-in-otp-${email}`)
-          .first();
-        return row === null ? undefined : region;
+        const code = await regional(c.env, region).accounts.verifications.find(
+          `sign-in-otp-${email}`,
+        );
+        return code === undefined ? undefined : region;
       }),
     )
   ).filter((region) => region !== undefined);
@@ -327,7 +321,7 @@ export function registerOwners(api: Api): void {
     // never has an account in each Region. A new one goes to the Region named, or to the
     // nearest. The answer is the same either way, so it tells nobody whether the address has
     // an account.
-    const existing = await regionHolding(c.env, "SELECT 1 FROM owners WHERE email = ?1", email);
+    const existing = await regionHolding(c.env, (accounts) => accounts.owners.hasEmail(email));
     const chosen = named ?? nearestRegion(locationOf(c.req.raw));
     const region = existing ?? chosen;
     if (!(await takeFromBudget(c.env, "code"))) {
@@ -350,10 +344,7 @@ export function registerOwners(api: Api): void {
       try {
         await sendEmail(c.env, codeEmail(email, code, siteOrigin(c.env)));
       } catch (error) {
-        await regional(c.env, region)
-          .accounts.prepare("DELETE FROM verifications WHERE identifier = ?1")
-          .bind(`sign-in-otp-${email}`)
-          .run();
+        await regional(c.env, region).accounts.verifications.delete(`sign-in-otp-${email}`);
         throw error;
       }
     } catch {
@@ -491,20 +482,8 @@ export function registerOwners(api: Api): void {
         "Try again.",
       );
     }
-    const row = await regional(c.env, region)
-      .accounts.prepare(
-        "SELECT id, identifier, value, expires_at, created_at, updated_at FROM verifications WHERE identifier = ?1",
-      )
-      .bind(token)
-      .first<{
-        id: string;
-        identifier: string;
-        value: string;
-        expires_at: string;
-        created_at: string;
-        updated_at: string;
-      }>();
-    if (row === null) {
+    const challenge = await regional(c.env, region).accounts.verifications.find(token);
+    if (challenge === undefined) {
       return failure(
         c,
         500,
@@ -516,14 +495,7 @@ export function registerOwners(api: Api): void {
     await Promise.all(
       regions
         .filter((other) => other !== region)
-        .map((other) =>
-          regional(c.env, other)
-            .accounts.prepare(
-              "INSERT INTO verifications (id, identifier, value, expires_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            )
-            .bind(row.id, row.identifier, row.value, row.expires_at, row.created_at, row.updated_at)
-            .run(),
-        ),
+        .map((other) => regional(c.env, other).accounts.verifications.insert(challenge)),
     );
     const answer = new Response(options.body, options);
     answer.headers.set("Cache-Control", "no-store");
@@ -539,10 +511,8 @@ export function registerOwners(api: Api): void {
     const region =
       body === undefined
         ? undefined
-        : await regionHolding(
-            c.env,
-            "SELECT 1 FROM passkeys WHERE credential_id = ?1",
-            body.response.id,
+        : await regionHolding(c.env, (accounts) =>
+            accounts.passkeys.hasCredential(body.response.id),
           );
     if (body === undefined || region === undefined) {
       await forgetChallenges(c.env, challenges);
@@ -566,11 +536,8 @@ export function registerOwners(api: Api): void {
       if (value === undefined || token === undefined) {
         continue;
       }
-      const held = await regional(c.env, region)
-        .accounts.prepare("SELECT 1 FROM verifications WHERE identifier = ?1")
-        .bind(token)
-        .first();
-      if (held !== null) {
+      const held = await regional(c.env, region).accounts.verifications.find(token);
+      if (held !== undefined) {
         cookie = `${cookieName(c, region, passkeyChallengeCookie)}=${value}`;
         break;
       }
@@ -631,12 +598,7 @@ export function registerOwners(api: Api): void {
     const owner = session.user;
     const workspace = await personalWorkspace(regional(c.env, region).accounts, owner.id);
     // Read here rather than through list-user-passkeys, which leaves out the last use.
-    const { results: passkeys } = await regional(c.env, region)
-      .accounts.prepare(
-        "SELECT id, name, created_at, last_used_at FROM passkeys WHERE owner_id = ?1 ORDER BY created_at, id",
-      )
-      .bind(owner.id)
-      .all<{ id: string; name: string | null; created_at: string; last_used_at: number | null }>();
+    const passkeys = await regional(c.env, region).accounts.passkeys.ofOwner(owner.id);
     c.header("Cache-Control", "no-store");
     return c.json({
       owner: { id: owner.id, name: owner.name, email: owner.email },
@@ -649,9 +611,9 @@ export function registerOwners(api: Api): void {
       passkeys: passkeys.map((passkey) => ({
         id: passkey.id,
         name: passkey.name,
-        created_at: passkey.created_at,
+        created_at: passkey.createdAt,
         last_used_at:
-          passkey.last_used_at === null ? null : new Date(passkey.last_used_at).toISOString(),
+          passkey.lastUsedAt === null ? null : new Date(passkey.lastUsedAt).toISOString(),
       })),
     });
   });

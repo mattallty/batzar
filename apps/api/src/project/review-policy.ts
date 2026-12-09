@@ -246,24 +246,7 @@ export async function writersOf(
   if (located === undefined) {
     return [];
   }
-  const { results } = await regional(env, located)
-    .accounts.prepare(
-      `SELECT owner_id AS id, owner_id FROM workspace_members WHERE workspace_id = ?1
-       UNION
-       SELECT agents.id, agents.owner_id FROM agents
-       JOIN workspace_members ON workspace_members.owner_id = agents.owner_id
-         AND workspace_members.workspace_id = ?1
-       WHERE agents.revoked_at IS NULL AND (
-         EXISTS (SELECT 1 FROM json_each(agents.scope, '$.workspaces') AS g
-           WHERE json_extract(g.value, '$.id') = ?1 AND json_extract(g.value, '$.access') = 'write')
-         OR EXISTS (SELECT 1 FROM json_each(agents.scope, '$.projects') AS g
-           WHERE json_extract(g.value, '$.id') = ?2 AND json_extract(g.value, '$.access') = 'write')
-       )
-       ORDER BY id`,
-    )
-    .bind(project.workspaceId, project.id)
-    .all<{ id: string; owner_id: string }>();
-  return results.map((row) => ({ id: row.id, ownerId: row.owner_id }));
+  return regional(env, located).accounts.agents.writers(project.workspaceId, project.id);
 }
 
 /**

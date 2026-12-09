@@ -132,16 +132,10 @@ export async function identityOf(
   }
   // The Agent, its Owner and its Workspaces are all in the Owner's Home Region.
   const home = regional(env, registration.agent).accounts;
-  const owner = await home
-    .prepare("SELECT name FROM owners WHERE id = ?1")
-    .bind(agent.ownerId)
-    .first<{ name: string }>();
+  const ownerName = await home.owners.nameOf(agent.ownerId);
   const workspaces = await Promise.all(
     agent.scope.workspaces.map(async (grant) => {
-      const row = await home
-        .prepare("SELECT slug, name FROM workspaces WHERE id = ?1")
-        .bind(grant.id)
-        .first<{ slug: string; name: string }>();
+      const row = await home.workspaces.find(grant.id);
       return {
         id: grant.id,
         slug: row?.slug ?? null,
@@ -158,7 +152,7 @@ export async function identityOf(
     owner_id: agent.ownerId,
     // Better Auth stores an Owner who signed up with a code, and gave no name yet, with an empty
     // one: that, or a name of blanks, is no name.
-    owner_name: owner?.name.trim() || null,
+    owner_name: ownerName?.trim() || null,
     scope_description: describeScope(agent.scope),
     grants: {
       workspaces,

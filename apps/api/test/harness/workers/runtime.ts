@@ -1,3 +1,4 @@
+import { accountsDatabase } from "./accounts.ts";
 import {
   applyD1Migrations,
   createExecutionContext,
@@ -12,7 +13,6 @@ import { createApi } from "../../../src/app.ts";
 import { captured } from "../../../src/email.ts";
 import { newId } from "../../../src/ids.ts";
 import worker from "../../../src/index.ts";
-import { regional } from "../../../src/regions.ts";
 import { resume } from "../../../src/server/clock.ts";
 import type { Region } from "../../../src/regions.ts";
 import type {
@@ -134,8 +134,8 @@ export async function joinWorkspace(
   workspaceId: string,
   role: WorkspaceRole = "member",
 ): Promise<void> {
-  await regional(env, owner.region)
-    .accounts.prepare(
+  await accountsDatabase(owner.region)
+    .prepare(
       "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
     )
     .bind(newId("mem"), workspaceId, owner.ownerId, role, new Date().toISOString())
@@ -143,8 +143,8 @@ export async function joinWorkspace(
 }
 
 export async function leaveWorkspace(owner: Owner, workspaceId: string): Promise<void> {
-  await regional(env, owner.region)
-    .accounts.prepare("DELETE FROM workspace_members WHERE workspace_id = ?1 AND owner_id = ?2")
+  await accountsDatabase(owner.region)
+    .prepare("DELETE FROM workspace_members WHERE workspace_id = ?1 AND owner_id = ?2")
     .bind(workspaceId, owner.ownerId)
     .run();
 }
@@ -154,7 +154,7 @@ export async function joinWorkspaceAcrossRegions(
   workspace: { readonly id: string; readonly slug: string; readonly name: string },
   project: { readonly id: string; readonly slug: string; readonly region: Region },
 ): Promise<void> {
-  const { accounts } = regional(env, owner.region);
+  const accounts = accountsDatabase(owner.region);
   const now = new Date().toISOString();
   await accounts.batch([
     accounts

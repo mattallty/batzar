@@ -103,15 +103,8 @@ export async function readJson<T>(c: ClaimContext, schema: z.ZodType<T>): Promis
 
 /** The Workspaces an Owner belongs to, in their Home Region. */
 export async function workspacesOf(storage: RegionalStorage, ownerId: string) {
-  const { results } = await storage.accounts
-    .prepare(
-      `SELECT workspaces.id AS id, workspaces.slug AS slug, workspaces.name AS name
-       FROM workspace_members JOIN workspaces ON workspaces.id = workspace_members.workspace_id
-       WHERE workspace_members.owner_id = ?1 ORDER BY workspaces.created_at, workspaces.id`,
-    )
-    .bind(ownerId)
-    .all<{ id: string; slug: string; name: string }>();
-  return results;
+  const workspaces = await storage.accounts.workspaces.ofOwner(ownerId);
+  return workspaces.map(({ id, slug, name }) => ({ id, slug, name }));
 }
 
 /**

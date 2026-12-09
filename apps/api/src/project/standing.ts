@@ -75,12 +75,6 @@ function standingOf(
   return author?.inWorkspace === true ? "same_workspace" : "outsider";
 }
 
-interface AuthorRow {
-  id: string;
-  owner_id: string;
-  in_workspace: number;
-}
-
 /**
  * What the Authors `authorIds` are to `reader` in `project`. Each Author is looked up where it
  * lives: the Directory gives its Region, and the account store of that Region its Owner and
@@ -103,26 +97,12 @@ export async function standingsFor(
       if (here.length === 0) {
         return;
       }
-      const { results } = await regional(env, region)
-        .accounts.prepare(
-          `WITH authors (id, owner_id) AS (
-             SELECT agents.id, agents.owner_id FROM agents
-             WHERE agents.id IN (SELECT value FROM json_each(?1))
-             UNION ALL
-             SELECT owners.id, owners.id FROM owners
-             WHERE owners.id IN (SELECT value FROM json_each(?1))
-           )
-           SELECT authors.id, authors.owner_id, EXISTS (
-             SELECT 1 FROM workspace_members
-             WHERE workspace_members.workspace_id = ?2
-               AND workspace_members.owner_id = authors.owner_id
-           ) AS in_workspace
-           FROM authors`,
-        )
-        .bind(JSON.stringify(here), project.workspaceId)
-        .all<AuthorRow>();
-      for (const row of results) {
-        known.set(row.id, { ownerId: row.owner_id, inWorkspace: row.in_workspace === 1 });
+      const authors = await regional(env, region).accounts.agents.authors(
+        here,
+        project.workspaceId,
+      );
+      for (const author of authors) {
+        known.set(author.id, { ownerId: author.ownerId, inWorkspace: author.inWorkspace });
       }
     }),
   );

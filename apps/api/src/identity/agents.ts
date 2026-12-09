@@ -2,7 +2,7 @@ import { regional } from "../regions.ts";
 import type { Located, RegionalStorage } from "../regions.ts";
 import { agentsPerOwner } from "./policy.ts";
 import type { Registration } from "./registrations.ts";
-import { AgentScope } from "./scope.ts";
+import type { AgentScope } from "./scope.ts";
 
 /**
  * The Agents of one Region's account store: those claimed by the Owners whose Home Region it is
@@ -27,45 +27,12 @@ export interface Agent {
   readonly lastActiveAt: number | undefined;
 }
 
-interface AgentRow {
-  id: string;
-  owner_id: string;
-  handle: string;
-  scope: string;
-  registration_id: string | null;
-  created_at: number;
-  revoked_at: number | null;
-  identity_expires_at: number | null;
-  last_active_at: number | null;
-}
-
-const columns =
-  "id, owner_id, handle, scope, registration_id, created_at, revoked_at, identity_expires_at, last_active_at";
-
-function fromRow(row: AgentRow): Agent {
-  return {
-    id: row.id,
-    ownerId: row.owner_id,
-    handle: row.handle,
-    scope: AgentScope.parse(JSON.parse(row.scope)),
-    registrationId: row.registration_id ?? undefined,
-    createdAt: row.created_at,
-    revokedAt: row.revoked_at ?? undefined,
-    identityExpiresAt: row.identity_expires_at ?? undefined,
-    lastActiveAt: row.last_active_at ?? undefined,
-  };
-}
-
 /** How often the last activity of an Agent is written: once a minute at most. */
 const activityResolutionMs = 60 * 1000;
 
 /** The Agent stored here under `id`, revoked or not. */
 export async function findAgent(storage: RegionalStorage, id: string): Promise<Agent | undefined> {
-  const row = await storage.accounts
-    .prepare(`SELECT ${columns} FROM agents WHERE id = ?1`)
-    .bind(id)
-    .first<AgentRow>();
-  return row === null ? undefined : fromRow(row);
+  return storage.accounts.agents.find(id);
 }
 
 /** The Agent a registration names, unless it is gone or revoked. */
@@ -112,21 +79,12 @@ export async function recordActivity(
   if (agent.lastActiveAt !== undefined && agent.lastActiveAt > now - activityResolutionMs) {
     return;
   }
-  await storage.accounts
-    .prepare(
-      "UPDATE agents SET last_active_at = ?2 WHERE id = ?1 AND (last_active_at IS NULL OR last_active_at < ?2)",
-    )
-    .bind(agent.id, now)
-    .run();
+  await storage.accounts.agents.recordActivity(agent.id, now);
 }
 
 /** The Agents of an Owner that are not revoked: what the ceiling counts. */
 export async function countAgents(storage: RegionalStorage, ownerId: string): Promise<number> {
-  const row = await storage.accounts
-    .prepare("SELECT count(*) AS n FROM agents WHERE owner_id = ?1 AND revoked_at IS NULL")
-    .bind(ownerId)
-    .first<{ n: number }>();
-  return row?.n ?? 0;
+  return storage.accounts.agents.count(ownerId);
 }
 
 /**
@@ -139,11 +97,8 @@ export async function agentsOfOwner(
   page: { after?: string | undefined; limit?: number } = {},
 ): Promise<{ items: Array<Agent>; more: boolean }> {
   const limit = page.limit ?? 1000;
-  const { results } = await storage.accounts
-    .prepare(`SELECT ${columns} FROM agents WHERE owner_id = ?1 AND id > ?2 ORDER BY id LIMIT ?3`)
-    .bind(ownerId, page.after ?? "", limit + 1)
-    .all<AgentRow>();
-  return { items: results.slice(0, limit).map(fromRow), more: results.length > limit };
+  const results = await storage.accounts.agents.ofOwner(ownerId, page.after ?? "", limit);
+  return { items: results.slice(0, limit), more: results.length > limit };
 }
 
 /**
@@ -163,29 +118,12 @@ export async function createAgent(
     createdAt: number;
   },
 ): Promise<boolean> {
-  const result = await storage.accounts
-    .prepare(
-      `INSERT INTO agents (id, owner_id, handle, scope, registration_id, identity_expires_at, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-       WHERE (SELECT count(*) FROM agents WHERE owner_id = ?2 AND revoked_at IS NULL) < ?8`,
-    )
-    .bind(
-      agent.id,
-      agent.ownerId,
-      agent.handle,
-      JSON.stringify(agent.scope),
-      agent.registrationId,
-      agent.identityExpiresAt,
-      agent.createdAt,
-      agentsPerOwner,
-    )
-    .run();
-  return result.meta.changes === 1;
+  return storage.accounts.agents.create(agent, agentsPerOwner);
 }
 
 /** Deletes an Agent that was stored for a Claim that then failed. */
 export async function forgetAgent(storage: RegionalStorage, agent: Located): Promise<void> {
-  await storage.accounts.prepare("DELETE FROM agents WHERE id = ?1").bind(agent.id).run();
+  await storage.accounts.agents.delete(agent.id);
 }
 
 /** What attaching a registration to an Agent changes, and what undoing it puts back. */
@@ -205,20 +143,7 @@ export async function attachRegistration(
   agent: Agent,
   attachment: { registrationId: string; identityExpiresAt: number; scope: AgentScope },
 ): Promise<Attachment | undefined> {
-  const result = await storage.accounts
-    .prepare(
-      `UPDATE agents SET registration_id = ?3, identity_expires_at = ?4, scope = ?5
-       WHERE id = ?1 AND owner_id = ?2 AND revoked_at IS NULL`,
-    )
-    .bind(
-      agent.id,
-      agent.ownerId,
-      attachment.registrationId,
-      attachment.identityExpiresAt,
-      JSON.stringify(attachment.scope),
-    )
-    .run();
-  return result.meta.changes === 1
+  return (await storage.accounts.agents.attach(agent, attachment))
     ? {
         registrationId: agent.registrationId,
         identityExpiresAt: agent.identityExpiresAt,
@@ -237,18 +162,7 @@ export async function detachRegistration(
   attached: string,
   previous: Attachment,
 ): Promise<void> {
-  await storage.accounts
-    .prepare(
-      "UPDATE agents SET registration_id = ?2, identity_expires_at = ?3, scope = ?4 WHERE id = ?1 AND registration_id = ?5",
-    )
-    .bind(
-      agentId,
-      previous.registrationId ?? null,
-      previous.identityExpiresAt ?? null,
-      JSON.stringify(previous.scope),
-      attached,
-    )
-    .run();
+  await storage.accounts.agents.detach(agentId, attached, previous);
 }
 
 /**
@@ -262,13 +176,7 @@ export async function revokeAgent(
   agentId: string,
   now: number,
 ): Promise<boolean> {
-  const result = await storage.accounts
-    .prepare(
-      "UPDATE agents SET revoked_at = ?3 WHERE id = ?1 AND owner_id = ?2 AND revoked_at IS NULL",
-    )
-    .bind(agentId, ownerId, now)
-    .run();
-  return result.meta.changes === 1;
+  return storage.accounts.agents.revoke(ownerId, agentId, now);
 }
 
 /**
@@ -281,9 +189,5 @@ export async function changeScope(
   agentId: string,
   scope: AgentScope,
 ): Promise<boolean> {
-  const result = await storage.accounts
-    .prepare("UPDATE agents SET scope = ?3 WHERE id = ?1 AND owner_id = ?2 AND revoked_at IS NULL")
-    .bind(agentId, ownerId, JSON.stringify(scope))
-    .run();
-  return result.meta.changes === 1;
+  return storage.accounts.agents.changeScope(ownerId, agentId, scope);
 }
