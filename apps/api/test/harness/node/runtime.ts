@@ -272,8 +272,9 @@ export function accept(_response: Response): Socket {
 }
 
 /**
- * Runs `observe` once: the server's limiters count on its clock, which the harness holds still
- * while `observe` runs, so that no window rolls over.
+ * Runs `observe` once: the server's limiters count on its clock, which `withinOneLimitWindow`
+ * (../index.ts), the one caller, has stopped before, so that no window rolls over while `observe`
+ * runs. Without that stop, the clock would run on and a window could end halfway.
  */
 export function inOneLimitWindow<T>(observe: () => Promise<T>): Promise<T> {
   return observe();

@@ -1,6 +1,7 @@
 import { regions } from "../../src/regions.ts";
 import type { Region } from "../../src/regions.ts";
 import { now, shiftBy, stop } from "../../src/server/clock.ts";
+import { windowMs } from "../../src/server/rate-limits.ts";
 import {
   accept as acceptSocket,
   answer,
@@ -129,9 +130,6 @@ export const clock = {
   runDue,
 };
 
-/** How long a window of every rate limit of the API lasts. */
-const limitWindowMs = 60_000;
-
 /**
  * Runs `observe`, which calls the API past one of its rate limits, inside one window of that limit,
  * and gives back what it saw: the test checks it once `observe` is done. The clock stops, then
@@ -143,7 +141,7 @@ const limitWindowMs = 60_000;
  */
 export async function withinOneLimitWindow<T>(observe: () => Promise<T>): Promise<T> {
   stop();
-  await clock.advance(limitWindowMs);
+  await clock.advance(windowMs);
   return inOneLimitWindow(observe);
 }
 

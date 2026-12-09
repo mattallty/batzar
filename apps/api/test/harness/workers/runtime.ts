@@ -14,6 +14,7 @@ import { captured } from "../../../src/email.ts";
 import { newId } from "../../../src/ids.ts";
 import worker from "../../../src/index.ts";
 import { resume, wallClock } from "../../../src/server/clock.ts";
+import { windowMs } from "../../../src/server/rate-limits.ts";
 import { regions } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import type {
@@ -189,12 +190,9 @@ export function accept(response: Response): Socket {
   return socket;
 }
 
-/** How long a window of Cloudflare's rate limiters lasts, as wrangler.jsonc gives each its period. */
-const limitWindowMs = 60_000;
-
 /** The window of Cloudflare's rate limiters that the wall clock is in: they align them on it. */
 function limitWindow(): number {
-  return Math.floor(wallClock() / limitWindowMs);
+  return Math.floor(wallClock() / windowMs);
 }
 
 /**
