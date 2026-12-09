@@ -42,6 +42,9 @@ export const openRegions: ReadonlyArray<Region> = regions;
 /** Every store is in the Workers runtime: no test waits for one. */
 export const pendingStores: ReadonlyArray<string> = [];
 
+/** The Workers runtime keeps the protocol before ADR-0023 until the switch (#175). */
+export const messagesThatAct = false;
+
 export function setting(name: SettingName): string | undefined {
   return env[name];
 }

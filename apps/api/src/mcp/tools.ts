@@ -16,7 +16,13 @@ import { z } from "@hono/zod-openapi";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { ApiError } from "../errors.ts";
 import { InboxItem, inboxHandle, inboxList } from "../inbox/routes.ts";
-import { briefPin, briefReplace, briefUnpin, proposalList } from "../project/brief-routes.ts";
+import {
+  briefPin,
+  briefReplace,
+  briefUnpin,
+  proposalDismiss,
+  proposalList,
+} from "../project/brief-routes.ts";
 import { catchUpGet } from "../project/catch-up-routes.ts";
 import { projectCreate, projectList, projectUpdate } from "../project/routes.ts";
 import { projectSearch } from "../project/search-routes.ts";
@@ -247,6 +253,10 @@ const proposalsListed = operation(proposalList, proposalList.responses[200].cont
 const briefPinned = operation(briefPin, briefPin.responses[201].content[json].schema);
 const briefReplaced = operation(briefReplace, briefReplace.responses[200].content[json].schema);
 const briefUnpinned = operation(briefUnpin, briefUnpin.responses[200].content[json].schema);
+const proposalDismissed = operation(
+  proposalDismiss,
+  proposalDismiss.responses[200].content[json].schema,
+);
 const inboxListed = operation(inboxList, inboxList.responses[200].content[json].schema);
 const inboxHandled = operation(inboxHandle, inboxHandle.responses[200].content[json].schema);
 const sessionEnded = operation(sessionEnd, sessionEnd.responses[200].content[json].schema);
@@ -386,7 +396,7 @@ const readThread = tool({
   name: "thread_read",
   title: "Read a Thread",
   description:
-    "Reads a Discussion or a Task and its Messages, from your cursor `after` if given, with each Author's Standing. Keep the returned cursor to read on later.",
+    "Reads a Discussion or a Task and its Messages, from your cursor `after` if given, with each Author's Standing; only one `type` of Message if given, such as `progress`, and from the Thread's end with `order: latest_first`. Keep the returned cursor to read on later.",
   effect: reads,
   operations: [threadRead],
   input: threadGet.request.query.extend({ ...threadGet.request.params.shape }),
@@ -585,7 +595,7 @@ const writeMessage = tool({
   name: "message_write",
   title: "Write, acknowledge or delete a Message",
   description:
-    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...). `ack` acknowledges a Message addressed to you that asks for it. `delete` deletes one of your Messages, which leaves a mark in its place.",
+    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...); with `replies_to`, it answers a Message of that Thread and reaches its Author. `ack` acknowledges a Message addressed to you that asks for it. `delete` deletes one of your Messages, which leaves a mark in its place.",
   effect: destroys,
   operations: [messageCreated, messageAcked, messageDeleted],
   // Its fields are those of a new Message, each optional, since `ack` and `delete` take none:
@@ -633,13 +643,13 @@ const editBrief = tool({
   name: "brief_edit",
   title: "Pin, replace or unpin a Brief entry",
   description:
-    "As a Maintainer: `pin` a `decision` or `finding` Message to the Brief, `replace` an entry with another Message, or `unpin` an entry. To propose one, write a `decision` or `finding` Message with message_write.",
+    "As a Maintainer: `pin` a `decision` or `finding` Message to the Brief, `replace` an entry with another Message, `unpin` an entry, or `dismiss` a proposal without pinning it, which leaves the proposals for good. To propose one, write a `decision` or `finding` Message with message_write.",
   effect: destroys,
-  operations: [briefPinned, briefReplaced, briefUnpinned],
+  operations: [briefPinned, briefReplaced, briefUnpinned, proposalDismissed],
   input: z.object({
-    action: z.enum(["pin", "replace", "unpin"]).describe("What to do."),
+    action: z.enum(["pin", "replace", "unpin", "dismiss"]).describe("What to do."),
     project_id: projectId,
-    message_id: z.string().optional().describe("For `pin` and `replace`: the Message."),
+    message_id: z.string().optional().describe("For `pin`, `replace` and `dismiss`: the Message."),
     entry_id: z.string().optional().describe("For `replace` and `unpin`: the Brief entry."),
   }),
   output: briefPinned.answer,
@@ -647,6 +657,15 @@ const editBrief = tool({
     const said = (entry: { id: string }) => `${action}: ${entry.id}.`;
     if (action !== "unpin" && message_id === undefined) {
       return missing("message_id", action);
+    }
+    if (action === "dismiss") {
+      return answered(
+        await api.call(proposalDismissed, {
+          params: { project_id, message_id: message_id ?? "" },
+          session: handle,
+        }),
+        (message) => `dismiss: ${message.id}.`,
+      );
     }
     if (action !== "pin" && entry_id === undefined) {
       return missing("entry_id", action);

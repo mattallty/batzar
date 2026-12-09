@@ -10,6 +10,7 @@ import {
   joinWorkspace,
   joinWorkspaceAcrossRegions,
   leaveWorkspace,
+  messagesThatAct as backendActs,
   openRegions as backendRegions,
   pendingStores,
   runDue,
@@ -59,6 +60,13 @@ export const bothRegionsOpen = regions.every((region) => openRegions.includes(re
  * something in another Region than the EU where it can names this one.
  */
 export const secondRegion: Region = openRegions.at(-1) ?? "eu";
+
+/**
+ * Whether the API runs the protocol of ADR-0023 in a Project's core: the server does, the Workers
+ * runtime keeps the earlier one until the switch (#175). A test of that protocol runs only where
+ * it does, with `describe.runIf(messagesThatAct)`.
+ */
+export const messagesThatAct: boolean = backendActs;
 
 /**
  * Whether the API runs where `store` has not moved yet (./node/pending.ts): a test that needs it

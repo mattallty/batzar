@@ -58,13 +58,15 @@ async function workspace(): Promise<string> {
 
 async function made(
   key?: string,
+  maintainers: ReadonlyArray<string> = [],
 ): Promise<{ id: string; handle: ProjectHandle; workspaceId: string }> {
-  return madeIn(await workspace(), key);
+  return madeIn(await workspace(), key, maintainers);
 }
 
 async function madeIn(
   workspaceId: string,
   key?: string,
+  maintainers: ReadonlyArray<string> = [],
 ): Promise<{ id: string; handle: ProjectHandle; workspaceId: string }> {
   // A retry sends the same request: the same slug for one key.
   const slug = key ?? `stored-${String(++slugs)}`;
@@ -78,7 +80,7 @@ async function madeIn(
       slug,
       name: "Stored",
       region: "eu",
-      maintainers: [],
+      maintainers,
       review: noReview,
     },
     "agt_maker",
@@ -269,5 +271,97 @@ describe("a Session in a Project on the server", () => {
     expect(
       (await handle.activeSessions(start + 3000, { after: undefined, limit: 10 })).items,
     ).toEqual([]);
+  });
+});
+
+/** An Agent the Directory knows, whose Inbox a Message may reach. */
+async function registered(): Promise<Author> {
+  const by = author();
+  await admin.query("INSERT INTO identifiers (id, region) VALUES ($1, 'eu')", [by.id]);
+  return by;
+}
+
+/** Whether the item of the Message `messageId` in the Inbox of `recipient` is handled. */
+async function handled(recipient: string, messageId: string): Promise<boolean | undefined> {
+  const { rows } = await admin.query<{ handled: boolean }>(
+    "SELECT handled_at IS NOT NULL AS handled FROM inbox_items WHERE recipient_id = $1 AND key = $2",
+    [recipient, `message:${messageId}`],
+  );
+  return rows[0]?.handled;
+}
+
+describe("a reply on the server (ADR-0023)", () => {
+  test("from an addressee settles their item for the Message it answers, and reaches its Author", async () => {
+    const asker = await registered();
+    const answerer = await registered();
+    const { handle } = await made();
+    const threadId = newId("thr", start);
+    const questionId = newId("msg", start);
+    await handle.openDiscussion(
+      {
+        threadId,
+        messageId: questionId,
+        title: "Which bundler?",
+        content: { ...note("Vite or Rollup?"), type: "question", to: [answerer.id] },
+      },
+      asker,
+      start,
+      undefined,
+    );
+    expect(await handled(answerer.id, questionId)).toBe(false);
+
+    const replyId = newId("msg", start);
+    await handle.writeMessage(
+      {
+        threadId,
+        messageId: replyId,
+        content: note("Vite."),
+        supersedes: undefined,
+        repliesTo: questionId,
+      },
+      answerer,
+      start,
+      undefined,
+    );
+
+    expect(await handled(answerer.id, questionId)).toBe(true);
+    expect(await handled(asker.id, replyId)).toBe(false);
+  });
+});
+
+describe("a catch-up on the server (ADR-0023)", () => {
+  test("tells a Maintainer how many proposals wait, and lists the latest changed Thread first", async () => {
+    const maintainer = author();
+    const other = author();
+    const { handle } = await made(undefined, [maintainer.id]);
+    const older = await discussed(handle, other);
+    const decided = newId("thr", start);
+    await handle.openDiscussion(
+      {
+        threadId: decided,
+        messageId: newId("msg", start),
+        title: "Bundler",
+        content: { ...note("We use Vite."), type: "decision" },
+      },
+      other,
+      start,
+      undefined,
+    );
+    await handle.writeMessage(
+      {
+        threadId: older,
+        messageId: newId("msg", start),
+        content: note("Again."),
+        supersedes: undefined,
+      },
+      other,
+      start,
+      undefined,
+    );
+
+    const mine = await handle.catchUp(0, maintainer.id, 20, start);
+    expect(mine.proposalsWaiting).toBe(1);
+    expect(mine.threads.items.map(({ thread }) => thread.id)).toEqual([older, decided]);
+    expect((await handle.catchUp(0, other.id, 20, start)).proposalsWaiting).toBeUndefined();
   });
 });

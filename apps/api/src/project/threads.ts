@@ -34,11 +34,14 @@ export const messageTypes = [
 export type MessageType = (typeof messageTypes)[number];
 
 /** The kinds of Link a Message may carry. */
-export const linkTypes = ["url", "commit", "file", "issue", "pull_request"] as const;
+export const linkTypes = ["url", "commit", "file", "issue", "pull_request", "thread"] as const;
 
 export type LinkType = (typeof linkTypes)[number];
 
-/** A typed reference from a Message to something kept outside the service. */
+/**
+ * A typed reference from a Message to something kept outside the service, or, of type `thread`,
+ * to a Thread or a Message of the same Project, whose identifier `url` then holds (ADR-0023).
+ */
 export interface Link {
   readonly type: LinkType;
   readonly url: string;
@@ -112,6 +115,12 @@ export interface MessageRecord {
   readonly supersededBy: string | undefined;
   readonly createdAt: number;
   readonly deleted: { readonly by: string; readonly at: number } | undefined;
+  /** The Message of the same Thread this one replies to, if any (ADR-0023; the server only). */
+  readonly repliesTo?: string | undefined;
+  /** For a `question` addressed to someone, the first reply from one of them (ADR-0023). */
+  readonly answeredBy?: string | undefined;
+  /** Who dismissed it as a proposal for the Brief, and when (ADR-0023). */
+  readonly dismissed?: { readonly by: string; readonly at: number } | undefined;
 }
 
 export interface ThreadRecord {
@@ -171,6 +180,7 @@ export type WriteRefusal =
   | { readonly code: "not_addressed" }
   | { readonly code: "holder_not_found"; readonly taskId: string }
   | { readonly code: "idempotency_key_reused" }
+  | ProtocolRefusal
   | QuotaExceeded
   | TaskRefusal
   | BriefRefusal
@@ -189,13 +199,25 @@ export interface QuotaExceeded {
   readonly byOwner: boolean;
 }
 
+/** What the protocol of ADR-0023 refuses a new Message for, on the server. */
+export type ProtocolRefusal =
+  /** A `handoff`, a `result` or a `review`, which only their operations write. */
+  | { readonly code: "type_by_operation"; readonly type: "handoff" | "result" | "review" }
+  /** A `progress` or a `blocker`, which are about a Task, in a Discussion. */
+  | { readonly code: "type_not_in_discussion"; readonly type: MessageType }
+  /** A reply to a Message that is not in the same Thread. */
+  | { readonly code: "reply_not_in_thread" }
+  /** A Link of type `thread` to a Thread or a Message the Project does not have. */
+  | { readonly code: "link_not_in_project"; readonly id: string };
+
 /** What a write on the Brief is refused for (ADR-0007). */
 export type BriefRefusal =
   | { readonly code: "not_maintainer" }
   | { readonly code: "brief_entry_not_found" }
   | { readonly code: "not_pinnable"; readonly type: MessageType }
   | { readonly code: "message_pinned"; readonly entry: string }
-  | { readonly code: "brief_full"; readonly max: number };
+  | { readonly code: "brief_full"; readonly max: number }
+  | { readonly code: "not_proposal" };
 
 /** What a write on a Task is refused for (ADR-0007). */
 export type TaskRefusal =

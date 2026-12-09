@@ -1931,6 +1931,37 @@ test("message create addresses the holder of the task without a file", async () 
   expect(body.type).toBe("note");
 });
 
+test("message create replies to a Message and links to a Thread", async () => {
+  const { url, requests } = await apiServing([
+    ["201 Created", message("msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCK", "note")],
+  ]);
+  const replied = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
+
+  const output = await batzar([
+    "message",
+    "create",
+    "--project-id",
+    PROJECT,
+    "--thread-id",
+    THREAD,
+    "--type",
+    "note",
+    "--body",
+    "Agreed; see the earlier decision.",
+    "--replies-to",
+    replied,
+    "--link",
+    `thread=${THREAD}`,
+    "--api-url",
+    url,
+  ]);
+  expectCode(output, 0);
+
+  const body = parsed(at(await requests, 0).body);
+  expect(body.replies_to).toBe(replied);
+  expect(body.links).toEqual([{ type: "thread", url: THREAD }]);
+});
+
 test("task close closes with links without a file", async () => {
   const { url, requests } = await apiServing([["200 OK", taskWithMessage("result", "done")]]);
 

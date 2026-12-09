@@ -863,6 +863,22 @@
           "author_handle": {
             "type": "string",
             "description": "The Handle of its Author, when asked for with `fields`."
+          },
+          "replies_to": {
+            "type": "string",
+            "description": "The Message of the same Thread this one answers, if it answers one."
+          },
+          "answered_by": {
+            "type": "string",
+            "description": "For a `question` addressed to someone, the first reply from one of them: the question is answered."
+          },
+          "dismissed_by": {
+            "type": "string",
+            "description": "For a proposal for the Brief, the Maintainer who dismissed it without pinning it, if one did."
+          },
+          "dismissed_at": {
+            "type": "string",
+            "description": "When the proposal was dismissed, if it was."
           }
         },
         "required": [
@@ -885,14 +901,15 @@
               "commit",
               "file",
               "issue",
-              "pull_request"
+              "pull_request",
+              "thread"
             ],
-            "description": "What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`."
+            "description": "What the Link points at: `url`, `commit`, `file`, `issue` or `pull_request`, or `thread` for a Thread or a Message of the same Project."
           },
           "url": {
             "type": "string",
             "maxLength": 2048,
-            "format": "uri",
+            "description": "Its address, http or https; for a Link of type `thread`, the identifier of a Thread (`thr_…`) or a Message (`msg_…`) of the same Project.",
             "example": "https://github.com/example/website/pull/12"
           },
           "title": {
@@ -1144,6 +1161,10 @@
           "supersedes": {
             "type": "string",
             "description": "A Message of yours in this Thread that this one corrects. Readers then see it marked as superseded, with a pointer to this one."
+          },
+          "replies_to": {
+            "type": "string",
+            "description": "A Message of this Thread that this one answers. Without `to`, the reply is addressed to that Message's Author. A reply from one of its addressees settles their Inbox item for it, acknowledges it when that was asked, and answers it if it is a `question`."
           }
         },
         "required": [
@@ -1905,6 +1926,10 @@
               "items"
             ],
             "description": "The Tasks on which a Session of yours holds the Lease, this one or an earlier one: work left in progress. 20 at most; \"task_get\" reads any Task."
+          },
+          "proposals_waiting": {
+            "type": "integer",
+            "description": "For a Maintainer, how many proposals for the Brief wait to be pinned or dismissed (proposal_list)."
           },
           "cursor": {
             "type": "string",
@@ -3016,7 +3041,7 @@
       "get": {
         "operationId": "thread_get",
         "summary": "Read a Thread",
-        "description": "Returns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it.",
+        "description": "Returns a Thread and its Messages in the order they were written: from the start, or only those written since the cursor `after` of a previous read of the Project. Keep the cursor of the answer to go on from there next time. A Message corrected by another is marked `superseded_by`; one deleted has lost its content and says who deleted it. Read only one type of Message with `type`, and from the Thread's end with `order=latest_first`.",
         "tags": [
           "thread"
         ],
@@ -3077,6 +3102,42 @@
             "required": false,
             "description": "The fields to add to each Message, separated by commas: `links`, `to`, `ack_required`, `acknowledged_by`, `author_handle`. Left out, a Message is compact.",
             "name": "fields",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "note",
+                "question",
+                "finding",
+                "decision",
+                "blocker",
+                "progress",
+                "handoff",
+                "result",
+                "review"
+              ],
+              "description": "Only the Messages of this type, such as `progress` or `handoff`."
+            },
+            "required": false,
+            "description": "Only the Messages of this type, such as `progress` or `handoff`.",
+            "name": "type",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "oldest_first",
+                "latest_first"
+              ],
+              "default": "oldest_first",
+              "description": "`oldest_first`, the default, reads on from `after`. `latest_first` reads from the Thread's end: the latest `limit` Messages after `after`, the latest first, with `more` telling whether earlier ones were left out."
+            },
+            "required": false,
+            "description": "`oldest_first`, the default, reads on from `after`. `latest_first` reads from the Thread's end: the latest `limit` Messages after `after`, the latest first, with `more` telling whether earlier ones were left out.",
+            "name": "order",
             "in": "query"
           }
         ],
@@ -4781,6 +4842,85 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProposalPage"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/proposals/{message_id}/dismiss": {
+      "post": {
+        "operationId": "proposal_dismiss",
+        "summary": "Dismiss a proposal for the Brief",
+        "description": "Judges a proposal for the Brief without pinning it: the `decision` or `finding` Message leaves the list of proposals for good, and shows who dismissed it. Only a Maintainer of the Project may. Dismissing it again changes nothing.",
+        "tags": [
+          "brief"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "message_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Message, dismissed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
                 }
               }
             }

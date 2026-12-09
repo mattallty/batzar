@@ -5,6 +5,7 @@ import type { BriefEntryRecord, Pinner, ProposalPage } from "../project/brief.ts
 import type {
   BriefRefusal,
   MadeOf,
+  MessageRecord,
   MessageType,
   Written,
   WriteRefusal,
@@ -75,6 +76,15 @@ export async function briefEntries(
 }
 
 /**
+ * A proposal that waits to be judged, as a condition on the Message `m` of the Project, with the
+ * pinnable types as `$2`: standing, never pinned, and not dismissed (ADR-0023).
+ */
+const waiting = `m.type = ANY($2::text[]) AND m.deleted_at IS NULL AND m.dismissed_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM messages AS n WHERE n.project_id = m.project_id AND n.supersedes = m.id)
+  AND NOT EXISTS (SELECT 1 FROM brief_entries AS e
+    WHERE e.project_id = m.project_id AND e.message_id = m.id)`;
+
+/**
  * The proposals no Maintainer has pinned yet, oldest first, after the Message `after`;
  * `undefined` if the Project has no Message `after`.
  */
@@ -91,11 +101,7 @@ export async function proposals(
   }
   const { rows } = await client.query<{ id: string }>(
     `SELECT m.id FROM messages AS m
-     WHERE m.project_id = $1 AND m.type = ANY($2::text[]) AND m.deleted_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM messages AS n
-         WHERE n.project_id = m.project_id AND n.supersedes = m.id)
-       AND NOT EXISTS (SELECT 1 FROM brief_entries AS e
-         WHERE e.project_id = m.project_id AND e.message_id = m.id)
+     WHERE m.project_id = $1 AND ${waiting}
        AND m.position > coalesce((SELECT position FROM messages WHERE project_id = $1 AND id = $3), 0)
      ORDER BY m.position LIMIT $4`,
     [projectId, pinnableTypes, page.after ?? null, page.limit + 1],
@@ -108,6 +114,69 @@ export async function proposals(
     ),
     more: rows.length > page.limit,
   };
+}
+
+/** How many proposals wait to be judged: neither pinned nor dismissed (ADR-0023). */
+export async function proposalsWaiting(client: PoolClient, projectId: string): Promise<number> {
+  const { rows } = await client.query<{ count: number }>(
+    `SELECT count(*)::integer AS count FROM messages AS m WHERE m.project_id = $1 AND ${waiting}`,
+    [projectId, pinnableTypes],
+  );
+  return rows[0]?.count ?? 0;
+}
+
+/**
+ * Dismisses the proposal `id` without pinning it (ADR-0023): it is judged, and not proposed
+ * again. Only a Maintainer may; dismissing it again changes nothing.
+ */
+export async function dismiss(
+  transaction: ProjectTransaction,
+  id: string,
+  dismisser: Pinner,
+  now: number,
+  idempotency: Idempotency | undefined,
+): Promise<Written<MessageRecord>> {
+  const { client, project } = transaction;
+  return keyed<MessageRecord, "message">(
+    transaction,
+    dismisser,
+    now,
+    idempotency,
+    "message",
+    async (replay) => {
+      if (replay !== undefined) {
+        return { ok: await mustMessage(client, project.id, replay.messageId), made: replay };
+      }
+      const refused = maintains(transaction, dismisser);
+      if (refused !== undefined) {
+        return { error: refused };
+      }
+      const found = await readMessage(client, project.id, id);
+      if (found === undefined) {
+        return { error: { code: "message_not_found" } };
+      }
+      const { rows } = await client.query<{ dismissed: boolean; waiting: boolean }>(
+        `SELECT m.dismissed_at IS NOT NULL AS dismissed, ${waiting} AS waiting
+         FROM messages AS m WHERE m.project_id = $1 AND m.id = $3`,
+        [project.id, pinnableTypes, id],
+      );
+      const [state] = rows;
+      if (state?.dismissed !== true) {
+        if (state?.waiting !== true) {
+          return { error: { code: "not_proposal" } };
+        }
+        await client.query(
+          `UPDATE messages SET dismissed_by = $3, dismissed_at = $4
+           WHERE project_id = $1 AND id = $2`,
+          [project.id, id, dismisser.id, new Date(now)],
+        );
+      }
+      return {
+        ok: await mustMessage(client, project.id, id),
+        made: { kind: "message", threadId: found.threadId, messageId: id },
+      };
+    },
+  );
 }
 
 /** Refuses `pinner` unless it is itself a Maintainer of the Project. */

@@ -346,6 +346,7 @@ export function registerSessions(api: Api): void {
         messageId: newId("msg", now),
         content: contentOf({ ...handoff, type: "handoff" }),
         supersedes: undefined,
+        byOperation: true,
       },
       authorOf(found.agent, open),
       now,

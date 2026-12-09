@@ -42,6 +42,9 @@ import { pendingStores } from "./pending.ts";
 
 export { answer, captureLog, pendingStores, turnstile };
 
+/** The server runs the share of ADR-0023 in a Project's core. */
+export const messagesThatAct = true;
+
 /** The server opens its one Region (ADR-0022). */
 export const openRegions: ReadonlyArray<Region> = [serverRegion];
 
