@@ -465,6 +465,21 @@ export class Tasks {
       .one().ready;
   }
 
+  /**
+   * When the Lease of the Session `sessionId` on the Task `taskId` lapsed for silence, if it did
+   * and that Session has not taken it again since (#182).
+   */
+  lapsedAt(taskId: string, sessionId: string): number | undefined {
+    const [row] = this.#sql
+      .exec<{ lapsed_at: number }>(
+        "SELECT lapsed_at FROM lapsed_leases WHERE task_id = ? AND session_id = ?",
+        taskId,
+        sessionId,
+      )
+      .toArray();
+    return row?.lapsed_at;
+  }
+
   /** How many Leases the Sessions of the Agent `agentId` hold, or only its Session `sessionId`. */
   heldCount(agentId: string, sessionId?: string): number {
     const [where, values] =
@@ -603,6 +618,11 @@ export class Tasks {
         now,
         actor.id,
         id,
+      );
+      this.#sql.exec(
+        "DELETE FROM lapsed_leases WHERE task_id = ? AND session_id = ?",
+        id,
+        actor.sessionId,
       );
       // The items for the holder of the Task go to the Session that took it (ADR-0019).
       followLease(this.#sql, id, now);
@@ -935,8 +955,8 @@ export class Tasks {
    */
   #reopen(id: string, reason: LapseReason, at: number): void {
     const [lease] = this.#sql
-      .exec<{ agent_id: string; taken_at: number }>(
-        "SELECT agent_id, taken_at FROM leases WHERE task_id = ?",
+      .exec<{ agent_id: string; session_id: string; taken_at: number }>(
+        "SELECT agent_id, session_id, taken_at FROM leases WHERE task_id = ?",
         id,
       )
       .toArray();
@@ -944,6 +964,14 @@ export class Tasks {
     // Only a Lease that lapsed tells its holder. A Session ends only when its Agent ends it, so
     // that Agent knows; a Session that falls silent lapses its Leases by expiry first.
     if (lease !== undefined && reason === "expired") {
+      // Its Session's next write on the Task says that it lapsed (#182).
+      this.#sql.exec(
+        `INSERT INTO lapsed_leases (task_id, session_id, lapsed_at) VALUES (?, ?, ?)
+         ON CONFLICT (task_id, session_id) DO UPDATE SET lapsed_at = excluded.lapsed_at`,
+        id,
+        lease.session_id,
+        at,
+      );
       send(
         this.#sql,
         [

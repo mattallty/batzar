@@ -2205,3 +2205,48 @@ test("a json body that cannot be read is an invalid body", async () => {
   expectStart(output.stderr, "error [invalid_body]: no-such-file.json cannot be read: ");
   expect(output.stderr).toContain("Check the path given with --json-body");
 });
+
+test("a write after the Lease lapsed says so on stderr, and --json keeps the field", async () => {
+  const config = await temporaryDirectory();
+  const written = JSON.stringify({
+    id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+    thread_id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB",
+    type: "finding",
+    body: "The build needs Node 24.",
+    lease_lapsed_at: "2026-12-07T08:42:00.000Z",
+  });
+  const { url } = await apiServing([
+    ["200 OK", REGISTERED],
+    ["200 OK", token("first-token", 3600)],
+    ["201 Created", sessionOpened(SESSION_A)],
+    ["201 Created", written],
+  ]);
+  expectCode(await batzar(["auth", "register", "--api-url", url], { configDir: config }), 0);
+
+  const output = await batzar(
+    [
+      "--json",
+      "message",
+      "create",
+      "--project-id",
+      "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      "--thread-id",
+      "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB",
+      "--type",
+      "finding",
+      "--body",
+      "The build needs Node 24.",
+      "--api-url",
+      url,
+    ],
+    { configDir: config },
+  );
+  expectCode(output, 0);
+  expect(parsed(output.stdout).lease_lapsed_at).toBe("2026-12-07T08:42:00.000Z");
+  expect(output.stderr).toContain(
+    "Your Lease on the Task thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB lapsed at 2026-12-07T08:42:00.000Z",
+  );
+  expect(output.stderr).toContain(
+    "batzar lease take --project-id prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA --task-id thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB",
+  );
+});

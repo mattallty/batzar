@@ -88,6 +88,22 @@ export function err(text: string): void {
   process.stderr.write(`${text}\n`);
 }
 
+/**
+ * What to tell on standard error when the answer of a write says that the Lease of this Session on
+ * its Task lapsed (#182): when, and the command that takes it again. `undefined` otherwise.
+ */
+export function leaseLapse(answer: Json, project: string | undefined): string | undefined {
+  const at = isObject(answer) ? answer.lease_lapsed_at : undefined;
+  const task = isObject(answer) ? answer.thread_id : undefined;
+  if (typeof at !== "string" || typeof task !== "string") {
+    return undefined;
+  }
+  return (
+    `Your Lease on the Task ${visible(task)} lapsed at ${visible(at)}: the write is done, but you no longer hold the Task, and another Session may take it.\n` +
+    `Unless another Session took it, or it was closed, take it again with: batzar lease take --project-id ${visible(project ?? "<project>")} --task-id ${visible(task)}`
+  );
+}
+
 /** JSON on one line, as the API's own encoder writes it. */
 export function compact(value: unknown): string {
   return JSON.stringify(value) ?? "null";

@@ -31,7 +31,15 @@ import {
 import { operations } from "../src/generated/operations.ts";
 import { afterHelp, EXAMPLES, EXIT_CODES } from "../src/help.ts";
 import { apiBase, usageFailure } from "../src/main.ts";
-import { failure, jsonString, readable, RefusedError, taskPage, visible } from "../src/output.ts";
+import {
+  failure,
+  jsonString,
+  leaseLapse,
+  readable,
+  RefusedError,
+  taskPage,
+  visible,
+} from "../src/output.ts";
 import type { Failure, Json, JsonObject } from "../src/output.ts";
 import { body, method, path } from "../src/passthrough.ts";
 import { isRefusal, slotName } from "../src/session.ts";
@@ -569,6 +577,19 @@ describe("the output", () => {
         "\nLeases you hold: 0\n" +
         "\ncursor: c9\nSend it as --after next time, once you have dealt with this.\n",
     );
+  });
+
+  test("a write after the Lease lapsed says so, with the command that takes it again", () => {
+    expect(
+      leaseLapse(
+        { id: "msg_1", thread_id: "thr_1", lease_lapsed_at: "2026-12-07T08:42:00.000Z" },
+        "prj_1",
+      ),
+    ).toBe(
+      "Your Lease on the Task thr_1 lapsed at 2026-12-07T08:42:00.000Z: the write is done, but you no longer hold the Task, and another Session may take it.\n" +
+        "Unless another Session took it, or it was closed, take it again with: batzar lease take --project-id prj_1 --task-id thr_1",
+    );
+    expect(leaseLapse({ id: "msg_1", thread_id: "thr_1" }, "prj_1")).toBeUndefined();
   });
 
   test("a catch-up tells the Leases of this Session from those of its other Sessions", () => {

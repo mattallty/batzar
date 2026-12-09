@@ -40,6 +40,7 @@ import {
   errnoOf,
   failure,
   isFailure,
+  leaseLapse,
   messageOf,
   out,
   Output,
@@ -374,6 +375,14 @@ async function execute(
       };
     }
     run.output.printAnswer(answer.body, operation.response);
+    // A Message written in a Task whose Lease this Session let lapse says so (#182).
+    if (operation.id === "message_create") {
+      const project = matches.get("project-id");
+      const lapse = leaseLapse(answer.body, typeof project === "string" ? project : undefined);
+      if (lapse !== undefined) {
+        err(lapse);
+      }
+    }
     return { done: true };
   }
   // The API answered with its error shape, even if this CLI's copy of it is older.

@@ -538,6 +538,20 @@ export const projectMigrations: ReadonlyArray<Migration> = [
       sql.exec("CREATE INDEX outbox_by_recipient ON outbox (recipient, id)");
     },
   },
+  {
+    version: 16,
+    name: "lapsed_leases",
+    up: (sql) => {
+      // The Session whose Lease on a Task lapsed for silence, and when, so that its next write on
+      // the Task says so (#182). The row goes when that Session takes the Lease again.
+      sql.exec(`CREATE TABLE lapsed_leases (
+        task_id TEXT NOT NULL REFERENCES tasks (thread_id),
+        session_id TEXT NOT NULL CHECK (session_id GLOB 'ssn_*'),
+        lapsed_at INTEGER NOT NULL,
+        PRIMARY KEY (task_id, session_id)
+      ) STRICT`);
+    },
+  },
 ];
 
 /** Applies the migrations that have not run yet, and returns the schema version reached. */
