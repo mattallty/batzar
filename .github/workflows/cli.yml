@@ -71,6 +71,10 @@ jobs:
         with:
           bun-version-file: apps/cli/.bun-version
 
+      # The executable embeds src/generated/, the skill file included: fail when it differs from what
+      # the OpenAPI document and skills/batzar/SKILL.md generate, even on a change to Markdown alone,
+      # which the Ready check does not test.
+      - run: node scripts/generate.ts --check
       - run: node scripts/build.ts
       - run: vp test test/cli.test.ts
         env:

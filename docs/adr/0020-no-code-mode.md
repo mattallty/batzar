@@ -15,7 +15,7 @@ An SDK or a local code-mode server would move the code off our infrastructure bu
 
 - **Keep `/mcp/code` as built (ADR-0018)**: rejected for the reasons above.
 - **A typed SDK generated from the OpenAPI document**, which agents import in their own scripts: rejected. It would be a third generated client beside the CLI and the MCP tools, published on npm and versioned with the API, for agents that can already call the CLI from a script.
-- **A local code-mode server in the CLI** (`search` and `execute` running the code on the client's machine): rejected. It would embed a JavaScript engine in the Rust binary for one feature.
+- **A local code-mode server in the CLI** (`search` and `execute` running the code on the client's machine): rejected. It would embed a JavaScript engine in the Rust binary for one feature. (The CLI has since carried the Bun runtime, ADR-0024; the rejection stands for the reasons above.)
 
 ## Consequences
 

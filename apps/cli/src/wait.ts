@@ -138,6 +138,22 @@ function refused(error: unknown): RefusedError {
   );
 }
 
+/** Refuses a kept credential that an HTTP header cannot carry, such as one with a line break, which
+ * would otherwise split the request of the handshake. */
+export function checkHeader(value: string): string {
+  // What a header value may hold: visible ASCII, spaces and tabs, as `HeaderValue::from_str` read it.
+  if (/^[\t\u0020-\u007e]*$/.test(value)) {
+    return value;
+  }
+  throw new RefusedError(
+    failure(
+      "credentials_unavailable",
+      "The kept credentials cannot be sent: failed to parse header value.",
+      "Run `batzar auth register` to register again.",
+    ),
+  );
+}
+
 /** One wait, until `deadline`: `undefined` when the API or the network closed it early. */
 async function waitOnce(
   url: URL,
@@ -145,7 +161,10 @@ async function waitOnce(
   sessionId: string,
   deadline: number,
 ): Promise<Waited | undefined> {
-  const opening = connect(url, { authorization: `Bearer ${token}`, [SESSION_HEADER]: sessionId });
+  const opening = connect(url, {
+    authorization: checkHeader(`Bearer ${token}`),
+    [SESSION_HEADER]: checkHeader(sessionId),
+  });
   const opened = await Promise.race([
     opening.then(
       (socket) => ({ socket }),

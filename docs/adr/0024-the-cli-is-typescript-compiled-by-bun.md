@@ -20,36 +20,37 @@ The API keeps the shape that ADR-0003 set, and the check on the OpenAPI document
 - Unions are discriminated (`oneOf`), never `anyOf`, and errors are the `4XX` and `5XX` responses, never `default`.
 - Lists return `{items, next_page}` and take `page_token` and `limit`. Reads of Messages return `{items, cursor, more}` and take `after` and `limit`.
 
-What changes is who sets these rules. They came from progenitor, which no one here could change; they now come from `scripts/generate.ts`. A rule can be relaxed by a later decision that changes the generator and the check together, such as OpenAPI 3.0.x, `oneOf` or the `default` response, which only progenitor needed.
+All of these rules still bind. What changes is who sets them. They came from progenitor, which no one here could change; they now come from `scripts/generate.ts` and the check in `apps/api`. A later decision may relax one of the rules that only progenitor needed, such as OpenAPI 3.0.x, the ban on `anyOf` or the ban on the `default` response, by changing the generator and the check together.
 
 A response is read as JSON and never decoded into closed types. A value the CLI does not know, such as a Message type added after a release, is shown as the API sent it, so adding a value to an enum of a response is additive for every released CLI. Requests stay strict: a flag accepts only the values that the CLI knows.
 
 ## Measurements
 
-Measured on an Apple silicon Mac for the same commands, against the last Rust release:
+The executable sizes and start times were measured on an Apple silicon Mac, against the Rust binary of release 0.4.0. The downloads are the archives that the Release workflow builds, against those that release 0.4.0 attached.
 
-|                                  | Bun executable | Rust binary |
-| -------------------------------- | -------------- | ----------- |
-| Executable, macOS arm64          | 89 MB          | 10.5 MB     |
-| Executable, Linux x64            | 109 MB         | about 11 MB |
-| Executable, Windows x64          | 116 MB         | about 11 MB |
-| Download (tar.xz), macOS arm64   | 27 MB          | 2.6 MB      |
-| Download (tar.xz), Linux x64     | 39 MB          | 2.9 MB      |
-| Start, warm (`batzar --version`) | 6.3 ms         | 3.8 ms      |
+|                                  | Bun    | Rust    |
+| -------------------------------- | ------ | ------- |
+| Executable, macOS arm64          | 89 MB  | 10.5 MB |
+| Start, warm (`batzar --version`) | 6.3 ms | 3.8 ms  |
+| Download, macOS arm64 (tar.xz)   | 27 MB  | 2.6 MB  |
+| Download, macOS x64 (tar.xz)     | 33 MB  | 2.8 MB  |
+| Download, Linux x64 (tar.xz)     | 40 MB  | 2.9 MB  |
+| Download, Linux arm64 (tar.xz)   | 37 MB  | 2.7 MB  |
+| Download, Windows x64 (zip)      | 56 MB  | 3.9 MB  |
 
-The executable is about ten times larger, because it carries the Bun runtime. It starts in a few milliseconds, which an Agent that calls the CLI a few hundred times in a session does not notice.
+The executable is about nine times larger, because it carries the Bun runtime. It starts in a few milliseconds, which an Agent that calls the CLI a few hundred times in a session does not notice.
 
 ## Consequences
 
 - One language for the API, the website and the CLI. A change to the API and to its CLI command fits in one pull request, checked by one toolchain, without Rust installed.
 - The API is no longer designed around the limits of a generator that no one here maintains: the shape rules above are ours to change.
-- A download of 27 to 56 MB, against 3 MB. The install scripts and the release keep their names and their archives, so an installed CLI updates as before.
-- Bun cross-compiles every target from one Linux runner, so the release workflow is one job. It adds macOS on Intel, which the Rust release did not build.
+- A download of 27 to 56 MB, against 2.6 to 3.9 MB. The install scripts and the release keep their names and their archives, so an installed CLI updates as before.
+- Bun cross-compiles every target from one Linux runner, macOS on Intel included; the Release workflow then runs each executable on its own system before it attaches them.
 - The parser of the command line is ours to maintain, with the wording of clap's errors.
 
 ## Considered Options
 
 - **Keep Rust and progenitor**: smallest binary, rejected because the generator's limits shaped the API and the CLI needed a second language and toolchain.
-- **Node.js single executable applications**: no dependency on Bun, rejected for a larger executable, a slower start and no cross-compilation.
-- **Deno compile**: comparable, rejected because Bun's executables were smaller and started faster in the prototype.
+- **Node.js single executable applications**: no dependency on Bun, rejected because they cannot be cross-compiled, so each platform would need a runner of its own to build.
+- **Deno compile**: comparable, not prototyped; Bun was chosen for its bytecode compilation, which shortens the start.
 - **A package on npm run with Node.js**: smallest download, rejected because it needs Node.js on the Agent's machine.

@@ -59,7 +59,7 @@ It needs the [global `vp` CLI](https://viteplus.dev/guide/). Without it, `pnpm r
 
 The CLI workflow also builds the CLI's executable with Bun on Linux, macOS and Windows and runs its tests against it: see [`apps/cli`](apps/cli/README.md).
 
-On a pull request, CI runs only what the change can affect. Its `Ready` check runs `vp run ready:ci`, which is `vp run ready` without the CLI's tests. A pull request that changes only Markdown files gets a formatting check, without the type-checks and the tests. The CLI is checked, tested and built on Linux, macOS and Windows only when a pull request touches `apps/cli`, `packages/openapi` or the CLI workflow; the required `CLI` check passes when those jobs are skipped. A push to `main` is always checked in full.
+On a pull request, CI runs only what the change can affect. Its `Ready` check runs `vp run ready:ci`, the same as `vp run ready`. A pull request that changes only Markdown files gets a formatting check, without the type-checks and the tests. The CLI's executable is built and tested on Linux, macOS and Windows only when a pull request touches `apps/cli`, `packages/openapi` or the CLI workflows; the required `CLI` check passes when those jobs are skipped. A push to `main` is always checked in full.
 
 ## Working on an issue
 

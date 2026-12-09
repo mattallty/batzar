@@ -15,12 +15,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build and attach the executables
+  build:
+    name: Build the executables
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
     defaults:
       run:
         working-directory: apps/cli
@@ -49,24 +49,77 @@ jobs:
             exit 1
           fi
 
+      - run: node scripts/generate.ts --check
+
       # Bun compiles every target from this runner: one archive per target, each with its checksum.
       - run: node scripts/build.ts --release
 
-      - name: Run the Linux executable
-        env:
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archives
+          path: apps/cli/dist/
+          if-no-files-found: error
+
+  # Each executable runs on its own system before any is attached: a cross-compiled build that the
+  # system refuses, such as a macOS one without a valid signature, stops the release here.
+  run:
+    name: Run on ${{ matrix.target }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archives
+          path: archives
+
+      - env:
           TAG: ${{ github.ref_name }}
+          TARGET: ${{ matrix.target }}
         run: |
-          tar -xJf dist/batzar-x86_64-unknown-linux-gnu.tar.xz -C "$RUNNER_TEMP"
-          printed="$("$RUNNER_TEMP/batzar-x86_64-unknown-linux-gnu/batzar" --version)"
+          mkdir out
+          if [ "$TARGET" = x86_64-pc-windows-msvc ]; then
+            unzip -q "archives/batzar-$TARGET.zip" -d out
+            executable=out/batzar.exe
+          else
+            tar -xJf "archives/batzar-$TARGET.tar.xz" -C out
+            executable="out/batzar-$TARGET/batzar"
+          fi
+          printed="$("$executable" --version | tr -d '\r')"
           if [ "$printed" != "batzar ${TAG#batzar-v}" ]; then
             echo "The executable printed $printed."
             exit 1
           fi
 
+  attach:
+    name: Attach the archives
+    needs: run
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archives
+          path: archives
+
       # The Changesets action pushes the tag, then opens the release: wait for it, at most five
       # minutes. A rerun replaces the archives already attached.
-      - name: Attach the archives to the release
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
@@ -79,4 +132,4 @@ jobs:
             fi
             sleep 10
           done
-          gh release upload "$TAG" dist/*.tar.xz dist/*.zip dist/*.sha256 --clobber
+          gh release upload "$TAG" archives/* --clobber

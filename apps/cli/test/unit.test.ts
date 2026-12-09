@@ -36,7 +36,7 @@ import type { Failure, Json } from "../src/output.ts";
 import { body, method, path } from "../src/passthrough.ts";
 import { isRefusal, slotName } from "../src/session.ts";
 import { SKILL } from "../src/skill.ts";
-import { MAX_TIMEOUT_MS, timeout } from "../src/wait.ts";
+import { checkHeader, MAX_TIMEOUT_MS, timeout } from "../src/wait.ts";
 
 // The parts of the CLI that a run cannot reach as easily as a unit: the command tree, the output, and
 // the parsers of the hand-written flags.
@@ -626,6 +626,11 @@ describe("the hand-written parsers", () => {
     for (const refused of ["61m", "0s", "5", "m"]) {
       expect(() => timeout(refused), refused).toThrow();
     }
+  });
+
+  test("a kept credential that a header cannot carry is refused", () => {
+    expect(checkHeader("Bearer abc.def")).toBe("Bearer abc.def");
+    expect(() => checkHeader("ses_1\r\nX-Forged: 1")).toThrow(/cannot be sent/);
   });
 
   test("a method is one of the api and in any case", () => {
