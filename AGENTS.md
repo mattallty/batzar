@@ -6,7 +6,7 @@
 - **pnpm** for every package-manager command (`pnpm add`, `pnpm view`, `pnpm dlx`), in place of npm and npx.
 - **Vite+** (`vp`) for formatting, linting, type-checking, tests and tasks, in place of calling ESLint, Prettier or Vitest directly.
 - **TypeScript 7** in every package. When a tool asks for an older TypeScript, see `docs/adr/0010-vite-plus-toolchain-on-typescript-7.md`.
-- **Latest versions**: when adding or updating a dependency or a GitHub Action, look up its current release (`pnpm view <pkg> version`, `cargo search <crate>`, the action's latest release tag) and use that. Version numbers recalled from model memory are stale.
+- **Latest versions**: when adding or updating a dependency or a GitHub Action, look up its current release (`pnpm view <pkg> version`, the action's latest release tag) and use that. Version numbers recalled from model memory are stale.
 
 ## Working on an issue
 
@@ -15,7 +15,7 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
 - **Pick an issue that is ready**: it carries `ready-for-agent` and every issue that blocks it is closed. `docs/agents/issue-tracker.md` shows how to query that.
 - **Read before writing**: the issue, the parts of `docs/spec.md` and the ADRs it references, and `GLOSSARY.md`. Use the glossary's words in code, tests and messages.
 - **One issue, one branch, one pull request** that closes it. The acceptance criteria are the definition of done: the pull request says how each one is met.
-- **Green before review**: `vp run ready` (or `pnpm ready`) passes before the pull request opens. It runs `vp check`, the `tsc` cross-check of ADR-0010 and every package's tests. Run it where `cargo` is on the `PATH`, and where `BATZAR_TEST_DATABASE_URL` names a PostgreSQL (`apps/api/test/harness/README.md`): without them, the CLI's tests and the API's tests on the server are skipped with a warning.
+- **Green before review**: `vp run ready` (or `pnpm ready`) passes before the pull request opens. It runs `vp check`, the `tsc` cross-check of ADR-0010 and every package's tests. Run it where `BATZAR_TEST_DATABASE_URL` names a PostgreSQL (`apps/api/test/harness/README.md`): without it, the API's tests on the server are skipped with a warning.
 - **Review every pull request you open**: once it is open, dispatch a subagent that runs the `mattpocock-skills:code-review` skill on the diff since the pull request's base branch. Hand it only the pull request number and its spec: the issue it closes or, when it closes none, the request that led to it, with the instruction to work without asking the user and to post its findings as a GitHub review, each one on its line of the diff, as `docs/agents/pull-request-review.md` shows. Where the skill is missing or cannot run, the subagent reviews the same diff itself, against every rule in this file and that spec. Fix the findings you agree with on the same branch, push once `vp run ready` is green again, then answer every thread, fixed or set aside with the reason, and resolve those fixed, as the same document shows.
 - **Test through the HTTP API**, as the "Testing Decisions" of the specification describe.
 - **Keep the documents true**: when the work changes a decision or a term, update the ADR or the glossary in the same pull request.

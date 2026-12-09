@@ -5,12 +5,12 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "ready": "vp run ready:ci && vp run @batzar/cli#test",
-    "ready:ci": "vp check && vp run lint:changesets && vp run -r typecheck && vp run --filter !@batzar/cli test",
+    "ready": "vp run ready:ci",
+    "ready:ci": "vp check && vp run lint:changesets && vp run -r typecheck && vp run -r test",
     "lint:changesets": "node scripts/lint-changesets.ts",
     "typecheck": "tsc --noEmit",
     "test": "vp test",
-    "version-packages": "changeset version && pnpm --filter @batzar/cli sync-version",
+    "version-packages": "changeset version",
     "release": "node scripts/release.ts"
   },
   "devDependencies": {

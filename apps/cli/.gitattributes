@@ -1,3 +1,5 @@
-# The skill file is embedded in the binary as it is checked out: LF everywhere, so that it ships the same
-# from a Windows build.
+# The skill file and the files generated from it and from the OpenAPI document are checked out with LF
+# everywhere, so that a Windows checkout generates the same bytes as it holds, and the executable
+# ships the same skill file from every build.
 skills/** text eol=lf
+src/generated/** text eol=lf

@@ -1,6 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
@@ -33,45 +31,10 @@ function plannedTasks(script: string): Array<string> {
 
 describe("vp run ready", () => {
   test("runs the tests of every package, the CLI's included", () => {
-    expect(plannedTasks("ready")).toEqual(
-      expect.arrayContaining(["test", "apps/api#test", "apps/web#test", "apps/cli#test"]),
-    );
-  });
-
-  test("leaves the CLI's tests out of ready:ci, because the CLI workflow runs them on each system", () => {
-    const tasks = plannedTasks("ready:ci");
-    expect(tasks).toEqual(expect.arrayContaining(["test", "apps/api#test", "apps/web#test"]));
-    expect(tasks).not.toContain("apps/cli#test");
-  });
-});
-
-// Runs the script that `vp run ready` runs in apps/cli, with only `path` to look for cargo in.
-function runCliTests(path: string) {
-  return spawnSync(process.execPath, [join(root, "scripts", "cargo-test.ts")], {
-    cwd: join(root, "apps", "cli"),
-    env: { PATH: path },
-    encoding: "utf8",
-  });
-}
-
-describe("the CLI's tests", () => {
-  test("run the command of the CLI workflow and fail as it fails", () => {
-    const bin = mkdtempSync(join(tmpdir(), "batzar-cargo-"));
-    try {
-      writeFileSync(join(bin, "cargo"), '#!/bin/sh\necho "cargo $*" >&2\nexit 3\n', {
-        mode: 0o755,
-      });
-      const run = runCliTests(bin);
-      expect(run.stderr).toContain("cargo test --workspace --locked");
-      expect(run.status).toBe(3);
-    } finally {
-      rmSync(bin, { recursive: true });
+    for (const script of ["ready", "ready:ci"]) {
+      expect(plannedTasks(script)).toEqual(
+        expect.arrayContaining(["test", "apps/api#test", "apps/web#test", "apps/cli#test"]),
+      );
     }
-  });
-
-  test("are skipped with a warning where cargo is not on the PATH", () => {
-    const run = runCliTests("");
-    expect(run.status).toBe(0);
-    expect(run.stderr).toContain("Skipped the CLI's tests: cargo was not found on the PATH.");
   });
 });

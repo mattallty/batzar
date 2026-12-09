@@ -27,7 +27,7 @@
     $tag = 'batzar-v' + $env:BATZAR_VERSION.TrimStart('v')
   } else {
     # Releases of the other packages share the repository. Take the newest batzar-v<version>
-    # release that already carries the archive: dist attaches it some minutes after the release opens.
+    # release that already carries the archive: the Release workflow attaches it some minutes after the release opens.
     # Filtered here rather than with --jq, whose quotes Windows PowerShell 5.1 would strip.
     $pages = gh api --paginate --slurp "repos/$repo/releases?per_page=100" | Out-String | ConvertFrom-Json
     $release = $pages | ForEach-Object { $_ } |
