@@ -528,6 +528,62 @@ describe("the emailed code", () => {
     });
   });
 
+  test("is not sent when Email Service drops its recipient, and says so", async () => {
+    const email = freshEmail();
+    answerFromTheInternet((request) =>
+      request.url.endsWith("/email/sending/send")
+        ? Response.json({
+            success: true,
+            errors: [],
+            messages: [],
+            result: {
+              message_id: "m",
+              delivered: [],
+              queued: [],
+              permanent_bounces: [],
+              suppressed_recipients: [email],
+            },
+          })
+        : undefined,
+    );
+    const refused = await post(
+      "/auth/code",
+      { email, region: "eu", turnstile_token: human },
+      {
+        settings: {
+          EMAIL_DELIVERY: "send",
+          EMAIL_ACCOUNT_ID: "test-account",
+          EMAIL_API_TOKEN: "test-token",
+          TURNSTILE_SECRET_KEY: realSecret,
+          TURNSTILE_SITE_KEY: "0x4AAAAAAAsiteKey",
+        },
+      },
+    );
+    expect(refused.status).toBe(502);
+    expect(await errorCode(refused)).toBe("code_not_sent");
+  });
+
+  test("counts a visitor of the website under the address the website passes on with its secret", async () => {
+    const fromTheWebsite = freshAddress();
+    const statuses = [];
+    // Past the limit of 10 codes a minute from one network address, each visitor apart.
+    for (let visitor = 0; visitor < 11; visitor++) {
+      const response = await call("/auth/code", {
+        method: "POST",
+        address: fromTheWebsite,
+        settings: { SITE_SECRET: "the-secret-of-the-website-in-the-tests" },
+        headers: {
+          "content-type": "application/json",
+          "x-batzar-visitor-address": freshAddress(),
+          "x-batzar-site-secret": "the-secret-of-the-website-in-the-tests",
+        },
+        body: JSON.stringify({ turnstile_token: human, email: freshEmail() }),
+      });
+      statuses.push(response.status);
+    }
+    expect(statuses.every((status) => status === 200)).toBe(true);
+  });
+
   test("is rate-limited per email address and per network address", async () => {
     const email = freshEmail();
     const statuses = [];

@@ -65,9 +65,14 @@ export const captured: Array<Email> = [];
 
 export async function sendEmail(env: Cloudflare.Env, email: Email): Promise<void> {
   if (env.EMAIL_DELIVERY === "send") {
-    const token = env.EMAIL_API_TOKEN;
-    if (token !== undefined && token !== "") {
-      await sendThroughRestApi(env.EMAIL_ACCOUNT_ID ?? "", token, email);
+    const { EMAIL_ACCOUNT_ID: account, EMAIL_API_TOKEN: token } = env;
+    if ((account !== undefined && account !== "") || (token !== undefined && token !== "")) {
+      if (account === undefined || account === "" || token === undefined || token === "") {
+        throw new Error(
+          "Email Service's REST API needs both EMAIL_ACCOUNT_ID and EMAIL_API_TOKEN.",
+        );
+      }
+      await sendThroughRestApi(account, token, email);
       return;
     }
     await env.EMAIL.send({ from: sender, to: email.to, subject: email.subject, text: email.text });
@@ -87,10 +92,23 @@ export function emailServiceUrl(accountId: string): string {
   return `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/email/sending/send`;
 }
 
-/** Email Service's answer, of which only whether it sent and its error codes are read. */
+/** How long Email Service has to answer before the email counts as not sent. */
+const emailServiceTimeoutMs = 10_000;
+
+/**
+ * Email Service's answer, of which only whether it sent, its error codes, and the recipients it
+ * dropped are read.
+ */
 const Sent = z.object({
   success: z.boolean(),
   errors: z.array(z.object({ code: z.number().nullable().optional() })).optional(),
+  result: z
+    .object({
+      permanent_bounces: z.array(z.string()).optional(),
+      suppressed_recipients: z.array(z.string()).optional(),
+    })
+    .nullable()
+    .optional(),
 });
 
 /** Sends an email through the REST API of Email Service, or throws, as the binding does. */
@@ -104,6 +122,8 @@ async function sendThroughRestApi(accountId: string, token: string, email: Email
       subject: email.subject,
       text: email.text,
     }),
+    // A slow service answers `code_not_sent` in time, rather than holding the request.
+    signal: AbortSignal.timeout(emailServiceTimeoutMs),
   });
   const answer = Sent.safeParse(await response.json().catch(() => undefined));
   if (!response.ok || !answer.success || !answer.data.success) {
@@ -111,6 +131,14 @@ async function sendThroughRestApi(accountId: string, token: string, email: Email
     const codes = answer.success ? (answer.data.errors ?? []).map((error) => error.code) : [];
     throw new Error(
       `Email Service did not send the email: HTTP ${String(response.status)}, codes ${JSON.stringify(codes)}.`,
+    );
+  }
+  // Accepted, but dropped for its one recipient: the email will not arrive.
+  const { permanent_bounces: bounced = [], suppressed_recipients: suppressed = [] } =
+    answer.data.result ?? {};
+  if (bounced.length > 0 || suppressed.length > 0) {
+    throw new Error(
+      "Email Service did not send the email: the recipient bounced or is suppressed.",
     );
   }
 }
