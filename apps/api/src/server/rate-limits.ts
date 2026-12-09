@@ -8,8 +8,8 @@ import { authSecret, keyedHash } from "../owners/signing.ts";
  * window of a minute, counted from the window's first call.
  */
 
-/** How long a window of every limiter lasts. */
-const windowMs = 60_000;
+/** How long a window of every limiter lasts: the `period` that wrangler.jsonc gives each binding. */
+export const windowMs = 60_000;
 
 /** The calls a minute that the limiters of registrations and of sign-in codes allow, as wrangler.jsonc says. */
 export const rareLimits = {

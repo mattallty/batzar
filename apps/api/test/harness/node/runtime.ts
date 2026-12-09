@@ -271,6 +271,15 @@ export function accept(_response: Response): Socket {
   throw notYet("The WebSocket of `wait`", "the wait on PostgreSQL (#172)");
 }
 
+/**
+ * Runs `observe` once: the server's limiters count on its clock, which `withinOneLimitWindow`
+ * (../index.ts), the one caller, has stopped before, so that no window rolls over while `observe`
+ * runs. Without that stop, the clock would run on and a window could end halfway.
+ */
+export function inOneLimitWindow<T>(observe: () => Promise<T>): Promise<T> {
+  return observe();
+}
+
 // The life of a test file and of each test.
 
 /** Copies the template into a database of this test file, starts the server over it. */

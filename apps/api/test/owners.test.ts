@@ -14,6 +14,7 @@ import {
   sendWith,
   setting,
   turnstile,
+  withinOneLimitWindow,
 } from "./harness/index.ts";
 import type { Settings } from "./harness/index.ts";
 
@@ -38,10 +39,10 @@ const hour = 60 * minute;
 let addresses = 0;
 let mailboxes = 0;
 
-/** A network address that no other request of these tests comes from. */
+/** A network address that no other request of these tests comes from: no other file uses 198.18.0.0/16. */
 function freshAddress(): string {
   addresses++;
-  return `172.16.${(addresses >> 8) & 255}.${addresses & 255}`;
+  return `198.18.${(addresses >> 8) & 255}.${addresses & 255}`;
 }
 
 /** An email address that no other test uses. */
@@ -585,30 +586,34 @@ describe("the emailed code", () => {
   });
 
   test("is rate-limited per email address and per network address", async () => {
-    const email = freshEmail();
-    const statuses = [];
-    for (let attempt = 0; attempt < 4; attempt++) {
-      statuses.push(
-        (await post("/auth/code", { turnstile_token: human, email, region: "eu" })).status,
-      );
-    }
-    expect(statuses).toEqual([200, 200, 200, 429]);
+    const { perEmail, fromOneNetwork, limited } = await withinOneLimitWindow(async () => {
+      const email = freshEmail();
+      const perEmail = [];
+      for (let attempt = 0; attempt < 4; attempt++) {
+        perEmail.push(
+          (await post("/auth/code", { turnstile_token: human, email, region: "eu" })).status,
+        );
+      }
 
-    const address = freshAddress();
-    const fromOneNetwork = [];
-    for (let attempt = 0; attempt < 11; attempt++) {
-      fromOneNetwork.push(
-        (await post("/auth/code", { turnstile_token: human, email: freshEmail() }, { address }))
-          .status,
+      const address = freshAddress();
+      const fromOneNetwork = [];
+      for (let attempt = 0; attempt < 11; attempt++) {
+        fromOneNetwork.push(
+          (await post("/auth/code", { turnstile_token: human, email: freshEmail() }, { address }))
+            .status,
+        );
+      }
+      const limited = await post(
+        "/auth/code",
+        { turnstile_token: human, email: freshEmail() },
+        { address },
       );
-    }
+      return { perEmail, fromOneNetwork, limited };
+    });
+
+    expect(perEmail).toEqual([200, 200, 200, 429]);
     expect(fromOneNetwork.at(-1)).toBe(429);
     expect(fromOneNetwork.slice(0, 10).every((status) => status === 200)).toBe(true);
-    const limited = await post(
-      "/auth/code",
-      { turnstile_token: human, email: freshEmail() },
-      { address },
-    );
     expect(limited.headers.get("retry-after")).toBe("60");
     expect(await errorCode(limited)).toBe("rate_limited");
   });
