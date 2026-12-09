@@ -10,6 +10,7 @@ import {
   joinWorkspace,
   joinWorkspaceAcrossRegions,
   leaveWorkspace,
+  expiredSessionsEndLeases as backendEndsLeases,
   messagesThatAct as backendActs,
   openRegions as backendRegions,
   runDue,
@@ -65,6 +66,13 @@ export const secondRegion: Region = openRegions.at(-1) ?? "eu";
  * it does, with `describe.runIf(messagesThatAct)`.
  */
 export const messagesThatAct: boolean = backendActs;
+
+/**
+ * Whether a Session that expires ends its Leases, which lets a Lease timeout exceed the Session
+ * inactivity timeout (issue #127): on the server, not in the Workers runtime, where the ceiling
+ * of the Lease timeout stays 30 minutes.
+ */
+export const expiredSessionsEndLeases: boolean = backendEndsLeases;
 
 /** Sends a request to the API run with other settings of its deployment, such as a lower cap. */
 export const sendWith = sendRequestWith;

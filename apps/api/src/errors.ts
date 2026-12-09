@@ -48,6 +48,18 @@ export function invalidRequest(error: ZodError): ApiError {
   };
 }
 
+/**
+ * A limit set above the ceiling of this deployment, which may be lower than the one the OpenAPI
+ * document gives (src/limits.ts, `ceilingOf`).
+ */
+export function limitAboveCeiling(field: string, ceiling: number, unit: string): ApiError {
+  return {
+    code: "invalid_request",
+    message: `The request does not match the operation's schema. ${field}: Keep it at ${String(ceiling)} ${unit} at most on this deployment, or send null for the default.`,
+    hint: "Correct the fields named in the message and send the request again.",
+  };
+}
+
 export function malformedRequest(): ApiError {
   return {
     code: "malformed_request",

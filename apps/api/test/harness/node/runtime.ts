@@ -43,6 +43,9 @@ export { answer, captureLog, turnstile };
 /** The server runs the share of ADR-0023 in a Project's core. */
 export const messagesThatAct = true;
 
+/** On the server, a Session that expires ends its Leases at its deadline (issue #127). */
+export const expiredSessionsEndLeases = true;
+
 /** The server opens its one Region (ADR-0022). */
 export const openRegions: ReadonlyArray<Region> = [serverRegion];
 

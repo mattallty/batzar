@@ -36,6 +36,9 @@ What it gives a test:
   own, and the test checks only what they saw in one window.
 - **`seed`**, the states that no operation of the API creates yet, such as a membership of a
   Workspace. Each goes once the API has the operation.
+- **`expiredSessionsEndLeases`**, whether a Session that expires ends its Leases: on the server,
+  where a Lease timeout may then exceed the Session inactivity timeout (issue #127), and not in
+  the Workers runtime, where its ceiling stays 30 minutes.
 - **`openRegions`**, the Regions the API opens: both in the Workers runtime, the EU alone on the
   server, which refuses the other with `region_not_open`. **`secondRegion`** is the last of them,
   the US where both are open: a test names it where it puts something in another Region than the

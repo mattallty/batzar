@@ -6,6 +6,7 @@ import { limits } from "../limits.ts";
 import { projectsByWorkspace } from "../project/projects.ts";
 import { regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
+import { storesOf } from "../stores.ts";
 import { shownLimits } from "./workspace-limits.ts";
 
 /**
@@ -177,7 +178,7 @@ export async function workspacesOfOwner(
     projects: projects
       .filter((project) => project.workspace_id === workspace.id)
       .map(({ id, slug, name, region }) => ({ id, slug, name, region })),
-    limits: shownLimits(workspace.limits),
+    limits: shownLimits(workspace.limits, storesOf(env)),
   }));
 }
 

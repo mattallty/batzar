@@ -1,3 +1,5 @@
+import type { Stores } from "./stores.ts";
+
 /**
  * The brakes on writing (ADR-0008, docs/spec.md "Defaults"), in one place. Each limit has the
  * platform default and the platform ceiling beside it. The Maintainers of a Project, and the owners
@@ -48,14 +50,32 @@ export const tunable = {
   writesPerAgent: { ...limits.writesPerAgent, floor: 10 },
   writesPerOwner: { ...limits.writesPerOwner, floor: 10 },
   /**
-   * Minutes a Lease lasts without a call of its Session in the Project. Its ceiling is the
-   * Session inactivity timeout: an expired Session does not end its Leases yet, so a longer
-   * Lease would keep a Task held by a Session that is gone.
+   * Minutes a Lease lasts without a call of its Session in the Project. It may exceed the Session
+   * inactivity timeout, since an expired Session ends its Leases (issue #127), so that an Agent
+   * that waits, and so keeps its Session alive, keeps its Task longer. Where an expired Session
+   * does not end its Leases, its ceiling is lower: see `ceilingOf`.
    */
-  leaseTimeoutMinutes: { default: 30, floor: 10, ceiling: 30 },
+  leaseTimeoutMinutes: { default: 30, floor: 10, ceiling: 240 },
 } as const satisfies Record<string, Limit & { readonly floor: number }>;
 
 export type TunableLimit = keyof typeof tunable;
+
+/**
+ * The ceiling of the Lease timeout where an expired Session does not end its Leases, as on the
+ * Workers runtime until the switch to the server (ADR-0022): the Session inactivity timeout, so
+ * that a Lease never keeps a Task held by a Session that is gone.
+ */
+export const leaseTimeoutCeilingWithoutSessionEnd = 30;
+
+/** The ceiling of the tunable limit `name` on the deployment whose stores are `stores`. */
+export function ceilingOf(
+  name: TunableLimit,
+  stores: Pick<Stores, "expiredSessionsEndLeases">,
+): number {
+  return name === "leaseTimeoutMinutes" && !stores.expiredSessionsEndLeases
+    ? leaseTimeoutCeilingWithoutSessionEnd
+    : tunable[name].ceiling;
+}
 
 /** The tunable limits as numbers: those set, or those in force. */
 export type LimitValues = { readonly [K in TunableLimit]: number };
