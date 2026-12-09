@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { bothRegionsOpen, clock, messagesThatAct } from "./harness/index.ts";
+import { accept, bothRegionsOpen, clock, messagesThatAct } from "./harness/index.ts";
 
 // The Inbox of Agents and Owners, as Projects fill it and its owners read and handle it through
 // the API (docs/spec.md, user stories 36, 61, 62, 64, "Modules" and "Domain rules"; ADR-0001).
@@ -114,8 +114,42 @@ async function discussion(
     .parse(await response.json());
 }
 
-function acknowledge(actor: Actor, project: string, message: string, key?: string) {
-  return post(actor, `/v1/projects/${project}/messages/${message}/ack`, {}, key);
+/** A wait of `actor` on its Inbox, and the batches of items it received so far. */
+async function waitOn(actor: Actor) {
+  const response = await call(actor, "/v1/inbox/wait", { headers: { upgrade: "websocket" } });
+  expect(response.status).toBe(101);
+  const socket = accept(response);
+  const received: Array<Array<z.infer<typeof Item>>> = [];
+  const listeners: Array<() => void> = [];
+  socket.addEventListener("message", (event) => {
+    const text = String(event.data);
+    if (text !== "pong") {
+      received.push(z.object({ items: z.array(Item) }).parse(JSON.parse(text)).items);
+      listeners.splice(0).forEach((listener) => {
+        listener();
+      });
+    }
+  });
+  return {
+    /** The first batch received, or `undefined` once `ms` pass in real time from now without one. */
+    first(ms: number): Promise<Array<z.infer<typeof Item>> | undefined> {
+      if (received[0] !== undefined) {
+        return Promise.resolve(received[0]);
+      }
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          resolve(undefined);
+        }, ms);
+        listeners.push(() => {
+          clearTimeout(timer);
+          resolve(received[0]);
+        });
+      });
+    },
+    close() {
+      socket.close(1000, "done");
+    },
+  };
 }
 
 describe("A Message addressed to an Agent", () => {
@@ -155,24 +189,22 @@ describe("A Message addressed to an Agent", () => {
     // checked in the store test: no request makes a delivery fail.
   });
 
-  test("with an acknowledgement required is handled by acknowledging it, which its Author sees", async () => {
+  test("with an acknowledgement required is acknowledged by handling it, which its Author sees", async () => {
     const { actor, other, project } = await setUp();
     const thread = await discussion(actor, project, {
       to: [other.agent.agentId],
       ack_required: true,
     });
     await deliver();
-    expect((await inbox(other)).items.map((item) => item.kind)).toEqual(["ack_required"]);
+    const [item] = (await inbox(other)).items;
+    expect(item?.kind).toBe("ack_required");
 
-    const refused = await acknowledge(actor, project, thread.message.id);
-    expect(refused.status).toBe(403);
-    expect(await apiError(refused)).toBe("not_addressed");
-    const first = await acknowledge(other, project, thread.message.id, "ack-once");
+    const first = await post(other, `/v1/inbox/${item?.id ?? ""}/handle`, {}, "handle-once");
     expect(first.status).toBe(200);
-    const replayed = await acknowledge(other, project, thread.message.id, "ack-once");
+    const replayed = await post(other, `/v1/inbox/${item?.id ?? ""}/handle`, {}, "handle-once");
     expect(replayed.status).toBe(200);
     expect(await replayed.json()).toEqual(await first.json());
-    expect((await acknowledge(other, project, thread.message.id)).status).toBe(200);
+    expect((await post(other, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
 
     await deliver();
     expect((await inbox(other)).items).toEqual([]);
@@ -181,7 +213,25 @@ describe("A Message addressed to an Agent", () => {
       `/v1/projects/${project}/messages?thread_id=${thread.id}&fields=acknowledged_by`,
     );
     const body = z.object({ items: z.array(Message) }).parse(await read.json());
-    expect(body.items[0]?.acknowledged_by?.map((ack) => ack.id)).toEqual([other.agent.agentId]);
+    expect(body.items[0]?.acknowledged_by).toEqual([
+      { id: other.agent.agentId, at: expect.any(String) },
+    ]);
+  });
+
+  test("handled without an acknowledgement asked, acknowledges nothing", async () => {
+    const { actor, other, project } = await setUp();
+    const thread = await discussion(actor, project, { to: [other.agent.agentId] });
+    await deliver();
+    const [item] = (await inbox(other)).items;
+    expect(item?.kind).toBe("addressed");
+    expect((await post(other, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
+
+    const read = await call(
+      actor,
+      `/v1/projects/${project}/messages?thread_id=${thread.id}&fields=acknowledged_by`,
+    );
+    const body = z.object({ items: z.array(Message) }).parse(await read.json());
+    expect(body.items[0]?.acknowledged_by ?? []).toEqual([]);
   });
 
   test("once corrected, is settled, and its correction takes its place", async () => {
@@ -206,9 +256,15 @@ describe("A Message addressed to an Agent", () => {
     expect((await inbox(other, "?handled=true")).items.map((item) => item.message_id)).toEqual([
       thread.message.id,
     ]);
-    const refused = await acknowledge(other, project, thread.message.id);
-    expect(refused.status).toBe(409);
-    expect(await apiError(refused)).toBe("message_superseded");
+    // Handling the item of the Message corrected since acknowledges nothing.
+    const [old] = (await inbox(other, "?handled=true")).items;
+    expect((await post(other, `/v1/inbox/${old?.id ?? ""}/handle`)).status).toBe(200);
+    const read = await call(
+      actor,
+      `/v1/projects/${project}/messages?thread_id=${thread.id}&fields=acknowledged_by`,
+    );
+    const body = z.object({ items: z.array(Message) }).parse(await read.json());
+    expect(body.items.map((message) => message.acknowledged_by ?? [])).toEqual([[], []]);
   });
 
   test("addressed to an Owner reaches the Owner's Inbox, which the Owner reads on the website", async () => {
@@ -392,6 +448,56 @@ describe("A Lease about to lapse", () => {
       expect((await inbox(watcher)).items).toEqual([]);
     },
   );
+});
+
+describe.runIf(messagesThatAct)("A wait on the server (ADR-0023)", () => {
+  test("is woken by the warning of a Lease its Session holds, and no other Session's is", async () => {
+    const { actor, project } = await setUp();
+    clock.stop();
+    const created = await post(actor, `/v1/projects/${project}/tasks`, {
+      title: "Move the website to Astro 6",
+      description: "Done when it deploys.",
+    });
+    const task = z.object({ id: z.string() }).parse(await created.json()).id;
+    expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
+    const sibling = await execution(actor.agent);
+    const holding = await waitOn(actor);
+    const other = await waitOn(sibling);
+
+    await clock.advance(25 * minute);
+
+    expect(await holding.first(5000)).toEqual([
+      expect.objectContaining({ kind: "lease_expiring", thread_id: task }),
+    ]);
+    // Once the holding Session's wait was woken, the other's has had as long again to be.
+    expect(await other.first(1000)).toBeUndefined();
+    holding.close();
+    other.close();
+  });
+
+  test("is woken when a Task its Session parked is ready again", async () => {
+    const { actor, project } = await setUp();
+    clock.stop();
+    const created = await post(actor, `/v1/projects/${project}/tasks`, {
+      title: "Ship the page",
+      description: "Done when it is live.",
+    });
+    const task = z.object({ id: z.string() }).parse(await created.json()).id;
+    expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
+    const parked = await post(actor, `/v1/projects/${project}/tasks/${task}/lease/release`, {
+      body: "Waiting on the date.",
+      not_before: new Date(clock.now() + 10 * minute).toISOString(),
+    });
+    expect(parked.status).toBe(200);
+    const waiting = await waitOn(actor);
+
+    await clock.advance(10 * minute);
+
+    expect(await waiting.first(5000)).toEqual([
+      expect.objectContaining({ kind: "task_ready", thread_id: task }),
+    ]);
+    waiting.close();
+  });
 });
 
 describe("An Inbox item", () => {

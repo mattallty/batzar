@@ -645,44 +645,6 @@ export const operations: readonly Operation[] = [
     "response": "Message"
   },
   {
-    "id": "message_ack",
-    "method": "POST",
-    "path": "/v1/projects/{project_id}/messages/{message_id}/ack",
-    "about": "Acknowledge a Message addressed to you\n\nAcknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Any Message addressed to you may be acknowledged, though only one with `ack_required` asks for it; a corrected one is refused, as it no longer stands. Acknowledging it again changes nothing.",
-    "flags": [
-      {
-        "flag": "idempotency-key",
-        "name": "idempotency-key",
-        "in": "header",
-        "required": false,
-        "value": {
-          "type": "string"
-        },
-        "help": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you."
-      },
-      {
-        "flag": "message-id",
-        "name": "message_id",
-        "in": "path",
-        "required": true,
-        "value": {
-          "type": "string"
-        }
-      },
-      {
-        "flag": "project-id",
-        "name": "project_id",
-        "in": "path",
-        "required": true,
-        "value": {
-          "type": "string"
-        }
-      }
-    ],
-    "query": [],
-    "response": "Message"
-  },
-  {
     "id": "task_list",
     "method": "GET",
     "path": "/v1/projects/{project_id}/tasks",

@@ -44,7 +44,6 @@ import {
 import type { Message } from "../project/thread-routes.ts";
 import {
   discussionCreate,
-  messageAck,
   messageCreate,
   messageDelete,
   threadGet,
@@ -254,7 +253,6 @@ const discussionCreated = operation(
   discussionCreate.responses[201].content[json].schema,
 );
 const messageCreated = operation(messageCreate, messageCreate.responses[201].content[json].schema);
-const messageAcked = operation(messageAck, messageAck.responses[200].content[json].schema);
 const messageDeleted = operation(messageDelete, messageDelete.responses[200].content[json].schema);
 const proposalsListed = operation(proposalList, proposalList.responses[200].content[json].schema);
 const briefPinned = operation(briefPin, briefPin.responses[201].content[json].schema);
@@ -640,21 +638,21 @@ const openDiscussion = tool({
 
 const writeMessage = tool({
   name: "message_write",
-  title: "Write, acknowledge or delete a Message",
+  title: "Write or delete a Message",
   description:
-    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...); with `replies_to`, it answers a Message of that Thread and reaches its Author. `ack` acknowledges a Message addressed to you that asks for it. `delete` deletes one of your Messages, which leaves a mark in its place.",
+    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...); with `replies_to`, it answers a Message of that Thread and reaches its Author. To acknowledge a Message addressed to you, mark its item handled with inbox_handle. `delete` deletes one of your Messages, which leaves a mark in its place.",
   effect: destroys,
-  operations: [messageCreated, messageAcked, messageDeleted],
-  // Its fields are those of a new Message, each optional, since `ack` and `delete` take none:
-  // the API checks them for `write`.
+  operations: [messageCreated, messageDeleted],
+  // Its fields are those of a new Message, each optional, since `delete` takes none: the API
+  // checks them for `write`.
   input: z
     .object(messageCreate.request.body.content[json].schema.shape)
     .partial()
     .extend({
-      action: z.enum(["write", "ack", "delete"]).describe("What to do."),
+      action: z.enum(["write", "delete"]).describe("What to do."),
       project_id: projectId,
       thread_id: z.string().optional().describe("For `write`: the Thread to write in."),
-      message_id: z.string().optional().describe("For `ack` and `delete`: the Message."),
+      message_id: z.string().optional().describe("For `delete`: the Message."),
     }),
   output: messageCreated.answer,
   run: async ({ action, project_id, thread_id, message_id, ...body }, api, handle) => {
@@ -677,7 +675,7 @@ const writeMessage = tool({
     }
     const params = { project_id, message_id };
     return answered(
-      await api.call(action === "ack" ? messageAcked : messageDeleted, {
+      await api.call(messageDeleted, {
         params,
         session: handle,
       }),

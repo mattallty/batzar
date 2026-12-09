@@ -351,7 +351,7 @@ describe("A Message addressed to the holder of a Task", () => {
     expect(await listed([holder, sibling])).toEqual([[message], []]);
   });
 
-  test("acknowledged by the holder, records its Agent and is settled", async () => {
+  test("handled by the holder, is acknowledged in the name of its Agent and settled", async () => {
     const { agent, sessions, writer, project, task } = await setUp();
     const [holder, sibling] = sessions;
     await take(holder, project, task);
@@ -359,21 +359,26 @@ describe("A Message addressed to the holder of a Task", () => {
     await deliver();
     expect((await inbox(holder)).items.map((item) => item.kind)).toEqual(["ack_required"]);
 
-    // The writer is not its holder, so has nothing to acknowledge.
-    expect((await post(writer, `/v1/projects/${project}/messages/${message}/ack`)).status).toBe(
-      403,
+    // Handling it acknowledges it in the name of the holder's Agent.
+    const [item] = (await inbox(holder)).items;
+    expect((await post(holder, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
+    const read = await call(
+      writer,
+      `/v1/projects/${project}/messages?thread_id=${task}&fields=acknowledged_by`,
     );
-    const acknowledged = await post(holder, `/v1/projects/${project}/messages/${message}/ack`);
-    expect(acknowledged.status).toBe(200);
-    expect(
-      z
-        .object({ acknowledged_by: z.array(z.object({ id: z.string(), at: z.string() })) })
-        .parse(await acknowledged.json()).acknowledged_by,
-    ).toEqual([{ id: agent.agentId, at: expect.any(String) }]);
-    // Acknowledging it again, from another Session of the Agent, changes nothing.
-    expect((await post(sibling, `/v1/projects/${project}/messages/${message}/ack`)).status).toBe(
-      200,
-    );
+    const { items } = z
+      .object({
+        items: z.array(
+          z.object({
+            id: z.string(),
+            acknowledged_by: z.array(z.object({ id: z.string(), at: z.string() })).optional(),
+          }),
+        ),
+      })
+      .parse(await read.json());
+    expect(items.find((entry) => entry.id === message)?.acknowledged_by).toEqual([
+      { id: agent.agentId, at: expect.any(String) },
+    ]);
     await deliver();
     expect(await listed([holder, sibling])).toEqual([[], []]);
 

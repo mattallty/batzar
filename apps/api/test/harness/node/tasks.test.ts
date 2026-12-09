@@ -12,8 +12,7 @@ import { fileDatabaseUrl } from "./runtime.ts";
 
 // Tasks, Leases and jobs on the server (src/server/tasks.ts, src/server/jobs.ts), where what the
 // API answers does not show it: two processes that never run one job at once, a Lease renewed while
-// its lapse runs, and the Inbox items that the Tasks write in the transaction of their change,
-// which #172 reads. Each pool stands for a process of the server; the store connects in the role
+// its lapse runs, and the Inbox items that the Tasks write in the transaction of their change. Each pool stands for a process of the server; the store connects in the role
 // `batzar_api`, as the API does.
 
 let admin: pg.Pool;

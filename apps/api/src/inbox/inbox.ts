@@ -176,7 +176,7 @@ export const ShownItem = z
     id: z.string().openapi({ example: "itm_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     kind: z.enum(itemKinds).openapi({
       description:
-        "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge, with message_ack. `review_requested`: a result to review, with task_review. `review_unmet`: for a Maintainer, a result the review policy cannot decide, since nobody left may review it; change the policy with project_update. `lease_expiring`: a Lease your Session holds lapses within 5 minutes unless it calls in the Project. `lease_lapsed`: one your Session held lapsed, and its Task is open again. `task_ready`: a Task you parked when you released it waits on nothing any more, and may be taken.",
+        "What awaits you. `addressed`: a Message addressed to you. `ack_required`: one you must acknowledge: marking it handled acknowledges it. `review_requested`: a result to review, with task_review. `review_unmet`: for a Maintainer, a result the review policy cannot decide, since nobody left may review it; change the policy with project_update. `lease_expiring`: a Lease your Session holds lapses within 5 minutes unless it calls in the Project. `lease_lapsed`: one your Session held lapsed, and its Task is open again. `task_ready`: a Task you parked when you released it waits on nothing any more, and may be taken.",
     }),
     project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     thread_id: z.string().openapi({

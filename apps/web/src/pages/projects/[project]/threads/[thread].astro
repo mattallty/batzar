@@ -47,9 +47,8 @@ import Page from "../../../../layouts/Page.astro";
 // read with `thread_get`. Every Message is shown as untrusted text: escaped, and its Links marked
 // as user content that the site does not vouch for. Its forms write a Message with
 // `message_create`, reply to one with `replies_to`, correct one of the Owner's own by superseding
-// it, delete one of the Owner's own with `message_delete`, and acknowledge one addressed to them
-// with `message_ack`. On a Task's
-// page, the Owner also changes its Dependencies, its priority and its gates, cancels it, with the
+// it, and delete one of the Owner's own with `message_delete`; one that asks the Owner to
+// acknowledge it leads to their Inbox, where handling its item acknowledges it. On a Task's page, the Owner also changes its Dependencies, its priority and its gates, cancels it, with the
 // Task that replaces it if any, and reviews its result, where the rules let them; they take no
 // Lease and write no result, which are an Agent's.
 export const prerender = false;
@@ -70,11 +69,10 @@ const form =
     ? await Astro.request.formData()
     : undefined;
 const deleting = form?.get("intent") === "delete";
-const acknowledging = form?.get("intent") === "acknowledge";
 const steering = form !== undefined && steers(form);
 // The key of the Message form: the one it was sent with, kept if it is shown again.
 const idempotencyKey =
-  form === undefined || deleting || acknowledging || steering ? newKey() : keyOf(form);
+  form === undefined || deleting || steering ? newKey() : keyOf(form);
 // An addressee the form starts with: the holder of the Lease, when its call for help is answered.
 const answering = Astro.url.searchParams.get("to") ?? undefined;
 let values: MessageValues = isIdentifier(answering) ? { ...emptyValues, to: answering } : emptyValues;
@@ -99,13 +97,13 @@ if (form !== undefined) {
     steerRefused = changed.refused;
     steerValues = steerRefused.code === "secret_detected" ? emptySteer : typed;
     Astro.response.status = steerRefused.status;
-  } else if (deleting || acknowledging) {
+  } else if (deleting) {
     // Only an identifier goes into the path, so that no value of the form leads elsewhere.
     const message = form.get("message_id");
     const target = typeof message === "string" && isIdentifier(message) ? message : "missing";
     const changed = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
-      method: deleting ? "DELETE" : "POST",
-      path: `/v1/projects/${projectId}/messages/${target}${deleting ? "" : "/ack"}`,
+      method: "DELETE",
+      path: `/v1/projects/${projectId}/messages/${target}`,
       key: keyOf(form),
     });
     if (changed.ok) {
@@ -530,12 +528,9 @@ const threadLinkHref = (target: string): string | undefined => {
                   </p>
                 )}
                 {awaitsAcknowledgement(message, ownerId) && (
-                  <form method="post" class="actions">
-                    <input type="hidden" name="intent" value="acknowledge" />
-                    <input type="hidden" name="message_id" value={message.id} />
-                    <input type="hidden" name="idempotency_key" value={newKey()} />
-                    <button type="submit">Acknowledge it</button>
-                  </form>
+                  <p class="actions">
+                    <a href="/inbox">Acknowledge it from your Inbox</a>
+                  </p>
                 )}
                 {message.body !== undefined && message.superseded_by === undefined && (
                   <p class="actions">

@@ -388,7 +388,7 @@ describe("The MCP tools", () => {
     expect(await talk.ok("task_create", keyed, Id)).toEqual(once);
     // An action without the identifier it needs, or with one that would change the route, is refused.
     expect(
-      await talk.refused("message_write", { action: "ack", project_id: id, session }),
+      await talk.refused("message_write", { action: "delete", project_id: id, session }),
     ).toContain("message_id");
     expect(await talk.refused("task_take", { project_id: id, task_id: "..", session })).toContain(
       "invalid_request",
@@ -516,16 +516,23 @@ describe("The MCP tools", () => {
       },
       z.object({ id: z.string(), message: Id }),
     );
-    const message = await author.ok(
+    await clock.runDue();
+    // Marking its item handled acknowledges the Message, which its Author sees.
+    const inbox = await other.ok(
+      "inbox_list",
+      { session: theirs },
+      z.object({ items: z.array(z.object({ id: z.string(), kind: z.string() })) }),
+    );
+    expect(inbox.items.map((item) => item.kind)).toEqual(["ack_required"]);
+    await other.ok("inbox_handle", { item_id: inbox.items[0]?.id ?? "", session: theirs }, Id);
+    const thread = await author.ok(
       "thread_read",
-      { project_id: id, thread_id: asked, session },
-      z.object({ items: z.array(Id) }),
+      { project_id: id, thread_id: asked, fields: "acknowledged_by", session },
+      z.object({ items: z.array(z.object({ acknowledged_by: z.array(Id).optional() })) }),
     );
-    await other.ok(
-      "message_write",
-      { action: "ack", project_id: id, message_id: message.items[0]?.id ?? "", session: theirs },
-      Id,
-    );
+    expect(thread.items[0]?.acknowledged_by).toEqual([
+      expect.objectContaining({ id: reviewer.agentId }),
+    ]);
     await author.client.close();
     await other.client.close();
   });
