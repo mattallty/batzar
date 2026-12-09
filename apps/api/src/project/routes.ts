@@ -43,6 +43,7 @@ import {
   independences,
   maxNamedReviewers,
   noReview,
+  noReviewReturning,
   reviewerSets,
   writersOf,
 } from "./review-policy.ts";
@@ -141,7 +142,7 @@ const policyFields = {
   }),
   after_approval: z.enum(afterApprovals).openapi({
     description:
-      "What an approval does: `done` makes the Task done at once. `return`, to its holder to land the work, is not taken yet.",
+      "What an approval does. `return`, the default: the Task returns to its holder, `in_progress` and marked `approved` with its Lease (`open` when nobody holds it), and is done at the holder's next `result`, which says how the work landed, without another review. `done`: the Task is done at once, for work whose result is the deliverable. Deployments that cannot return a Task yet refuse `return` with `review_policy_unsupported`.",
   }),
 };
 
@@ -533,9 +534,12 @@ async function workspaceToMakeIn(
   return { workspaceId };
 }
 
-/** The review policy a new Project starts with. */
-function reviewOf(body: z.infer<typeof NewProject>): ReviewPolicy {
-  return body.review_required ? { ...noReview, reviewers: "maintainers" } : noReview;
+/**
+ * The review policy a new Project starts with: `start`, without review, unless `review_required`
+ * turns it on with the Maintainers.
+ */
+function reviewOf(body: z.infer<typeof NewProject>, start: ReviewPolicy = noReview): ReviewPolicy {
+  return body.review_required ? { ...start, reviewers: "maintainers" } : start;
 }
 
 /**
@@ -609,7 +613,8 @@ export function registerProjects(api: Api): void {
           slug: body.slug,
           name: body.name,
           region: body.region,
-          review: reviewOf(body),
+          // The server returns a Task to its holder by default (ADR-0019, #143).
+          review: reviewOf(body, noReviewReturning),
           maintainers: [agent.ownerId, agent.id],
         },
         identityId,

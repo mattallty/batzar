@@ -145,6 +145,8 @@ export const Task = z.object({
     )
     .optional(),
   replaced_by: z.string().optional(),
+  // ADR-0019, on the server: passed review, returned to its holder to land the work.
+  approved: z.object({ message_id: z.string(), author_id: z.string(), at: z.string() }).optional(),
 });
 
 export type Task = z.infer<typeof Task>;

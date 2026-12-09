@@ -105,6 +105,9 @@ type TaskRow = {
   handoff_truncated: boolean | null;
   not_before: Date | null;
   questions: string;
+  approved_by_review: string | null;
+  approved_by: string | null;
+  approved_at: Date | null;
 };
 
 /** A priority as the column `priority` keeps it: 0 the most urgent, 3 the least. */
@@ -189,7 +192,7 @@ function selectTasks(where: string): string {
     p.body AS progress_body, p.truncated AS progress_truncated,
     o.id AS handoff_id, o.author_id AS handoff_author_id, o.created_at AS handoff_at,
     o.body AS handoff_body, o.truncated AS handoff_truncated,
-    t.not_before,
+    t.not_before, t.approved_by_review, t.approved_by, t.approved_at,
     coalesce((SELECT json_agg(q.question_id ORDER BY q.question_id COLLATE "C")
       FROM task_questions AS q
       WHERE q.project_id = t.project_id AND q.task_id = t.thread_id), '[]')::text AS questions
@@ -264,6 +267,14 @@ function record(row: TaskRow): TaskRecord {
       row.handoff_body,
       row.handoff_truncated,
     ),
+    approval:
+      row.approved_by_review === null || row.approved_by === null || row.approved_at === null
+        ? undefined
+        : {
+            messageId: row.approved_by_review,
+            authorId: row.approved_by,
+            at: row.approved_at.getTime(),
+          },
   };
 }
 
@@ -1119,7 +1130,9 @@ export function releaseLease(
  * evidence: at least one Link, or a statement of what was verified. When the Project's review
  * policy is on, the Task goes to `in_review` instead of `done`, keeps its Lease, and its reviewers
  * among `writers`, who may write in the Project, are told; the addressees of the result must be
- * among them, and are told first.
+ * among them, and are told first. A Task marked approved is done at its holder's result, which
+ * says how the work landed, without another review, and the reviewer who approved it is told;
+ * unless that result asks for review again (`reviewAgain`), as the policy has it (ADR-0019).
  */
 export async function closeTask(
   transaction: ProjectTransaction,
@@ -1129,9 +1142,11 @@ export async function closeTask(
   writers: ReadonlyArray<Reviewer>,
   now: number,
   idempotency: Idempotency | undefined,
+  reviewAgain = false,
 ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>> {
   const policy = transaction.project.review;
   let reviewers: Array<Reviewer> = [];
+  let landed: TaskRecord["approval"];
   return end(
     transaction,
     id,
@@ -1139,9 +1154,13 @@ export async function closeTask(
     actor,
     now,
     idempotency,
-    () => {
+    (found) => {
       if (result.content.links.length === 0 && (result.content.verified?.trim() ?? "") === "") {
         return Promise.resolve({ code: "evidence_required" as const });
+      }
+      if (found.approval !== undefined && (!reviewAgain || policy.reviewers === "off")) {
+        landed = found.approval;
+        return Promise.resolve("done" as const);
       }
       if (policy.reviewers === "off") {
         return Promise.resolve("done" as const);
@@ -1175,14 +1194,32 @@ export async function closeTask(
         reviewers,
         now,
       ),
+    async () => {
+      // The reviewer who approved it learns that its work landed, which asks nothing of them.
+      if (landed !== undefined) {
+        await deliver(
+          transaction,
+          {
+            recipient: landed.authorId,
+            key: `landed:${id}:${result.messageId}`,
+            kind: "task_landed",
+            threadId: id,
+            messageId: result.messageId,
+          },
+          now,
+        );
+      }
+    },
   );
 }
 
 /**
  * Reviews the result of the Task `id`, which is in review, with a `review` Message. A reviewer of
  * the policy in force may, independent enough of the Author of the result; `writers` are who may
- * write in the Project now. Approving it makes the Task done and ends its Lease; asking for changes
- * returns it to `in_progress` if its Lease still holds, to `open` otherwise.
+ * write in the Project now. Approving it makes the Task done and ends its Lease, or, when the policy
+ * returns it to its holder, marks it approved and returns it to `in_progress` with its Lease, to
+ * `open` if none holds; asking for changes returns it to `in_progress` if its Lease still holds, to
+ * `open` otherwise.
  */
 export async function reviewTask(
   transaction: ProjectTransaction,
@@ -1218,7 +1255,15 @@ export async function reviewTask(
       now,
     );
     await reviewSettled(transaction, id, now);
-    if (review.content.verdict === "approve") {
+    if (review.content.verdict === "approve" && project.review.afterApproval === "return") {
+      // Returned to its holder, marked approved: done once its work has landed (ADR-0019).
+      await change(transaction, id, found.lease === undefined ? "open" : "in_progress", now);
+      await client.query(
+        `UPDATE tasks SET approved_by_review = $3, approved_by = $4, approved_at = $5
+         WHERE project_id = $1 AND thread_id = $2`,
+        [project.id, id, review.messageId, actor.id, new Date(now)],
+      );
+    } else if (review.content.verdict === "approve") {
       await drop(transaction, id, now);
       await change(transaction, id, "done", now);
     } else {
@@ -1557,7 +1602,7 @@ async function end(
   actor: Actor,
   now: number,
   idempotency: Idempotency | undefined,
-  next: () => Promise<TaskState | TaskRefusal>,
+  next: (found: TaskRecord) => Promise<TaskState | TaskRefusal>,
   inReview: () => Promise<void> = () => Promise.resolve(),
   afterward: () => Promise<void> = () => Promise.resolve(),
 ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>> {
@@ -1585,7 +1630,7 @@ async function end(
     if (refused !== undefined) {
       return { error: refused };
     }
-    const state = await next();
+    const state = await next(found);
     if (typeof state !== "string") {
       return { error: state };
     }
@@ -1679,6 +1724,11 @@ async function change(
   }
 }
 
+/**
+ * Moves the Task `id` to `state` at the next position. A Task marked approved keeps its mark while
+ * it is open or in progress, until its holder lands the work (ADR-0019): done, cancelled or in
+ * review again, it loses it.
+ */
 async function move(
   { client, project }: ProjectTransaction,
   id: string,
@@ -1686,7 +1736,10 @@ async function move(
   now: number,
 ): Promise<void> {
   await client.query(
-    `UPDATE tasks SET state = $3, position = $4, changed_at = $5
+    `UPDATE tasks SET state = $3, position = $4, changed_at = $5,
+       approved_by_review = CASE WHEN $3 IN ('open', 'in_progress') THEN approved_by_review END,
+       approved_by = CASE WHEN $3 IN ('open', 'in_progress') THEN approved_by END,
+       approved_at = CASE WHEN $3 IN ('open', 'in_progress') THEN approved_at END
      WHERE project_id = $1 AND thread_id = $2`,
     [project.id, id, state, await nextPosition(client, project.id), new Date(now)],
   );

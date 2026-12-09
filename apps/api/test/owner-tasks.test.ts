@@ -60,7 +60,11 @@ function asOwner(
 
 let slugs = 0;
 
-/** A Project that an Agent of a new Owner created, which makes both Maintainers. */
+/**
+ * A Project that an Agent of a new Owner created, which makes both Maintainers. Where it requires
+ * review, an approval makes a Task done at once, as Projects that required review before the
+ * review policy do; the return to the holder is tested in return-to-holder.test.ts.
+ */
 async function setUp(settings: { review_required?: boolean } = {}) {
   const agent = await claimedAgent();
   slugs++;
@@ -72,6 +76,17 @@ async function setUp(settings: { review_required?: boolean } = {}) {
   });
   expect(response.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await response.json()).id;
+  if (settings.review_required === true) {
+    const done = await fromAgent(`/v1/projects/${project}`, {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${agent.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ review: { after_approval: "done" } }),
+    });
+    expect(done.status).toBe(200);
+  }
   return { agent, owner: agent.owner, project };
 }
 

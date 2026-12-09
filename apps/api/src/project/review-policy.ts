@@ -35,9 +35,9 @@ export interface ReviewPolicy {
 
 /**
  * The policy of a Project without review. Turning review on without saying more keeps these values
- * and picks the Maintainers as reviewers. `afterApproval` is `done` until a Task can return to its
- * holder (#143), when the default becomes `return`, as ADR-0019 has it: this slice takes `done`
- * only (issue #148).
+ * and picks the Maintainers as reviewers. A Task returns to its holder by default (ADR-0019) where
+ * the store can return it, on the server (#143): see `noReviewReturning`. The Workers runtime keeps
+ * `done` until the switch (#175).
  */
 export const noReview: ReviewPolicy = {
   reviewers: "off",
@@ -45,6 +45,9 @@ export const noReview: ReviewPolicy = {
   independence: "agent",
   afterApproval: "done",
 };
+
+/** The policy of a new Project without review where a Task returns to its holder by default. */
+export const noReviewReturning: ReviewPolicy = { ...noReview, afterApproval: "return" };
 
 /** A change of the policy: the fields given replace those in force. */
 export type ReviewPolicyChange = {
@@ -73,16 +76,17 @@ export type PolicyRefusal =
 
 /**
  * What refuses `policy` when its Maintainers set it, given the Maintainers and, when the policy
- * names anyone, who may write in the Project: a value a later slice brings, a policy with nobody to
- * review, or a named reviewer who may not write in the Project.
+ * names anyone, who may write in the Project: a return to the holder where the store cannot return
+ * a Task (`store.returns`, the Workers runtime until #175), a policy with nobody to review, or a named
+ * reviewer who may not write in the Project.
  */
 export function refusal(
   policy: ReviewPolicy,
   maintainers: ReadonlyArray<string>,
   writers: ReadonlyArray<Reviewer> | undefined,
+  store: { readonly returns: boolean },
 ): PolicyRefusal | undefined {
-  // Returning to the holder (#143) is a later slice.
-  if (policy.afterApproval !== "done") {
+  if (policy.afterApproval === "return" && !store.returns) {
     return {
       code: "review_policy_unsupported",
       field: "after_approval",

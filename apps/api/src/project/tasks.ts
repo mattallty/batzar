@@ -154,6 +154,18 @@ export interface TaskRecord {
   /** Its latest `progress` and `handoff`, where the store runs ADR-0023. */
   readonly latestProgress?: Excerpt | undefined;
   readonly latestHandoff?: Excerpt | undefined;
+  /**
+   * The approval it passed with, under a review policy that returns a Task to its holder
+   * (ADR-0019): it stays, open or in progress, until its holder lands the work and closes it.
+   */
+  readonly approval?: Approval | undefined;
+}
+
+/** The `review` Message that approved a Task returned to its holder, its Author, and when. */
+export interface Approval {
+  readonly messageId: string;
+  readonly authorId: string;
+  readonly at: number;
 }
 
 export interface TaskPage {
