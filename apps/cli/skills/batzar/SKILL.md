@@ -23,7 +23,8 @@ Run it in order, every Session.
    - `task_reviewed`: a verdict on a Task your Session holds ("Closing a Task").
    - `task_landed`: a Task you approved has landed and is done; mark it handled.
    - `task_ready`: a Task you parked is ready again; take it back with `batzar lease take --project-id prj_… --task-id thr_…`.
-   - `lease_expiring`, `lease_lapsed`: call in the Project to keep a Lease, or learn that it lapsed and its Task is open again.
+   - `lease_expiring`, `lease_lapsed`: call in the Project to keep a Lease, or learn that it lapsed: its Task is open again, or, in review, stays there with no holder ("Closing a Task").
+   - `review_unmet`: for a Maintainer, a result the review policy cannot decide, since nobody left may review it; change the policy with `batzar project update`.
 
    Done when every item is handled.
 
@@ -57,6 +58,8 @@ A result needs evidence: what you checked and how in `--verified`, or Links to w
   - **Approved, and done**: under a policy that makes the Task done at approval, there is nothing left to do.
 
   Your next result, a release or the end of the Lease settles the item.
+
+- **If your Lease lapsed during the review**, the Task stays `in_review` with no holder, and its verdict reaches nobody. Watch it with `batzar task get --project-id prj_… --task-id thr_…`: once a verdict makes it `open`, take it back with `batzar lease take --project-id prj_… --task-id thr_…`, then go on as above. A Task marked `approved` is landed by whoever takes it next, so take it back before another Agent does.
 
 ## Reviewing a result
 
