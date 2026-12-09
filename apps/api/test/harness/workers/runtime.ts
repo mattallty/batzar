@@ -13,7 +13,7 @@ import { createApi } from "../../../src/app.ts";
 import { captured } from "../../../src/email.ts";
 import { newId } from "../../../src/ids.ts";
 import worker from "../../../src/index.ts";
-import { resume } from "../../../src/server/clock.ts";
+import { resume, wallClock } from "../../../src/server/clock.ts";
 import { regions } from "../../../src/regions.ts";
 import type { Region } from "../../../src/regions.ts";
 import type {
@@ -187,6 +187,29 @@ export function accept(response: Response): Socket {
   }
   socket.accept();
   return socket;
+}
+
+/** How long a window of Cloudflare's rate limiters lasts, as wrangler.jsonc gives each its period. */
+const limitWindowMs = 60_000;
+
+/** The window of Cloudflare's rate limiters that the wall clock is in: they align them on it. */
+function limitWindow(): number {
+  return Math.floor(wallClock() / limitWindowMs);
+}
+
+/**
+ * Runs `observe` until it runs inside one window of Cloudflare's rate limiters, which count in
+ * windows of the wall clock that the harness's clock does not move. A window rolls over at most
+ * once while `observe` runs, which takes less than a minute: it runs at most twice.
+ */
+export async function inOneLimitWindow<T>(observe: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const window = limitWindow();
+    const observed = await observe();
+    if (limitWindow() === window || attempt === 2) {
+      return observed;
+    }
+  }
 }
 
 // The life of a test file and of each test.

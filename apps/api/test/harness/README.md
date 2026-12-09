@@ -31,6 +31,11 @@ What it gives a test:
   the document of a client, in place of the hosts they name. Turnstile is answered by the harness:
   the token `turnstile.human` passes.
 - **`accept`**, the WebSocket of an answer to an upgrade.
+- **`withinOneLimitWindow`**, to call the API past one of its rate limits inside one window of
+  it: the clock stops and moves a minute on, so that no earlier call counts and no window rolls
+  over on the server. Cloudflare's limiters, in the Workers runtime, count in windows of the wall
+  clock instead: where one rolled over while the calls ran, they run again, from keys of their
+  own, and the test checks only what they saw in one window.
 - **`seed`**, the states that no operation of the API creates yet, such as a membership of a
   Workspace. Each goes once the API has the operation.
 - **`openRegions`**, the Regions the API opens: both in the Workers runtime, the EU alone on the
@@ -48,9 +53,9 @@ and its jobs, which come with Tasks and jobs (#171). The clock is
 `src/server/clock.ts`: the `Date` that the API, Better Auth and jose all read, moved in the
 process that runs the API. That process is the one of the tests in both backends: the Workers
 runtime runs the API in the isolate of the tests, and the server's backend starts one process of
-the server in the process of each test file. Cloudflare's rate limiters do not follow the clock: a
-test that needs a fresh limit sends from a fresh network address. The server's do, as they read
-the same `Date`.
+the server in the process of each test file. The server's rate limiters follow the
+clock, as they read the same `Date`; Cloudflare's do not, as they count in windows of the wall
+clock, which the clock does not move.
 
 ## The tests on the server
 
