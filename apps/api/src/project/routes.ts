@@ -9,7 +9,7 @@ import {
   retryAfterSeconds,
   insufficientScope,
   invalidPageToken,
-  limitAboveCeiling,
+  leaseTimeoutAboveCeiling,
   reviewPolicyUnmet,
   reviewPolicyUnsupported,
   settingsForMaintainers,
@@ -23,7 +23,14 @@ import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
-import { ceilingOf, limitsInForce, sourceOf, tunable, workspaceDefaults } from "../limits.ts";
+import {
+  ceilingOf,
+  deploymentCeilingPassed,
+  limitsInForce,
+  sourceOf,
+  tunable,
+  workspaceDefaults,
+} from "../limits.ts";
 import type { TunableLimit } from "../limits.ts";
 import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
@@ -731,9 +738,13 @@ export function registerProjects(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const leaseCeiling = ceilingOf("leaseTimeoutMinutes", storesOf(c.env));
-    if ((body.lease_timeout_minutes ?? 0) > leaseCeiling) {
-      return c.json(limitAboveCeiling("lease_timeout_minutes", leaseCeiling, "minutes"), 400);
+    const ceiling = deploymentCeilingPassed(
+      "leaseTimeoutMinutes",
+      body.lease_timeout_minutes,
+      storesOf(c.env),
+    );
+    if (ceiling !== undefined) {
+      return c.json(leaseTimeoutAboveCeiling(tunable.leaseTimeoutMinutes.floor, ceiling), 400);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "project_update",

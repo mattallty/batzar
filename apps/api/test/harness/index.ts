@@ -74,6 +74,9 @@ export const messagesThatAct: boolean = backendActs;
  */
 export const expiredSessionsEndLeases: boolean = backendEndsLeases;
 
+/** The ceiling of the Lease timeout, in minutes, on this deployment: see `expiredSessionsEndLeases`. */
+export const leaseTimeoutCeiling: number = expiredSessionsEndLeases ? 240 : 30;
+
 /** Sends a request to the API run with other settings of its deployment, such as a lower cap. */
 export const sendWith = sendRequestWith;
 

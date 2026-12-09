@@ -186,7 +186,7 @@ export const sessionList = createRoute({
   operationId: "session_list",
   summary: "List the active Sessions of a Project",
   description:
-    "Lists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
+    "Lists the Sessions active in a Project you may reach, those that were not ended and called in it within the last 30 minutes or hold a Lease there: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
   tags: ["session"],
   security: [{ bearer: [], session: [] }],
   middleware: [asReader] as const,

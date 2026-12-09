@@ -67,6 +67,20 @@ export type TunableLimit = keyof typeof tunable;
  */
 export const leaseTimeoutCeilingWithoutSessionEnd = 30;
 
+/**
+ * The ceiling that `value` of the tunable limit `name` passes on the deployment whose stores are
+ * `stores`, where it is lower than the platform's, which the schemas check; `undefined` if it does
+ * not pass it.
+ */
+export function deploymentCeilingPassed(
+  name: TunableLimit,
+  value: number | null | undefined,
+  stores: Pick<Stores, "expiredSessionsEndLeases">,
+): number | undefined {
+  const ceiling = ceilingOf(name, stores);
+  return value !== undefined && value !== null && value > ceiling ? ceiling : undefined;
+}
+
 /** The ceiling of the tunable limit `name` on the deployment whose stores are `stores`. */
 export function ceilingOf(
   name: TunableLimit,

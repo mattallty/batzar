@@ -49,13 +49,14 @@ export function invalidRequest(error: ZodError): ApiError {
 }
 
 /**
- * A limit set above the ceiling of this deployment, which may be lower than the one the OpenAPI
- * document gives (src/limits.ts, `ceilingOf`).
+ * A Lease timeout above the ceiling of this deployment, which the OpenAPI document cannot give:
+ * where an expired Session does not end its Leases, the ceiling is lower (src/limits.ts,
+ * `ceilingOf`).
  */
-export function limitAboveCeiling(field: string, ceiling: number, unit: string): ApiError {
+export function leaseTimeoutAboveCeiling(floor: number, ceiling: number): ApiError {
   return {
     code: "invalid_request",
-    message: `The request does not match the operation's schema. ${field}: Keep it at ${String(ceiling)} ${unit} at most on this deployment, or send null for the default.`,
+    message: `Keep lease_timeout_minutes between ${String(floor)} and ${String(ceiling)} minutes on this deployment, where a Session that expires does not end its Leases, or send null for the default.`,
     hint: "Correct the fields named in the message and send the request again.",
   };
 }

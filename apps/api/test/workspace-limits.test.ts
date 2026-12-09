@@ -6,13 +6,11 @@ import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
 import {
   clock,
   expiredSessionsEndLeases,
+  leaseTimeoutCeiling,
   openRegions,
   secondRegion,
   seed,
 } from "./harness/index.ts";
-
-/** The ceiling of the Lease timeout on this deployment (issue #127). */
-const leaseCeiling = expiredSessionsEndLeases ? 240 : 30;
 
 // Workspace brakes (issue #105): an `owner` or an `admin` of a Workspace sets the limits its
 // Projects start from, between the same floors and platform ceilings as a Project's. A Project
@@ -154,7 +152,7 @@ describe("The brakes of a Workspace", () => {
         source: "platform",
         default: 30,
         floor: 10,
-        ceiling: leaseCeiling,
+        ceiling: leaseTimeoutCeiling,
       },
     });
   });

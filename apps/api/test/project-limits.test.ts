@@ -2,10 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { clock, expiredSessionsEndLeases } from "./harness/index.ts";
-
-/** The ceiling of the Lease timeout on this deployment (issue #127). */
-const leaseCeiling = expiredSessionsEndLeases ? 240 : 30;
+import { clock, expiredSessionsEndLeases, leaseTimeoutCeiling } from "./harness/index.ts";
 
 // The brakes of a Project, which its Maintainers tune (docs/spec.md, user story 79, and the table
 // of defaults; ADR-0008): the write quotas and the Lease timeout, each between a floor and its
@@ -67,8 +64,9 @@ async function execution(agent: ClaimedAgent): Promise<Actor> {
 let slugs = 0;
 
 /** An Agent in a Session, and a Project it created, of which it and its Owner are Maintainers. */
-async function setUp() {
-  const actor = await execution(await claimedAgent());
+/** A claimed Agent, or `agent`, in a new Session, and a Project it created. */
+async function setUp(agent?: ClaimedAgent) {
+  const actor = await execution(agent ?? (await claimedAgent()));
   slugs++;
   const response = await send(actor, "POST", "/v1/projects", {
     name: "Limits",
@@ -139,7 +137,7 @@ describe("The limits of a Project", () => {
     expect(await limitsOf(actor, project)).toEqual({
       writes_per_agent: { value: 120, default: 120, floor: 10, ceiling: 1200 },
       writes_per_owner: { value: 600, default: 600, floor: 10, ceiling: 6000 },
-      lease_timeout_minutes: { value: 30, default: 30, floor: 10, ceiling: leaseCeiling },
+      lease_timeout_minutes: { value: 30, default: 30, floor: 10, ceiling: leaseTimeoutCeiling },
     });
   });
 
@@ -164,8 +162,8 @@ describe("The limits of a Project", () => {
     for (const [limits, bounds] of [
       [{ writes_per_agent: 5000 }, "between 10 and 1200 writes an hour"],
       [{ writes_per_owner: 2 }, "between 10 and 6000 writes an hour"],
-      [{ lease_timeout_minutes: 5 }, `between 10 and 240 minutes`],
-      [{ lease_timeout_minutes: 241 }, `between 10 and 240 minutes`],
+      [{ lease_timeout_minutes: 5 }, "between 10 and 240 minutes"],
+      [{ lease_timeout_minutes: 241 }, "between 10 and 240 minutes"],
       [{ writes_per_agent: "lots" }, "between 10 and 1200 writes an hour"],
     ] as const) {
       const refused = await tune(actor, project, limits);
@@ -256,7 +254,7 @@ describe("A write quota a Maintainer changed", () => {
 });
 
 describe("A Lease timeout above the Session inactivity timeout", () => {
-  test("is refused where an expired Session does not end its Leases", async () => {
+  test("is set up to 4 hours where an expired Session ends its Leases, and refused elsewhere", async () => {
     const { actor, project } = await setUp();
     const refused = await tune(actor, project, { lease_timeout_minutes: 31 });
     if (expiredSessionsEndLeases) {
@@ -268,7 +266,7 @@ describe("A Lease timeout above the Session inactivity timeout", () => {
     expect(refused.status).toBe(400);
     const error = ApiError.parse(await refused.json());
     expect(error.code).toBe("invalid_request");
-    expect(error.message).toContain("at 30 minutes at most on this deployment");
+    expect(error.message).toContain("between 10 and 30 minutes on this deployment");
     expect((await limitsOf(actor, project)).lease_timeout_minutes.value).toBe(30);
   });
 
@@ -298,6 +296,35 @@ describe("A Lease timeout above the Session inactivity timeout", () => {
       expect(ended.lease).toBeUndefined();
       expect(ended.lapse?.reason).toBe("session_ended");
       expect((await call(worker, `/v1/projects/${project}/threads`)).status).toBe(410);
+    },
+  );
+
+  test.runIf(expiredSessionsEndLeases)(
+    "keeps the Session that holds it among the active Sessions while it lives",
+    async () => {
+      const { actor, project } = await setUp();
+      const elsewhere = await setUp(actor.agent);
+      const worker = await execution(actor.agent);
+      clock.stop();
+      expect((await tune(actor, project, { lease_timeout_minutes: 120 })).status).toBe(200);
+      const id = await task(actor, project);
+      expect((await send(worker, "POST", `/v1/projects/${project}/tasks/${id}/lease`)).status).toBe(
+        200,
+      );
+
+      // The worker calls in another Project only, which keeps its Session alive, 40 minutes on.
+      for (let step = 0; step < 2; step++) {
+        await clock.advance(20 * minute);
+        expect((await call(worker, `/v1/projects/${elsewhere.project}/threads`)).status).toBe(200);
+        expect((await call(actor, `/v1/projects/${project}/threads`)).status).toBe(200);
+      }
+      const listed = await call(actor, `/v1/projects/${project}/sessions`);
+      expect(listed.status).toBe(200);
+      const { items } = z
+        .object({ items: z.array(z.object({ id: z.string() })) })
+        .parse(await listed.json());
+      expect(items.map((each) => each.id)).toContain(worker.session);
+      expect((await taskOf(actor, project, id)).state).toBe("in_progress");
     },
   );
 });
