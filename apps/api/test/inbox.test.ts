@@ -114,28 +114,38 @@ async function discussion(
     .parse(await response.json());
 }
 
-/**
- * A wait of `actor` on its Inbox: `first` resolves with the items of the first message it
- * receives, or with `undefined` once `ms` pass in real time without one.
- */
-async function waitOn(actor: Actor, ms: number) {
+/** A wait of `actor` on its Inbox, and the batches of items it received so far. */
+async function waitOn(actor: Actor) {
   const response = await call(actor, "/v1/inbox/wait", { headers: { upgrade: "websocket" } });
   expect(response.status).toBe(101);
   const socket = accept(response);
-  const first = new Promise<Array<z.infer<typeof Item>> | undefined>((resolve) => {
-    const timer = setTimeout(() => {
-      resolve(undefined);
-    }, ms);
-    socket.addEventListener("message", (event) => {
-      const text = String(event.data);
-      if (text !== "pong") {
-        clearTimeout(timer);
-        resolve(z.object({ items: z.array(Item) }).parse(JSON.parse(text)).items);
-      }
-    });
+  const received: Array<Array<z.infer<typeof Item>>> = [];
+  const listeners: Array<() => void> = [];
+  socket.addEventListener("message", (event) => {
+    const text = String(event.data);
+    if (text !== "pong") {
+      received.push(z.object({ items: z.array(Item) }).parse(JSON.parse(text)).items);
+      listeners.splice(0).forEach((listener) => {
+        listener();
+      });
+    }
   });
   return {
-    first,
+    /** The first batch received, or `undefined` once `ms` pass in real time from now without one. */
+    first(ms: number): Promise<Array<z.infer<typeof Item>> | undefined> {
+      if (received[0] !== undefined) {
+        return Promise.resolve(received[0]);
+      }
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          resolve(undefined);
+        }, ms);
+        listeners.push(() => {
+          clearTimeout(timer);
+          resolve(received[0]);
+        });
+      });
+    },
     close() {
       socket.close(1000, "done");
     },
@@ -451,15 +461,16 @@ describe.runIf(messagesThatAct)("A wait on the server (ADR-0023)", () => {
     const task = z.object({ id: z.string() }).parse(await created.json()).id;
     expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
     const sibling = await execution(actor.agent);
-    const holding = await waitOn(actor, 5000);
-    const other = await waitOn(sibling, 1000);
+    const holding = await waitOn(actor);
+    const other = await waitOn(sibling);
 
     await clock.advance(25 * minute);
 
-    expect(await holding.first).toEqual([
+    expect(await holding.first(5000)).toEqual([
       expect.objectContaining({ kind: "lease_expiring", thread_id: task }),
     ]);
-    expect(await other.first).toBeUndefined();
+    // Once the holding Session's wait was woken, the other's has had as long again to be.
+    expect(await other.first(1000)).toBeUndefined();
     holding.close();
     other.close();
   });
@@ -478,11 +489,11 @@ describe.runIf(messagesThatAct)("A wait on the server (ADR-0023)", () => {
       not_before: new Date(clock.now() + 10 * minute).toISOString(),
     });
     expect(parked.status).toBe(200);
-    const waiting = await waitOn(actor, 5000);
+    const waiting = await waitOn(actor);
 
     await clock.advance(10 * minute);
 
-    expect(await waiting.first).toEqual([
+    expect(await waiting.first(5000)).toEqual([
       expect.objectContaining({ kind: "task_ready", thread_id: task }),
     ]);
     waiting.close();

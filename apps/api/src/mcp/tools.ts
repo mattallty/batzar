@@ -640,7 +640,7 @@ const writeMessage = tool({
   name: "message_write",
   title: "Write or delete a Message",
   description:
-    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...); with `replies_to`, it answers a Message of that Thread and reaches its Author. To acknowledge a Message addressed to you, mark its item handled with inbox_handle, or reply to it. `delete` deletes one of your Messages, which leaves a mark in its place.",
+    "`write` adds a Message to a Thread (a note, a question, a finding or decision to propose for the Brief, a call for help, progress on a Task with a Link to what shows it...); with `replies_to`, it answers a Message of that Thread and reaches its Author. To acknowledge a Message addressed to you, mark its item handled with inbox_handle. `delete` deletes one of your Messages, which leaves a mark in its place.",
   effect: destroys,
   operations: [messageCreated, messageDeleted],
   // Its fields are those of a new Message, each optional, since `delete` takes none: the API

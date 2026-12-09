@@ -207,14 +207,14 @@ export function registerInbox(api: Api): void {
       id,
     ]);
     const { inboxes, reader } = agentInbox(c.env, c.get("caller"), c.get("session").id);
-    const handled = await inboxes.handle(reader, id, Date.now(), idempotency);
+    const now = Date.now();
+    const handled = await inboxes.handle(reader, id, now, idempotency);
     if (handled === "idempotency_key_reused") {
       return c.json(idempotencyKeyReused(), 422);
     }
     if (handled === undefined) {
       return c.json(inboxItemNotFound(), 404);
     }
-    const now = Date.now();
     await acknowledgeHandled(
       c.env,
       { kind: "agent", caller: c.get("caller"), session: c.get("session") },
