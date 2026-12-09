@@ -1,0 +1,92 @@
+import { createHash } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { freshMailbox, signUp } from "../../ceremony.ts";
+import { fileDatabaseUrl } from "./runtime.ts";
+
+// ADR-0001: the Directory of the server, the tables `identifiers` and `published_identifiers` of
+// its one database, never holds an email address, not even hashed, as the D1 database of the
+// Workers runtime does not (../workers/directory.test.ts).
+
+let pool: pg.Pool;
+
+beforeAll(() => {
+  pool = new pg.Pool({ connectionString: fileDatabaseUrl(), max: 2 });
+});
+
+afterAll(async () => {
+  await pool.end();
+});
+
+const email = "ada@example.com";
+// The SHA-256 of the address above, as a hashed email would be stored.
+const hashed = createHash("sha256").update(email).digest("hex");
+
+/** Every value of the Directory's tables, as text. */
+async function directoryValues(): Promise<ReadonlyArray<string>> {
+  const { rows } = await pool.query<{ value: string }>(
+    `SELECT id AS value FROM identifiers UNION ALL SELECT region FROM identifiers
+     UNION ALL SELECT kind FROM published_identifiers UNION ALL SELECT within FROM published_identifiers
+     UNION ALL SELECT value FROM published_identifiers UNION ALL SELECT id FROM published_identifiers`,
+  );
+  return rows.map((row) => row.value);
+}
+
+describe("the Directory on the server refuses email addresses", () => {
+  test.each([email, hashed, hashed.slice(0, 32), hashed.slice(0, 40), "ada--7"])(
+    "through its schema, for %s",
+    async (value) => {
+      const id = `own_${"0".repeat(26)}`;
+      await pool.query(
+        "INSERT INTO identifiers (id, region) VALUES ($1, 'eu') ON CONFLICT DO NOTHING",
+        [id],
+      );
+
+      await expect(
+        pool.query("INSERT INTO identifiers (id, region) VALUES ($1, 'eu')", [value]),
+      ).rejects.toThrow(/violates check constraint/);
+      await expect(
+        pool.query(
+          "INSERT INTO published_identifiers (kind, value, id) VALUES ('agent_handle', $1, $2)",
+          [value, id],
+        ),
+      ).rejects.toThrow(/violates check constraint/);
+    },
+  );
+
+  test("by having no column beyond identifiers, Regions and published identifiers", async () => {
+    const { rows } = await pool.query<{ name: string }>(
+      `SELECT table_name || '.' || column_name AS name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name IN ('identifiers', 'published_identifiers')
+       ORDER BY 1`,
+    );
+
+    // A new column here must hold no email address, hashed or not, and no content (ADR-0001).
+    expect(rows.map((row) => row.name)).toEqual([
+      "identifiers.id",
+      "identifiers.region",
+      "published_identifiers.id",
+      "published_identifiers.kind",
+      "published_identifiers.value",
+      "published_identifiers.within",
+    ]);
+  });
+
+  test("and holds none after an Owner signs up through the API", async () => {
+    const address = freshMailbox();
+    const { ownerId } = await signUp("eu", address);
+    const forms = [
+      address,
+      address.split("@")[0] ?? address,
+      createHash("sha256").update(address).digest("hex"),
+    ];
+
+    const values = await directoryValues();
+    expect(values).toContain(ownerId);
+    for (const form of forms) {
+      for (const value of values) {
+        expect(value).not.toContain(form.slice(0, 16));
+      }
+    }
+  });
+});

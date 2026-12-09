@@ -18,7 +18,7 @@ import {
   signUp,
   site,
 } from "./ceremony.ts";
-import { emailsTo, sendWith } from "./harness/index.ts";
+import { bothRegionsOpen, emailsTo, secondRegion, sendWith, waitsFor } from "./harness/index.ts";
 import type { Settings } from "./harness/index.ts";
 
 // Registration on behalf of an Owner (auth.md `service_auth`, issue #19): an Agent names its
@@ -68,7 +68,7 @@ function registerWith(settings: Settings, email: string): Promise<Response> {
 describe("registration on behalf of an Owner", () => {
   test("emails the address the link and the code, and answers with the started ceremony", async () => {
     const email = freshMailbox();
-    const body = await registered(email, "us");
+    const body = await registered(email, secondRegion);
     expect(body.claim_url).toBe(`${api}/agent/identity/claim`);
     expect(body.claim.expires_in).toBe(600);
     expect(body.claim.interval).toBe(5);
@@ -89,18 +89,18 @@ describe("registration on behalf of an Owner", () => {
 
   test("stores the registration and the address in the Region named when the address has no account, never in the Directory", async () => {
     const email = freshMailbox();
-    const body = await registered(email, "us");
+    const body = await registered(email, secondRegion);
     // The registration waits for its Claim, and keeps the address: the Owner who signs up with
     // it finds the Claim to make.
     expect(await oauthError(await poll(body.claim_token))).toBe("authorization_pending");
-    const { cookie } = await signUp("us", email);
+    const { cookie } = await signUp(secondRegion, email);
     expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
   });
 
   test("stores them in the Owner's Home Region when the address has an account, whatever Region is named", async () => {
     const email = freshMailbox();
     const { cookie } = await signUp("eu", email);
-    const body = await registered(email, "us");
+    const body = await registered(email, secondRegion);
     expect(emailsTo(email).at(-1)?.text).toContain("sign in to your account");
     // The Owner finds the Claim to make, with the address kept.
     expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
@@ -111,7 +111,7 @@ describe("registration on behalf of an Owner", () => {
     await signUp("eu", known);
     const answers = await Promise.all(
       [known, freshMailbox()].map(async (email) => {
-        const response = await registerFor(email, "us");
+        const response = await registerFor(email, secondRegion);
         const body = z.record(z.string(), z.unknown()).parse(await response.json());
         return { status: response.status, body };
       }),
@@ -130,11 +130,11 @@ describe("registration on behalf of an Owner", () => {
 
   test("an address with no account signs up through the link, then claims the Agent", async () => {
     const email = freshMailbox();
-    const body = await registered(email, "us");
+    const body = await registered(email, secondRegion);
     // The claim page sends whoever is not signed in to sign-in, which makes the account of an
     // address that has none (apps/web), then back to the page.
     expect((await claimAnswer(body.attempt)).status).toBe(401);
-    const { cookie } = await signUp("us", email);
+    const { cookie } = await signUp(secondRegion, email);
     const page = await claimPage(cookie, body.attempt);
     expect(page.claim.state).toBe("pending");
     const [workspace] = page.workspaces;
@@ -146,7 +146,7 @@ describe("registration on behalf of an Owner", () => {
     expect(completed.status).toBe(200);
 
     const claimed = Claimed.parse(await (await poll(body.claim_token)).json());
-    expect(decodeJwt(claimed.identity_assertion).iss).toBe(`${api}/us`);
+    expect(decodeJwt(claimed.identity_assertion).iss).toBe(`${api}/${secondRegion}`);
   });
 
   test("only the Owner signed in with the address may claim the Agent, or refuse it", async () => {
@@ -174,7 +174,7 @@ describe("registration on behalf of an Owner", () => {
     expect(await apiError(refused)).toBe("email_mismatch");
 
     // The addressee claims it.
-    const { cookie } = await signUp("us", email);
+    const { cookie } = await signUp(secondRegion, email);
     expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
     const completed = await complete(cookie, { attempt: body.attempt, code: body.claim.user_code });
     expect(completed.status).toBe(200);
@@ -201,49 +201,61 @@ describe("registration on behalf of an Owner", () => {
     expect(page.claim.state).toBe("superseded");
   });
 
-  test("when a new email cannot be sent, the code already in the mailbox keeps working", async () => {
-    const email = freshMailbox();
-    const body = await registered(email, "eu");
-    const failed = await sendWith({ emailServiceDown: true }, `${api}/agent/identity/claim`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
-      body: JSON.stringify({ claim_token: body.claim_token }),
-    });
-    expect(failed.status).toBe(502);
-    expect(await oauthError(failed)).toBe("email_not_sent");
+  test.skipIf(waitsFor("email"))(
+    "when a new email cannot be sent, the code already in the mailbox keeps working",
+    async () => {
+      const email = freshMailbox();
+      const body = await registered(email, "eu");
+      const failed = await sendWith({ emailServiceDown: true }, `${api}/agent/identity/claim`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
+        body: JSON.stringify({ claim_token: body.claim_token }),
+      });
+      expect(failed.status).toBe(502);
+      expect(await oauthError(failed)).toBe("email_not_sent");
 
-    const { cookie } = await signUp("eu", email);
-    expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
-    const completed = await complete(cookie, { attempt: body.attempt, code: body.claim.user_code });
-    expect(completed.status).toBe(200);
-  });
+      const { cookie } = await signUp("eu", email);
+      expect((await claimPage(cookie, body.attempt)).claim.state).toBe("pending");
+      const completed = await complete(cookie, {
+        attempt: body.attempt,
+        code: body.claim.user_code,
+      });
+      expect(completed.status).toBe(200);
+    },
+  );
 
-  test("emails to one address are rate-limited, from any network and either Region", async () => {
-    const email = freshMailbox();
-    const statuses = [];
-    for (const region of ["eu", "us", "eu", "us"] as const) {
-      statuses.push((await registerFor(email, region)).status);
-    }
-    expect(statuses).toEqual([200, 200, 200, 429]);
-    const limited = await registerFor(email, "eu");
-    expect(limited.headers.get("retry-after")).toBe("60");
-    expect(await oauthError(limited)).toBe("rate_limited");
-    expect(emailsTo(email)).toHaveLength(3);
-  });
+  test.runIf(bothRegionsOpen)(
+    "emails to one address are rate-limited, from any network and either Region",
+    async () => {
+      const email = freshMailbox();
+      const statuses = [];
+      for (const region of ["eu", "us", "eu", "us"] as const) {
+        statuses.push((await registerFor(email, region)).status);
+      }
+      expect(statuses).toEqual([200, 200, 200, 429]);
+      const limited = await registerFor(email, "eu");
+      expect(limited.headers.get("retry-after")).toBe("60");
+      expect(await oauthError(limited)).toBe("rate_limited");
+      expect(emailsTo(email)).toHaveLength(3);
+    },
+  );
 
-  test("when emails are paused or fail, the answer says so and no registration is kept", async () => {
-    const paused = freshMailbox();
-    const refused = await registerWith({ EMAIL_DAILY_CAP: "none" }, paused);
-    expect(refused.status).toBe(503);
-    expect(refused.headers.get("retry-after")).toBe("3600");
-    expect(await oauthError(refused)).toBe("temporarily_unavailable");
-    expect(emailsTo(paused)).toHaveLength(0);
+  test.skipIf(waitsFor("email"))(
+    "when emails are paused or fail, the answer says so and no registration is kept",
+    async () => {
+      const paused = freshMailbox();
+      const refused = await registerWith({ EMAIL_DAILY_CAP: "none" }, paused);
+      expect(refused.status).toBe(503);
+      expect(refused.headers.get("retry-after")).toBe("3600");
+      expect(await oauthError(refused)).toBe("temporarily_unavailable");
+      expect(emailsTo(paused)).toHaveLength(0);
 
-    const failing = freshMailbox();
-    const failed = await registerWith({ emailServiceDown: true }, failing);
-    expect(failed.status).toBe(502);
-    expect(await oauthError(failed)).toBe("email_not_sent");
-  });
+      const failing = freshMailbox();
+      const failed = await registerWith({ emailServiceDown: true }, failing);
+      expect(failed.status).toBe(502);
+      expect(await oauthError(failed)).toBe("email_not_sent");
+    },
+  );
 
   test("refuses a registration that names no email address", async () => {
     for (const hint of [undefined, "", "not an address", 42]) {

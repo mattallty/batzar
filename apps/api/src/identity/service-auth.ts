@@ -2,7 +2,7 @@ import { sendEmail, takeFromBudget } from "../email.ts";
 import type { Email } from "../email.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { emailKey } from "../owners/signing.ts";
-import { regional, regions } from "../regions.ts";
+import { openRegions, regional } from "../regions.ts";
 import type { Region, RegionalBindings, RegionalStorage } from "../regions.ts";
 import { startClaim } from "./claims.ts";
 import type { StartedClaim } from "./claims.ts";
@@ -15,13 +15,13 @@ import type { StartedClaim } from "./claims.ts";
  * (ADR-0001). The Agent learns neither which, nor whether the address has an account.
  */
 
-/** The Home Region of the Owner whose address this is, if any. Both Regions are always asked. */
+/** The Home Region of the Owner whose address this is, if any. Every open Region is always asked. */
 export async function homeRegionOf(
   env: RegionalBindings,
   email: string,
 ): Promise<Region | undefined> {
   const found = await Promise.all(
-    regions.map(async (region) => ({
+    openRegions(env).map(async (region) => ({
       region,
       held: await regional(env, region).accounts.owners.hasEmail(email),
     })),

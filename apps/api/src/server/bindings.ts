@@ -1,19 +1,13 @@
 import type { Stores } from "../stores.ts";
 import type { ApiSettings } from "./config.ts";
+import { coarseLimits, inDatabase, inMemory } from "./rate-limits.ts";
+import { serverRegion } from "./stores.ts";
 
 /**
  * What the server gives the API in place of the Worker's bindings: its settings, its stores, and
- * stand-ins for the rate limiters at the edge. Every other binding is of a store that has not
+ * its rate limiters (src/server/rate-limits.ts). Every other binding is of a store that has not
  * moved to PostgreSQL yet (src/server/stores.ts): reading one throws, and the operation answers 500.
  */
-
-/**
- * A rate limiter that lets every call through. The limits move to the server in their own slice
- * (#168), each process counting its share (ADR-0022); until then the server does not limit.
- */
-const unlimited: RateLimit = {
-  limit: () => Promise.resolve({ success: true }),
-};
 
 /** A binding or a store that the server does not have, used by an operation whose store has not moved. */
 export class NotOnTheServer extends Error {
@@ -26,12 +20,21 @@ export class NotOnTheServer extends Error {
 const bindingName = /^[A-Z][A-Z0-9_]*$/;
 
 /** The bindings of the API on the server. */
-export function serverBindings(settings: ApiSettings, stores: Stores): Cloudflare.Env {
+export function serverBindings(
+  settings: ApiSettings,
+  stores: Stores,
+  processes: number,
+): Cloudflare.Env {
+  // The limits on registrations and codes are counted in the account store of the server's Region.
+  const counters = () => stores.accounts(serverRegion).counters;
   const given = {
     ...settings,
     STORES: stores,
-    API_TOKEN_RATE_LIMIT: unlimited,
-    API_NETWORK_RATE_LIMIT: unlimited,
+    API_TOKEN_RATE_LIMIT: inMemory(coarseLimits.API_TOKEN_RATE_LIMIT, processes),
+    API_NETWORK_RATE_LIMIT: inMemory(coarseLimits.API_NETWORK_RATE_LIMIT, processes),
+    REGISTRATION_RATE_LIMIT: inDatabase(counters, "REGISTRATION_RATE_LIMIT", settings),
+    CODE_EMAIL_RATE_LIMIT: inDatabase(counters, "CODE_EMAIL_RATE_LIMIT", settings),
+    CODE_NETWORK_RATE_LIMIT: inDatabase(counters, "CODE_NETWORK_RATE_LIMIT", settings),
   } satisfies Partial<Cloudflare.Env>;
   const isGiven = (name: string): name is keyof typeof given => Object.hasOwn(given, name);
   const bindings = new Proxy(given, {

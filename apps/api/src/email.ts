@@ -8,6 +8,8 @@
  * - `capture`, in the tests: it is kept in `captured`, for the test to read;
  * - anything else, in local development: nothing is sent, and the message is printed.
  */
+import { storesOf } from "./stores.ts";
+
 /**
  * A sign-in code, a claim link and code sent to the address an Agent named (`service_auth`), or
  * a notice about the account.
@@ -36,10 +38,7 @@ export function emailCap(env: Pick<Cloudflare.Env, "EMAIL_DAILY_CAP">): number |
  * thousand, notices, which a signed-in Owner can cause, never stop codes, and claim emails, which
  * an Agent causes with no Turnstile in front, never stop either.
  */
-export async function takeFromBudget(
-  env: Pick<Cloudflare.Env, "EMAIL_BUDGET" | "EMAIL_DAILY_CAP">,
-  kind: EmailKind,
-): Promise<boolean> {
+export async function takeFromBudget(env: Cloudflare.Env, kind: EmailKind): Promise<boolean> {
   const cap = emailCap(env);
   if (cap === undefined) {
     return false;
@@ -48,8 +47,7 @@ export async function takeFromBudget(
   const claims = Math.floor(cap * shares.claim);
   const limits = { code: codes, claim: claims, notice: cap - codes - claims };
   const limit = limits[kind];
-  const budget = env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget"));
-  return budget.take(kind, limit);
+  return storesOf(env).emailBudget.take(kind, limit);
 }
 
 export interface Email {

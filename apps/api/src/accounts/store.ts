@@ -207,16 +207,26 @@ export interface PasskeyStore {
   hasCredential(credentialId: string): Promise<boolean>;
   count(ownerId: string): Promise<number>;
   /** The passkeys of an Owner, oldest first; their creation as ISO 8601 text. */
-  ofOwner(
-    ownerId: string,
-  ): Promise<
-    Array<{ id: string; name: string | null; createdAt: string; lastUsedAt: number | null }>
+  ofOwner(ownerId: string): Promise<
+    Array<{
+      id: string;
+      name: string | null;
+      createdAt: string | null;
+      lastUsedAt: number | null;
+    }>
   >;
   markUsed(credentialId: string, at: number): Promise<void>;
 }
 
 /** A value of a column, as a store reads it. */
-export type StoredValue = string | number | boolean | Date | null;
+export type StoredValue =
+  | string
+  | number
+  | boolean
+  | Date
+  | null
+  | ReadonlyArray<StoredValue>
+  | { readonly [key: string]: StoredValue };
 
 /** A row of a table, by column. */
 export type StoredRow = Readonly<Record<string, StoredValue>>;

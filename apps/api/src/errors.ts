@@ -71,6 +71,14 @@ export function regionUnavailable(parts: ReadonlyArray<string>): ApiError {
   };
 }
 
+export function regionNotOpen(region: string, open: ReadonlyArray<string>): ApiError {
+  return {
+    code: "region_not_open",
+    message: `The Region ${region} is not open. The open Regions are: ${open.join(", ")}.`,
+    hint: `Name one of the open Regions (${open.join(", ")}), or name none to get the nearest.`,
+  };
+}
+
 export function unauthenticated(skill: string): ApiError {
   return {
     code: "unauthenticated",

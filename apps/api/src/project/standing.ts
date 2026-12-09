@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { Directory } from "../directory.ts";
-import { regional, regions } from "../regions.ts";
+import { openRegions, regional } from "../regions.ts";
 import type { ProjectRecord } from "./object.ts";
 
 /**
@@ -92,7 +92,7 @@ export async function standingsFor(
   const known = new Map<string, { ownerId: string; inWorkspace: boolean }>();
   const located = others.length === 0 ? new Map() : await new Directory(env).locateAll(others);
   await Promise.all(
-    regions.map(async (region) => {
+    openRegions(env).map(async (region) => {
       const here = others.filter((id) => located.get(id) === region);
       if (here.length === 0) {
         return;

@@ -1,11 +1,14 @@
 import { request as httpRequest } from "node:http";
 import { randomBytes } from "node:crypto";
+import pg from "pg";
 import { inject } from "vite-plus/test";
 import { captured } from "../../../src/email.ts";
+import { newId } from "../../../src/ids.ts";
 import type { Region } from "../../../src/regions.ts";
 import { resume } from "../../../src/server/clock.ts";
 import type { ApiSettings } from "../../../src/server/config.ts";
-import { startServer } from "../../../src/server/server.ts";
+import { purgeIntervalMs, startServer } from "../../../src/server/server.ts";
+import { serverRegion } from "../../../src/server/stores.ts";
 import type { RunningServer } from "../../../src/server/server.ts";
 import { newSigningKey } from "../../../scripts/signing-key.ts";
 import type {
@@ -20,6 +23,7 @@ import type {
 import { answer, forgetAnswers, standInForTheInternet, turnstile } from "../internet.ts";
 import { captureLog, releaseLog } from "../log.ts";
 import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./database.ts";
+import { pendingStores } from "./pending.ts";
 
 // The API on the server (ADR-0022), as the tests of `vite.config.ts`'s project `api-server` reach
 // it: one process of the server, started for each test file in the process of its tests, over a
@@ -30,7 +34,10 @@ import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./databas
 // What the server does not do yet throws here, naming the slice that brings it: the stores of
 // ./pending.ts.
 
-export { answer, captureLog, turnstile };
+export { answer, captureLog, pendingStores, turnstile };
+
+/** The server opens its one Region (ADR-0022). */
+export const openRegions: ReadonlyArray<Region> = [serverRegion];
 
 /** The settings of the server in the tests, as vite.config.ts gives the Worker its bindings. */
 const settings: ApiSettings = {
@@ -47,13 +54,38 @@ const settings: ApiSettings = {
   AUTH_SECRET: randomBytes(32).toString("base64url"),
 };
 
-/** The database of this test file, and the server that serves the API over it. */
+/** The database of this test file, the server that serves the API over it, and a pool for seeds. */
 let database: string | undefined;
 let server: RunningServer | undefined;
+let seeds: pg.Pool | undefined;
 
 /** Something that the server does not do yet, which `slice` brings. */
 function notYet(what: string, slice: string): Error {
   return new Error(`${what} is not on the server yet: it comes with ${slice}.`);
+}
+
+function seedPool(): pg.Pool {
+  if (seeds === undefined) {
+    throw new Error("The database of this test file is not ready.");
+  }
+  return seeds;
+}
+
+/** Refuses a seed in a Region the server does not open: the test needs both Regions. */
+function inServerRegion(region: Region): void {
+  if (region !== serverRegion) {
+    throw new Error(
+      `The server opens ${serverRegion} only; a test in ${region} needs both Regions.`,
+    );
+  }
+}
+
+/** The URL of this test file's database, for the tests of the storage beside this backend. */
+export function fileDatabaseUrl(): string {
+  if (database === undefined) {
+    throw new Error("The database of this test file is not ready.");
+  }
+  return databaseUrl(database);
 }
 
 function running(): RunningServer {
@@ -157,6 +189,7 @@ export async function sendWith(
   const other = await startServer({
     databaseUrl: databaseUrl(database),
     poolSize: 2,
+    processes: 1,
     port: 0,
     host: "127.0.0.1",
     settings: { ...settings, ...variables },
@@ -172,21 +205,42 @@ export function sentEmails(): ReadonlyArray<Email> {
   return captured;
 }
 
-/** The server has no jobs yet: they come with Tasks and jobs on PostgreSQL (#171). */
-export async function runDue(): Promise<void> {}
+/** When the server last purged, on the clock of the test: as the test file starts, it just did. */
+let purgedAt = Date.now();
 
-// States that no operation of the API creates yet: the account store has not moved.
-
-export function joinWorkspace(
-  _owner: Owner,
-  _workspaceId: string,
-  _role?: WorkspaceRole,
-): Promise<void> {
-  return Promise.reject(notYet("A membership of a Workspace", "Accounts on PostgreSQL (#168)"));
+/**
+ * Runs what came due: the purges, once 15 minutes of the clock have passed since the last, as the
+ * Worker's cron trigger. The other jobs come with Tasks and jobs on PostgreSQL (#171).
+ */
+export async function runDue(): Promise<void> {
+  const now = Date.now();
+  if (now - purgedAt < purgeIntervalMs) {
+    return;
+  }
+  purgedAt = now;
+  await running().purge();
 }
 
-export function leaveWorkspace(_owner: Owner, _workspaceId: string): Promise<void> {
-  return Promise.reject(notYet("A membership of a Workspace", "Accounts on PostgreSQL (#168)"));
+// States that no operation of the API creates yet.
+
+export async function joinWorkspace(
+  owner: Owner,
+  workspaceId: string,
+  role: WorkspaceRole = "member",
+): Promise<void> {
+  inServerRegion(owner.region);
+  await seedPool().query(
+    "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES ($1, $2, $3, $4, $5)",
+    [newId("mem"), workspaceId, owner.ownerId, role, new Date()],
+  );
+}
+
+export async function leaveWorkspace(owner: Owner, workspaceId: string): Promise<void> {
+  inServerRegion(owner.region);
+  await seedPool().query(
+    "DELETE FROM workspace_members WHERE workspace_id = $1 AND owner_id = $2",
+    [workspaceId, owner.ownerId],
+  );
 }
 
 export function joinWorkspaceAcrossRegions(
@@ -194,7 +248,9 @@ export function joinWorkspaceAcrossRegions(
   _workspace: { readonly id: string; readonly slug: string; readonly name: string },
   _project: { readonly id: string; readonly slug: string; readonly region: Region },
 ): Promise<void> {
-  return Promise.reject(notYet("A membership of a Workspace", "Accounts on PostgreSQL (#168)"));
+  return Promise.reject(
+    new Error(`The server opens ${serverRegion} only: no Workspace spans Regions there.`),
+  );
 }
 
 // What the API sends out.
@@ -209,9 +265,12 @@ export function accept(_response: Response): Socket {
 export async function prepare(): Promise<void> {
   database = databaseName("file");
   await copyDatabase(inject("templateDatabase"), database);
+  seeds = new pg.Pool({ connectionString: databaseUrl(database), max: 1 });
+  purgedAt = Date.now();
   server = await startServer({
     databaseUrl: databaseUrl(database),
     poolSize: 4,
+    processes: 1,
     port: 0,
     host: "127.0.0.1",
     settings,
@@ -234,6 +293,8 @@ export function end(): void {
 export async function finish(): Promise<void> {
   await server?.stop();
   server = undefined;
+  await seeds?.end();
+  seeds = undefined;
   if (database !== undefined) {
     await dropDatabase(database);
     database = undefined;

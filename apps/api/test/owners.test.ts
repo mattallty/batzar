@@ -3,7 +3,18 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { SoftwareAuthenticator } from "./authenticator.ts";
 import type { AuthenticationOptions, RegistrationOptions } from "./authenticator.ts";
-import { clock, emailsTo, send, sendWith, setting, turnstile } from "./harness/index.ts";
+import {
+  bothRegionsOpen,
+  clock,
+  emailsTo,
+  openRegions,
+  secondRegion,
+  send,
+  sendWith,
+  setting,
+  turnstile,
+  waitsFor,
+} from "./harness/index.ts";
 import type { Settings } from "./harness/index.ts";
 
 // Owner sign-in, as the website calls it: through the HTTP API only. What the account stores and
@@ -251,15 +262,15 @@ function removePasskey(region: string, cookie: string, id: string | undefined) {
 describe("sign-up with an emailed code", () => {
   test("creates the account in the Region chosen, with a personal Workspace", async () => {
     const email = freshEmail();
-    const { cookie, region } = await signIn(email, "us");
-    expect(region).toBe("us");
+    const { cookie, region } = await signIn(email, secondRegion);
+    expect(region).toBe(secondRegion);
 
     const [message] = emailsTo(email);
     expect(message?.subject).toMatch(/^\d{6} is your Batzar sign-in code$/);
     expect(message?.text).toContain("valid for five minutes");
 
     const signedIn = await session(cookie);
-    expect(signedIn).toMatchObject({ region: "us", owner: { email, name: "" } });
+    expect(signedIn).toMatchObject({ region: secondRegion, owner: { email, name: "" } });
     expect(signedIn.owner.id).toMatch(/^own_/);
     expect(signedIn.personal_workspace.slug).toMatch(/^w-[0-9a-z]{8}$/);
 
@@ -281,7 +292,7 @@ describe("sign-up with an emailed code", () => {
     expect(region).toBe("eu");
 
     // The slug is the Workspace's in both Regions: an Owner of the other Region cannot take it.
-    const other = await signIn(freshEmail(), "us");
+    const other = await signIn(freshEmail(), secondRegion);
     const taken = await post(
       "/auth/workspaces",
       { name: "Taken", slug: workspace.slug },
@@ -297,13 +308,13 @@ describe("sign-up with an emailed code", () => {
       200,
     );
     const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
-    expect(await signedIn.json()).toMatchObject({ region: "us" });
+    expect(await signedIn.json()).toMatchObject({ region: secondRegion });
   });
 
   test("an existing account keeps its Region, whatever the request names", async () => {
     const email = freshEmail();
     const first = await signIn(email, "eu");
-    const again = await signIn(email, "us");
+    const again = await signIn(email, secondRegion);
     expect(again.region).toBe("eu");
     // The same account: none was made in the Region named.
     expect(again.ownerId).toBe(first.ownerId);
@@ -312,11 +323,15 @@ describe("sign-up with an emailed code", () => {
   test("answers the same whether the address has an account or not", async () => {
     const known = freshEmail();
     await signIn(known, "eu");
-    const first = await post("/auth/code", { turnstile_token: human, email: known, region: "us" });
+    const first = await post("/auth/code", {
+      turnstile_token: human,
+      email: known,
+      region: secondRegion,
+    });
     const second = await post("/auth/code", {
       turnstile_token: human,
       email: freshEmail(),
-      region: "us",
+      region: secondRegion,
     });
     expect(first.headers.getSetCookie()).toEqual(second.headers.getSetCookie());
     expect(await first.json()).toEqual(await second.json());
@@ -334,49 +349,59 @@ describe("sign-up with an emailed code", () => {
     expect(await wrongRegion.json()).toEqual(await wrongRegionToo.json());
   });
 
-  test("makes the account in the Region this browser asked for, whatever codes others ask for", async () => {
-    const email = freshEmail();
-    const mine = await post("/auth/code", { turnstile_token: human, email, region: "eu" });
-    const euCode = lastCode(email);
-    // Someone else asks for a code for the same address, for the other Region.
-    await post("/auth/code", { turnstile_token: human, email, region: "us" });
-    const usCode = lastCode(email);
-    const cookie = cookiesOf(mine);
-    const refused = await post("/auth/code/verify", { email, code: usCode }, { cookie });
-    expect(await errorCode(refused)).toBe("invalid_code");
-    const signedIn = await post("/auth/code/verify", { email, code: euCode }, { cookie });
-    expect(signedIn.status).toBe(200);
-    expect(await signedIn.json()).toMatchObject({ region: "eu" });
-    expect(cookiesOf(signedIn)).toMatch(/batzar-eu\.session_token=/);
-    // The other Region's code makes no second account, with or without the cookie.
-    expect(await errorCode(await post("/auth/code/verify", { email, code: usCode }))).toBe(
-      "invalid_code",
-    );
-  });
+  test.runIf(bothRegionsOpen)(
+    "makes the account in the Region this browser asked for, whatever codes others ask for",
+    async () => {
+      const email = freshEmail();
+      const mine = await post("/auth/code", { turnstile_token: human, email, region: "eu" });
+      const euCode = lastCode(email);
+      // Someone else asks for a code for the same address, for the other Region.
+      await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
+      const usCode = lastCode(email);
+      const cookie = cookiesOf(mine);
+      const refused = await post("/auth/code/verify", { email, code: usCode }, { cookie });
+      expect(await errorCode(refused)).toBe("invalid_code");
+      const signedIn = await post("/auth/code/verify", { email, code: euCode }, { cookie });
+      expect(signedIn.status).toBe(200);
+      expect(await signedIn.json()).toMatchObject({ region: "eu" });
+      expect(cookiesOf(signedIn)).toMatch(/batzar-eu\.session_token=/);
+      // The other Region's code makes no second account, with or without the cookie.
+      expect(await errorCode(await post("/auth/code/verify", { email, code: usCode }))).toBe(
+        "invalid_code",
+      );
+    },
+  );
 
-  test("refuses to guess the Region when codes are pending in both and the browser asked none", async () => {
-    const email = freshEmail();
-    await post("/auth/code", { turnstile_token: human, email, region: "eu" });
-    await post("/auth/code", { turnstile_token: human, email, region: "us" });
-    const refused = await post("/auth/code/verify", { email, code: lastCode(email) });
-    expect(await errorCode(refused)).toBe("invalid_code");
+  test.runIf(bothRegionsOpen)(
+    "refuses to guess the Region when codes are pending in both and the browser asked none",
+    async () => {
+      const email = freshEmail();
+      await post("/auth/code", { turnstile_token: human, email, region: "eu" });
+      await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
+      const refused = await post("/auth/code/verify", { email, code: lastCode(email) });
+      expect(await errorCode(refused)).toBe("invalid_code");
 
-    // No account came of it: a browser that asks for the US makes the address's account there.
-    const asked = await post("/auth/code", { turnstile_token: human, email, region: "us" });
-    const signedIn = await post(
-      "/auth/code/verify",
-      { email, code: lastCode(email) },
-      { cookie: cookiesOf(asked) },
-    );
-    expect(signedIn.status).toBe(200);
-    expect(await signedIn.json()).toMatchObject({ region: "us" });
-  });
+      // No account came of it: a browser that asks for the US makes the address's account there.
+      const asked = await post("/auth/code", {
+        turnstile_token: human,
+        email,
+        region: secondRegion,
+      });
+      const signedIn = await post(
+        "/auth/code/verify",
+        { email, code: lastCode(email) },
+        { cookie: cookiesOf(asked) },
+      );
+      expect(signedIn.status).toBe(200);
+      expect(await signedIn.json()).toMatchObject({ region: secondRegion });
+    },
+  );
 
   test("two sign-ups of one address at once, one per Region, make one account at most", async () => {
     const email = freshEmail();
     const inEu = await post("/auth/code", { turnstile_token: human, email, region: "eu" });
     const euCode = lastCode(email);
-    const inUs = await post("/auth/code", { turnstile_token: human, email, region: "us" });
+    const inUs = await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
     const usCode = lastCode(email);
     const signedIn = await Promise.all([
       post("/auth/code/verify", { email, code: euCode }, { cookie: cookiesOf(inEu) }),
@@ -429,36 +454,39 @@ describe("the emailed code", () => {
 
   test("expires after five minutes", async () => {
     const email = freshEmail();
-    await post("/auth/code", { turnstile_token: human, email, region: "us" });
+    await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
     await clock.advance(5 * minute + 1000);
     expect(await errorCode(await post("/auth/code/verify", { email, code: lastCode(email) }))).toBe(
       "invalid_code",
     );
   });
 
-  test("says so when the email could not be sent, and leaves no code pending", async () => {
-    const email = freshEmail();
-    // Real Turnstile keys, since emails really go out.
-    const failing: Settings = {
-      emailServiceDown: true,
-      TURNSTILE_SECRET_KEY: realSecret,
-      TURNSTILE_SITE_KEY: "0x4AAAAAAAsiteKey",
-    };
-    const refused = await post(
-      "/auth/code",
-      { email, region: "eu", turnstile_token: human },
-      { settings: failing },
-    );
-    expect(refused.status).toBe(502);
-    expect(await errorCode(refused)).toBe("code_not_sent");
+  test.skipIf(waitsFor("email"))(
+    "says so when the email could not be sent, and leaves no code pending",
+    async () => {
+      const email = freshEmail();
+      // Real Turnstile keys, since emails really go out.
+      const failing: Settings = {
+        emailServiceDown: true,
+        TURNSTILE_SECRET_KEY: realSecret,
+        TURNSTILE_SITE_KEY: "0x4AAAAAAAsiteKey",
+      };
+      const refused = await post(
+        "/auth/code",
+        { email, region: "eu", turnstile_token: human },
+        { settings: failing },
+      );
+      expect(refused.status).toBe(502);
+      expect(await errorCode(refused)).toBe("code_not_sent");
 
-    // No code waits in the EU: a code then asked for in the US is the one pending, which a
-    // browser that asked for no Region enters.
-    await post("/auth/code", { turnstile_token: human, email, region: "us" });
-    const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
-    expect(signedIn.status).toBe(200);
-    expect(await signedIn.json()).toMatchObject({ region: "us" });
-  });
+      // No code waits in the EU: a code then asked for in the US is the one pending, which a
+      // browser that asked for no Region enters.
+      await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
+      const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
+      expect(signedIn.status).toBe(200);
+      expect(await signedIn.json()).toMatchObject({ region: secondRegion });
+    },
+  );
 
   test("is rate-limited per email address and per network address", async () => {
     const email = freshEmail();
@@ -702,23 +730,26 @@ describe("guessing codes", () => {
 });
 
 describe("the session", () => {
-  test("is a host-only, HTTP-only, secure cookie of the account's Region", async () => {
-    const email = freshEmail();
-    await post("/auth/code", { turnstile_token: human, email, region: "us" });
-    const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
-    const cookie = signedIn.headers
-      .getSetCookie()
-      .find((header) => header.startsWith("__Secure-batzar-us.session_token="));
-    expect(cookie).toBeDefined();
-    expect(cookie).toMatch(/HttpOnly/i);
-    expect(cookie).toMatch(/Secure/i);
-    expect(cookie).toMatch(/SameSite=Lax/i);
-    expect(cookie).not.toMatch(/Domain=/i);
-    // The session token never reaches the page's scripts.
-    expect(JSON.stringify(await signedIn.json())).not.toContain(
-      cookie?.split("=")[1]?.split(".")[0],
-    );
-  });
+  test.runIf(bothRegionsOpen)(
+    "is a host-only, HTTP-only, secure cookie of the account's Region",
+    async () => {
+      const email = freshEmail();
+      await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
+      const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) });
+      const cookie = signedIn.headers
+        .getSetCookie()
+        .find((header) => header.startsWith("__Secure-batzar-us.session_token="));
+      expect(cookie).toBeDefined();
+      expect(cookie).toMatch(/HttpOnly/i);
+      expect(cookie).toMatch(/Secure/i);
+      expect(cookie).toMatch(/SameSite=Lax/i);
+      expect(cookie).not.toMatch(/Domain=/i);
+      // The session token never reaches the page's scripts.
+      expect(JSON.stringify(await signedIn.json())).not.toContain(
+        cookie?.split("=")[1]?.split(".")[0],
+      );
+    },
+  );
 
   test("names the Owner, who can set a name, and ends at sign-out", async () => {
     const { cookie, region } = await signIn(freshEmail(), "eu");
@@ -731,46 +762,52 @@ describe("the session", () => {
     expect(await errorCode(await call("/auth/session", { cookie }))).toBe("not_signed_in");
   });
 
-  test("signing in ends the session this browser holds in the other Region", async () => {
-    const previous = await signIn(freshEmail(), "eu");
-    const email = freshEmail();
-    await post("/auth/code", { turnstile_token: human, email, region: "us" });
-    const signedIn = await post(
-      "/auth/code/verify",
-      { email, code: lastCode(email) },
-      { cookie: previous.cookie },
-    );
-    expect(signedIn.status).toBe(200);
-    expect(signedIn.headers.getSetCookie()).toContainEqual(
-      expect.stringMatching(/^__Secure-batzar-eu\.session_token=; Max-Age=0; Path=\//),
-    );
-    // The previous Owner's session is over, not only its cookie.
-    expect(await errorCode(await call("/auth/session", { cookie: previous.cookie }))).toBe(
-      "not_signed_in",
-    );
-    const both = `${previous.cookie}; ${cookiesOf(signedIn)}`;
-    expect(await session(both)).toMatchObject({ region: "us", owner: { email } });
-  });
+  test.runIf(bothRegionsOpen)(
+    "signing in ends the session this browser holds in the other Region",
+    async () => {
+      const previous = await signIn(freshEmail(), "eu");
+      const email = freshEmail();
+      await post("/auth/code", { turnstile_token: human, email, region: secondRegion });
+      const signedIn = await post(
+        "/auth/code/verify",
+        { email, code: lastCode(email) },
+        { cookie: previous.cookie },
+      );
+      expect(signedIn.status).toBe(200);
+      expect(signedIn.headers.getSetCookie()).toContainEqual(
+        expect.stringMatching(/^__Secure-batzar-eu\.session_token=; Max-Age=0; Path=\//),
+      );
+      // The previous Owner's session is over, not only its cookie.
+      expect(await errorCode(await call("/auth/session", { cookie: previous.cookie }))).toBe(
+        "not_signed_in",
+      );
+      const both = `${previous.cookie}; ${cookiesOf(signedIn)}`;
+      expect(await session(both)).toMatchObject({ region: secondRegion, owner: { email } });
+    },
+  );
 
-  test("with sessions in both Regions, shows the latest, and signs out of both", async () => {
-    const first = await signIn(freshEmail(), "eu");
-    const email = freshEmail();
-    const second = await signIn(email, "us");
-    const both = `${first.cookie}; ${second.cookie}`;
-    expect(await session(both)).toMatchObject({ region: "us", owner: { email } });
+  test.runIf(bothRegionsOpen)(
+    "with sessions in both Regions, shows the latest, and signs out of both",
+    async () => {
+      const first = await signIn(freshEmail(), "eu");
+      const email = freshEmail();
+      const second = await signIn(email, secondRegion);
+      const both = `${first.cookie}; ${second.cookie}`;
+      expect(await session(both)).toMatchObject({ region: secondRegion, owner: { email } });
 
-    const out = await post("/auth/sign-out", {}, { cookie: both });
-    expect(out.status).toBe(200);
-    const expired = out.headers.getSetCookie();
-    expect(expired).toContainEqual(expect.stringMatching(/^__Secure-batzar-eu\.session_token=;/));
-    expect(expired).toContainEqual(expect.stringMatching(/^__Secure-batzar-us\.session_token=;/));
-    expect(await errorCode(await call("/auth/session", { cookie: first.cookie }))).toBe(
-      "not_signed_in",
-    );
-    expect(await errorCode(await call("/auth/session", { cookie: second.cookie }))).toBe(
-      "not_signed_in",
-    );
-  });
+      const out = await post("/auth/sign-out", {}, { cookie: both });
+      expect(out.status).toBe(200);
+      const expired = out.headers.getSetCookie();
+      expect(expired).toContainEqual(expect.stringMatching(/^__Secure-batzar-eu\.session_token=;/));
+      expect(expired).toContainEqual(expect.stringMatching(/^__Secure-batzar-us\.session_token=;/));
+      expect(await errorCode(await call("/auth/session", { cookie: first.cookie }))).toBe(
+        "not_signed_in",
+      );
+      expect(await errorCode(await call("/auth/session", { cookie: second.cookie }))).toBe(
+        "not_signed_in",
+      );
+    },
+  );
 
   test("is refused without a cookie", async () => {
     expect(await errorCode(await call("/auth/session"))).toBe("not_signed_in");
@@ -825,7 +862,7 @@ describe("passkeys", () => {
   });
 
   test("signs in without an email address, in the Region that holds the passkey", async () => {
-    for (const region of ["eu", "us"] as const) {
+    for (const region of openRegions) {
       const email = freshEmail();
       const { cookie } = await signIn(email, region);
       const authenticator = await addPasskey(region, cookie);
@@ -838,7 +875,7 @@ describe("passkeys", () => {
   });
 
   test("the challenge copied to the other Region is gone once used", async () => {
-    const inUs = await signIn(freshEmail(), "us");
+    const inUs = await signIn(freshEmail(), secondRegion);
     const usPasskey = await addPasskey(inUs.region, inUs.cookie);
     const inEu = await signIn(freshEmail(), "eu");
     const euPasskey = await addPasskey(inEu.region, inEu.cookie);
@@ -892,7 +929,7 @@ describe("passkeys", () => {
 
   test("removing one needs a recent sign-in, and tells the Owner by email", async () => {
     const email = freshEmail();
-    const { cookie, region } = await signIn(email, "us");
+    const { cookie, region } = await signIn(email, secondRegion);
     await addPasskey(region, cookie);
     const [passkey] = await listPasskeys(region, cookie);
 

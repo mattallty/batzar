@@ -1,5 +1,5 @@
 import { newId } from "../ids.ts";
-import { regional, regions } from "../regions.ts";
+import { openRegions, regional } from "../regions.ts";
 import type { RegionalBindings, RegionalStorage } from "../regions.ts";
 import { authSecret, keyedHash } from "../owners/signing.ts";
 import { claimCodeLifetimeMs, claimPollIntervalSeconds, wrongCodesPerClaim } from "./policy.ts";
@@ -83,7 +83,7 @@ export async function attemptForLink(
 ): Promise<{ storage: RegionalStorage; attempt: ClaimAttempt } | undefined> {
   const hash = await sha256Hex(linkToken);
   const found = await Promise.all(
-    regions.map(async (region) => {
+    openRegions(env).map(async (region) => {
       const storage = regional(env, region);
       const attempt = await storage.accounts.claims.findByLinkToken(hash);
       return attempt === undefined ? undefined : { storage, attempt };
