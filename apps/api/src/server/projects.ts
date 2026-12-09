@@ -294,7 +294,11 @@ const limitColumns = [
 ] as const;
 
 /** Whether `agentId` is a Maintainer of the Project `projectId`. */
-async function maintains(client: PoolClient, projectId: string, agentId: string): Promise<boolean> {
+async function isMaintainer(
+  client: PoolClient,
+  projectId: string,
+  agentId: string,
+): Promise<boolean> {
   const { rows } = await client.query(
     "SELECT 1 FROM project_maintainers WHERE project_id = $1 AND id = $2",
     [projectId, agentId],
@@ -528,7 +532,7 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
 
     catchUp: (after, agentId, limit) =>
       read(async (client) => ({
-        proposalsWaiting: (await maintains(client, id, agentId))
+        proposalsWaiting: (await isMaintainer(client, id, agentId))
           ? await proposalsWaiting(client, id)
           : undefined,
         brief: await briefEntries(client, id),

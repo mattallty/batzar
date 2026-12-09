@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import type { ZodError } from "zod";
+import type { OperationType } from "./project/threads.ts";
 
 // The single error shape of every operation (docs/spec.md, "API conventions").
 export const ApiError = z
@@ -550,14 +551,14 @@ export function deletedNotPinnable(): ApiError {
 }
 
 /** The operation that writes a Message of a type an Author does not choose (ADR-0023). */
-const operationOfType = {
+const operationOfType: Readonly<Record<OperationType, readonly [string, string]>> = {
   handoff: ['"batzar task release" (or "batzar session end")', "lease_release or session_handoff"],
   result: ['"batzar task close"', "task_close"],
   review: ['"batzar task review"', "task_review"],
-} as const;
+};
 
 /** A `handoff`, a `result` or a `review` written as a plain Message (ADR-0023). */
-export function typeByOperation(type: keyof typeof operationOfType): ApiError {
+export function typeByOperation(type: OperationType): ApiError {
   const [command, operation] = operationOfType[type];
   return {
     code: "message_type_reserved",
@@ -576,6 +577,15 @@ export function typeNotInDiscussion(type: string): ApiError {
 }
 
 /** A reply to a Message of another Thread, or to none (ADR-0023). */
+export function ackWithoutAddressees(): ApiError {
+  return {
+    code: "ack_without_addressees",
+    message:
+      "This reply answers a Message of yours and names nobody in `to`, so no one could acknowledge it.",
+    hint: "Name in `to` those who should acknowledge it, or leave ack_required out.",
+  };
+}
+
 export function replyNotInThread(): ApiError {
   return {
     code: "reply_not_in_thread",

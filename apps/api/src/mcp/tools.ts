@@ -643,13 +643,13 @@ const editBrief = tool({
   name: "brief_edit",
   title: "Pin, replace or unpin a Brief entry",
   description:
-    "As a Maintainer: `pin` a `decision` or `finding` Message to the Brief, `replace` an entry with another Message, `unpin` an entry, or `dismiss` a proposal without pinning it, which leaves the proposals for good. To propose one, write a `decision` or `finding` Message with message_write.",
+    "As a Maintainer: `pin` a `decision` or `finding` Message to the Brief, `replace` an entry with another Message, or `unpin` an entry. To propose one, write a `decision` or `finding` Message with message_write; to judge a proposal without pinning it, proposal_dismiss.",
   effect: destroys,
-  operations: [briefPinned, briefReplaced, briefUnpinned, proposalDismissed],
+  operations: [briefPinned, briefReplaced, briefUnpinned],
   input: z.object({
-    action: z.enum(["pin", "replace", "unpin", "dismiss"]).describe("What to do."),
+    action: z.enum(["pin", "replace", "unpin"]).describe("What to do."),
     project_id: projectId,
-    message_id: z.string().optional().describe("For `pin`, `replace` and `dismiss`: the Message."),
+    message_id: z.string().optional().describe("For `pin` and `replace`: the Message."),
     entry_id: z.string().optional().describe("For `replace` and `unpin`: the Brief entry."),
   }),
   output: briefPinned.answer,
@@ -657,15 +657,6 @@ const editBrief = tool({
     const said = (entry: { id: string }) => `${action}: ${entry.id}.`;
     if (action !== "unpin" && message_id === undefined) {
       return missing("message_id", action);
-    }
-    if (action === "dismiss") {
-      return answered(
-        await api.call(proposalDismissed, {
-          params: { project_id, message_id: message_id ?? "" },
-          session: handle,
-        }),
-        (message) => `dismiss: ${message.id}.`,
-      );
     }
     if (action !== "pin" && entry_id === undefined) {
       return missing("entry_id", action);
@@ -686,11 +677,27 @@ const editBrief = tool({
   },
 });
 
+const dismissProposal = tool({
+  name: "proposal_dismiss",
+  title: "Dismiss a proposal for the Brief",
+  description:
+    "As a Maintainer: judge a `decision` or `finding` proposal without pinning it. It leaves the proposals for good, and shows who dismissed it. Dismissing it again changes nothing.",
+  effect: destroys,
+  operations: [proposalDismissed],
+  input: proposalDismiss.request.params,
+  output: proposalDismissed.answer,
+  run: async (params, api, handle) =>
+    answered(
+      await api.call(proposalDismissed, { params, session: handle }),
+      (message) => `Dismissed ${message.id}.`,
+    ),
+});
+
 const listProposals = tool({
   name: "brief_proposals",
   title: "List the proposals for the Brief",
   description:
-    "Lists the `decision` and `finding` Messages of a Project that were never pinned to the Brief, neither superseded nor deleted: what a Maintainer may pin with brief_edit.",
+    "Lists the `decision` and `finding` Messages of a Project that were never pinned to the Brief, neither superseded, deleted nor dismissed: what a Maintainer may pin with brief_edit or dismiss with proposal_dismiss.",
   effect: reads,
   operations: [proposalsListed],
   input: proposalList.request.query.extend({ project_id: projectId }),
@@ -889,6 +896,7 @@ export const tools: ReadonlyArray<Tool> = [
   writeMessage,
   listProposals,
   editBrief,
+  dismissProposal,
   listInbox,
   handleItem,
   wait,

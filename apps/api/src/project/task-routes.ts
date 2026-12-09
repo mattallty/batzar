@@ -35,6 +35,7 @@ import {
   writingProject,
   security,
   threadId,
+  protocolNotHere,
 } from "./thread-routes.ts";
 import type { ReadingProject } from "./thread-routes.ts";
 
@@ -570,6 +571,10 @@ export function registerTasks(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
+    const notHere = protocolNotHere(c.env, found, body);
+    if (notHere !== undefined) {
+      return c.json(notHere, 400);
+    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_create",
       id,
@@ -700,6 +705,10 @@ export function registerTasks(api: Api): void {
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
     }
+    const notHere = protocolNotHere(c.env, found, body);
+    if (notHere !== undefined) {
+      return c.json(notHere, 400);
+    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "lease_release",
       id,
@@ -732,6 +741,10 @@ export function registerTasks(api: Api): void {
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
     }
+    const notHere = protocolNotHere(c.env, found, body);
+    if (notHere !== undefined) {
+      return c.json(notHere, 400);
+    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_close",
       id,
@@ -763,6 +776,10 @@ export function registerTasks(api: Api): void {
     }
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
+    }
+    const notHere = protocolNotHere(c.env, found, body);
+    if (notHere !== undefined) {
+      return c.json(notHere, 400);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_review",

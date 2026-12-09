@@ -200,13 +200,24 @@ export interface QuotaExceeded {
 }
 
 /** What the protocol of ADR-0023 refuses a new Message for, on the server. */
+/** The types of Message that only an operation writes (ADR-0023): never an Author by hand. */
+export const operationTypes = ["handoff", "result", "review"] as const;
+export type OperationType = (typeof operationTypes)[number];
+
+/** Whether only an operation writes a Message of `type`. */
+export function byOperationOnly(type: MessageType): type is OperationType {
+  return operationTypes.some((each) => each === type);
+}
+
 export type ProtocolRefusal =
   /** A `handoff`, a `result` or a `review`, which only their operations write. */
-  | { readonly code: "type_by_operation"; readonly type: "handoff" | "result" | "review" }
+  | { readonly code: "type_by_operation"; readonly type: OperationType }
   /** A `progress` or a `blocker`, which are about a Task, in a Discussion. */
   | { readonly code: "type_not_in_discussion"; readonly type: MessageType }
   /** A reply to a Message that is not in the same Thread. */
   | { readonly code: "reply_not_in_thread" }
+  /** A reply that requires an acknowledgement and reaches nobody: it answers its own Author. */
+  | { readonly code: "ack_without_addressees" }
   /** A Link of type `thread` to a Thread or a Message the Project does not have. */
   | { readonly code: "link_not_in_project"; readonly id: string };
 

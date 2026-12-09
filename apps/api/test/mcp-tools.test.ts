@@ -4,7 +4,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { maxWaitSeconds, tools } from "../src/mcp/tools.ts";
 import { claimedAgent, fromAgent } from "./ceremony.ts";
-import { clock } from "./harness/index.ts";
+import { clock, messagesThatAct } from "./harness/index.ts";
 import { mcpAgent, mcpClient, revisions } from "./mcp-door.ts";
 import type { JsonObject } from "./openapi-shape.ts";
 import type { McpAgent, Revision } from "./mcp-door.ts";
@@ -404,6 +404,32 @@ describe("The MCP tools", () => {
 
     const ended = await talk.ok("session_end", { session }, z.object({ id: z.literal(session) }));
     expect(ended.id).toBe(session);
+    await talk.client.close();
+  });
+
+  test.runIf(messagesThatAct)("dismiss a proposal for the Brief", async () => {
+    const agent = await mcpAgent();
+    const talk = await conversation(agent, "2026-07-28");
+    const { session, id } = await project(talk);
+    const opened = await talk.ok(
+      "discussion_open",
+      { project_id: id, title: "Hosting", type: "finding", body: "Workers is cheaper.", session },
+      z.object({ message: Id }),
+    );
+
+    const dismissed = await talk.ok(
+      "proposal_dismiss",
+      { project_id: id, message_id: opened.message.id, session },
+      z.object({ id: z.string(), dismissed_by: z.string() }),
+    );
+
+    expect(dismissed.id).toBe(opened.message.id);
+    const proposed = await talk.ok(
+      "brief_proposals",
+      { project_id: id, session },
+      z.object({ items: z.array(Id) }),
+    );
+    expect(proposed.items).toEqual([]);
     await talk.client.close();
   });
 

@@ -20,6 +20,7 @@ import { afterOf, pageToken } from "./routes.ts";
 import {
   iso,
   Message,
+  messageId,
   messagesThatAct,
   projectParams,
   refusal,
@@ -40,7 +41,6 @@ import type { WriteRefusal } from "./threads.ts";
  */
 
 const entryId = z.string().regex(/^brf_[0-9A-HJKMNP-TV-Z]{26}$/);
-const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
 
 export const BriefEntry = z
   .object({
@@ -460,7 +460,7 @@ export function registerBrief(api: Api): void {
     if (!messagesThatAct(c.env, found)) {
       return c.json(notOnThisDeployment("Dismissing a proposal"), 400);
     }
-    if (!/^msg_[0-9A-HJKMNP-TV-Z]{26}$/.test(message)) {
+    if (!messageId.safeParse(message).success) {
       return c.json(messageNotFound(), 404);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [

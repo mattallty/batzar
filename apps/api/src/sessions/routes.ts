@@ -30,6 +30,7 @@ import {
   renderWritten,
   threadId,
   authorOf,
+  protocolNotHere,
 } from "../project/thread-routes.ts";
 import { newId } from "../ids.ts";
 import { idempotencyKeyReused, threadNotFound } from "../errors.ts";
@@ -336,6 +337,10 @@ export function registerSessions(api: Api): void {
     const found = await inProject(c.env, caller, open, handoff.project_id, "write", now);
     if ("error" in found) {
       return c.json(found.error, found.status);
+    }
+    const notHere = protocolNotHere(c.env, found, handoff);
+    if (notHere !== undefined) {
+      return c.json(notHere, 400);
     }
     if (!threadId.safeParse(handoff.thread_id).success) {
       return c.json(threadNotFound(), 404);

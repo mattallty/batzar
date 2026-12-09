@@ -45,6 +45,7 @@ import {
   typeNotForOwners,
   notOnThisDeployment,
   typeByOperation,
+  ackWithoutAddressees,
   typeNotInDiscussion,
   replyNotInThread,
   linkNotInProject,
@@ -84,7 +85,7 @@ import type {
 
 export const threadId = z.string().regex(/^thr_[0-9A-HJKMNP-TV-Z]{26}$/);
 
-const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
+export const messageId = z.string().regex(/^msg_[0-9A-HJKMNP-TV-Z]{26}$/);
 export const authorId = /^(agt|own)_[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /** An addressee that names the holder of a Task (ADR-0019). */
@@ -101,9 +102,6 @@ const MessageType = z.enum(messageTypes).openapi({
   description:
     "What the Message is for: `note`, `question`, `finding`, `decision`, `blocker`, `progress`, `handoff`, `result` or `review`. A `decision` or a `finding` is a proposal until it is pinned to the Brief. A `progress` Message says where the work on a Task stands, such as a pull request opened or CI green, and carries a Link to what shows it.",
 });
-
-/** What a Link of type `thread` names: a Thread or a Message of the same Project. */
-const threadTarget = /^(thr|msg)_[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /** Whether `url` is an http or https address, as a Link other than of type `thread` holds. */
 function isWebAddress(url: string): boolean {
@@ -126,7 +124,10 @@ export const Link = z
     }),
   })
   .refine(
-    (link) => (link.type === "thread" ? threadTarget.test(link.url) : isWebAddress(link.url)),
+    (link) =>
+      link.type === "thread"
+        ? threadId.safeParse(link.url).success || messageId.safeParse(link.url).success
+        : isWebAddress(link.url),
     {
       message:
         "A Link holds an http or https address, or, of type thread, a Thread (thr_…) or a Message (msg_…) of the Project.",
@@ -217,7 +218,8 @@ const NewMessage = z
           "A Message of this Thread that this one answers. Without `to`, the reply is addressed to that Message's Author. A reply from one of its addressees settles their Inbox item for it, acknowledges it when that was asked, and answers it if it is a `question`.",
       }),
   })
-  .refine(ackHasRecipients, recipientsNeeded)
+  // A reply that names nobody goes to the Author of the Message it answers: the store checks it.
+  .refine((made) => made.replies_to !== undefined || ackHasRecipients(made), recipientsNeeded)
   .openapi("NewMessage");
 
 /** The fields a read leaves out unless asked for. */
@@ -744,6 +746,8 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: typeByOperation(refused.type), status: 422 };
     case "type_not_in_discussion":
       return { error: typeNotInDiscussion(refused.type), status: 422 };
+    case "ack_without_addressees":
+      return { error: ackWithoutAddressees(), status: 422 };
     case "reply_not_in_thread":
       return { error: replyNotInThread(), status: 422 };
     case "link_not_in_project":
@@ -885,10 +889,10 @@ export function messagesThatAct(env: Cloudflare.Env, found: ReadingProject): boo
 }
 
 /**
- * What a deployment whose store keeps the earlier protocol refuses of a new Message: a reply, or
- * a Link to a Thread (ADR-0023 runs on the server).
+ * What a deployment whose store keeps the earlier protocol refuses of a new Message, whichever
+ * operation writes it: a reply, or a Link to a Thread (ADR-0023 runs on the server).
  */
-function protocolNotHere(
+export function protocolNotHere(
   env: Cloudflare.Env,
   found: ReadingProject,
   body: { links: ReadonlyArray<{ type: string }>; replies_to?: string | undefined },

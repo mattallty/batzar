@@ -7,7 +7,7 @@ import type { ItemKind } from "../inbox/inbox.ts";
 import { limitsInForce, quotaWindowMs, workspaceDefaults } from "../limits.ts";
 import { holderTask, inboxRecipients } from "../project/holders.ts";
 import type { ProjectRecord } from "../project/store.ts";
-import { linkTypes, messageKey } from "../project/threads.ts";
+import { byOperationOnly, linkTypes, messageKey } from "../project/threads.ts";
 import type {
   Author,
   MadeKind,
@@ -696,6 +696,10 @@ async function answer(
     return;
   }
   await settle(client, author.id, messageKey(replied.id), now);
+  // A Message corrected or deleted takes no acknowledgement, and is not answered: its correction is.
+  if (replied.supersededBy !== undefined || replied.deleted !== undefined) {
+    return;
+  }
   if (replied.ackRequired) {
     await client.query(
       `INSERT INTO acknowledgements (project_id, message_id, author_id, acknowledged_at)
@@ -725,7 +729,7 @@ async function protocolRefusal(
   byOperation = false,
 ): Promise<WriteRefusal | undefined> {
   const { type } = content;
-  if (!byOperation && (type === "handoff" || type === "result" || type === "review")) {
+  if (!byOperation && byOperationOnly(type)) {
     return { code: "type_by_operation", type };
   }
   if (kind === "discussion" && (type === "progress" || type === "blocker")) {
@@ -818,6 +822,9 @@ export async function check(
     const replied = await readMessage(client, project.id, made.repliesTo);
     if (replied === undefined || replied.threadId !== made.threadId) {
       return { code: "reply_not_in_thread" };
+    }
+    if (made.content.ackRequired && replyAddressees(made.content, replied, author).length === 0) {
+      return { code: "ack_without_addressees" };
     }
   }
   if (made.supersedes !== undefined) {

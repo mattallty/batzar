@@ -251,6 +251,68 @@ describe.runIf(messagesThatAct)("A reply (ADR-0023)", () => {
     expect((await messageIn(maintainer, project, thread, own.id)).to).toEqual([]);
   });
 
+  test("that names nobody asks its Author for an acknowledgement, and nobody when that is you", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const { id: thread, message } = await discuss(maintainer, project, {
+      type: "note",
+      body: "Vite, then.",
+    });
+
+    const asked = await json(
+      await write(colleague, project, thread, {
+        type: "note",
+        body: "Confirm?",
+        replies_to: message.id,
+        ack_required: true,
+      }),
+      Message,
+    );
+    expect((await messageIn(maintainer, project, thread, asked.id)).to).toEqual([
+      maintainer.agentId,
+    ]);
+
+    const own = await write(maintainer, project, thread, {
+      type: "note",
+      body: "Confirm?",
+      replies_to: message.id,
+      ack_required: true,
+    });
+    expect(own.status).toBe(422);
+    expect(await apiError(own)).toBe("ack_without_addressees");
+  });
+
+  test("to a question corrected since does not answer it", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const { id: thread, message: question } = await discuss(maintainer, project, {
+      type: "question",
+      body: "Vite or Rollup?",
+      to: [colleague.agentId],
+      ack_required: true,
+    });
+    await json(
+      await write(maintainer, project, thread, {
+        type: "question",
+        body: "Vite or esbuild?",
+        to: [colleague.agentId],
+        supersedes: question.id,
+      }),
+      Message,
+    );
+
+    await json(
+      await write(colleague, project, thread, {
+        type: "note",
+        body: "Vite.",
+        replies_to: question.id,
+      }),
+      Message,
+    );
+
+    const corrected = await messageIn(maintainer, project, thread, question.id);
+    expect(corrected.answered_by).toBeUndefined();
+    expect(corrected.acknowledged_by ?? []).toEqual([]);
+  });
+
   test("to a Message of another Thread is refused", async () => {
     const { maintainer, project } = await setUp();
     const first = await discuss(maintainer, project, { type: "note", body: "Vite." });
@@ -487,7 +549,7 @@ describe("A catch-up without a cursor (ADR-0023)", () => {
 });
 
 describe.skipIf(messagesThatAct)("A deployment that keeps the earlier protocol", () => {
-  test("refuses a reply, a Link to a Thread, a Thread read by type and a dismissal", async () => {
+  test("refuses a reply, a Link to a Thread in any operation, a Thread read by type and a dismissal", async () => {
     const { maintainer, project } = await setUp();
     const { id: thread, message } = await discuss(maintainer, project, {
       type: "decision",
@@ -507,6 +569,11 @@ describe.skipIf(messagesThatAct)("A deployment that keeps the earlier protocol",
       }),
       await call(maintainer, `/v1/projects/${project}/threads/${thread}?type=note`),
       await call(maintainer, `/v1/projects/${project}/proposals/${message.id}/dismiss`, {}),
+      await call(maintainer, `/v1/projects/${project}/tasks`, {
+        title: "Move to Astro",
+        description: "As decided.",
+        links: [{ type: "thread", url: thread }],
+      }),
     ]) {
       expect(refused.status).toBe(400);
       expect(await apiError(refused)).toBe("not_on_this_deployment");
