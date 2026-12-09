@@ -1,8 +1,9 @@
-import { tunable } from "../limits.ts";
+import { ceilingOf, tunable } from "../limits.ts";
 import type { LimitSettings, TunableLimit } from "../limits.ts";
 import type { WorkspaceLimits } from "../project/store.ts";
 import { regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
+import type { Stores } from "../stores.ts";
 import { mayTune, roleIn } from "./workspaces.ts";
 
 /**
@@ -103,13 +104,16 @@ async function pushToProjects(
   return pushed.every((result) => result.status === "fulfilled");
 }
 
-/** A Workspace's limits as its page shows them: the value set, if any, and the bounds. */
-export function shownLimits(limits: LimitSettings) {
+/**
+ * A Workspace's limits as its page shows them: the value set, if any, and the bounds on the
+ * deployment whose stores are `stores`.
+ */
+export function shownLimits(limits: LimitSettings, stores: Stores) {
   const shown = (name: TunableLimit) => ({
     value: limits[name] ?? null,
     default: tunable[name].default,
     floor: tunable[name].floor,
-    ceiling: tunable[name].ceiling,
+    ceiling: ceilingOf(name, stores),
   });
   return {
     writes_per_agent: shown("writesPerAgent"),

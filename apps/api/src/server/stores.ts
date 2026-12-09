@@ -32,6 +32,8 @@ export function serverStores(pool: Pool, waits: Waits): Stores {
     sessions: (region) => ofServerRegion(region, sessions),
     inboxes: (region) => ofServerRegion(region, inboxes),
     emailBudget: serverEmailBudget(pool),
+    // The job `session` ends the Leases of an expired Session at its deadline (./tasks.ts).
+    expiredSessionsEndLeases: true,
   };
 }
 

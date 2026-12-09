@@ -25,6 +25,8 @@ export function workersStores(env: Cloudflare.Env): Stores {
         take: (kind, limit) =>
           env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget")).take(kind, limit),
       },
+      // An expired Session ends at its next call, and its Leases lapse on their own timeout.
+      expiredSessionsEndLeases: false,
     };
     made.set(env, stores);
   }

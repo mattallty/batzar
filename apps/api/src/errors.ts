@@ -48,6 +48,19 @@ export function invalidRequest(error: ZodError): ApiError {
   };
 }
 
+/**
+ * A Lease timeout above the ceiling of this deployment, which the OpenAPI document cannot give:
+ * where an expired Session does not end its Leases, the ceiling is lower (src/limits.ts,
+ * `ceilingOf`).
+ */
+export function leaseTimeoutAboveCeiling(floor: number, ceiling: number): ApiError {
+  return {
+    code: "invalid_request",
+    message: `Keep lease_timeout_minutes between ${String(floor)} and ${String(ceiling)} minutes on this deployment, where a Session that expires does not end its Leases, or send null for the default.`,
+    hint: "Correct the fields named in the message and send the request again.",
+  };
+}
+
 export function malformedRequest(): ApiError {
   return {
     code: "malformed_request",

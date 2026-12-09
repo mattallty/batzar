@@ -176,7 +176,7 @@ export const operations: readonly Operation[] = [
           "type": "integer",
           "minimum": 10
         },
-        "help": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out."
+        "help": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases; project_get gives the ceiling of this deployment, which may be lower. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
       },
       {
         "flag": "project-id",
@@ -2019,7 +2019,7 @@ export const operations: readonly Operation[] = [
     "id": "session_list",
     "method": "GET",
     "path": "/v1/projects/{project_id}/sessions",
-    "about": "List the active Sessions of a Project\n\nLists the Sessions active in a Project you may reach, those that called in it within the last 30 minutes and were not ended: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
+    "about": "List the active Sessions of a Project\n\nLists the Sessions active in a Project you may reach, those that were not ended and called in it within the last 30 minutes or hold a Lease there: which Agent, since when, its latest call there, and the Tasks it holds by Lease.",
     "flags": [
       {
         "flag": "limit",
@@ -2530,8 +2530,8 @@ export const schemas: Readonly<Record<string, Schema>> = {
         "type": "integer",
         "nullable": true,
         "minimum": 10,
-        "maximum": 30,
-        "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. Between 10 and 30 minutes; `null` returns it to the default; left as it is if left out."
+        "maximum": 240,
+        "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases; project_get gives the ceiling of this deployment, which may be lower. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
       }
     }
   },
