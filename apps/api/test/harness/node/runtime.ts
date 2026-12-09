@@ -224,10 +224,11 @@ export function sentEmails(): ReadonlyArray<Email> {
 let purgedAt = Date.now();
 
 /**
- * Runs what came due: the purges, once 15 minutes of the clock have passed since the last, as the
- * Worker's cron trigger. The other jobs come with Tasks and jobs on PostgreSQL (#171).
+ * Runs what came due: the jobs of the server, such as the warnings and lapses of Leases, and the
+ * purges, once 15 minutes of the clock have passed since the last, as the Worker's cron trigger.
  */
 export async function runDue(): Promise<void> {
+  await running().runJobs();
   const now = Date.now();
   if (now - purgedAt < purgeIntervalMs) {
     return;

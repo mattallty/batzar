@@ -1,0 +1,80 @@
+import type { PoolClient } from "pg";
+import { newId } from "../ids.ts";
+import type { ItemKind } from "../inbox/inbox.ts";
+import type { ProjectTransaction } from "./threads.ts";
+
+/**
+ * The Inbox items a Project writes on the server (ADR-0022), in the transaction of the change that
+ * makes them, in place of the outbox of ADR-0015: pointers only, never content (ADR-0001). #172
+ * reads them.
+ */
+
+/**
+ * Puts an item in the Inbox of `recipient`, in the transaction of the change that makes it
+ * (ADR-0022). An Inbox takes a key once: delivering it again adds nothing, unless the item followed
+ * a Lease away and comes back. An identifier the Directory does not know has no Inbox.
+ */
+export async function deliver(
+  { client, project }: ProjectTransaction,
+  item: {
+    readonly recipient: string;
+    readonly key: string;
+    readonly kind: ItemKind;
+    readonly threadId: string;
+    readonly messageId: string | undefined;
+    readonly sessionId?: string | undefined;
+  },
+  now: number,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO inbox_items (recipient_id, key, id, kind, project_id, project_region, thread_id,
+       message_id, session_id, created_at)
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+     WHERE EXISTS (SELECT 1 FROM identifiers WHERE id = $1)
+     ON CONFLICT (recipient_id, key) DO UPDATE SET id = excluded.id,
+       session_id = excluded.session_id, created_at = excluded.created_at, handled_at = NULL,
+       moved_at = NULL
+     WHERE inbox_items.moved_at IS NOT NULL`,
+    [
+      item.recipient,
+      item.key,
+      newId("itm", now),
+      item.kind,
+      project.id,
+      project.region,
+      item.threadId,
+      item.messageId ?? null,
+      item.sessionId ?? null,
+      new Date(now),
+    ],
+  );
+}
+
+/** Marks handled the item of `key` in the Inbox of `recipient`, which no longer awaits anything. */
+export async function settle(
+  client: PoolClient,
+  recipient: string,
+  key: string,
+  now: number,
+): Promise<void> {
+  await client.query(
+    `UPDATE inbox_items SET handled_at = $3
+     WHERE recipient_id = $1 AND key = $2 AND handled_at IS NULL`,
+    [recipient, key, new Date(now)],
+  );
+}
+
+/**
+ * Marks handled every item about the Project `projectId`, which was deleted: none awaits anything
+ * there any more (ADR-0017).
+ */
+export async function settleProject(
+  client: PoolClient,
+  projectId: string,
+  now: number,
+): Promise<void> {
+  await client.query(
+    "UPDATE inbox_items SET handled_at = $2 WHERE project_id = $1 AND handled_at IS NULL",
+    [projectId, new Date(now)],
+  );
+}

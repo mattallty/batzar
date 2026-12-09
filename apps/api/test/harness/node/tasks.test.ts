@@ -1,0 +1,478 @@
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
+import { newId } from "../../../src/ids.ts";
+import { noReview } from "../../../src/project/review-policy.ts";
+import type { ProjectHandle, ProjectStore } from "../../../src/project/store.ts";
+import type { Actor } from "../../../src/project/tasks.ts";
+import type { MessageContent } from "../../../src/project/threads.ts";
+import { claimDue, runDueJobs } from "../../../src/server/jobs.ts";
+import type { Job, JobHandler } from "../../../src/server/jobs.ts";
+import { projectJobs, serverProjects } from "../../../src/server/projects.ts";
+import { fileDatabaseUrl } from "./runtime.ts";
+
+// Tasks, Leases and jobs on the server (src/server/tasks.ts, src/server/jobs.ts), where what the
+// API answers does not show it: two processes that never run one job at once, a Lease renewed while
+// its lapse runs, and the Inbox items that the Tasks write in the transaction of their change,
+// which #172 reads. Each pool stands for a process of the server; the store connects in the role
+// `batzar_api`, as the API does.
+
+let admin: pg.Pool;
+let api: pg.Pool;
+let other: pg.Pool;
+let store: ProjectStore;
+
+beforeAll(() => {
+  admin = new pg.Pool({ connectionString: fileDatabaseUrl(), max: 4 });
+  api = new pg.Pool({ connectionString: fileDatabaseUrl(), max: 8, options: "-c role=batzar_api" });
+  other = new pg.Pool({
+    connectionString: fileDatabaseUrl(),
+    max: 8,
+    options: "-c role=batzar_api",
+  });
+  store = serverProjects(api);
+});
+
+afterAll(async () => {
+  await Promise.all([api.end(), other.end()]);
+  await admin.end();
+});
+
+const start = Date.parse("2026-12-01T09:00:00.000Z");
+const minute = 60 * 1000;
+let slugs = 0;
+
+function note(body: string): MessageContent {
+  return { type: "note", body, links: [], to: [], ackRequired: false };
+}
+
+/** An Agent the Directory knows, whose Inbox a Message may reach, in a Session of its own. */
+async function agent(): Promise<Actor> {
+  const id = newId("agt", start);
+  await admin.query("INSERT INTO identifiers (id, region) VALUES ($1, 'eu')", [id]);
+  return {
+    id,
+    ownerId: newId("own", start),
+    handle: "worker",
+    sessionId: newId("ssn", start),
+  };
+}
+
+/** A Project of a new Workspace, with `maintainers`. */
+async function made(maintainers: ReadonlyArray<string> = []): Promise<ProjectHandle> {
+  const workspaceId = newId("ws", start);
+  await admin.query("INSERT INTO workspaces (id, name, slug, created_at) VALUES ($1, $2, $3, $4)", [
+    workspaceId,
+    "Tasks",
+    workspaceId.toLowerCase().replace("_", "-"),
+    new Date(start),
+  ]);
+  const create = store.create;
+  if (create === undefined) {
+    throw new Error("The server makes a Project in one transaction.");
+  }
+  const result = await create(
+    {
+      workspaceId,
+      slug: `tasks-${String(++slugs)}`,
+      name: "Tasks",
+      region: "eu",
+      maintainers,
+      review: noReview,
+    },
+    "agt_maker",
+    undefined,
+    start,
+  );
+  if (typeof result === "string") {
+    throw new Error(`No Project made: ${result}.`);
+  }
+  return store.of(result.project.id);
+}
+
+/** A Task of `handle`, made by `by`. */
+async function task(handle: ProjectHandle, by: Actor): Promise<string> {
+  const threadId = newId("thr", start);
+  const created = await handle.createTask(
+    { threadId, messageId: newId("msg", start), title: "Ship it", description: note("Done when.") },
+    [],
+    by,
+    start,
+    undefined,
+  );
+  if ("error" in created) {
+    throw new Error(created.error.code);
+  }
+  return threadId;
+}
+
+/** A Task of `handle` that `holder` took at `at`. */
+async function leased(handle: ProjectHandle, holder: Actor, at = start): Promise<string> {
+  const id = await task(handle, holder);
+  await handle.recordSession(
+    { id: holder.sessionId, openedAt: start },
+    { id: holder.id, handle: "worker" },
+    at,
+  );
+  const taken = await handle.takeLease(id, holder, at, undefined);
+  if ("error" in taken) {
+    throw new Error(taken.error.code);
+  }
+  return id;
+}
+
+/** The items of the Inbox of `recipient` about the Thread `threadId`, by key. */
+async function items(
+  recipient: string,
+  threadId: string,
+): Promise<Array<{ key: string; kind: string; handled: boolean; session: string | null }>> {
+  const { rows } = await admin.query<{
+    key: string;
+    kind: string;
+    handled: boolean;
+    session: string | null;
+  }>(
+    `SELECT key, kind, handled_at IS NOT NULL AS handled, session_id AS session FROM inbox_items
+     WHERE recipient_id = $1 AND thread_id = $2 AND moved_at IS NULL ORDER BY created_at, key`,
+    [recipient, threadId],
+  );
+  return rows;
+}
+
+/** A job that fails at every run. */
+const failing: JobHandler = () => Promise.reject(new Error("The step failed."));
+
+describe("the jobs of the server", () => {
+  test("claimed by two processes at once go to one each", async () => {
+    const projects = await Promise.all([made(), made(), made()]);
+    const ids = await Promise.all(projects.map((handle) => handle.read()));
+    for (const [index, project] of ids.entries()) {
+      for (let subject = 0; subject < 20; subject++) {
+        await admin.query(
+          "INSERT INTO jobs (kind, project_id, subject, due_at) VALUES ('leases', $1, $2, $3)",
+          [project?.id, `claimed-${String(index)}-${String(subject)}`, new Date(start)],
+        );
+      }
+    }
+
+    const claims = await Promise.all(
+      Array.from({ length: 8 }, (_, index) => claimDue(index % 2 === 0 ? api : other, start, 10)),
+    );
+
+    const claimed = claims.flat().map((job) => job.subject);
+    expect(claimed.length).toBe(60);
+    expect(new Set(claimed).size).toBe(60);
+    await admin.query("DELETE FROM jobs WHERE subject LIKE 'claimed-%'");
+  });
+
+  test("are never run by two processes at once, and each runs once", async () => {
+    const handle = await made();
+    const project = await handle.read();
+    const projectId = project?.id ?? "";
+    for (let subject = 0; subject < 30; subject++) {
+      await admin.query(
+        "INSERT INTO jobs (kind, project_id, subject, due_at) VALUES ('erase', $1, $2, $3)",
+        [projectId, `run-${String(subject)}`, new Date(start)],
+      );
+    }
+    const running = new Set<string>();
+    const runs: Array<string> = [];
+    let overlapped = false;
+    const record: JobHandler = async (_client, job: Job) => {
+      if (running.has(job.subject)) {
+        overlapped = true;
+      }
+      running.add(job.subject);
+      runs.push(job.subject);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 2);
+      });
+      running.delete(job.subject);
+    };
+    const handlers = { leases: record, erase: record };
+
+    await Promise.all([
+      runDueJobs(api, start, handlers),
+      runDueJobs(other, start, handlers),
+      runDueJobs(api, start, handlers),
+      runDueJobs(other, start, handlers),
+    ]);
+
+    expect(overlapped).toBe(false);
+    expect(runs.toSorted()).toEqual(
+      Array.from({ length: 30 }, (_, subject) => `run-${String(subject)}`).toSorted(),
+    );
+  });
+
+  test("that fail are due again later, then given up", async () => {
+    const handle = await made();
+    const projectId = (await handle.read())?.id ?? "";
+    await admin.query(
+      "INSERT INTO jobs (kind, project_id, subject, due_at) VALUES ('erase', $1, 'failing', $2)",
+      [projectId, new Date(start)],
+    );
+    const handlers = { leases: failing, erase: failing };
+
+    await runDueJobs(api, start, handlers);
+    const { rows } = await admin.query<{ attempts: number; due_at: Date }>(
+      "SELECT attempts, due_at FROM jobs WHERE project_id = $1 AND subject = 'failing'",
+      [projectId],
+    );
+    expect(rows).toEqual([{ attempts: 1, due_at: new Date(start + 5000) }]);
+
+    await admin.query("UPDATE jobs SET attempts = 32 WHERE project_id = $1", [projectId]);
+    await runDueJobs(api, start + 5000, handlers);
+    const left = await admin.query("SELECT 1 FROM jobs WHERE project_id = $1", [projectId]);
+    expect(left.rows).toEqual([]);
+  });
+});
+
+describe("a Lease on the server", () => {
+  test("renewed while its lapse job runs ends in one state or the other", async () => {
+    const holder = await agent();
+    const handle = await made();
+    const ids = await Promise.all(Array.from({ length: 10 }, () => leased(handle, holder)));
+    const lapsesAt = start + 30 * minute;
+
+    // A call of the holder's Session a millisecond before the lapse, and the job at the lapse.
+    await Promise.all([
+      runDueJobs(api, lapsesAt, projectJobs()),
+      handle.recordSession(
+        { id: holder.sessionId, openedAt: start },
+        { id: holder.id, handle: "worker" },
+        lapsesAt - 1,
+      ),
+      runDueJobs(other, lapsesAt, projectJobs()),
+    ]);
+
+    const states = await Promise.all(ids.map((id) => handle.task(id, lapsesAt)));
+    const renewed = states.every(
+      (found) =>
+        found?.state === "in_progress" && found.lease?.expiresAt === lapsesAt - 1 + 30 * minute,
+    );
+    const lapsed = states.every(
+      (found) => found?.state === "open" && found.lapse?.reason === "expired",
+    );
+    expect(renewed || lapsed).toBe(true);
+  });
+
+  test("warns its holder 5 minutes before it lapses, and the lapse tells it too", async () => {
+    const holder = await agent();
+    const handle = await made();
+    const id = await leased(handle, holder);
+
+    await runDueJobs(api, start + 25 * minute, projectJobs());
+    expect(await items(holder.id, id)).toEqual([
+      {
+        key: `lease:${id}:${String(start)}`,
+        kind: "lease_expiring",
+        handled: false,
+        session: null,
+      },
+    ]);
+
+    // The lapse settles the warning, which no longer awaits anything, and tells of the lapse.
+    await runDueJobs(api, start + 30 * minute, projectJobs());
+    expect(await items(holder.id, id)).toEqual([
+      {
+        key: `lease:${id}:${String(start)}`,
+        kind: "lease_expiring",
+        handled: true,
+        session: null,
+      },
+      { key: `lapse:${id}:${String(start)}`, kind: "lease_lapsed", handled: false, session: null },
+    ]);
+    expect((await handle.task(id, start + 30 * minute))?.state).toBe("open");
+  });
+
+  test("renewed after its warning settles it", async () => {
+    const holder = await agent();
+    const handle = await made();
+    const id = await leased(handle, holder);
+    await runDueJobs(api, start + 25 * minute, projectJobs());
+
+    await handle.recordSession(
+      { id: holder.sessionId, openedAt: start },
+      { id: holder.id, handle: "worker" },
+      start + 26 * minute,
+    );
+
+    expect(await items(holder.id, id)).toEqual([
+      { key: `lease:${id}:${String(start)}`, kind: "lease_expiring", handled: true, session: null },
+    ]);
+    expect((await handle.task(id, start + 26 * minute))?.lease?.expiresAt).toBe(
+      start + 56 * minute,
+    );
+  });
+});
+
+describe("a Message addressed to the holder of a Task, on the server", () => {
+  test("follows the Lease to the next holder's Session, and leaves the first Agent's Inbox", async () => {
+    const author = await agent();
+    const first = await agent();
+    const second = await agent();
+    const handle = await made();
+    const id = await leased(handle, first);
+    const messageId = newId("msg", start);
+    await handle.writeMessage(
+      {
+        threadId: id,
+        messageId,
+        content: { ...note("Rebase it."), to: [`holder:${id}`] },
+        supersedes: undefined,
+      },
+      author,
+      start,
+      undefined,
+    );
+    const key = `holder:${messageId}:${id}`;
+    expect(await items(first.id, id)).toEqual([
+      { key, kind: "addressed", handled: false, session: first.sessionId },
+    ]);
+
+    const handoff = await handle.releaseLease(
+      id,
+      { messageId: newId("msg", start), content: { ...note("Over to you."), type: "handoff" } },
+      first,
+      start + minute,
+      undefined,
+    );
+    expect("ok" in handoff).toBe(true);
+    await handle.recordSession(
+      { id: second.sessionId, openedAt: start },
+      { id: second.id, handle: "worker" },
+      start + 2 * minute,
+    );
+    expect("ok" in (await handle.takeLease(id, second, start + 2 * minute, undefined))).toBe(true);
+
+    expect(await items(first.id, id)).toEqual([]);
+    expect(await items(second.id, id)).toEqual([
+      { key, kind: "addressed", handled: false, session: second.sessionId },
+    ]);
+  });
+});
+
+describe("a result under a review policy, on the server", () => {
+  test("tells the reviewers, and a change of the policy tells those it adds in its own write", async () => {
+    const maintainer = await agent();
+    const holder = await agent();
+    const reviewer = await agent();
+    const handle = await made([maintainer.id]);
+    await handle.update(
+      { review: { reviewers: "maintainers" } },
+      maintainer,
+      undefined,
+      start,
+      undefined,
+    );
+    const id = await leased(handle, holder);
+    const resultId = newId("msg", start);
+    const writers = [maintainer, holder, reviewer].map(({ id: writer, ownerId }) => ({
+      id: writer,
+      ownerId,
+    }));
+    const closed = await handle.closeTask(
+      id,
+      { messageId: resultId, content: { ...note("Done."), type: "result", verified: "Built." } },
+      holder,
+      writers,
+      start + minute,
+      undefined,
+    );
+    expect("ok" in closed && closed.ok.task.state).toBe("in_review");
+    expect(await items(maintainer.id, id)).toEqual([
+      { key: `review:${resultId}`, kind: "review_requested", handled: false, session: null },
+    ]);
+
+    await handle.update(
+      { review: { reviewers: "designated", designated: [reviewer.id] } },
+      maintainer,
+      writers,
+      start + 2 * minute,
+      undefined,
+    );
+
+    expect(await items(maintainer.id, id)).toEqual([
+      { key: `review:${resultId}`, kind: "review_requested", handled: true, session: null },
+    ]);
+    expect(await items(reviewer.id, id)).toEqual([
+      { key: `review:${resultId}`, kind: "review_requested", handled: false, session: null },
+    ]);
+  });
+});
+
+describe("a Project deleted on the server", () => {
+  test("ends its Leases and settles every Inbox item about it in the transaction that deletes it", async () => {
+    const owner = newId("own", start);
+    const holder = await agent();
+    const reader = await agent();
+    const handle = await made([owner]);
+    const id = await leased(handle, holder);
+    const messageId = newId("msg", start);
+    await handle.writeMessage(
+      {
+        threadId: id,
+        messageId,
+        content: { ...note("Read this."), to: [reader.id] },
+        supersedes: undefined,
+      },
+      holder,
+      start,
+      undefined,
+    );
+    expect(await items(reader.id, id)).toEqual([
+      { key: `message:${messageId}`, kind: "addressed", handled: false, session: null },
+    ]);
+
+    const deleted = await handle.delete(owner, start + minute, start + 30 * 24 * 60 * minute);
+
+    expect(typeof deleted).toBe("object");
+    expect(await items(reader.id, id)).toEqual([
+      { key: `message:${messageId}`, kind: "addressed", handled: true, session: null },
+    ]);
+    const leases = await admin.query("SELECT 1 FROM leases WHERE task_id = $1", [id]);
+    expect(leases.rows).toEqual([]);
+  });
+
+  test("is erased by its job at the end of its grace, and not before", async () => {
+    const owner = newId("own", start);
+    const handle = await made([owner]);
+    const projectId = (await handle.read())?.id ?? "";
+    const eraseAt = start + 30 * 24 * 60 * minute;
+    await handle.delete(owner, start, eraseAt);
+
+    await runDueJobs(api, eraseAt - 1, projectJobs());
+    expect(await handle.deletion()).toBeDefined();
+
+    await runDueJobs(api, eraseAt, projectJobs());
+    expect(await handle.deletion()).toBeUndefined();
+    const left = await admin.query(
+      `SELECT (SELECT count(*)::integer FROM project_records WHERE id = $1) AS records,
+         (SELECT count(*)::integer FROM projects WHERE id = $1) AS indexed,
+         (SELECT count(*)::integer FROM identifiers WHERE id = $1) AS identifiers,
+         (SELECT count(*)::integer FROM published_identifiers WHERE id = $1) AS published,
+         (SELECT count(*)::integer FROM jobs WHERE project_id = $1) AS jobs`,
+      [projectId],
+    );
+    expect(left.rows).toEqual([{ records: 0, indexed: 0, identifiers: 0, published: 0, jobs: 0 }]);
+  });
+
+  test("answers project_not_found to a write that reached it after the edge's check", async () => {
+    const owner = newId("own", start);
+    const writer = await agent();
+    const handle = await made([owner]);
+    await handle.delete(owner, start, start + minute);
+
+    await expect(task(handle, writer)).rejects.toMatchObject({ projectGone: true });
+  });
+
+  test("restored keeps no job to erase it", async () => {
+    const owner = newId("own", start);
+    const handle = await made([owner]);
+    const projectId = (await handle.read())?.id ?? "";
+    await handle.delete(owner, start, start + minute);
+    await handle.restore(owner, start + 1000);
+
+    const { rows } = await admin.query("SELECT kind FROM jobs WHERE project_id = $1", [projectId]);
+    expect(rows).toEqual([]);
+  });
+});

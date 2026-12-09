@@ -5,6 +5,7 @@ import {
   internalError,
   invalidRequest,
   malformedRequest,
+  projectNotFound,
   regionNotOpen,
   routeNotFound,
 } from "./errors.ts";
@@ -28,6 +29,7 @@ import { registerProjectDeletion } from "./project/deletion-routes.ts";
 import { registerProjects } from "./project/routes.ts";
 import { registerSearch } from "./project/search-routes.ts";
 import { registerTasks } from "./project/task-routes.ts";
+import { isProjectGone } from "./project/store.ts";
 import { registerThreads } from "./project/thread-routes.ts";
 import { registerAgents } from "./routes/agents.ts";
 import { registerHealth } from "./routes/health.ts";
@@ -86,6 +88,10 @@ export function createApi(): Api {
     // A Region named in a request that this deployment does not open, wherever it was read.
     if (isRegionNotOpen(error)) {
       return c.json(regionNotOpen(error.region, error.open), 400);
+    }
+    // A Project deleted between the edge's check and the write that locked it.
+    if (isProjectGone(error)) {
+      return c.json(projectNotFound(), 404);
     }
     return c.json(internalError(c.get("requestId")), 500);
   });

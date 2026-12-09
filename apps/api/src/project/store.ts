@@ -58,6 +58,24 @@ export interface DeletedProject {
   readonly eraseAt: number;
 }
 
+/**
+ * A write that reached a Project deleted or erased after the edge found it, which answers as if
+ * the edge had not found it: `project_not_found`.
+ */
+export class ProjectGone extends Error {
+  readonly projectGone = true;
+
+  constructor(id: string) {
+    super(`The Project ${id} is not found.`);
+    this.name = "ProjectGone";
+  }
+}
+
+/** Whether `error` is a `ProjectGone`. */
+export function isProjectGone(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "projectGone" in error;
+}
+
 /** Why a deletion or a restoration is refused. */
 export type DeletionRefusal = "project_not_found" | "not_maintainer";
 

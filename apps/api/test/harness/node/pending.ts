@@ -18,17 +18,6 @@ export interface PendingStore {
 }
 
 export const pendingOnTheServer = {
-  tasks: {
-    store: "Tasks, Leases and jobs",
-    issue: 171,
-    files: [
-      "holder.test.ts",
-      "owner-tasks.test.ts",
-      "project-deletion.test.ts",
-      "review-policy.test.ts",
-      "tasks.test.ts",
-    ],
-  },
   wait: {
     store: "Inboxes and the wait",
     issue: 172,

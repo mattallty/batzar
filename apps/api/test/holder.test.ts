@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { accept, clock } from "./harness/index.ts";
+import { accept, clock, waitsFor } from "./harness/index.ts";
 
 // A Message addressed to the holder of a Task reaches the Session that holds its Lease, follows
 // the Lease, and falls back to the Agent of the last holder once nobody holds it (ADR-0019;
@@ -184,138 +184,155 @@ async function wait(actor: Actor) {
 }
 
 describe("A Message addressed to the holder of a Task", () => {
-  test("wakes only the wait of the Session that holds it, and only that Session lists it", async () => {
-    const { sessions, writer, project, task } = await setUp();
-    const [first, holder, third] = sessions;
-    await take(holder, project, task);
-    const waits = await Promise.all(sessions.map((session) => wait(session)));
+  test.skipIf(waitsFor("wait"))(
+    "wakes only the wait of the Session that holds it, and only that Session lists it",
+    async () => {
+      const { sessions, writer, project, task } = await setUp();
+      const [first, holder, third] = sessions;
+      await take(holder, project, task);
+      const waits = await Promise.all(sessions.map((session) => wait(session)));
 
-    const message = await noted(await toHolder(writer, project, task));
-    await deliver();
+      const message = await noted(await toHolder(writer, project, task));
+      await deliver();
 
-    const [atFirst, atHolder, atThird] = await Promise.all(waits.map((waiting) => waiting.next()));
-    expect(atHolder?.items).toEqual([
-      expect.objectContaining({
-        kind: "addressed",
-        thread_id: task,
-        message_id: message,
-        session_id: holder.session,
-      }),
-    ]);
-    expect(atFirst).toBeUndefined();
-    expect(atThird).toBeUndefined();
-    waits.forEach((waiting) => {
+      const [atFirst, atHolder, atThird] = await Promise.all(
+        waits.map((waiting) => waiting.next()),
+      );
+      expect(atHolder?.items).toEqual([
+        expect.objectContaining({
+          kind: "addressed",
+          thread_id: task,
+          message_id: message,
+          session_id: holder.session,
+        }),
+      ]);
+      expect(atFirst).toBeUndefined();
+      expect(atThird).toBeUndefined();
+      waits.forEach((waiting) => {
+        waiting.close();
+      });
+      expect(await listed([first, holder, third])).toEqual([[], [message], []]);
+
+      // A wait opened later by another Session gets nothing either; the holder's gets it at once.
+      const late = await wait(third);
+      expect(await late.next(200)).toBeUndefined();
+      late.close();
+      const again = await wait(holder);
+      expect((await again.next())?.items.map((item) => item.message_id)).toEqual([message]);
+      again.close();
+
+      // Nor may another Session handle it, nor count it in its catch-up.
+      const [item] = (await inbox(holder)).items;
+      expect((await post(first, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(404);
+      const caughtUp = await call(first, `/v1/projects/${project}/catch-up`);
+      expect(
+        z.object({ inbox: z.object({ count: z.number() }) }).parse(await caughtUp.json()),
+      ).toEqual({
+        inbox: { count: 0 },
+      });
+    },
+  );
+
+  test.skipIf(waitsFor("wait"))(
+    "follows the Lease to the next Session that holds the Task, while unhandled",
+    async () => {
+      const { sessions, writer, project, task } = await setUp();
+      const [first, second, third] = sessions;
+      await take(first, project, task);
+      const message = await noted(await toHolder(writer, project, task));
+      await deliver();
+      expect(await listed(sessions)).toEqual([[message], [], []]);
+
+      await release(first, project, task);
+      await deliver();
+      // Nobody holds the Task: every Session of the Agent sees it, until a Session takes the Lease.
+      expect(await listed(sessions)).toEqual([[message], [message], [message]]);
+      const waiting = await wait(second);
+      expect((await waiting.next())?.items.map((item) => item.session_id)).toEqual([undefined]);
+      await take(second, project, task);
+      await deliver();
+      await expect
+        .poll(() => waiting.received.at(-1)?.items.map((item) => item.session_id))
+        .toEqual([second.session]);
       waiting.close();
-    });
-    expect(await listed([first, holder, third])).toEqual([[], [message], []]);
+      expect(await listed([first, second, third])).toEqual([[], [message], []]);
 
-    // A wait opened later by another Session gets nothing either; the holder's gets it at once.
-    const late = await wait(third);
-    expect(await late.next(200)).toBeUndefined();
-    late.close();
-    const again = await wait(holder);
-    expect((await again.next())?.items.map((item) => item.message_id)).toEqual([message]);
-    again.close();
+      // Once its holder handled it, it stays handled and goes no further.
+      const [item] = (await inbox(second)).items;
+      expect((await post(second, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
+      await release(second, project, task);
+      await take(third, project, task);
+      await deliver();
+      expect(await listed(sessions)).toEqual([[], [], []]);
+    },
+  );
 
-    // Nor may another Session handle it, nor count it in its catch-up.
-    const [item] = (await inbox(holder)).items;
-    expect((await post(first, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(404);
-    const caughtUp = await call(first, `/v1/projects/${project}/catch-up`);
-    expect(
-      z.object({ inbox: z.object({ count: z.number() }) }).parse(await caughtUp.json()),
-    ).toEqual({
-      inbox: { count: 0 },
-    });
-  });
+  test.skipIf(waitsFor("wait"))(
+    "follows the Lease to a Session of another Agent, and back",
+    async () => {
+      const { sessions, writer, project, task } = await setUp();
+      const [holder, sibling] = sessions;
+      const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
+      await take(holder, project, task);
+      const message = await noted(await toHolder(writer, project, task));
+      await deliver();
 
-  test("follows the Lease to the next Session that holds the Task, while unhandled", async () => {
-    const { sessions, writer, project, task } = await setUp();
-    const [first, second, third] = sessions;
-    await take(first, project, task);
-    const message = await noted(await toHolder(writer, project, task));
-    await deliver();
-    expect(await listed(sessions)).toEqual([[message], [], []]);
+      await release(holder, project, task);
+      await take(stranger, project, task);
+      await deliver();
+      expect(await listed([holder, sibling, stranger])).toEqual([[], [], [message]]);
+      expect((await inbox(holder, "?handled=true")).items).toEqual([]);
 
-    await release(first, project, task);
-    await deliver();
-    // Nobody holds the Task: every Session of the Agent sees it, until a Session takes the Lease.
-    expect(await listed(sessions)).toEqual([[message], [message], [message]]);
-    const waiting = await wait(second);
-    expect((await waiting.next())?.items.map((item) => item.session_id)).toEqual([undefined]);
-    await take(second, project, task);
-    await deliver();
-    await expect
-      .poll(() => waiting.received.at(-1)?.items.map((item) => item.session_id))
-      .toEqual([second.session]);
-    waiting.close();
-    expect(await listed([first, second, third])).toEqual([[], [message], []]);
+      await release(stranger, project, task);
+      await take(sibling, project, task);
+      await deliver();
+      expect(await listed([holder, sibling, stranger])).toEqual([[], [message], []]);
+    },
+  );
 
-    // Once its holder handled it, it stays handled and goes no further.
-    const [item] = (await inbox(second)).items;
-    expect((await post(second, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
-    await release(second, project, task);
-    await take(third, project, task);
-    await deliver();
-    expect(await listed(sessions)).toEqual([[], [], []]);
-  });
+  test.skipIf(waitsFor("wait"))(
+    "falls back to the Agent of the last holder when the Lease ends with no next holder",
+    async () => {
+      const { sessions, writer, project, task } = await setUp();
+      const [holder] = sessions;
+      await take(holder, project, task);
+      const message = await noted(await toHolder(writer, project, task));
+      await deliver();
+      const waiting = await wait(sessions[2]);
 
-  test("follows the Lease to a Session of another Agent, and back", async () => {
-    const { sessions, writer, project, task } = await setUp();
-    const [holder, sibling] = sessions;
-    const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
-    await take(holder, project, task);
-    const message = await noted(await toHolder(writer, project, task));
-    await deliver();
+      await release(holder, project, task);
+      await deliver();
+      expect((await waiting.next())?.items).toEqual([
+        expect.not.objectContaining({ session_id: expect.anything() }),
+      ]);
+      waiting.close();
+      expect(await listed(sessions)).toEqual([[message], [message], [message]]);
 
-    await release(holder, project, task);
-    await take(stranger, project, task);
-    await deliver();
-    expect(await listed([holder, sibling, stranger])).toEqual([[], [], [message]]);
-    expect((await inbox(holder, "?handled=true")).items).toEqual([]);
+      // Written while nobody holds the Task, it reaches the Agent of the last holder.
+      const later = await noted(await toHolder(writer, project, task));
+      await deliver();
+      expect((await inbox(sessions[1])).items.map((item) => item.message_id)).toEqual([
+        message,
+        later,
+      ]);
+    },
+  );
 
-    await release(stranger, project, task);
-    await take(sibling, project, task);
-    await deliver();
-    expect(await listed([holder, sibling, stranger])).toEqual([[], [message], []]);
-  });
+  test.skipIf(waitsFor("wait"))(
+    "falls back to the Agent of the last holder when its Session ends",
+    async () => {
+      const { sessions, writer, project, task } = await setUp();
+      const [holder, other] = sessions;
+      await take(holder, project, task);
+      const message = await noted(await toHolder(writer, project, task));
+      await deliver();
 
-  test("falls back to the Agent of the last holder when the Lease ends with no next holder", async () => {
-    const { sessions, writer, project, task } = await setUp();
-    const [holder] = sessions;
-    await take(holder, project, task);
-    const message = await noted(await toHolder(writer, project, task));
-    await deliver();
-    const waiting = await wait(sessions[2]);
-
-    await release(holder, project, task);
-    await deliver();
-    expect((await waiting.next())?.items).toEqual([
-      expect.not.objectContaining({ session_id: expect.anything() }),
-    ]);
-    waiting.close();
-    expect(await listed(sessions)).toEqual([[message], [message], [message]]);
-
-    // Written while nobody holds the Task, it reaches the Agent of the last holder.
-    const later = await noted(await toHolder(writer, project, task));
-    await deliver();
-    expect((await inbox(sessions[1])).items.map((item) => item.message_id)).toEqual([
-      message,
-      later,
-    ]);
-  });
-
-  test("falls back to the Agent of the last holder when its Session ends", async () => {
-    const { sessions, writer, project, task } = await setUp();
-    const [holder, other] = sessions;
-    await take(holder, project, task);
-    const message = await noted(await toHolder(writer, project, task));
-    await deliver();
-
-    const ended = await call(holder, "/v1/sessions/current", { method: "DELETE" });
-    expect(ended.status).toBe(200);
-    await deliver();
-    expect(await listed([other])).toEqual([[message]]);
-  });
+      const ended = await call(holder, "/v1/sessions/current", { method: "DELETE" });
+      expect(ended.status).toBe(200);
+      await deliver();
+      expect(await listed([other])).toEqual([[message]]);
+    },
+  );
 
   test("is refused for a Task never leased, and for a Thread that is no Task", async () => {
     const { writer, project, task } = await setUp();
@@ -337,7 +354,7 @@ describe("A Message addressed to the holder of a Task", () => {
     );
   });
 
-  test("tells nobody when its Author holds the Task", async () => {
+  test.skipIf(waitsFor("wait"))("tells nobody when its Author holds the Task", async () => {
     const { sessions, project, task } = await setUp();
     const [holder, sibling] = sessions;
     await take(holder, project, task);
@@ -351,40 +368,43 @@ describe("A Message addressed to the holder of a Task", () => {
     expect(await listed([holder, sibling])).toEqual([[message], []]);
   });
 
-  test("acknowledged by the holder, records its Agent and is settled", async () => {
-    const { agent, sessions, writer, project, task } = await setUp();
-    const [holder, sibling] = sessions;
-    await take(holder, project, task);
-    const message = await noted(await toHolder(writer, project, task, { ack_required: true }));
-    await deliver();
-    expect((await inbox(holder)).items.map((item) => item.kind)).toEqual(["ack_required"]);
+  test.skipIf(waitsFor("wait"))(
+    "acknowledged by the holder, records its Agent and is settled",
+    async () => {
+      const { agent, sessions, writer, project, task } = await setUp();
+      const [holder, sibling] = sessions;
+      await take(holder, project, task);
+      const message = await noted(await toHolder(writer, project, task, { ack_required: true }));
+      await deliver();
+      expect((await inbox(holder)).items.map((item) => item.kind)).toEqual(["ack_required"]);
 
-    // The writer is not its holder, so has nothing to acknowledge.
-    expect((await post(writer, `/v1/projects/${project}/messages/${message}/ack`)).status).toBe(
-      403,
-    );
-    const acknowledged = await post(holder, `/v1/projects/${project}/messages/${message}/ack`);
-    expect(acknowledged.status).toBe(200);
-    expect(
-      z
-        .object({ acknowledged_by: z.array(z.object({ id: z.string(), at: z.string() })) })
-        .parse(await acknowledged.json()).acknowledged_by,
-    ).toEqual([{ id: agent.agentId, at: expect.any(String) }]);
-    // Acknowledging it again, from another Session of the Agent, changes nothing.
-    expect((await post(sibling, `/v1/projects/${project}/messages/${message}/ack`)).status).toBe(
-      200,
-    );
-    await deliver();
-    expect(await listed([holder, sibling])).toEqual([[], []]);
+      // The writer is not its holder, so has nothing to acknowledge.
+      expect((await post(writer, `/v1/projects/${project}/messages/${message}/ack`)).status).toBe(
+        403,
+      );
+      const acknowledged = await post(holder, `/v1/projects/${project}/messages/${message}/ack`);
+      expect(acknowledged.status).toBe(200);
+      expect(
+        z
+          .object({ acknowledged_by: z.array(z.object({ id: z.string(), at: z.string() })) })
+          .parse(await acknowledged.json()).acknowledged_by,
+      ).toEqual([{ id: agent.agentId, at: expect.any(String) }]);
+      // Acknowledging it again, from another Session of the Agent, changes nothing.
+      expect((await post(sibling, `/v1/projects/${project}/messages/${message}/ack`)).status).toBe(
+        200,
+      );
+      await deliver();
+      expect(await listed([holder, sibling])).toEqual([[], []]);
 
-    // It follows the Lease no more.
-    await release(holder, project, task);
-    await take(sibling, project, task);
-    await deliver();
-    expect(await listed([holder, sibling])).toEqual([[], []]);
-  });
+      // It follows the Lease no more.
+      await release(holder, project, task);
+      await take(sibling, project, task);
+      await deliver();
+      expect(await listed([holder, sibling])).toEqual([[], []]);
+    },
+  );
 
-  test("once deleted, is settled for its holder", async () => {
+  test.skipIf(waitsFor("wait"))("once deleted, is settled for its holder", async () => {
     const { sessions, writer, project, task } = await setUp();
     const [holder] = sessions;
     await take(holder, project, task);
@@ -398,53 +418,59 @@ describe("A Message addressed to the holder of a Task", () => {
     expect(await listed([holder])).toEqual([[]]);
   });
 
-  test("lands with the right holder when the Lease changes hands twice before it is sent", async () => {
-    const { sessions, writer, project, task } = await setUp();
-    const [holder] = sessions;
-    const stranger = await claimedAgent({ owner: holder.agent.owner });
-    const [taker, next] = [await execution(stranger), await execution(stranger)];
-    await take(holder, project, task);
-    const message = await noted(await toHolder(writer, project, task));
-    await deliver();
+  test.skipIf(waitsFor("wait"))(
+    "lands with the right holder when the Lease changes hands twice before it is sent",
+    async () => {
+      const { sessions, writer, project, task } = await setUp();
+      const [holder] = sessions;
+      const stranger = await claimedAgent({ owner: holder.agent.owner });
+      const [taker, next] = [await execution(stranger), await execution(stranger)];
+      await take(holder, project, task);
+      const message = await noted(await toHolder(writer, project, task));
+      await deliver();
 
-    // To a Session of another Agent, then to its other Session, with nothing sent in between.
-    await release(holder, project, task);
-    await take(taker, project, task);
-    await release(taker, project, task);
-    await take(next, project, task);
-    await deliver();
-    expect(await listed([holder, taker, next])).toEqual([[], [], [message]]);
+      // To a Session of another Agent, then to its other Session, with nothing sent in between.
+      await release(holder, project, task);
+      await take(taker, project, task);
+      await release(taker, project, task);
+      await take(next, project, task);
+      await deliver();
+      expect(await listed([holder, taker, next])).toEqual([[], [], [message]]);
 
-    // Away and back to the first Agent, with nothing sent in between.
-    await release(next, project, task);
-    await take(holder, project, task);
-    await release(holder, project, task);
-    await take(taker, project, task);
-    await release(taker, project, task);
-    await take(holder, project, task);
-    await deliver();
-    expect(await listed([holder, taker, next])).toEqual([[message], [], []]);
-  });
+      // Away and back to the first Agent, with nothing sent in between.
+      await release(next, project, task);
+      await take(holder, project, task);
+      await release(holder, project, task);
+      await take(taker, project, task);
+      await release(taker, project, task);
+      await take(holder, project, task);
+      await deliver();
+      expect(await listed([holder, taker, next])).toEqual([[message], [], []]);
+    },
+  );
 
-  test("deleted before its move to another Agent is sent, reaches nobody", async () => {
-    const { sessions, writer, project, task } = await setUp();
-    const [holder] = sessions;
-    const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
-    await take(holder, project, task);
-    const message = await noted(await toHolder(writer, project, task));
-    await deliver();
+  test.skipIf(waitsFor("wait"))(
+    "deleted before its move to another Agent is sent, reaches nobody",
+    async () => {
+      const { sessions, writer, project, task } = await setUp();
+      const [holder] = sessions;
+      const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
+      await take(holder, project, task);
+      const message = await noted(await toHolder(writer, project, task));
+      await deliver();
 
-    await release(holder, project, task);
-    await take(stranger, project, task);
-    const deleted = await call(writer, `/v1/projects/${project}/messages/${message}`, {
-      method: "DELETE",
-    });
-    expect(deleted.status).toBe(200);
-    await deliver();
-    expect(await listed([holder, stranger])).toEqual([[], []]);
-  });
+      await release(holder, project, task);
+      await take(stranger, project, task);
+      const deleted = await call(writer, `/v1/projects/${project}/messages/${message}`, {
+        method: "DELETE",
+      });
+      expect(deleted.status).toBe(200);
+      await deliver();
+      expect(await listed([holder, stranger])).toEqual([[], []]);
+    },
+  );
 
-  test("written by its holder, waits for the next holder", async () => {
+  test.skipIf(waitsFor("wait"))("written by its holder, waits for the next holder", async () => {
     const { sessions, project, task } = await setUp();
     const [holder] = sessions;
     const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
@@ -459,22 +485,25 @@ describe("A Message addressed to the holder of a Task", () => {
     expect(await listed([sessions[1], stranger])).toEqual([[], [handoff?.message_id]]);
   });
 
-  test("once handled by its holder, stays with that Agent when the Lease goes to another", async () => {
-    const { sessions, writer, project, task } = await setUp();
-    const [holder] = sessions;
-    const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
-    await take(holder, project, task);
-    await noted(await toHolder(writer, project, task));
-    await deliver();
-    const [item] = (await inbox(holder)).items;
-    expect((await post(holder, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
+  test.skipIf(waitsFor("wait"))(
+    "once handled by its holder, stays with that Agent when the Lease goes to another",
+    async () => {
+      const { sessions, writer, project, task } = await setUp();
+      const [holder] = sessions;
+      const stranger = await execution(await claimedAgent({ owner: holder.agent.owner }));
+      await take(holder, project, task);
+      await noted(await toHolder(writer, project, task));
+      await deliver();
+      const [item] = (await inbox(holder)).items;
+      expect((await post(holder, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
 
-    await release(holder, project, task);
-    await take(stranger, project, task);
-    await deliver();
-    expect(await listed([stranger])).toEqual([[]]);
-    expect((await inbox(holder, "?handled=true")).items.map((handled) => handled.id)).toEqual([
-      item?.id,
-    ]);
-  });
+      await release(holder, project, task);
+      await take(stranger, project, task);
+      await deliver();
+      expect(await listed([stranger])).toEqual([[]]);
+      expect((await inbox(holder, "?handled=true")).items.map((handled) => handled.id)).toEqual([
+        item?.id,
+      ]);
+    },
+  );
 });

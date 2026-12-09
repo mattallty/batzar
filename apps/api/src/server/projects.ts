@@ -9,16 +9,24 @@ import {
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { newId } from "../ids.ts";
+import { ProjectGone } from "../project/store.ts";
 import type {
+  DeletedProject,
   ProjectHandle,
   ProjectMade,
   ProjectRecord,
   ProjectStore,
   ProjectToMake,
 } from "../project/store.ts";
-import type { MessageRecord, ThreadRecord } from "../project/threads.ts";
+import type {
+  Author,
+  MessageContent,
+  MessageRecord,
+  ThreadRecord,
+  WriteRefusal,
+} from "../project/threads.ts";
+import { logProjectEvent } from "../request-log.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
-import { NotOnTheServer } from "./bindings.ts";
 import {
   briefEntries,
   dismiss,
@@ -28,6 +36,10 @@ import {
   replace,
   unpin,
 } from "./brief.ts";
+import { holderHandled } from "./holders.ts";
+import { settleProject } from "./inbox-items.ts";
+import { schedule } from "./jobs.ts";
+import type { JobHandler, JobKind } from "./jobs.ts";
 import { search } from "./search.ts";
 import { inTransaction } from "./sql.ts";
 import { serverRegion } from "./stores.ts";
@@ -41,12 +53,38 @@ import {
   mustMessage,
   mustThread,
   openThread,
+  readMessage,
   readMessagesAfter,
   readThread,
   readThreads,
   replayed,
   threadChanges,
 } from "./threads.ts";
+import {
+  addDependency,
+  callForHelpChanged,
+  cancelTask,
+  closeTask,
+  createTask,
+  endAllLeases,
+  endLeasesOf,
+  heldBy,
+  lapse,
+  leasesOf,
+  readTask,
+  readTaskChanges,
+  readTasks,
+  releaseLease,
+  removeDependency,
+  renew,
+  retell,
+  reviewTask,
+  scheduleLeases,
+  taskCounts,
+  taskGuard,
+  takeLease,
+  warn,
+} from "./tasks.ts";
 import type { ProjectTransaction } from "./threads.ts";
 
 /**
@@ -55,8 +93,9 @@ import type { ProjectTransaction } from "./threads.ts";
  * which `SET LOCAL batzar.project_id` names, so that row-level security keeps every other
  * Project's rows out of reach. A write locks the Project's row first (`FOR NO KEY UPDATE`), so
  * that the writes of one Project take turns, as they did in its object, and those of two Projects
- * never wait on each other; a read takes no lock and sees one snapshot. Tasks and Leases come
- * with #171: until then the server has no Task to read, and refuses to write one.
+ * never wait on each other; a read takes no lock and sees one snapshot. The timers of a Project,
+ * the warning and lapse of its Leases and its erasure once deleted, are jobs (./jobs.ts), which
+ * `projectJobs` runs.
  */
 export function serverProjects(pool: Pool): ProjectStore {
   return {
@@ -184,19 +223,18 @@ type ProjectRow = {
   workspace_writes_per_owner: number | null;
   workspace_lease_timeout_minutes: number | null;
   deleted_at: Date | null;
+  erase_at: Date | null;
 };
 
 // The limits of the Project's Workspace are read from the Workspace's row, in the same snapshot, so
 // that a change of them reaches every Project of the Workspace in the transaction that makes it.
 // That holds while a Project and its Workspace share one database, as they do while the server
-// opens one Region (ADR-0022); a second Region would need another way. The columns
-// `workspace_*` of `project_records` are no longer read or written: a later migration drops them,
-// once no process of the previous code runs (ADR-0022, Deploy).
+// opens one Region (ADR-0022); a second Region would need another way.
 const projectColumns = `p.id, p.workspace_id, p.slug, p.name, p.region, p.visibility, p.created_at,
   p.review_policy::text AS review_policy, p.writes_per_agent, p.writes_per_owner,
   p.lease_timeout_minutes, w.writes_per_agent AS workspace_writes_per_agent,
   w.writes_per_owner AS workspace_writes_per_owner,
-  w.lease_timeout_minutes AS workspace_lease_timeout_minutes, p.deleted_at`;
+  w.lease_timeout_minutes AS workspace_lease_timeout_minutes, p.deleted_at, p.erase_at`;
 
 /** Limits as a row keeps them, `null` where none is set. */
 function limits(agent: number | null, owner: number | null, lease: number | null): LimitSettings {
@@ -207,12 +245,20 @@ function limits(agent: number | null, owner: number | null, lease: number | null
   };
 }
 
+/** A Project as stored, deleted or not, with when it was deleted and is erased. */
+interface StoredProject {
+  readonly project: ProjectRecord;
+  readonly deleted: boolean;
+  readonly deletedAt: number | undefined;
+  readonly eraseAt: number | undefined;
+}
+
 /** The Project as stored, deleted or not, with whether it is deleted. */
 async function stored(
   client: PoolClient,
   id: string,
   lock: boolean,
-): Promise<{ project: ProjectRecord; deleted: boolean } | undefined> {
+): Promise<StoredProject | undefined> {
   const { rows } = await client.query<ProjectRow>(
     `SELECT ${projectColumns} FROM project_records p LEFT JOIN workspaces w ON w.id = p.workspace_id
      WHERE p.id = $1${lock ? " FOR NO KEY UPDATE OF p" : ""}`,
@@ -245,6 +291,8 @@ async function stored(
       ),
     },
     deleted: row.deleted_at !== null,
+    deletedAt: row.deleted_at?.getTime(),
+    eraseAt: row.erase_at?.getTime(),
   };
 }
 
@@ -269,20 +317,27 @@ async function inProject<T>(
 }
 
 /**
- * Runs `work` under the lock of the Project's row, with the Project as it stands then. A Project
- * that is not made, or is deleted, was reached between the edge's check and this call: it throws.
+ * Runs `work` under the lock of the Project's row, with the Project as it stands then, after
+ * lapsing the Leases past their time at `now`, and sets the job of its Leases again before the end.
+ * A Project that is not made, or is deleted, was reached between the edge's check and this call:
+ * it throws `ProjectGone`, which answers `project_not_found`.
  */
 function writing<T>(
   pool: Pool,
   id: string,
+  now: number,
   work: (transaction: ProjectTransaction) => Promise<T>,
 ): Promise<T> {
   return inProject(pool, id, "write", async (client) => {
     const found = await stored(client, id, true);
     if (found === undefined || found.deleted) {
-      throw new Error(`The Project ${id} is not found.`);
+      throw new ProjectGone(id);
     }
-    return work({ client, project: found.project });
+    const transaction = { client, project: found.project };
+    await lapse(transaction, now);
+    const result = await work(transaction);
+    await scheduleLeases(transaction);
+    return result;
   });
 }
 
@@ -306,15 +361,82 @@ async function isMaintainer(
   return rows.length > 0;
 }
 
-/** An operation of Tasks and Leases, which the server does not have before #171. */
-function tasksNotMoved(): never {
-  throw new NotOnTheServer("Tasks and Leases");
+/**
+ * The jobs of the Projects (./jobs.ts), each run in a transaction that locked the Project's row:
+ * `leases` warns and lapses the Leases due, and `erase` erases a deleted Project at the end of its
+ * grace (ADR-0017).
+ */
+export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
+  return {
+    async leases(client, job, now) {
+      const found = await stored(client, job.projectId, false);
+      if (found === undefined || found.deleted) {
+        return;
+      }
+      const transaction = { client, project: found.project };
+      await lapse(transaction, now);
+      await warn(transaction, now);
+      await scheduleLeases(transaction);
+    },
+    async erase(client, job, now) {
+      const found = await stored(client, job.projectId, false);
+      if (found?.eraseAt === undefined) {
+        // Restored, or erased already.
+        return;
+      }
+      if (found.eraseAt > now) {
+        await schedule(client, "erase", job.projectId, "", found.eraseAt);
+        return;
+      }
+      await erase(client, found.project);
+    },
+  };
+}
+
+/**
+ * Erases the deleted Project for good, in one transaction (ADR-0017): its entry leaves its
+ * Workspace's index, its slug and identifier leave the Directory, and its content and its jobs go.
+ * Only its identifier stays, in the Inbox items that named it, handled.
+ */
+async function erase(client: PoolClient, project: ProjectRecord): Promise<void> {
+  await client.query("DELETE FROM projects WHERE id = $1", [project.id]);
+  await client.query(
+    "DELETE FROM published_identifiers WHERE kind = 'project_slug' AND within = $1 AND id = $2",
+    [project.workspaceId, project.id],
+  );
+  await client.query(
+    `DELETE FROM identifiers WHERE id = $1
+       AND NOT EXISTS (SELECT 1 FROM published_identifiers WHERE id = $1)`,
+    [project.id],
+  );
+  await client.query("DELETE FROM jobs WHERE project_id = $1", [project.id]);
+  await client.query("DELETE FROM project_records WHERE id = $1", [project.id]);
+  logProjectEvent({ event: "project_erased", project_id: project.id });
+}
+
+/** The deleted Project as `stored` reads it, with when it was deleted and is erased. */
+function deletedOf(found: StoredProject): DeletedProject | undefined {
+  return found.deletedAt === undefined || found.eraseAt === undefined
+    ? undefined
+    : { project: found.project, deletedAt: found.deletedAt, eraseAt: found.eraseAt };
+}
+
+/** What refuses a Message in a Task beyond its Thread: the rules of a call for help. */
+async function taskGuardOf(
+  transaction: ProjectTransaction,
+  made: { threadId: string; content: MessageContent; supersedes: string | undefined },
+  author: Author,
+): Promise<WriteRefusal | undefined> {
+  const found = await readThread(transaction.client, transaction.project.id, made.threadId);
+  return found === undefined
+    ? undefined
+    : taskGuard(transaction, found, made.content, made.supersedes, author.sessionId);
 }
 
 function serverProject(pool: Pool, id: string): ProjectHandle {
   const read = <T>(work: (client: PoolClient) => Promise<T>) => inProject(pool, id, "read", work);
-  const write = <T>(work: (transaction: ProjectTransaction) => Promise<T>) =>
-    writing(pool, id, work);
+  const write = <T>(now: number, work: (transaction: ProjectTransaction) => Promise<T>) =>
+    writing(pool, id, now, work);
   return {
     // The rows of every Project are in the server's one Region (ADR-0022).
     probe: async () => ({ jurisdiction: serverRegion, schemaVersion: 0 }),
@@ -336,12 +458,63 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         return found !== undefined && !found.deleted;
       }),
 
-    deletion: () => tasksNotMoved(),
-    delete: () => tasksNotMoved(),
-    restore: () => tasksNotMoved(),
+    deletion: () =>
+      read(async (client) => {
+        const found = await stored(client, id, false);
+        return found === undefined ? undefined : deletedOf(found);
+      }),
+
+    delete: (ownerId, now, eraseAt) =>
+      inProject(pool, id, "write", async (client) => {
+        const found = await stored(client, id, true);
+        if (found === undefined) {
+          return "project_not_found";
+        }
+        if (!found.project.maintainers.includes(ownerId)) {
+          return "not_maintainer";
+        }
+        const before = deletedOf(found);
+        if (before !== undefined) {
+          return before;
+        }
+        // Every Lease ends and every Inbox item about the Project is settled, in the same
+        // transaction: the Project is hidden at once, and erased by a job at the end of its grace.
+        const transaction = { client, project: found.project };
+        await endAllLeases(transaction, now);
+        await scheduleLeases(transaction);
+        await client.query(
+          "UPDATE project_records SET deleted_at = $2, erase_at = $3 WHERE id = $1",
+          [id, new Date(now), new Date(eraseAt)],
+        );
+        await settleProject(client, id, now);
+        await schedule(client, "erase", id, "", eraseAt);
+        logProjectEvent({ event: "project_deleted", project_id: id });
+        return { project: found.project, deletedAt: now, eraseAt };
+      }),
+
+    restore: (ownerId, now) =>
+      inProject(pool, id, "write", async (client) => {
+        const found = await stored(client, id, true);
+        // Past its grace, a Project is being erased, or is about to be, even if its job is late.
+        if (found === undefined || (found.eraseAt !== undefined && found.eraseAt <= now)) {
+          return "project_not_found";
+        }
+        if (!found.project.maintainers.includes(ownerId)) {
+          return "not_maintainer";
+        }
+        if (found.deleted) {
+          await client.query(
+            "UPDATE project_records SET deleted_at = NULL, erase_at = NULL WHERE id = $1",
+            [id],
+          );
+          await schedule(client, "erase", id, "", undefined);
+          logProjectEvent({ event: "project_restored", project_id: id });
+        }
+        return found.project;
+      }),
 
     update: (settings, writer, writers, now, idempotency) =>
-      write(async (transaction) =>
+      write(now, async (transaction) =>
         keyed<ProjectRecord, "project">(
           transaction,
           writer,
@@ -360,11 +533,12 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
                 if (refused !== undefined) {
                   return { error: refused };
                 }
-                // Telling the reviewers of the Tasks in review comes with Tasks (#171).
                 await client.query(
                   "UPDATE project_records SET review_policy = $2::jsonb WHERE id = $1",
                   [id, storedPolicy(review)],
                 );
+                // The reviewers of the Tasks in review learn of it in this same transaction.
+                await retell({ client, project: { ...project, review } }, writers ?? [], now);
               }
               for (const [name, column] of limitColumns) {
                 const value = settings.limits?.[name];
@@ -389,8 +563,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
     followWorkspace: async () => {},
 
     recordSession: (session, agent, now) =>
-      write(async ({ client }) => {
-        // Renewing the Leases the Session holds here comes with Leases (#171).
+      write(now, async (transaction) => {
+        const { client } = transaction;
+        await renew(transaction, session.id, now);
         await client.query(
           `INSERT INTO project_sessions (project_id, id, agent_id, agent_handle, opened_at,
              last_activity_at)
@@ -406,7 +581,8 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
     endSession: (sessionId, now) =>
       inProject(pool, id, "write", async (client) => {
         // An erased Project keeps nothing, not even the end of a Session that acted in it.
-        if ((await stored(client, id, true)) === undefined) {
+        const found = await stored(client, id, true);
+        if (found === undefined) {
           return;
         }
         // A call recorded after this keeps the end, so that the Session is never listed again.
@@ -416,10 +592,17 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
              SET ended_at = coalesce(project_sessions.ended_at, excluded.ended_at)`,
           [id, sessionId, new Date(now)],
         );
+        const transaction = { client, project: found.project };
+        await endLeasesOf(transaction, sessionId, now);
+        await scheduleLeases(transaction);
       }),
 
-    // The items for the holder of a Task come with Tasks (#171).
-    holderHandled: async () => undefined,
+    holderHandled: (key, agentId) =>
+      inProject(pool, id, "write", async (client) => {
+        if ((await stored(client, id, true)) !== undefined) {
+          await holderHandled(client, id, key, agentId);
+        }
+      }),
 
     activeSessions: (now, page) =>
       read(async (client) => {
@@ -436,14 +619,20 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
            ORDER BY id COLLATE "C" LIMIT $4`,
           [id, new Date(now - sessionIdleTimeout), page.after ?? "", page.limit + 1],
         );
+        const shown = rows.slice(0, page.limit);
+        const leases = await leasesOf(
+          client,
+          id,
+          shown.map((row) => row.id),
+        );
         return {
-          items: rows.slice(0, page.limit).map((row) => ({
+          items: shown.map((row) => ({
             id: row.id,
             agentId: row.agent_id,
             agentHandle: row.agent_handle,
             openedAt: row.opened_at.getTime(),
             lastActivityAt: row.last_activity_at.getTime(),
-            leases: [],
+            leases: leases.get(row.id) ?? [],
           })),
           more: rows.length > page.limit,
         };
@@ -454,7 +643,7 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
     messages: (page) => read((client) => readMessagesAfter(client, id, page)),
 
     openDiscussion: (made, author, now, idempotency) =>
-      write((transaction) =>
+      write(now, (transaction) =>
         keyed<{ thread: ThreadRecord; message: MessageRecord }, "message">(
           transaction,
           author,
@@ -486,7 +675,7 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
       ),
 
     writeMessage: (made, author, now, idempotency) =>
-      write((transaction) =>
+      write(now, (transaction) =>
         keyed<MessageRecord, "message">(
           transaction,
           author,
@@ -498,11 +687,20 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
             if (replay !== undefined) {
               return { ok: await mustMessage(client, id, replay.messageId), made: replay };
             }
-            const refused = await check(transaction, made, author);
+            const refused =
+              (await check(transaction, made, author)) ??
+              (await taskGuardOf(transaction, made, author));
             if (refused !== undefined) {
               return { error: refused };
             }
+            const replaced =
+              made.supersedes === undefined
+                ? undefined
+                : await readMessage(client, id, made.supersedes);
             await insertMessage(transaction, made, author, now);
+            if (made.content.type === "blocker" || replaced?.type === "blocker") {
+              await callForHelpChanged(transaction, made.threadId, now);
+            }
             return {
               ok: await mustMessage(client, id, made.messageId),
               made: { kind: "message", threadId: made.threadId, messageId: made.messageId },
@@ -511,57 +709,93 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         ),
       ),
 
-    // No Task is on the server before #171.
-    task: async () => undefined,
-    tasks: async () => ({ items: [], more: false }),
-    taskChanges: async (page) => ({ items: [], cursor: page.after, more: false }),
-    createTask: () => tasksNotMoved(),
-    takeLease: () => tasksNotMoved(),
-    releaseLease: () => tasksNotMoved(),
-    closeTask: () => tasksNotMoved(),
-    reviewTask: () => tasksNotMoved(),
-    cancelTask: () => tasksNotMoved(),
-    addDependency: () => tasksNotMoved(),
-    removeDependency: () => tasksNotMoved(),
+    task: (taskId) => read((client) => readTask(client, id, taskId)),
+    tasks: (page) => read((client) => readTasks(client, id, page)),
+    taskChanges: (page) => read((client) => readTaskChanges(client, id, page)),
+
+    createTask: (made, dependsOn, actor, now, idempotency) =>
+      write(now, (transaction) =>
+        createTask(transaction, made, dependsOn, actor, now, idempotency),
+      ),
+    takeLease: (taskId, actor, now, idempotency) =>
+      write(now, (transaction) => takeLease(transaction, taskId, actor, now, idempotency)),
+    releaseLease: (taskId, handoff, actor, now, idempotency) =>
+      write(now, (transaction) =>
+        releaseLease(transaction, taskId, handoff, actor, now, idempotency),
+      ),
+    closeTask: (taskId, result, actor, writers, now, idempotency) =>
+      write(now, (transaction) =>
+        closeTask(transaction, taskId, result, actor, writers, now, idempotency),
+      ),
+    reviewTask: (taskId, review, actor, writers, now, idempotency) =>
+      write(now, (transaction) =>
+        reviewTask(transaction, taskId, review, actor, writers, now, idempotency),
+      ),
+    cancelTask: (taskId, reason, actor, now, idempotency) =>
+      write(now, (transaction) => cancelTask(transaction, taskId, reason, actor, now, idempotency)),
+    addDependency: (taskId, target, actor, now, idempotency) =>
+      write(now, (transaction) =>
+        addDependency(transaction, taskId, target, actor, now, idempotency),
+      ),
+    removeDependency: (taskId, target, actor, now, idempotency) =>
+      write(now, (transaction) =>
+        removeDependency(transaction, taskId, target, actor, now, idempotency),
+      ),
 
     replayed: (authorId, idempotency, now) =>
       read((client) => replayed(client, id, authorId, idempotency, now)),
 
     deleteMessage: (messageId, author, now, idempotency) =>
-      write((transaction) => deleteMessage(transaction, messageId, author, now, idempotency)),
+      write(now, async (transaction) => {
+        const before = await readMessage(transaction.client, id, messageId);
+        const deleted = await deleteMessage(transaction, messageId, author, now, idempotency);
+        // A call for help deleted no longer stands: its Task moves, so that readers learn of it.
+        if (
+          "ok" in deleted &&
+          !deleted.replayed &&
+          before?.type === "blocker" &&
+          before.deleted === undefined
+        ) {
+          await callForHelpChanged(transaction, before.threadId, now);
+        }
+        return deleted;
+      }),
 
     catchUp: (after, agentId, limit) =>
-      read(async (client) => ({
-        proposalsWaiting: (await isMaintainer(client, id, agentId))
-          ? await proposalsWaiting(client, id)
-          : undefined,
-        brief: await briefEntries(client, id),
-        threads: await threadChanges(client, id, after, limit),
-        tasks: { items: [], cursor: after, more: false },
-        taskCount: 0,
-        ready: { items: [], more: false },
-        readyCount: 0,
-        held: { items: [], more: false },
-        heldCount: 0,
-        head: await head(client, id),
-      })),
+      read(async (client) => {
+        const counts = await taskCounts(client, id, after, agentId);
+        return {
+          proposalsWaiting: (await isMaintainer(client, id, agentId))
+            ? await proposalsWaiting(client, id)
+            : undefined,
+          brief: await briefEntries(client, id),
+          threads: await threadChanges(client, id, after, limit),
+          tasks: await readTaskChanges(client, id, { after, limit }),
+          taskCount: counts.changed,
+          ready: await readTasks(client, id, { after: undefined, limit, filter: { ready: true } }),
+          readyCount: counts.ready,
+          held: await heldBy(client, id, agentId, limit),
+          heldCount: counts.held,
+          head: await head(client, id),
+        };
+      }),
 
     search: (match, filter, page) => read((client) => search(client, id, match, filter, page)),
     brief: () => read((client) => briefEntries(client, id)),
     proposals: (page) => read((client) => proposals(client, id, page)),
 
     pinToBrief: (made, pinner, now, idempotency) =>
-      write((transaction) => pin(transaction, made, pinner, now, idempotency)),
+      write(now, (transaction) => pin(transaction, made, pinner, now, idempotency)),
     replaceBriefEntry: (entryId, made, pinner, now, idempotency) =>
-      write((transaction) => replace(transaction, entryId, made, pinner, now, idempotency)),
+      write(now, (transaction) => replace(transaction, entryId, made, pinner, now, idempotency)),
     unpinFromBrief: (entryId, pinner, now, idempotency) =>
-      write((transaction) => unpin(transaction, entryId, pinner, now, idempotency)),
+      write(now, (transaction) => unpin(transaction, entryId, pinner, now, idempotency)),
 
     dismissProposal: (messageId, dismisser, now, idempotency) =>
-      write((transaction) => dismiss(transaction, messageId, dismisser, now, idempotency)),
+      write(now, (transaction) => dismiss(transaction, messageId, dismisser, now, idempotency)),
 
     acknowledge: (messageId, author, now, idempotency) =>
-      write((transaction) => acknowledge(transaction, messageId, author, now, idempotency)),
+      write(now, (transaction) => acknowledge(transaction, messageId, author, now, idempotency)),
 
     destroy: () =>
       inProject(pool, id, "write", async (client) => {

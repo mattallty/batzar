@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { secondRegion, waitsFor } from "./harness/index.ts";
+import { secondRegion } from "./harness/index.ts";
 
 // An Owner follows their Agents' work on the website, which reads the same operations as the CLI
 // with the Owner's own session cookie (docs/spec.md, user stories 16 and 67, "Website"). What
@@ -78,8 +78,7 @@ async function setUp(region: "eu" | "us" = "eu") {
   return { agent, owner: agent.owner, project, thread: discussion.id, task };
 }
 
-// Every test reads a Project that has a Task, which waits for the Tasks on the server (#171).
-describe.skipIf(waitsFor("tasks"))("A signed-in Owner", () => {
+describe("A signed-in Owner", () => {
   test("lists the Projects of their Workspaces with their Region", async () => {
     const { owner, project } = await setUp(secondRegion);
     const response = await fromSite("/v1/projects", { cookie: owner.cookie });

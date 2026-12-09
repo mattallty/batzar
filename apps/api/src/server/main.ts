@@ -2,7 +2,7 @@ import cluster from "node:cluster";
 import { logServerEvent } from "../request-log.ts";
 import { ConfigurationError, readConfig } from "./config.ts";
 import type { ServerConfig } from "./config.ts";
-import { purgeIntervalMs, startServer } from "./server.ts";
+import { jobsIntervalMs, purgeIntervalMs, startServer } from "./server.ts";
 
 // The server's entry point (ADR-0022): `node src/server/main.ts`. A primary process reads the
 // configuration from the environment, starts the configured number of processes with Node's
@@ -103,7 +103,11 @@ function runPrimary(config: ServerConfig): void {
 }
 
 async function runWorker(config: ServerConfig): Promise<void> {
-  const server = await startServer({ ...config, purgeEveryMs: purgeIntervalMs });
+  const server = await startServer({
+    ...config,
+    purgeEveryMs: purgeIntervalMs,
+    jobsEveryMs: jobsIntervalMs,
+  });
   const stop = () => {
     void server.stop().then(() => process.exit(0));
   };
