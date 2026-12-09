@@ -16,6 +16,7 @@ import { z } from "@hono/zod-openapi";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { ApiError } from "../errors.ts";
 import { InboxItem, inboxHandle, inboxList } from "../inbox/routes.ts";
+import { socketOf } from "../local-socket.ts";
 import {
   briefPin,
   briefReplace,
@@ -830,7 +831,7 @@ const wait = tool({
   output: Waited,
   run: async ({ project_id, timeout_seconds }, api, handle) => {
     const response = await api.wait(handle, project_id);
-    const socket = response.webSocket;
+    const socket = socketOf(response);
     if (socket === null) {
       const refused = ApiError.safeParse(await response.json().catch(() => undefined));
       return failed(

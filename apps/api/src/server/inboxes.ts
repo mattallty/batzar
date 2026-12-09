@@ -5,18 +5,19 @@ import type { InboxItem, ItemKind } from "../inbox/inbox.ts";
 import type { InboxStore, Reader } from "../inbox/store.ts";
 import { isRegion } from "../regions.ts";
 import type { Keyed } from "../sessions/store.ts";
-import { NotOnTheServer } from "./bindings.ts";
 import { inTransaction } from "./sql.ts";
+import type { Waits } from "./waits.ts";
 
 /**
  * The Inboxes on the server (ADR-0022): the rows of `inbox_items`, which Projects write in the
  * transaction of each change (src/server/inbox-items.ts), read by recipient, and the idempotency
- * keys of marking one handled in `inbox_keys` (migrations/postgres/0008_inboxes.sql).
+ * keys of marking one handled in `inbox_keys` (migrations/postgres/0008_inboxes.sql). The waits on
+ * them are held by each process (./waits.ts).
  */
 
 type Queryable = Pick<Pool | PoolClient, "query">;
 
-type ItemRow = {
+export type ItemRow = {
   id: string;
   key: string;
   kind: ItemKind;
@@ -29,17 +30,17 @@ type ItemRow = {
   handled_at: Date | null;
 };
 
-const itemColumns =
+export const itemColumns =
   "id, key, kind, project_id, project_region, thread_id, message_id, session_id, created_at, handled_at";
 
 /**
  * The items of the recipient `$1` that the Session `$2` (or NULL, for an Owner) sees: its own and
  * those of every Session, not moved to another Agent with a Lease (ADR-0019).
  */
-const visible =
+export const visible =
   "recipient_id = $1 AND moved_at IS NULL AND (session_id IS NULL OR session_id = $2)";
 
-function item(row: ItemRow): InboxItem {
+export function itemOf(row: ItemRow): InboxItem {
   const region = row.project_region;
   if (!isRegion(region)) {
     throw new RangeError(`An Inbox item names an unknown Region: ${region}.`);
@@ -64,7 +65,7 @@ function readerOf(reader: Reader): [string, string | null] {
 }
 
 /** The Inboxes of the server's Region. */
-export function serverInboxes(pool: Pool): InboxStore {
+export function serverInboxes(pool: Pool, waits: Waits): InboxStore {
   return {
     async list(reader, page) {
       const { rows } = await pool.query<ItemRow>(
@@ -80,7 +81,7 @@ export function serverInboxes(pool: Pool): InboxStore {
           page.limit + 1,
         ],
       );
-      return { items: rows.slice(0, page.limit).map(item), more: rows.length > page.limit };
+      return { items: rows.slice(0, page.limit).map(itemOf), more: rows.length > page.limit };
     },
 
     async awaiting(reader, projectId) {
@@ -113,9 +114,7 @@ export function serverInboxes(pool: Pool): InboxStore {
       });
     },
 
-    wait() {
-      return Promise.reject(new NotOnTheServer("The wait"));
-    },
+    wait: (reader, projectId) => waits.open(reader, projectId),
   };
 }
 
@@ -146,7 +145,7 @@ async function handled(
           params,
         );
   const [row] = rows;
-  return row === undefined ? undefined : item(row);
+  return row === undefined ? undefined : itemOf(row);
 }
 
 /**

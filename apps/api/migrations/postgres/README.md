@@ -11,7 +11,8 @@ email budget and the Directory; `0002_sessions.sql` the Sessions of the Agents, 
 acted in, and the idempotency keys of opening and ending them; `0003_projects.sql` the Projects,
 their Threads, Messages and Brief, their Sessions, quotas and idempotency keys, the keys of
 `project_create`, and the items of the Inboxes; `0008_inboxes.sql` the order in which an Inbox is
-read, and the idempotency keys of marking an item handled. A time is a `timestamptz` and a flag a `boolean`,
+read, and the idempotency keys of marking an item handled. `0009_wait_notify.sql` the trigger that notifies the
+waits of an item's recipient on commit. A time is a `timestamptz` and a flag a `boolean`,
 where D1 kept integers and text.
 
 Every table of a Project's content carries `project_id` and forces a row-level security policy

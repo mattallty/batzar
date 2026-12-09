@@ -41,6 +41,8 @@ catalog:
   vitest: 5.1.2
   wrangler: 4.171.0
   zod: 4.6.7
+  ws: 8.23.1
+  "@types/ws": 8.18.2
 
 catalogs:
   # The website type-checks its `.astro` files through a content mapper, which needs

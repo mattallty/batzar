@@ -12,7 +12,7 @@ import {
   signUp,
 } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { accept, bothRegionsOpen, clock, secondRegion, seed, waitsFor } from "./harness/index.ts";
+import { accept, bothRegionsOpen, clock, secondRegion, seed } from "./harness/index.ts";
 
 // Deleting a Project (issue #108, ADR-0017): a Maintainer Owner deletes it on the website after a
 // recent sign-in; it is hidden at once, answers `project_not_found` to every Agent, settles the
@@ -277,32 +277,29 @@ describe("The Inboxes of a deleted Project", () => {
     },
   );
 
-  test.skipIf(waitsFor("wait"))(
-    "close the waits on it, which then answer project_not_found",
-    async () => {
-      const { other, owner, project, slug } = await setUp();
-      const opened = await call(other, `/v1/inbox/wait?project_id=${project}`, {
-        headers: { upgrade: "websocket" },
+  test("close the waits on it, which then answer project_not_found", async () => {
+    const { other, owner, project, slug } = await setUp();
+    const opened = await call(other, `/v1/inbox/wait?project_id=${project}`, {
+      headers: { upgrade: "websocket" },
+    });
+    expect(opened.status).toBe(101);
+    const socket = accept(opened);
+    const closed = new Promise<string>((resolve) => {
+      socket.addEventListener("close", (event) => {
+        resolve(event.reason);
       });
-      expect(opened.status).toBe(101);
-      const socket = accept(opened);
-      const closed = new Promise<string>((resolve) => {
-        socket.addEventListener("close", (event) => {
-          resolve(event.reason);
-        });
-      });
+    });
 
-      expect((await deleteProject(owner, project, slug)).status).toBe(200);
-      await clock.runDue();
-      expect(await closed).toBe("project_not_found");
+    expect((await deleteProject(owner, project, slug)).status).toBe(200);
+    await clock.runDue();
+    expect(await closed).toBe("project_not_found");
 
-      const reopened = await call(other, `/v1/inbox/wait?project_id=${project}`, {
-        headers: { upgrade: "websocket" },
-      });
-      expect(reopened.status).toBe(404);
-      expect(await apiError(reopened)).toBe("project_not_found");
-    },
-  );
+    const reopened = await call(other, `/v1/inbox/wait?project_id=${project}`, {
+      headers: { upgrade: "websocket" },
+    });
+    expect(reopened.status).toBe(404);
+    expect(await apiError(reopened)).toBe("project_not_found");
+  });
 });
 
 describe("Restoring a deleted Project", () => {
@@ -349,14 +346,10 @@ describe("Erasing a deleted Project", () => {
   test("after 30 days leaves nothing of it, and its slug can be taken again", async () => {
     const { actor, owner, email, project, slug, region } = await setUp(secondRegion);
     await address(actor, project, [actor.agent.agentId]);
-    // A wait keeps the Session that acted in the Project open, however long it is silent. The
-    // server has none before #172: there, the Session expires instead.
-    const waiting = !waitsFor("wait");
-    if (waiting) {
-      const wait = await call(actor, "/v1/inbox/wait", { headers: { upgrade: "websocket" } });
-      expect(wait.status).toBe(101);
-      accept(wait);
-    }
+    // A wait keeps the Session that acted in the Project open, however long it is silent.
+    const wait = await call(actor, "/v1/inbox/wait", { headers: { upgrade: "websocket" } });
+    expect(wait.status).toBe(101);
+    accept(wait);
     expect((await deleteProject(owner, project, slug)).status).toBe(200);
 
     await clock.advance(30 * day + minute);
@@ -381,7 +374,7 @@ describe("Erasing a deleted Project", () => {
     // The Session that acted in it, kept open by its wait, ends without error.
     const acted: Actor = { agent: later.agent, session: actor.session };
     const ended = await call(acted, "/v1/sessions/current", { method: "DELETE" });
-    expect(ended.status).toBe(waiting ? 200 : 410);
+    expect(ended.status).toBe(200);
   });
 });
 

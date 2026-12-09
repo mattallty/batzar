@@ -1,6 +1,12 @@
-import { createServer } from "node:http";
+import { STATUS_CODES, createServer } from "node:http";
+import type { IncomingMessage } from "node:http";
+import type { Duplex } from "node:stream";
 import { getRequestListener } from "@hono/node-server";
 import { Pool } from "pg";
+import { WebSocketServer } from "ws";
+import type { WebSocket } from "ws";
+import { socketOf } from "../local-socket.ts";
+import type { AcceptedSocket } from "../local-socket.ts";
 import { createApi } from "../app.ts";
 import { purgeExpiredRegistrations } from "../identity/purge.ts";
 import { purgeExpiredSignIns } from "../owners/purge.ts";
@@ -10,6 +16,7 @@ import { runDueJobs } from "./jobs.ts";
 import { projectJobs } from "./projects.ts";
 import type { ServerConfig } from "./config.ts";
 import { serverStores } from "./stores.ts";
+import { Waits } from "./waits.ts";
 
 /** One process of the server, serving the API: what the harness starts, and each process of main.ts. */
 export interface RunningServer {
@@ -23,7 +30,7 @@ export interface RunningServer {
   /**
    * Runs the jobs due on the clock (src/server/jobs.ts): the warnings and lapses of Leases, and the
    * erasure of deleted Projects. Every process runs them at an interval; the harness runs them as
-   * its clock moves.
+   * its clock moves. First, the waits it holds keep their Sessions alive (src/server/waits.ts).
    */
   runJobs(): Promise<void>;
   /**
@@ -32,6 +39,9 @@ export interface RunningServer {
    */
   stop(): Promise<void>;
 }
+
+/** The bytes read past the head of an upgrade request, as Node.js gives them. */
+type UpgradeHead = Parameters<WebSocketServer["handleUpgrade"]>[2];
 
 /** What a request may leave the server to do after its answer, as the Workers runtime allows. */
 class AfterAnswers {
@@ -87,21 +97,41 @@ export async function startServer(
   pool.on("error", () => {
     logServerEvent({ event: "database_connection_lost", pid: process.pid });
   });
+  const waits = new Waits(pool, config.databaseUrl);
+  await waits.start();
   const api = createApi();
-  const env = serverBindings(config.settings, serverStores(pool), config.processes);
+  const env = serverBindings(config.settings, serverStores(pool, waits), config.processes);
   const after = new AfterAnswers();
   const listener = getRequestListener((request) => api.fetch(request, env, after), {
     overrideGlobalObjects: false,
   });
   const server = createServer((incoming, outgoing) => {
-    // Behind Cloudflare Tunnel, the only way to the server, a request arrives over HTTP with the
-    // address the caller used in `Host` and its scheme in `X-Forwarded-Proto`: the API sees the
-    // address the caller used, as it did on Workers.
-    if (incoming.headers["x-forwarded-proto"] === "https" && incoming.url?.startsWith("/")) {
-      incoming.url = `https://${incoming.headers.host ?? ""}${incoming.url}`;
-    }
+    incoming.url = addressOf(incoming);
     void listener(incoming, outgoing);
   });
+  // The upgrade of a wait to a WebSocket (ADR-0009): the API answers it as any request, and an
+  // answer that names a local socket (src/local-socket.ts) is upgraded, its socket joined to it.
+  const sockets = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (incoming: IncomingMessage, stream: Duplex, head: UpgradeHead) => {
+    void upgrade(incoming, stream, head);
+  });
+  const upgrade = async (incoming: IncomingMessage, stream: Duplex, head: UpgradeHead) => {
+    stream.on("error", () => undefined);
+    let response: Response;
+    try {
+      response = await api.fetch(requestOf(incoming), env, after);
+    } catch {
+      response = new Response(null, { status: 500 });
+    }
+    const local = response.status === 200 ? socketOf(response) : null;
+    if (local === null) {
+      await refuse(stream, response);
+      return;
+    }
+    sockets.handleUpgrade(incoming, stream, head, (socket) => {
+      join(socket, local);
+    });
+  };
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -133,7 +163,11 @@ export async function startServer(
         }, config.purgeEveryMs).unref();
 
   const jobs = projectJobs();
-  const runJobs = () => runDueJobs(pool, Date.now(), jobs);
+  const runJobs = async () => {
+    const now = Date.now();
+    await waits.keepAlive(now);
+    await runDueJobs(pool, now, jobs);
+  };
   // One run at a time in a process: a run that lasts longer than the interval skips the next.
   let running: Promise<void> | undefined;
   const jobRuns =
@@ -168,8 +202,11 @@ export async function startServer(
             resolve();
           });
         });
-        // Connections kept alive but idle would hold `close` open: they carry no request.
+        // Connections kept alive but idle would hold `close` open: they carry no request. The
+        // waits close too: each client opens its wait again on another process.
         server.closeIdleConnections();
+        await waits.stop();
+        sockets.close();
         await closed;
         await after.drain();
         await pool.end();
@@ -178,4 +215,89 @@ export async function startServer(
       return stopped;
     },
   };
+}
+
+/**
+ * The address a request was sent to. Behind Cloudflare Tunnel, the only way to the server, a
+ * request arrives over HTTP with the address the caller used in `Host` and its scheme in
+ * `X-Forwarded-Proto`: the API sees the address the caller used, as it did on Workers.
+ */
+function addressOf(incoming: IncomingMessage): string | undefined {
+  if (incoming.headers["x-forwarded-proto"] === "https" && incoming.url?.startsWith("/")) {
+    return `https://${incoming.headers.host ?? ""}${incoming.url}`;
+  }
+  return incoming.url;
+}
+
+/** The request of an upgrade, as the API reads it: a `GET`, with no body. */
+function requestOf(incoming: IncomingMessage): Request {
+  const address = addressOf(incoming) ?? "/";
+  const url = address.startsWith("/")
+    ? `http://${incoming.headers.host ?? "localhost"}${address}`
+    : address;
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(incoming.headers)) {
+    for (const each of Array.isArray(value) ? value : [value ?? ""]) {
+      headers.append(name, each);
+    }
+  }
+  return new Request(url, { method: incoming.method ?? "GET", headers });
+}
+
+/** Writes the API's answer to an upgrade it refused on `stream`, as HTTP, then closes it. */
+async function refuse(stream: Duplex, response: Response): Promise<void> {
+  const body = new Uint8Array(await response.arrayBuffer());
+  const lines = [`HTTP/1.1 ${String(response.status)} ${STATUS_CODES[response.status] ?? ""}`];
+  response.headers.forEach((value, name) => {
+    if (name !== "content-length" && name !== "connection" && name !== "transfer-encoding") {
+      lines.push(`${name}: ${value}`);
+    }
+  });
+  lines.push(`content-length: ${String(body.byteLength)}`, "connection: close", "", "");
+  const head = new TextEncoder().encode(lines.join("\r\n"));
+  const whole = new Uint8Array(head.byteLength + body.byteLength);
+  whole.set(head);
+  whole.set(body, head.byteLength);
+  stream.end(whole);
+}
+
+/** The close codes a WebSocket may send: the others are kept for the protocol itself. */
+function sendable(code: number): number {
+  return code === 1000 ||
+    (code >= 1001 && code <= 1014 && code !== 1004 && code !== 1005 && code !== 1006) ||
+    (code >= 3000 && code <= 4999)
+    ? code
+    : 1000;
+}
+
+/**
+ * Joins the WebSocket of a client to the local socket the API gave it: what one receives, the
+ * other sends, and either one closing closes the other.
+ */
+export function join(socket: WebSocket, local: AcceptedSocket): void {
+  let open = true;
+  local.addEventListener("message", ({ data }) => {
+    if (open) {
+      socket.send(String(data));
+    }
+  });
+  local.addEventListener("close", ({ code, reason }) => {
+    if (open) {
+      open = false;
+      socket.close(sendable(code), reason);
+    }
+  });
+  local.accept();
+  socket.on("message", (data, binary) => {
+    if (open && !binary) {
+      local.send(data.toString());
+    }
+  });
+  socket.on("close", (code, reason) => {
+    if (open) {
+      open = false;
+      local.close(sendable(code), reason.toString());
+    }
+  });
+  socket.on("error", () => undefined);
 }

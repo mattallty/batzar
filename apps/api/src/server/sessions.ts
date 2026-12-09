@@ -7,6 +7,7 @@ import type { Located } from "../regions.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import type { EndedSession, Keyed, SessionRecord, SessionStore } from "../sessions/store.ts";
 import { inTransaction } from "./sql.ts";
+import { notifyWaits } from "./waits.ts";
 
 /**
  * How often a call records its Session's latest activity at most (ADR-0022): a call within a
@@ -107,6 +108,8 @@ export function serverSessions(pool: Pool): SessionStore {
           "UPDATE sessions SET ended_at = $2, end_reason = 'ended' WHERE id = $1",
           [id, new Date(now)],
         );
+        // The waits of the Session close as it ends, in whichever process holds them.
+        await notifyWaits(client, { session: id });
         if (idempotency !== undefined) {
           await keep(client, identityId, idempotency, id, now);
         }
