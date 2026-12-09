@@ -114,7 +114,7 @@ interface Echoed {
 /** What the website sent the API, as the stand-in for the API echoes it in its refusal. */
 function echoed(html: string): Echoed {
   const [, request = "", body = ""] =
-    /<p>((?:POST|DELETE) \/v1\/[^ ]+) (\{.*?\}|)<\/p>/.exec(html) ?? [];
+    /<p>((?:POST|PATCH|DELETE) \/v1\/[^ ]+) (\{.*?\}|)<\/p>/.exec(html) ?? [];
   return {
     request,
     body: body === "" ? undefined : (JSON.parse(body.replaceAll("&quot;", '"')) as unknown),
@@ -1069,9 +1069,10 @@ describe("the sign-in area", () => {
     const html = await (await get(site, heldPath, { headers: signedIn })).text();
     expect(html).toContain("Stop waiting on it");
     // Only a Task not closed, not itself and not waited on already is offered.
-    expect([...html.matchAll(/<option value="(thr_[^"]+)"/g)].map((match) => match[1])).toEqual([
-      readyId,
-    ]);
+    const dependable = /<select name="depends_on">(.*?)<\/select>/s.exec(html)?.[1] ?? "";
+    expect(
+      [...dependable.matchAll(/<option value="(thr_[^"]+)"/g)].map((match) => match[1]),
+    ).toEqual([readyId]);
     expect(html).toContain("<h3>Cancel it</h3>");
     // The Task's result is not in review: nothing to review.
     expect(html).not.toContain("Review its result");
@@ -1108,6 +1109,68 @@ describe("the sign-in area", () => {
       request: `DELETE /v1/projects/${projectId}/tasks/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC/dependencies/thr_01KBX4ZJ3W8R5Q7N2M6P9T0ECH`,
       body: undefined,
     });
+  });
+
+  test("lets the Owner set a Task's priority and gates, and cancel it with a replacement (ADR-0023)", async () => {
+    const html = await (await get(site, heldPath, { headers: signedIn })).text();
+    expect(html).toContain("Priority: high.");
+    expect(html).toMatch(/<option value="high" selected/);
+    // What it waits on besides its Dependency: a question of its Thread and a date.
+    expect(html).toContain('An answer to <a href="#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQW">a question</a>');
+    expect(html).toContain("The date: not before");
+    // Only the open questions it does not wait on yet are offered as a gate.
+    const askable = /<select name="question">(.*?)<\/select>/s.exec(html)?.[1] ?? "";
+    expect([...askable.matchAll(/<option value="(msg_[^"]+)"/g)].map((match) => match[1])).toEqual([
+      "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQA",
+    ]);
+    const replacing = /<select name="replaced_by">(.*?)<\/select>/s.exec(html)?.[1] ?? "";
+    // Any other Task not closed may replace it.
+    expect(
+      [...replacing.matchAll(/<option value="(thr_[^"]+)"/g)].map((match) => match[1]).sort(),
+    ).toEqual(["thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCM", readyId]);
+
+    const task = `/v1/projects/${projectId}/tasks/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC`;
+    const writes: Array<[Record<string, string>, string, unknown]> = [
+      [{ intent: "priority", priority: "urgent" }, `PATCH ${task}`, { priority: "urgent" }],
+      [
+        {
+          intent: "gate",
+          not_before: "2026-12-11T09:30",
+          question: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQA",
+        },
+        `PATCH ${task}`,
+        { not_before: "2026-12-11T09:30:00Z", questions: ["msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQA"] },
+      ],
+      [{ intent: "lift_date" }, `PATCH ${task}`, { not_before: null }],
+      [
+        { intent: "lift_question", question: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQW" },
+        `PATCH ${task}`,
+        { lift_questions: ["msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQW"] },
+      ],
+    ];
+    for (const [fields, request, body] of writes) {
+      const made = await send(heldPath, {
+        idempotency_key: `gate-${fields["intent"] ?? ""}`,
+        ...fields,
+      });
+      expect(made.status, fields["intent"]).toBe(303);
+      expect(made.headers.get("Location")).toBe(`${heldPath}#task`);
+      const shown = await send(heldPath, { idempotency_key: "echo", ...fields });
+      expect(echoed(await shown.text()), fields["intent"]).toEqual({ request, body });
+    }
+
+    const replaced = await send(heldPath, {
+      intent: "cancel",
+      idempotency_key: "c",
+      reason: "Echo.",
+      replaced_by: readyId,
+    });
+    const cancelled = await replaced.text();
+    expect(echoed(cancelled)).toEqual({
+      request: `POST ${task}/cancel`,
+      body: { reason: "Echo.", replaced_by: readyId },
+    });
+    expect(cancelled).toMatch(new RegExp(`<option value="${readyId}" selected`));
   });
 
   test("lets the Owner review a result in review, approving it or asking for changes", async () => {

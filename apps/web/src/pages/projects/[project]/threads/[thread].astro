@@ -33,6 +33,7 @@ import {
   dependenciesOpen,
   emptySteer,
   maySteer,
+  priorities,
   steerValuesOf,
   steerWrite,
   steers,
@@ -48,8 +49,9 @@ import Page from "../../../../layouts/Page.astro";
 // `message_create`, reply to one with `replies_to`, correct one of the Owner's own by superseding
 // it, delete one of the Owner's own with `message_delete`, and acknowledge one addressed to them
 // with `message_ack`. On a Task's
-// page, the Owner also changes its Dependencies, cancels it and reviews its result, where the
-// rules let them; they take no Lease and write no result, which are an Agent's.
+// page, the Owner also changes its Dependencies, its priority and its gates, cancels it, with the
+// Task that replaces it if any, and reviews its result, where the rules let them; they take no
+// Lease and write no result, which are an Agent's.
 export const prerender = false;
 
 const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
@@ -176,6 +178,26 @@ const candidates =
           !closed(item) &&
           !task.depends_on.some((dependency) => dependency.task_id === item.id),
       );
+// The Tasks that may replace this one when it is cancelled: any other Task not closed.
+const replacements =
+  task === undefined
+    ? []
+    : (tasks?.items ?? []).filter((item) => item.id !== task.id && !closed(item));
+// What it waits on besides its Dependencies (ADR-0023): questions to be answered and a date.
+const questions = new Set((task?.waiting_on ?? []).flatMap((waited) =>
+  waited.kind === "question" && waited.message_id !== undefined ? [waited.message_id] : [],
+));
+const date = task?.waiting_on?.find((waited) => waited.kind === "date")?.at;
+// The open questions of this Thread, which a gate may wait on.
+const askable = (thread?.items ?? []).filter(
+  (message) =>
+    message.type === "question" &&
+    message.body !== undefined &&
+    message.superseded_by === undefined &&
+    message.answered_by === undefined &&
+    (message.to ?? []).length > 0 &&
+    !questions.has(message.id),
+);
 // The Author of the result in review, who may not review it.
 const resultAuthor = thread?.items.findLast((message) => message.type === "result")?.author_id;
 const threadHref = (id: string) => `/projects/${projectId ?? ""}/threads/${id}`;
@@ -257,7 +279,8 @@ const threadLinkHref = (target: string): string | undefined => {
             <h2>This Task</h2>
             <p>
               <strong class="state">{stateName(task.state)}</strong>
-              {task.state === "open" && (task.ready ? ", ready to be taken." : ", waiting on a Dependency.")}
+              {task.state === "open" && (task.ready ? ", ready to be taken." : ", waiting.")}
+              {task.priority !== undefined && ` Priority: ${task.priority}.`}
               {task.lease === undefined
                 ? " Nobody holds it."
                 : ` Held by ${task.lease.agent_handle} since ${shownTime(task.lease.taken_at)}, until ${shownTime(task.lease.expires_at)} unless renewed.`}
@@ -275,6 +298,32 @@ const threadLinkHref = (target: string): string | undefined => {
               You create Tasks, change what they wait on, cancel them and review their results.
             </p>
             {steerRefused !== undefined && <Refusal refused={steerRefused} />}
+            {task.replaced_by !== undefined && (
+              <p>
+                Replaced by{" "}
+                <a href={threadHref(task.replaced_by)}>
+                  {titles.get(task.replaced_by) ?? task.replaced_by}
+                </a>
+                .
+              </p>
+            )}
+            {steerable && !closed(task) && task.priority !== undefined && (
+              <form method="post" class="priority">
+                <input type="hidden" name="intent" value="priority" />
+                <input type="hidden" name="idempotency_key" value={newKey()} />
+                <label>
+                  Priority
+                  <select name="priority">
+                    {priorities.map((priority) => (
+                      <option value={priority} selected={priority === task.priority}>
+                        {priority}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit">Set the priority</button>
+              </form>
+            )}
             <h3>It waits on</h3>
             {task.depends_on.length === 0 ? (
               <p>No other Task.</p>
@@ -297,6 +346,64 @@ const threadLinkHref = (target: string): string | undefined => {
                   </li>
                 ))}
               </ul>
+            )}
+            {(questions.size > 0 || date !== undefined) && (
+              <ul class="gates">
+                {[...questions].map((question) => (
+                  <li>
+                    An answer to{" "}
+                    {thread.items.some((message) => message.id === question) ? (
+                      <a href={`#${question}`}>a question</a>
+                    ) : (
+                      <code>{question}</code>
+                    )}
+                    {steerable && (
+                      <form method="post" class="actions">
+                        <input type="hidden" name="intent" value="lift_question" />
+                        <input type="hidden" name="question" value={question} />
+                        <input type="hidden" name="idempotency_key" value={newKey()} />
+                        <button type="submit">Stop waiting on it</button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+                {date !== undefined && (
+                  <li>
+                    The date: not before {shownTime(date)}
+                    {steerable && (
+                      <form method="post" class="actions">
+                        <input type="hidden" name="intent" value="lift_date" />
+                        <input type="hidden" name="idempotency_key" value={newKey()} />
+                        <button type="submit">Stop waiting on it</button>
+                      </form>
+                    )}
+                  </li>
+                )}
+              </ul>
+            )}
+            {steerable && !closed(task) && task.waiting_on !== undefined && (
+              <form method="post" class="gate">
+                <input type="hidden" name="intent" value="gate" />
+                <input type="hidden" name="idempotency_key" value={newKey()} />
+                <label>
+                  Make it wait until (UTC)
+                  <input type="datetime-local" name="not_before" value={steerValues.notBefore} />
+                </label>
+                {askable.length > 0 && (
+                  <label>
+                    Make it wait on the answer to
+                    <select name="question">
+                      <option value="">No question</option>
+                      {askable.map((message) => (
+                        <option value={message.id} selected={message.id === steerValues.question}>
+                          {(message.body ?? "").slice(0, 80)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <button type="submit">Add the gate</button>
+              </form>
             )}
             {steerable && dependenciesOpen(task) && candidates.length > 0 && (
               <form method="post">
@@ -349,6 +456,19 @@ const threadLinkHref = (target: string): string | undefined => {
                   Why nobody should do this work
                   <textarea name="reason" required rows="3">{steerValues.reason}</textarea>
                 </label>
+                {replacements.length > 0 && (
+                  <label>
+                    The Task that replaces it, which the Tasks waiting on it then wait on
+                    <select name="replaced_by">
+                      <option value="">None: they no longer wait</option>
+                      {replacements.map((item) => (
+                        <option value={item.id} selected={item.id === steerValues.replacedBy}>
+                          {item.title} ({stateName(item.state)})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <button type="submit">Cancel the Task</button>
               </form>
             )}

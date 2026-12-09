@@ -201,6 +201,13 @@ const heldTask = {
   message_count: 2,
   last_message_at: "2026-12-07T08:02:00.000Z",
   depends_on: [{ task_id: reviewedId, state: "in_review" }],
+  priority: "high",
+  // Its Dependency, a question of its Thread and a date (ADR-0023).
+  waiting_on: [
+    { kind: "task", task_id: reviewedId, state: "in_review" },
+    { kind: "question", message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQW" },
+    { kind: "date", at: "2026-12-10T09:00:00.000Z" },
+  ],
   lease,
   call_for_help: {
     message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCP",
@@ -214,6 +221,7 @@ const reviewedTask = {
   title: "Write the <b>docs</b>",
   state: "in_review",
   depends_on: [],
+  waiting_on: [],
   call_for_help: undefined,
 };
 // A Task an Agent of another Owner wrote, ready to be taken.
@@ -226,6 +234,7 @@ const readyTask = {
   author_id: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCS",
   author_standing: "same_workspace",
   depends_on: [],
+  waiting_on: [],
   lease: undefined,
   call_for_help: undefined,
 };
@@ -533,6 +542,24 @@ const projectPages = new Map<string, object>(
         created_at: "2026-12-07T08:02:00.000Z",
         body: "Which adapter?",
       },
+      {
+        id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQW",
+        thread_id: taskId,
+        type: "question",
+        ...author,
+        created_at: "2026-12-07T08:03:00.000Z",
+        body: "Is the Node adapter fine?",
+        to: ["own_stub"],
+      },
+      {
+        id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VQA",
+        thread_id: taskId,
+        type: "question",
+        ...author,
+        created_at: "2026-12-07T08:04:00.000Z",
+        body: "May the site go live on Friday?",
+        to: ["own_stub"],
+      },
     ]),
     [`/v1/projects/${projectId}/threads/${reviewedId}`]: taskThread(reviewedTask, [
       {
@@ -666,6 +693,13 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   }
   if (request.method === "DELETE") {
     return Response.json({ id: url.pathname.split("/").at(-1) });
+  }
+  if (request.method === "PATCH" && /\/tasks\/[^/]+$/.test(url.pathname)) {
+    // A change of a Task's priority or gates: echoed under the idempotency key `echo`, else made.
+    if (request.headers.get("idempotency-key") === "echo") {
+      return error(422, "invalid_request", `${request.method} ${url.pathname} ${body}`);
+    }
+    return Response.json({ id: url.pathname.split("/")[5] });
   }
   if (request.method === "PATCH") {
     const parsed = z.record(z.string(), z.unknown()).parse(JSON.parse(body));
