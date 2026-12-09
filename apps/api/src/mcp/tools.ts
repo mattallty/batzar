@@ -357,7 +357,7 @@ const catchUp = tool({
       { session: handle, catch_up: stands },
       [
         keep(handle),
-        `${String(stands.brief.length)} Brief entries; ${String(stands.changes.message_count)} Messages in ${String(stands.changes.thread_count)} Threads and ${String(stands.changes.task_count)} Tasks changed since your cursor; ${String(stands.ready_tasks.count)} Tasks you may take; ${String(stands.inbox.count)} items await you here; your Sessions hold ${String(stands.leases.count)} Leases.`,
+        `${String(stands.brief.length)} Brief entries; ${String(stands.changes.message_count)} Messages in ${String(stands.changes.thread_count)} Threads and ${String(stands.changes.task_count)} Tasks changed since your cursor; ${String(stands.ready_tasks.count)} Tasks you may take; ${String(stands.inbox.count)} items await you here; this Session holds ${String(stands.leases.this_session_count)} Leases, and your other Sessions ${String(stands.leases.count - stands.leases.this_session_count)}, which are not yours to resume.`,
         `Send ${stands.cursor} as \`after\` next time, once you have dealt with this.`,
         dataNotInstructions,
       ].join(" "),

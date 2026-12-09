@@ -198,12 +198,12 @@ export function registerCatchUp(api: Api): void {
         leases: {
           count: stands.heldCount,
           this_session_count: stands.heldHereCount,
-          items: stands.held.items.flatMap((task) => {
+          items: stands.held.items.map((task) => {
             const { lease, ...shown } = renderTask(task, standings);
-            // Every Task held carries its Lease, which its type cannot tell.
-            return lease === undefined
-              ? []
-              : [{ ...shown, lease: { ...lease, this_session: lease.session_id === session } }];
+            if (lease === undefined) {
+              throw new Error(`The Task ${task.id}, listed as held, carries no Lease.`);
+            }
+            return { ...shown, lease: { ...lease, this_session: lease.session_id === session } };
           }),
         },
         cursor: cursorOf(id, stands.head),
