@@ -20,6 +20,7 @@ export function workersStores(env: Cloudflare.Env): Stores {
       accounts: (region) => d1Accounts(env, region),
       projects: (region) => regional(env, region).projects,
       sessions: (region) => regional(env, region).sessions,
+      inboxes: (region) => regional(env, region).inboxes,
       emailBudget: {
         take: (kind, limit) =>
           env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget")).take(kind, limit),

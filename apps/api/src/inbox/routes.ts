@@ -17,7 +17,7 @@ import { holderPrefix } from "../project/holders.ts";
 import { projectForAgent } from "../project/projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import { regional } from "../regions.ts";
-import { agentObject, sessionIdentity, withSession } from "../sessions/sessions.ts";
+import { sessionIdentity, withSession } from "../sessions/sessions.ts";
 import { ShownItem, renderItem } from "./inbox.ts";
 import type { InboxItem as ItemRecord } from "./inbox.ts";
 
@@ -102,6 +102,15 @@ export const inboxHandle = createRoute({
   },
 });
 
+/** The Inbox of the calling Agent, as its Session `sessionId` reads it, in its identity's Region. */
+export function agentInbox(env: Cloudflare.Env, caller: Caller, sessionId: string) {
+  const identity = sessionIdentity(caller);
+  return {
+    inboxes: regional(env, identity).inboxes,
+    reader: { agent: identity.id, sessionId },
+  };
+}
+
 export function inboxPageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
   const last = page.items.at(-1);
   return {
@@ -130,7 +139,8 @@ async function reachable(env: Cloudflare.Env, caller: Caller, id: string): Promi
 
 export function registerInbox(api: Api): void {
   // The wait is a WebSocket, which OpenAPI does not describe: `batzar wait` is written by hand
-  // (ADR-0003, ADR-0009). The Agent object behind it hibernates while the wait is idle.
+  // (ADR-0003, ADR-0009). The Inbox store holds it: an Agent object that hibernates while the wait
+  // is idle on the Workers runtime, a process woken through NOTIFY on the server (ADR-0022).
   api.get("/v1/inbox/wait", authenticate, withSession, async (c) => {
     if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
       return c.json(websocketRequired(), 426);
@@ -140,14 +150,8 @@ export function registerInbox(api: Api): void {
       // A Project deleted while a wait was open on it closes that wait; opened again, it ends here.
       return c.json(projectNotFound(), 404);
     }
-    const target = new URL("https://agent/wait");
-    target.searchParams.set("session_id", c.get("session").id);
-    if (project !== undefined) {
-      target.searchParams.set("project_id", project);
-    }
-    return agentObject(c.env, sessionIdentity(c.get("caller"))).fetch(
-      new Request(target, { headers: { upgrade: "websocket" } }),
-    );
+    const { inboxes, reader } = agentInbox(c.env, c.get("caller"), c.get("session").id);
+    return inboxes.wait(reader, project);
   });
 
   api.openapi(inboxList, async (c) => {
@@ -159,12 +163,12 @@ export function registerInbox(api: Api): void {
     if (token !== undefined && after === undefined) {
       return c.json(invalidPageToken(), 400);
     }
-    const page = await agentObject(c.env, sessionIdentity(c.get("caller"))).inbox({
+    const { inboxes, reader } = agentInbox(c.env, c.get("caller"), c.get("session").id);
+    const page = await inboxes.list(reader, {
       handled: handled === "true",
       after,
       limit,
       projectId: project,
-      sessionId: c.get("session").id,
     });
     return c.json(inboxPageOf(page), 200);
   });
@@ -178,12 +182,8 @@ export function registerInbox(api: Api): void {
       "inbox_handle",
       id,
     ]);
-    const handled = await agentObject(c.env, sessionIdentity(c.get("caller"))).handle(
-      id,
-      c.get("session").id,
-      Date.now(),
-      idempotency,
-    );
+    const { inboxes, reader } = agentInbox(c.env, c.get("caller"), c.get("session").id);
+    const handled = await inboxes.handle(reader, id, Date.now(), idempotency);
     if (handled === "idempotency_key_reused") {
       return c.json(idempotencyKeyReused(), 422);
     }
@@ -225,15 +225,15 @@ export function registerInbox(api: Api): void {
         "Send handled=true or handled=false, a limit from 1 to 100, a page_token from the previous answer and a Project identifier.",
       );
     }
-    const page = await regional(c.env, owner.region)
-      .owners.getByName(owner.ownerId)
-      .inbox({
+    const page = await regional(c.env, owner.region).inboxes.list(
+      { owner: owner.ownerId },
+      {
         handled: query.data.handled === "true",
         after,
         limit: query.data.limit,
         projectId: query.data.project_id,
-        sessionId: undefined,
-      });
+      },
+    );
     c.header("Cache-Control", "no-store");
     return c.json(inboxPageOf(page));
   });
@@ -247,7 +247,10 @@ export function registerInbox(api: Api): void {
     for (const header of owner.setCookies) {
       c.header("Set-Cookie", header, { append: true });
     }
-    const awaiting = await regional(c.env, owner.region).owners.getByName(owner.ownerId).awaiting();
+    const awaiting = await regional(c.env, owner.region).inboxes.awaiting(
+      { owner: owner.ownerId },
+      undefined,
+    );
     c.header("Cache-Control", "no-store");
     return c.json({ awaiting });
   });
@@ -260,10 +263,16 @@ export function registerInbox(api: Api): void {
     const owner = signedIn.value;
     const id = c.req.param("id");
     const handled = itemId.safeParse(id).success
-      ? await regional(c.env, owner.region).owners.getByName(owner.ownerId).handle(id, Date.now())
+      ? await regional(c.env, owner.region).inboxes.handle(
+          { owner: owner.ownerId },
+          id,
+          Date.now(),
+          undefined,
+        )
       : undefined;
     c.header("Cache-Control", "no-store");
-    if (handled === undefined) {
+    // No idempotency key goes with it, so none is found reused.
+    if (handled === undefined || handled === "idempotency_key_reused") {
       const error = inboxItemNotFound();
       return failure(c, 404, error.code, error.message, error.hint);
     }

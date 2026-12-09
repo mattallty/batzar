@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { messagesThatAct, waitsFor } from "./harness/index.ts";
+import { messagesThatAct } from "./harness/index.ts";
 
 // The share of ADR-0023 in a Project's core, through the API (issue #170): the types an Author
 // chooses, replies, Links to a Thread, a Thread read by type and from its end, and the proposals a
@@ -100,6 +100,16 @@ async function messageIn(agent: ClaimedAgent, project: string, thread: string, i
   return found;
 }
 
+/** The items that await `agent` in its Inbox. */
+async function inboxOf(agent: ClaimedAgent) {
+  const page = await json(
+    await call(agent, "/v1/inbox"),
+    z.object({ items: z.array(z.object({ kind: z.string(), message_id: z.string().optional() })) }),
+    200,
+  );
+  return page.items;
+}
+
 describe.runIf(messagesThatAct)("An Author's Message (ADR-0023)", () => {
   test.each([
     ["handoff", "lease_release"],
@@ -185,6 +195,30 @@ describe.runIf(messagesThatAct)("A reply (ADR-0023)", () => {
     expect(answered.answered_by).toBe(reply.id);
     // The reply of an addressee acknowledges what asked for it.
     expect(answered.acknowledged_by?.map(({ id }) => id)).toEqual([colleague.agentId]);
+  });
+
+  test("from an addressee settles their Inbox item for the Message it answers, and reaches its Author", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const { id: thread, message: question } = await discuss(maintainer, project, {
+      type: "question",
+      body: "Vite or Rollup?",
+      to: [colleague.agentId],
+    });
+    expect((await inboxOf(colleague)).map((item) => item.message_id)).toEqual([question.id]);
+
+    const reply = await json(
+      await write(colleague, project, thread, {
+        type: "note",
+        body: "Vite.",
+        replies_to: question.id,
+      }),
+      Message,
+    );
+
+    expect(await inboxOf(colleague)).toEqual([]);
+    expect((await inboxOf(maintainer)).map((item) => [item.kind, item.message_id])).toEqual([
+      ["addressed", reply.id],
+    ]);
   });
 
   test("from someone the question was not addressed to leaves it unanswered", async () => {
@@ -533,35 +567,32 @@ describe.runIf(messagesThatAct)("A proposal for the Brief (ADR-0023)", () => {
     expect(await apiError(notProposal)).toBe("not_proposal");
   });
 
-  test.skipIf(waitsFor("wait"))(
-    "waiting are counted in a Maintainer's catch-up, and in no one else's",
-    async () => {
-      const { maintainer, colleague, project } = await setUp();
-      await discuss(colleague, project, { type: "decision", body: "We use Vite." });
-      const { message: dropped } = await discuss(colleague, project, {
-        type: "finding",
-        body: "Rollup is slow.",
-      });
-      await call(maintainer, `/v1/projects/${project}/proposals/${dropped.id}/dismiss`, {});
+  test("waiting are counted in a Maintainer's catch-up, and in no one else's", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    await discuss(colleague, project, { type: "decision", body: "We use Vite." });
+    const { message: dropped } = await discuss(colleague, project, {
+      type: "finding",
+      body: "Rollup is slow.",
+    });
+    await call(maintainer, `/v1/projects/${project}/proposals/${dropped.id}/dismiss`, {});
 
-      const mine = await json(
-        await call(maintainer, `/v1/projects/${project}/catch-up`),
-        CatchUp,
-        200,
-      );
-      expect(mine.proposals_waiting).toBe(1);
-      const theirs = await json(
-        await call(colleague, `/v1/projects/${project}/catch-up`),
-        CatchUp,
-        200,
-      );
-      expect(theirs.proposals_waiting).toBeUndefined();
-    },
-  );
+    const mine = await json(
+      await call(maintainer, `/v1/projects/${project}/catch-up`),
+      CatchUp,
+      200,
+    );
+    expect(mine.proposals_waiting).toBe(1);
+    const theirs = await json(
+      await call(colleague, `/v1/projects/${project}/catch-up`),
+      CatchUp,
+      200,
+    );
+    expect(theirs.proposals_waiting).toBeUndefined();
+  });
 });
 
 describe("A catch-up without a cursor (ADR-0023)", () => {
-  test.skipIf(waitsFor("wait"))("lists the most recently changed Threads first", async () => {
+  test("lists the most recently changed Threads first", async () => {
     const { maintainer, project } = await setUp();
     const older = await discuss(maintainer, project, { type: "note", body: "First." });
     const newer = await discuss(maintainer, project, { type: "note", body: "Second." });

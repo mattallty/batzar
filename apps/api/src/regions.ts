@@ -5,6 +5,8 @@ import type { AgentObject } from "./sessions/object.ts";
 import { agentObjectSessions } from "./sessions/store.ts";
 import type { SessionStore } from "./sessions/store.ts";
 import type { OwnerObject } from "./inbox/owner-object.ts";
+import { objectInboxes } from "./inbox/store.ts";
+import type { InboxStore } from "./inbox/store.ts";
 import { objectProjects } from "./project/store.ts";
 import type { ProjectStore } from "./project/store.ts";
 
@@ -52,6 +54,8 @@ export interface RegionalStorage {
   readonly projects: ProjectStore;
   /** The Sessions of the Agents whose Home Region it is: the server's, or else their Agent objects. */
   readonly sessions: SessionStore;
+  /** The Inboxes of the Agents and Owners whose Home Region it is, and the waits on them. */
+  readonly inboxes: InboxStore;
   /** The Agent objects of the Region, one per Agent whose Home Region it is: their Inbox. */
   readonly agents: AgentNamespace;
   /** The Owner objects of the Region, one per Owner whose Home Region it is: their Inbox. */
@@ -65,7 +69,7 @@ export interface RegionalStorage {
 
 /**
  * The bindings this module reads. No other module reads `ACCOUNTS_EU`, `ACCOUNTS_US`, `PROJECTS`
- * `AGENTS` or `OWNERS`, nor the account, Project and Session stores of `STORES`.
+ * `AGENTS` or `OWNERS`, nor the account, Project, Session and Inbox stores of `STORES`.
  */
 export interface RegionalBindings extends Pick<
   Cloudflare.Env,
@@ -145,6 +149,7 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
       accounts: env.STORES.accounts(region),
       projects: env.STORES.projects(region),
       sessions: env.STORES.sessions(region),
+      inboxes: env.STORES.inboxes(region),
       get agents() {
         return env.AGENTS.jurisdiction(region);
       },
@@ -155,13 +160,15 @@ export function regional(env: RegionalBindings, where: Region | Located): Region
     };
   }
   const agents = placed(env.AGENTS, region);
+  const owners = placed(env.OWNERS, region).namespace;
   return {
     region,
     accounts: d1Accounts(env, region),
     projects: objectProjects(placed(env.PROJECTS, region).namespace),
     sessions: agentObjectSessions(agents.namespace),
+    inboxes: objectInboxes(agents.namespace, owners),
     agents: agents.namespace,
-    owners: placed(env.OWNERS, region).namespace,
+    owners,
     placement: agents.placement,
   };
 }
