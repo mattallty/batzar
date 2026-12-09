@@ -791,6 +791,36 @@ describe("the skill file", () => {
     }
   });
 
+  test("teaches only commands and flags that parse", () => {
+    // Every command line between backticks that gives options, with its placeholders given a value.
+    const lines = [...SKILL.matchAll(/`(batzar [^`]*)`/g)].flatMap(([, line = ""]) =>
+      line.includes(" --") && !line.includes("<")
+        ? [
+            line
+              .replaceAll(/(prj|thr|msg|itm|agt|own)_…/g, "$1_01KBX4ZJ3W8R5Q7N2M6P9T0VCA")
+              .replaceAll("https://…", "https://github.com/example/website/pull/12"),
+          ]
+        : [],
+    );
+    expect(lines.length).toBeGreaterThan(20);
+    for (const line of lines) {
+      const argv = words(line);
+      try {
+        parse(command(), argv.slice(1), { env: {} });
+      } catch (error) {
+        // A body read from a file is read as the command line is parsed.
+        if (
+          error instanceof UsageError &&
+          error.kind === "value-validation" &&
+          argv.includes("--json-body")
+        ) {
+          continue;
+        }
+        expect(error instanceof UsageError ? error.kind : String(error), line).toBe("help");
+      }
+    }
+  });
+
   test("documents every exit code", () => {
     for (const line of EXIT_CODES.split("\n").slice(1)) {
       const code = line.trim().split(/\s+/)[0];
