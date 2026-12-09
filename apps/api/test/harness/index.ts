@@ -12,7 +12,6 @@ import {
   leaveWorkspace,
   messagesThatAct as backendActs,
   openRegions as backendRegions,
-  pendingStores,
   runDue,
   send as sendRequest,
   sendWith as sendRequestWith,
@@ -21,7 +20,6 @@ import {
   turnstile as turnstileKeys,
 } from "#harness-backend";
 import type { Email } from "./backend.ts";
-import type { PendingStoreName } from "./node/pending.ts";
 
 // The harness: how the API tests reach the API, move its clock and read what it sent out. It is
 // the only code of those tests that knows where the API runs (ADR-0022): a test imports this
@@ -67,14 +65,6 @@ export const secondRegion: Region = openRegions.at(-1) ?? "eu";
  * it does, with `describe.runIf(messagesThatAct)`.
  */
 export const messagesThatAct: boolean = backendActs;
-
-/**
- * Whether the API runs where `store` has not moved yet (./node/pending.ts): a test that needs it
- * waits, with `test.skipIf(waitsFor(store))`, until the slice of that store removes the mark.
- */
-export function waitsFor(store: PendingStoreName): boolean {
-  return pendingStores.includes(store);
-}
 
 /** Sends a request to the API run with other settings of its deployment, such as a lower cap. */
 export const sendWith = sendRequestWith;

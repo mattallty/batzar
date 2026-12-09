@@ -9,21 +9,20 @@ import { serverDirectory } from "./directory.ts";
 import { serverEmailBudget } from "./email-budget.ts";
 import { serverInboxes } from "./inboxes.ts";
 import { serverSessions } from "./sessions.ts";
+import type { Waits } from "./waits.ts";
 
 /** The one Region of the server's database: the EU opens alone (ADR-0022). */
 export const serverRegion: Region = "eu";
 
 /**
  * The stores of the server, on PostgreSQL (ADR-0022): the account store, the Sessions, the
- * Projects and the Inboxes of its one open Region, and the Directory, in one database. What has not moved yet is a binding of the
- * Workers runtime that throws on the server (src/server/bindings.ts); test/harness/node/pending.ts
- * lists the tests that wait for it.
+ * Projects and the Inboxes of its one open Region, and the Directory, in one database.
  */
-export function serverStores(pool: Pool): Stores {
+export function serverStores(pool: Pool, waits: Waits): Stores {
   const accounts = serverAccountStore(pool, serverRegion);
   const sessions = serverSessions(pool);
   const projects = serverProjects(pool);
-  const inboxes = serverInboxes(pool);
+  const inboxes = serverInboxes(pool, waits);
   return {
     openRegions: [serverRegion],
     health: serverHealth(pool),

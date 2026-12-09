@@ -2,17 +2,19 @@ import type { PoolClient } from "pg";
 import { newId } from "../ids.ts";
 import type { ItemKind } from "../inbox/inbox.ts";
 import type { ProjectTransaction } from "./threads.ts";
+import { notifyWaits } from "./waits.ts";
 
 /**
  * The Inbox items a Project writes on the server (ADR-0022), in the transaction of the change that
- * makes them, in place of the outbox of ADR-0015: pointers only, never content (ADR-0001). #172
- * reads them.
+ * makes them, in place of the outbox of ADR-0015: pointers only, never content (ADR-0001). The
+ * Inbox store reads them (./inboxes.ts).
  */
 
 /**
  * Puts an item in the Inbox of `recipient`, in the transaction of the change that makes it
- * (ADR-0022). An Inbox takes a key once: delivering it again adds nothing, unless the item followed
- * a Lease away and comes back. An identifier the Directory does not know has no Inbox.
+ * (ADR-0022), which wakes the waits of `recipient` on its commit (./waits.ts). An Inbox takes a
+ * key once: delivering it again adds nothing, unless the item followed a Lease away and comes
+ * back. An identifier the Directory does not know has no Inbox.
  */
 export async function deliver(
   { client, project }: ProjectTransaction,
@@ -77,4 +79,6 @@ export async function settleProject(
     "UPDATE inbox_items SET handled_at = $2 WHERE project_id = $1 AND handled_at IS NULL",
     [projectId, new Date(now)],
   );
+  // The waits on the Project close, in whichever process holds them.
+  await notifyWaits(client, { project: projectId });
 }

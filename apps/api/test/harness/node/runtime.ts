@@ -1,13 +1,15 @@
 import { request as httpRequest } from "node:http";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
+import WebSocket from "ws";
 import { inject } from "vite-plus/test";
 import { captured } from "../../../src/email.ts";
 import { newId } from "../../../src/ids.ts";
 import type { Region } from "../../../src/regions.ts";
 import { resume } from "../../../src/server/clock.ts";
 import type { ApiSettings } from "../../../src/server/config.ts";
-import { purgeIntervalMs, startServer } from "../../../src/server/server.ts";
+import { LocalSocket } from "../../../src/local-socket.ts";
+import { join, purgeIntervalMs, startServer } from "../../../src/server/server.ts";
 import { serverRegion } from "../../../src/server/stores.ts";
 import type { RunningServer } from "../../../src/server/server.ts";
 import { newSigningKey } from "../../../scripts/signing-key.ts";
@@ -29,7 +31,6 @@ import {
 } from "../internet.ts";
 import { captureLog, releaseLog } from "../log.ts";
 import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./database.ts";
-import { pendingStores } from "./pending.ts";
 
 // The API on the server (ADR-0022), as the tests of `vite.config.ts`'s project `api-server` reach
 // it: one process of the server, started for each test file in the process of its tests, over a
@@ -37,10 +38,7 @@ import { pendingStores } from "./pending.ts";
 // reached over HTTP, as Cloudflare Tunnel reaches it. Its clock is src/server/clock.ts, which this
 // process shares with it, so that moving it moves the time the API, Better Auth and jose read.
 //
-// What the server does not do yet throws here, naming the slice that brings it: the stores of
-// ./pending.ts.
-
-export { answer, captureLog, pendingStores, turnstile };
+export { answer, captureLog, turnstile };
 
 /** The server runs the share of ADR-0023 in a Project's core. */
 export const messagesThatAct = true;
@@ -67,11 +65,6 @@ const settings: ApiSettings = {
 let database: string | undefined;
 let server: RunningServer | undefined;
 let seeds: pg.Pool | undefined;
-
-/** Something that the server does not do yet, which `slice` brings. */
-function notYet(what: string, slice: string): Error {
-  return new Error(`${what} is not on the server yet: it comes with ${slice}.`);
-}
 
 function seedPool(): pg.Pool {
   if (seeds === undefined) {
@@ -102,6 +95,29 @@ function running(): RunningServer {
     throw new Error("The server of this test file has not started.");
   }
   return server;
+}
+
+/** The port of this test file's server, for the tests of the server beside this backend. */
+export function serverPort(): number {
+  return running().port;
+}
+
+/**
+ * Starts another process of the server over this test file's database, with the same settings,
+ * as the cluster of src/server/main.ts runs several: the caller stops it.
+ */
+export function anotherProcess(
+  options: { readonly listenAgainAfterMs?: number } = {},
+): Promise<RunningServer> {
+  return startServer({
+    databaseUrl: fileDatabaseUrl(),
+    poolSize: 2,
+    processes: 2,
+    port: 0,
+    host: "127.0.0.1",
+    settings,
+    ...options,
+  });
 }
 
 export function setting(name: SettingName): string | undefined {
@@ -174,12 +190,69 @@ async function overTheTunnel(port: number, request: Request, network?: Network):
   });
 }
 
+/** The WebSocket each answer of `upgradeOverTheTunnel` carries, for `accept` to give. */
+const upgraded = new WeakMap<Response, LocalSocket>();
+
+/**
+ * Opens a WebSocket with the server listening on `port` as Cloudflare Tunnel carries one, and
+ * answers as the Workers runtime does: `101` with the WebSocket, which `accept` gives, or the
+ * API's refusal. What the WebSocket receives before `accept` is kept for it.
+ */
+function upgradeOverTheTunnel(
+  port: number,
+  request: Request,
+  network?: Network,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const headers = locate(new Headers(request.headers), network);
+  headers.set("host", url.host);
+  headers.set("x-forwarded-proto", url.protocol.slice(0, -1));
+  for (const name of ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version"]) {
+    headers.delete(name);
+  }
+  const socket = new WebSocket(`ws://127.0.0.1:${String(port)}${url.pathname}${url.search}`, {
+    headers: Object.fromEntries(headers),
+  });
+  const [near, far] = LocalSocket.pair();
+  join(socket, near);
+  return new Promise((resolve, reject) => {
+    socket.once("open", () => {
+      // Node.js makes no Response of status 101: this one says it, as the Workers runtime does.
+      const answer = Object.defineProperty(new Response(null), "status", { value: 101 });
+      upgraded.set(answer, far);
+      resolve(answer);
+    });
+    socket.once("unexpected-response", (_request, incoming) => {
+      const chunks: Array<Uint8Array<ArrayBuffer>> = [];
+      incoming.on("data", (chunk: Uint8Array<ArrayBuffer>) => {
+        chunks.push(chunk);
+      });
+      incoming.on("end", () => {
+        const answered = new Headers();
+        for (const [name, value] of Object.entries(incoming.headers)) {
+          for (const each of Array.isArray(value) ? value : [value ?? ""]) {
+            answered.append(name, each);
+          }
+        }
+        resolve(
+          new Response(new Blob(chunks), { status: incoming.statusCode ?? 500, headers: answered }),
+        );
+        socket.terminate();
+      });
+    });
+    socket.once("error", reject);
+  });
+}
+
 export function send(
   input: string | URL | Request,
   init?: RequestInit,
   network?: Network,
 ): Promise<Response> {
-  return overTheTunnel(running().port, new Request(input, init), network);
+  const request = new Request(input, init);
+  return request.headers.get("upgrade")?.toLowerCase() === "websocket"
+    ? upgradeOverTheTunnel(running().port, request, network)
+    : overTheTunnel(running().port, request, network);
 }
 
 export async function sendWith(
@@ -271,8 +344,13 @@ export function joinWorkspaceAcrossRegions(
 
 // What the API sends out.
 
-export function accept(_response: Response): Socket {
-  throw notYet("The WebSocket of `wait`", "the wait on PostgreSQL (#172)");
+export function accept(response: Response): Socket {
+  const socket = upgraded.get(response);
+  if (socket === undefined) {
+    throw new Error("The API answered no WebSocket.");
+  }
+  socket.accept();
+  return socket;
 }
 
 /**

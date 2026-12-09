@@ -9,9 +9,7 @@ the requests it sent out.
 
 Each runtime is a backend of the harness, which `vite.config.ts` gives a project of tests as
 `#harness-backend`: `./workers/runtime.ts` for the project `api`, `./node/runtime.ts` for the
-project `api-server`. Both run every test of `test/`, but those that wait on the server for their
-store to move, which `./node/pending.ts` lists by store, and the tests marked to wait for one
-(`waitsFor`, below).
+project `api-server`. Both run every test of `test/`.
 
 What it gives a test:
 
@@ -42,9 +40,6 @@ What it gives a test:
   server, which refuses the other with `region_not_open`. **`secondRegion`** is the last of them,
   the US where both are open: a test names it where it puts something in another Region than the
   EU if it can. A test of what crosses the two Regions runs with `test.runIf(bothRegionsOpen)`.
-- **`waitsFor(store)`**, whether the API runs where a store of `./node/pending.ts` has not moved
-  yet. A test that needs it, in a file that runs on the server, is marked
-  `test.skipIf(waitsFor(store))`, and the slice of that store removes the mark.
 
 What comes due when the clock moves: in the Workers runtime, the alarm of each Project object (the
 warning and the lapse of Leases, the delivery of Inbox items, the erasure of a deleted Project)
@@ -90,7 +85,7 @@ read the storage, and go with it.
 
 `./node/` holds the backend of the server and its own tests: the migrations applied once, the
 entry point in several processes that stops cleanly, the clock that the API, jose and Better Auth
-read in the server's process, and the list of pending tests. Each store that moves brings here the
+read in the server's process, and the waits of each process woken through `NOTIFY`. Each store that moves brings here the
 tests of what it keeps: for the accounts, a Directory that holds no email address, hashed or not,
 times as `timestamptz` and flags as booleans, and the share of the coarse limits each process
 counts.

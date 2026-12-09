@@ -101,7 +101,10 @@ export type ServerEvent =
   | { event: "processes_starting"; pid: number; processes: number }
   | { event: "configuration_invalid"; pid: number; variables: ReadonlyArray<string> }
   | { event: "migrations_applied"; pid: number; migrations: ReadonlyArray<string> }
-  | { event: "database_connection_lost" | "purge_failed" | "jobs_failed"; pid: number }
+  | {
+      event: "database_connection_lost" | "purge_failed" | "jobs_failed" | "waits_listening_lost";
+      pid: number;
+    }
   | {
       event: "job_failed" | "job_given_up";
       pid: number;
