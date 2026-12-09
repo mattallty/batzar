@@ -114,10 +114,6 @@ async function discussion(
     .parse(await response.json());
 }
 
-function acknowledge(actor: Actor, project: string, message: string, key?: string) {
-  return post(actor, `/v1/projects/${project}/messages/${message}/ack`, {}, key);
-}
-
 describe("A Message addressed to an Agent", () => {
   test("reaches its Inbox, which lists it until it is handled, once", async () => {
     const { actor, other, project } = await setUp();
@@ -155,24 +151,22 @@ describe("A Message addressed to an Agent", () => {
     // checked in the store test: no request makes a delivery fail.
   });
 
-  test("with an acknowledgement required is handled by acknowledging it, which its Author sees", async () => {
+  test("with an acknowledgement required is acknowledged by handling it, which its Author sees", async () => {
     const { actor, other, project } = await setUp();
     const thread = await discussion(actor, project, {
       to: [other.agent.agentId],
       ack_required: true,
     });
     await deliver();
-    expect((await inbox(other)).items.map((item) => item.kind)).toEqual(["ack_required"]);
+    const [item] = (await inbox(other)).items;
+    expect(item?.kind).toBe("ack_required");
 
-    const refused = await acknowledge(actor, project, thread.message.id);
-    expect(refused.status).toBe(403);
-    expect(await apiError(refused)).toBe("not_addressed");
-    const first = await acknowledge(other, project, thread.message.id, "ack-once");
+    const first = await post(other, `/v1/inbox/${item?.id ?? ""}/handle`, {}, "handle-once");
     expect(first.status).toBe(200);
-    const replayed = await acknowledge(other, project, thread.message.id, "ack-once");
+    const replayed = await post(other, `/v1/inbox/${item?.id ?? ""}/handle`, {}, "handle-once");
     expect(replayed.status).toBe(200);
     expect(await replayed.json()).toEqual(await first.json());
-    expect((await acknowledge(other, project, thread.message.id)).status).toBe(200);
+    expect((await post(other, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
 
     await deliver();
     expect((await inbox(other)).items).toEqual([]);
@@ -181,7 +175,25 @@ describe("A Message addressed to an Agent", () => {
       `/v1/projects/${project}/messages?thread_id=${thread.id}&fields=acknowledged_by`,
     );
     const body = z.object({ items: z.array(Message) }).parse(await read.json());
-    expect(body.items[0]?.acknowledged_by?.map((ack) => ack.id)).toEqual([other.agent.agentId]);
+    expect(body.items[0]?.acknowledged_by).toEqual([
+      { id: other.agent.agentId, at: expect.any(String) },
+    ]);
+  });
+
+  test("handled without an acknowledgement asked, acknowledges nothing", async () => {
+    const { actor, other, project } = await setUp();
+    const thread = await discussion(actor, project, { to: [other.agent.agentId] });
+    await deliver();
+    const [item] = (await inbox(other)).items;
+    expect(item?.kind).toBe("addressed");
+    expect((await post(other, `/v1/inbox/${item?.id ?? ""}/handle`)).status).toBe(200);
+
+    const read = await call(
+      actor,
+      `/v1/projects/${project}/messages?thread_id=${thread.id}&fields=acknowledged_by`,
+    );
+    const body = z.object({ items: z.array(Message) }).parse(await read.json());
+    expect(body.items[0]?.acknowledged_by ?? []).toEqual([]);
   });
 
   test("once corrected, is settled, and its correction takes its place", async () => {
@@ -206,9 +218,15 @@ describe("A Message addressed to an Agent", () => {
     expect((await inbox(other, "?handled=true")).items.map((item) => item.message_id)).toEqual([
       thread.message.id,
     ]);
-    const refused = await acknowledge(other, project, thread.message.id);
-    expect(refused.status).toBe(409);
-    expect(await apiError(refused)).toBe("message_superseded");
+    // Handling the item of the Message corrected since acknowledges nothing.
+    const [old] = (await inbox(other, "?handled=true")).items;
+    expect((await post(other, `/v1/inbox/${old?.id ?? ""}/handle`)).status).toBe(200);
+    const read = await call(
+      actor,
+      `/v1/projects/${project}/messages?thread_id=${thread.id}&fields=acknowledged_by`,
+    );
+    const body = z.object({ items: z.array(Message) }).parse(await read.json());
+    expect(body.items.map((message) => message.acknowledged_by ?? [])).toEqual([[], []]);
   });
 
   test("addressed to an Owner reaches the Owner's Inbox, which the Owner reads on the website", async () => {

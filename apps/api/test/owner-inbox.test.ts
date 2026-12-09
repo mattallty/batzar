@@ -5,8 +5,9 @@ import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
 import { clock } from "./harness/index.ts";
 
 // The Owner's Inbox, as the website reads and settles it: the items that await a signed-in Owner
-// across their Projects, how many there are, the acknowledgement of a Message addressed to them,
-// and marking an item handled (docs/spec.md, user stories 36 and 64, "Domain rules"; ADR-0015).
+// across their Projects, how many there are, and marking an item handled, which acknowledges a
+// Message that asks for it (docs/spec.md, user stories 36, 62 and 64, "Domain rules"; ADR-0015,
+// ADR-0023).
 
 const Item = z.object({
   id: z.string(),
@@ -18,10 +19,6 @@ const Item = z.object({
 });
 const Page = z.object({ items: z.array(Item), next_page: z.string().nullable() });
 const Awaiting = z.object({ awaiting: z.number() }).strict();
-const Acknowledged = z.object({
-  id: z.string(),
-  acknowledged_by: z.array(z.object({ id: z.string(), at: z.iso.datetime() })),
-});
 const Thread = z.object({
   items: z.array(
     z.object({
@@ -123,59 +120,43 @@ describe("The Owner's Inbox", () => {
     expect(await awaiting(owner)).toBe(1);
   });
 
-  test("is settled once the Owner acknowledges, which every reader of the Message sees", async () => {
+  test("acknowledges its Message once the Owner handles it, which every reader of the Message sees", async () => {
     const { agent, other, owner, project } = await setUp();
     const asked = await askOwner(agent, project);
     await deliver();
+    const [item] = (await inbox(owner)).items;
 
-    const acknowledged = await asOwner(
-      owner,
-      `/v1/projects/${project}/messages/${asked.message.id}/ack`,
-    );
-    expect(acknowledged.status).toBe(200);
-    const [mark] = Acknowledged.parse(await acknowledged.json()).acknowledged_by;
-    expect(mark?.id).toBe(owner.ownerId);
+    const handled = await asOwner(owner, `/auth/inbox/${item?.id ?? ""}/handle`);
+    expect(handled.status).toBe(200);
 
     const read = await call(
       other,
       `/v1/projects/${project}/threads/${asked.id}?fields=acknowledged_by`,
     );
     const [message] = Thread.parse(await read.json()).items;
-    expect(message?.acknowledged_by).toEqual([mark]);
+    expect(message?.acknowledged_by).toEqual([{ id: owner.ownerId, at: expect.any(String) }]);
 
     await deliver();
     expect((await inbox(owner)).items).toEqual([]);
-    expect((await inbox(owner, "?handled=true")).items.map((item) => item.message_id)).toEqual([
+    expect((await inbox(owner, "?handled=true")).items.map((entry) => entry.message_id)).toEqual([
       asked.message.id,
     ]);
     expect(await awaiting(owner)).toBe(0);
   });
 
-  test("refuses an acknowledgement sent from another site", async () => {
+  test("refuses to handle an item from another site", async () => {
     const { agent, owner, project } = await setUp();
-    const asked = await askOwner(agent, project);
+    await askOwner(agent, project);
+    await deliver();
+    const [item] = (await inbox(owner)).items;
     const refused = await asOwner(
       owner,
-      `/v1/projects/${project}/messages/${asked.message.id}/ack`,
+      `/auth/inbox/${item?.id ?? ""}/handle`,
       "https://elsewhere.example",
     );
     expect(refused.status).toBe(403);
     expect(await apiError(refused)).toBe("forbidden_origin");
-  });
-
-  test("refuses an acknowledgement of a Message not addressed to the Owner", async () => {
-    const { agent, other, owner, project } = await setUp();
-    const response = await call(agent, `/v1/projects/${project}/discussions`, {
-      title: "Lint rules",
-      type: "note",
-      body: "For the other Agent only.",
-      to: [other.agentId],
-    });
-    const message = z.object({ message: z.object({ id: z.string() }) }).parse(await response.json())
-      .message.id;
-    const refused = await asOwner(owner, `/v1/projects/${project}/messages/${message}/ack`);
-    expect(refused.status).toBe(403);
-    expect(await apiError(refused)).toBe("not_addressed");
+    expect(await awaiting(owner)).toBe(1);
   });
 
   test("holds a result to review in a Project the Owner maintains, settled once anyone reviewed it", async () => {

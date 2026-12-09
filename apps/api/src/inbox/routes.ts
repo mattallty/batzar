@@ -10,12 +10,14 @@ import {
 } from "../errors.ts";
 import { failure, ownerOfChange } from "../identity/claim-page.ts";
 import { authenticate } from "../identity/authenticate.ts";
+import type { Reader as Writer } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { currentOwner } from "../owners/routes.ts";
 import { holderPrefix } from "../project/holders.ts";
 import { projectForAgent } from "../project/projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
+import { writingProject } from "../project/thread-routes.ts";
 import { regional } from "../regions.ts";
 import { sessionIdentity, withSession } from "../sessions/sessions.ts";
 import { ShownItem, renderItem } from "./inbox.ts";
@@ -137,6 +139,28 @@ async function reachable(env: Cloudflare.Env, caller: Caller, id: string): Promi
   );
 }
 
+/**
+ * Acknowledges the Message of `item`, which `writer` just marked handled, when it asked for that
+ * (ADR-0023): its Author then sees who acknowledged it, and when. Acknowledging again changes
+ * nothing, so a handle sent again acknowledges again, which completes one that failed halfway. A
+ * Message that no longer stands, corrected or deleted since, or a Project `writer` may no longer
+ * write in, asks for nothing: the item stays handled.
+ */
+async function acknowledgeHandled(
+  env: Cloudflare.Env,
+  writer: Writer,
+  item: ItemRecord,
+  now: number,
+): Promise<void> {
+  if (item.kind !== "ack_required" || item.messageId === undefined) {
+    return;
+  }
+  const found = await writingProject(env, writer, item.projectId, now);
+  if (!("error" in found)) {
+    await found.object.acknowledge(item.messageId, found.author, now, undefined);
+  }
+}
+
 export function registerInbox(api: Api): void {
   // The wait is a WebSocket, which OpenAPI does not describe: `batzar wait` is written by hand
   // (ADR-0003, ADR-0009). The Inbox store holds it: on the Workers runtime, an Agent object that
@@ -190,6 +214,13 @@ export function registerInbox(api: Api): void {
     if (handled === undefined) {
       return c.json(inboxItemNotFound(), 404);
     }
+    const now = Date.now();
+    await acknowledgeHandled(
+      c.env,
+      { kind: "agent", caller: c.get("caller"), session: c.get("session") },
+      handled,
+      now,
+    );
     const agent = c.get("caller").agent;
     if (handled.key.startsWith(holderPrefix) && agent !== undefined) {
       // An item for the holder of a Task, once handled, follows the Lease no more (ADR-0019).
@@ -262,11 +293,12 @@ export function registerInbox(api: Api): void {
     }
     const owner = signedIn.value;
     const id = c.req.param("id");
+    const now = Date.now();
     const handled = itemId.safeParse(id).success
       ? await regional(c.env, owner.region).inboxes.handle(
           { owner: owner.ownerId },
           id,
-          Date.now(),
+          now,
           undefined,
         )
       : undefined;
@@ -276,6 +308,12 @@ export function registerInbox(api: Api): void {
       const error = inboxItemNotFound();
       return failure(c, 404, error.code, error.message, error.hint);
     }
+    await acknowledgeHandled(
+      c.env,
+      { kind: "owner", ownerId: owner.ownerId, region: owner.region },
+      handled,
+      now,
+    );
     return c.json(renderItem(handled));
   });
 }

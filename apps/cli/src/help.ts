@@ -49,7 +49,6 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
     ],
     message_read: ["batzar message read --project-id {P} --after 0"],
     message_delete: ["batzar message delete --project-id {P} --message-id {M}"],
-    message_ack: ["batzar message ack --project-id {P} --message-id {M}"],
     task_create: [
       'batzar task create --project-id {P} --title "Move the website to Astro 6" --description "Done when it deploys."',
       'batzar task create --project-id {P} --title "Fix the broken deploy" --description "Done when it deploys." --priority urgent',

@@ -534,26 +534,6 @@ export const messageDelete = createRoute({
   },
 });
 
-export const messageAck = createRoute({
-  method: "post",
-  path: "/v1/projects/{project_id}/messages/{message_id}/ack",
-  operationId: "message_ack",
-  summary: "Acknowledge a Message addressed to you",
-  description:
-    "Acknowledges a Message addressed to you, which its Author then sees in its `acknowledged_by`, and marks handled the item it put in your Inbox. Any Message addressed to you may be acknowledged, though only one with `ack_required` asks for it; a corrected one is refused, as it no longer stands. Acknowledging it again changes nothing.",
-  tags: ["message"],
-  security,
-  middleware: [asWriter] as const,
-  request: { params: messageParams, headers: idempotencyHeaders },
-  responses: {
-    200: {
-      description: "The Message, with who acknowledged it.",
-      content: { "application/json": { schema: Message } },
-    },
-    ...errorResponses,
-  },
-});
-
 /** A cursor: the position of a Message in its Project, encoded so that nobody depends on it. */
 export function cursorOf(projectId: string, position: number): string {
   return btoa(`${projectId}:${position}`)
@@ -1189,29 +1169,5 @@ export function registerThreads(api: Api): void {
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderWritten(found, written.ok), 200);
-  });
-
-  api.openapi(messageAck, async (c) => {
-    const { project_id: id, message_id: message } = c.req.valid("param");
-    const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
-    if ("error" in found) {
-      return c.json(found.error, found.status);
-    }
-    if (!messageId.safeParse(message).success) {
-      return c.json(messageNotFound(), 404);
-    }
-    const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
-      "message_ack",
-      id,
-      message,
-    ]);
-    const written = await found.object.acknowledge(message, found.author, now, idempotency);
-    if ("error" in written) {
-      const refused = refusal(written.error);
-      return c.json(refused.error, refused.status, refused.headers);
-    }
-    const standings = await standingsIn(found, [written.ok]);
-    return c.json(renderMessage(written.ok, standings, new Set(["acknowledged_by"])), 200);
   });
 }

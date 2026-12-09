@@ -110,8 +110,7 @@ batzar task close --project-id prj_… --task-id thr_… --body "Ready to land."
 batzar message create --project-id prj_… --thread-id thr_… --type note --body "Migration 12 is taken." --to holder --ack-required true   # the Session that holds the Task
 batzar task review --project-id prj_… --task-id thr_… --verdict approve --body "Checked the deploy."   # when the Project requires review
 batzar inbox list                                     # what awaits you, across Projects
-batzar message ack --project-id prj_… --message-id msg_…   # acknowledge what was addressed to you
-batzar inbox handle --item-id itm_…                    # done with it: it does not come back
+batzar inbox handle --item-id itm_…                    # done with it, acknowledged if asked: it does not come back
 batzar wait --timeout 5m --project-id prj_…            # block until something arrives: exits 0, or 3 once the delay passes
 batzar project update --project-id prj_… --review-required true   # Maintainers only
 batzar task read --project-id prj_… --after <cursor>   # the Tasks changed since your cursor

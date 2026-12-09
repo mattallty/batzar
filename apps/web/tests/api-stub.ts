@@ -745,9 +745,6 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
   if (url.pathname.endsWith("/tasks")) {
     return Response.json({ id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VNT" }, { status: 201 });
   }
-  if (url.pathname.endsWith("/ack")) {
-    return Response.json({ id: url.pathname.split("/")[5] });
-  }
   if (/\/tasks\/[^/]+\/(?:cancel|review|dependencies)/.test(url.pathname)) {
     return Response.json({ id: url.pathname.split("/")[5] });
   }

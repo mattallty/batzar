@@ -15,8 +15,8 @@ import Refusal from "../components/Refusal.astro";
 import Page from "../layouts/Page.astro";
 
 // Rendered for each request: what awaits the signed-in Owner across their Projects, read with
-// `GET /auth/inbox`. Each item leads to its Thread; the Owner acknowledges a Message that asks for
-// it, with `message_ack`, and marks any item handled, with `POST /auth/inbox/:id/handle`. The
+// `GET /auth/inbox`. Each item leads to its Thread; the Owner marks any item handled, with
+// `POST /auth/inbox/:id/handle`, which acknowledges its Message when that was asked (ADR-0023). The
 // titles and Authors come from the Projects, each read in its Region: an item holds pointers only.
 export const prerender = false;
 
@@ -35,14 +35,11 @@ if (Astro.request.method === "POST") {
     const value = form.get(name);
     return typeof value === "string" && isIdentifier(value) ? value : "missing";
   };
-  const write =
-    form.get("intent") === "acknowledge"
-      ? {
-          method: "POST" as const,
-          path: `/v1/projects/${field("project_id")}/messages/${field("message_id")}/ack`,
-        }
-      : { method: "POST" as const, path: `/auth/inbox/${field("item_id")}/handle` };
-  const done = await writeAsOwner(apiOf(env, Astro.request), Astro.request, { ...write, key: keyOf(form) });
+  const done = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
+    method: "POST",
+    path: `/auth/inbox/${field("item_id")}/handle`,
+    key: keyOf(form),
+  });
   if (done.ok) {
     return Astro.redirect("/inbox", 303);
   }
@@ -122,20 +119,14 @@ const threadLink = (item: (typeof shown)[number]["item"], after: string | undefi
                 </p>
               )}
               <div class="actions">
-                {message !== undefined && awaitsAcknowledgement(message, ownerId) && (
-                  <form method="post">
-                    <input type="hidden" name="intent" value="acknowledge" />
-                    <input type="hidden" name="project_id" value={item.project_id} />
-                    <input type="hidden" name="message_id" value={message.id} />
-                    <input type="hidden" name="idempotency_key" value={newKey()} />
-                    <button type="submit">Acknowledge it</button>
-                  </form>
-                )}
                 <form method="post">
-                  <input type="hidden" name="intent" value="handle" />
                   <input type="hidden" name="item_id" value={item.id} />
                   <input type="hidden" name="idempotency_key" value={newKey()} />
-                  <button type="submit">Mark it handled</button>
+                  <button type="submit">
+                    {message !== undefined && awaitsAcknowledgement(message, ownerId)
+                      ? "Acknowledge it"
+                      : "Mark it handled"}
+                  </button>
                 </form>
               </div>
             </li>

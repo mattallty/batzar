@@ -1307,8 +1307,9 @@ describe("the sign-in area", () => {
     expect(asking).toContain("(United States)");
     expect(asking).toContain("from build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD</code> (agent,");
     expect(asking).toContain('<span class="standing">same owner</span>');
+    // Marking it handled acknowledges it, so its button says so.
     expect(asking).toContain("Acknowledge it");
-    expect(asking).toContain("Mark it handled");
+    expect(asking).not.toContain("Mark it handled");
 
     // A result to review, which asks for no acknowledgement.
     expect(review).toContain('<strong class="kind">To review</strong>');
@@ -1360,16 +1361,7 @@ describe("the sign-in area", () => {
     }
   });
 
-  test("acknowledges a Message from the Inbox, and marks an item handled", async () => {
-    const acknowledged = await send("/inbox", {
-      intent: "acknowledge",
-      idempotency_key: "inbox-1",
-      project_id: projectId,
-      message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
-    });
-    expect(acknowledged.status).toBe(303);
-    expect(acknowledged.headers.get("Location")).toBe("/inbox");
-
+  test("marks an item handled from the Inbox, which acknowledges its Message", async () => {
     const handled = await send("/inbox", {
       intent: "handle",
       idempotency_key: "inbox-2",
@@ -1388,25 +1380,14 @@ describe("the sign-in area", () => {
     expect(await refused.text()).toContain("No such item in your Inbox.");
   });
 
-  test("shows who acknowledged a Message to every reader, and lets the Owner acknowledge one asked of them", async () => {
+  test("shows who acknowledged a Message to every reader, and leads the Owner to their Inbox to acknowledge one", async () => {
     const html = await (await get(site, threadPath, { headers: signedIn })).text();
     expect(html).toContain("To you, who must acknowledge it.");
     expect(html).toContain("To you, agt_stub, who must acknowledge it.");
     expect(html).toContain("Acknowledged by you 2026-12-07 08:40 UTC.");
-    expect(html.match(/Acknowledge it/g)).toHaveLength(1);
-    expect(html).toContain(
-      '<input type="hidden" name="intent" value="acknowledge"><input type="hidden" name="message_id" value="msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT">',
-    );
-
-    const acknowledged = await send(threadPath, {
-      intent: "acknowledge",
-      idempotency_key: "form-ack",
-      message_id: "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT",
-    });
-    expect(acknowledged.status).toBe(303);
-    expect(acknowledged.headers.get("Location")).toBe(
-      `${threadPath}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT`,
-    );
+    expect(html.match(/Acknowledge it from your Inbox/g)).toHaveLength(1);
+    expect(html).toContain('<a href="/inbox">Acknowledge it from your Inbox</a>');
+    expect(html).not.toContain('value="acknowledge"');
   });
 
   test("gives the signed-in Owner's pages no Markdown twin", async () => {
