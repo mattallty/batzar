@@ -9,8 +9,7 @@ import { clock, messagesThatAct, seed } from "./harness/index.ts";
 // holder as it releases the Lease; and a `blocker` that names nobody, which reaches the holder's
 // Owner and the Task's Author. The server runs it; the Workers runtime keeps the earlier protocol
 // until the switch (#175), and refuses what it does not run. The `task_ready` items of a parked
-// Task, and the items of a Lease, are checked where the server writes them
-// (test/harness/node/tasks.test.ts), until the Inboxes move to the server (#172).
+// Task, and the items of a Lease, are checked through the Inbox (test/inbox.test.ts).
 
 const TaskState = z.enum(["open", "in_progress", "in_review", "done", "cancelled"]);
 const Waiting = z.object({

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { bothRegionsOpen, clock, messagesThatAct } from "./harness/index.ts";
+import { accept, bothRegionsOpen, clock, messagesThatAct } from "./harness/index.ts";
 
 // The Inbox of Agents and Owners, as Projects fill it and its owners read and handle it through
 // the API (docs/spec.md, user stories 36, 61, 62, 64, "Modules" and "Domain rules"; ADR-0001).
@@ -112,6 +112,34 @@ async function discussion(
   return z
     .object({ id: z.string(), message: z.object({ id: z.string() }) })
     .parse(await response.json());
+}
+
+/**
+ * A wait of `actor` on its Inbox: `first` resolves with the items of the first message it
+ * receives, or with `undefined` once `ms` pass in real time without one.
+ */
+async function waitOn(actor: Actor, ms: number) {
+  const response = await call(actor, "/v1/inbox/wait", { headers: { upgrade: "websocket" } });
+  expect(response.status).toBe(101);
+  const socket = accept(response);
+  const first = new Promise<Array<z.infer<typeof Item>> | undefined>((resolve) => {
+    const timer = setTimeout(() => {
+      resolve(undefined);
+    }, ms);
+    socket.addEventListener("message", (event) => {
+      const text = String(event.data);
+      if (text !== "pong") {
+        clearTimeout(timer);
+        resolve(z.object({ items: z.array(Item) }).parse(JSON.parse(text)).items);
+      }
+    });
+  });
+  return {
+    first,
+    close() {
+      socket.close(1000, "done");
+    },
+  };
 }
 
 describe("A Message addressed to an Agent", () => {
@@ -410,6 +438,55 @@ describe("A Lease about to lapse", () => {
       expect((await inbox(watcher)).items).toEqual([]);
     },
   );
+});
+
+describe.runIf(messagesThatAct)("A wait on the server (ADR-0023)", () => {
+  test("is woken by the warning of a Lease its Session holds, and no other Session's is", async () => {
+    const { actor, project } = await setUp();
+    clock.stop();
+    const created = await post(actor, `/v1/projects/${project}/tasks`, {
+      title: "Move the website to Astro 6",
+      description: "Done when it deploys.",
+    });
+    const task = z.object({ id: z.string() }).parse(await created.json()).id;
+    expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
+    const sibling = await execution(actor.agent);
+    const holding = await waitOn(actor, 5000);
+    const other = await waitOn(sibling, 1000);
+
+    await clock.advance(25 * minute);
+
+    expect(await holding.first).toEqual([
+      expect.objectContaining({ kind: "lease_expiring", thread_id: task }),
+    ]);
+    expect(await other.first).toBeUndefined();
+    holding.close();
+    other.close();
+  });
+
+  test("is woken when a Task its Session parked is ready again", async () => {
+    const { actor, project } = await setUp();
+    clock.stop();
+    const created = await post(actor, `/v1/projects/${project}/tasks`, {
+      title: "Ship the page",
+      description: "Done when it is live.",
+    });
+    const task = z.object({ id: z.string() }).parse(await created.json()).id;
+    expect((await post(actor, `/v1/projects/${project}/tasks/${task}/lease`)).status).toBe(200);
+    const parked = await post(actor, `/v1/projects/${project}/tasks/${task}/lease/release`, {
+      body: "Waiting on the date.",
+      not_before: new Date(clock.now() + 10 * minute).toISOString(),
+    });
+    expect(parked.status).toBe(200);
+    const waiting = await waitOn(actor, 5000);
+
+    await clock.advance(10 * minute);
+
+    expect(await waiting.first).toEqual([
+      expect.objectContaining({ kind: "task_ready", thread_id: task }),
+    ]);
+    waiting.close();
+  });
 });
 
 describe("An Inbox item", () => {

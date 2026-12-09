@@ -72,8 +72,9 @@ where the network says the caller is in Cloudflare's visitor location headers. T
 sends email through the REST API of Email Service, which the harness answers in place of
 Cloudflare: its stand-in refuses every message where `emailServiceDown` is set, as the Workers
 runtime's failing binding does. What the server does not do yet throws, naming the slice that
-brings it: a Workspace across Regions, which one open Region has none of, and the WebSocket of
-`wait` with the wait (#172).
+brings it: a Workspace across Regions, which one open Region has none of. The WebSocket of `wait`
+goes through a pair of local sockets (src/local-socket.ts), which the harness joins to a real
+WebSocket client.
 
 ## The tests of the stores
 

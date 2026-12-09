@@ -246,7 +246,7 @@ describe("Deleting a Project", () => {
 
 describe("The Inboxes of a deleted Project", () => {
   // On the server, the deletion settles the items in its own transaction, which
-  // test/harness/node/projects.test.ts checks until the Inboxes move there (#172).
+  // test/harness/node/tasks.test.ts checks.
   test.runIf(bothRegionsOpen).each([
     { region: "us", home: "eu" },
     { region: "eu", home: "us" },
