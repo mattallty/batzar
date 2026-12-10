@@ -1,6 +1,6 @@
 /**
  * The addresses of the identity service, all derived from the origin the API answers on, so
- * that each deployment has its own issuers and nothing is configured.
+ * that each deployment has its own issuer and nothing is configured.
  *
  * The API is the protected resource, and the authorization server whose issuer is its origin
  * (ADR-0029).

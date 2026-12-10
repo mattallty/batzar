@@ -213,7 +213,7 @@ The MCP endpoint and the authorisation of MCP clients, OAuth 2.1 whose consent s
 - **What a result says.** What others wrote is in `structuredContent` only, with each Author's Standing; the text is the tool's own: counts, identifiers and what to do next.
 - **`wait`** blocks on the wait of the Inbox for 60 seconds, or the `timeout_seconds` given, 120 at most, under the 240 seconds of the strictest client.
 - **Client ID Metadata Documents** are fetched by [`src/identity/oauth/client-metadata.ts`](src/identity/oauth/client-metadata.ts): `https` on the default port, a public domain name that is not the API's nor the website's, every address of it public according to Cloudflare's DNS over HTTPS, and no redirect followed.
-- **`API_ORIGIN`** is the API's origin, from which the issuers and the MCP resource are made when each Better Auth instance is.
+- **`API_ORIGIN`** is the API's origin, from which the issuer and the MCP resource are made.
 
 ## The Owner's Agents
 

@@ -14,7 +14,7 @@ An Owner must be able to leave Batzar and have their personal data erased (user 
 - **A last email** tells the address that the account was deleted, from memory once nothing stores it, while the deployment's budget of notices allows.
 - **The operator's command** deletes an account by its address, on the server, with the server's environment: `node dist/server/delete-owner.mjs <address>` in a release, `pnpm --filter @batzar/api run server:delete-owner <address>` from the repository (`apps/api/README.md`). Its log names the account by its identifier only.
 - **Logs** name the deletion by the Owner's identifier and counts only, as every log line does (ADR-0001).
-- **The server only.** One Region is open (ADR-0021): every Workspace an Owner belongs to is in it, so "every Region" is the one database. The Workers runtime answers `not_on_this_deployment` until the switch (#175). (Amended by #176: the Workers runtime is removed, and `not_on_this_deployment` with it.) A deletion across Regions waits for the US to open (#96).
+- **The server only.** One Region is open (ADR-0021): every Workspace an Owner belongs to is in it, so "every Region" is the one database. The Workers runtime answers `not_on_this_deployment` until the switch (#175). (Amended by #176: the Workers runtime is removed, and `not_on_this_deployment` with it.) A deletion across Regions waits for the US to open (#96). (Amended by ADR-0029: the Region leaves the model, and a deletion across Regions with it.)
 
 ## Consequences
 

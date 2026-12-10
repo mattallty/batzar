@@ -161,7 +161,7 @@ describe("A signed-in Owner", () => {
   });
 
   test("is refused, as an Agent without a token is, once signed out or without a cookie", async () => {
-    const response = await fromSite("/v1/projects", { cookie: "batzar-eu.session_token=nobody" });
+    const response = await fromSite("/v1/projects", { cookie: "batzar.session_token=nobody" });
     expect(response.status).toBe(401);
     expect(response.headers.get("WWW-Authenticate")).toMatch(/^Bearer resource_metadata=/);
   });
