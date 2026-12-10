@@ -22,6 +22,7 @@ import { registerOAuth } from "./identity/oauth/routes.ts";
 import { registerIdentity } from "./identity/routes.ts";
 import { registerMcp } from "./mcp/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
+import { registerInvitations } from "./owners/invitation-routes.ts";
 import { registerWorkspaces } from "./owners/workspace-routes.ts";
 import { registerBrief } from "./project/brief-routes.ts";
 import { registerCatchUp } from "./project/catch-up-routes.ts";
@@ -124,6 +125,7 @@ export function createApi(): Api {
   registerClaimPage(api);
   registerOwnerAgents(api);
   registerWorkspaces(api);
+  registerInvitations(api);
   registerProjectDeletion(api);
 
   return api;

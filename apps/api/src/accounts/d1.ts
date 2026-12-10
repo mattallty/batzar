@@ -11,6 +11,9 @@ import type {
   ClaimStore,
   CounterStore,
   IndexedProject,
+  Invitation,
+  InvitationStatus,
+  InvitationStore,
   OAuthClientRows,
   OAuthStore,
   OwnerStore,
@@ -21,6 +24,7 @@ import type {
   VerificationStore,
   WorkspaceStore,
 } from "./store.ts";
+import { settledInvitationDays } from "./store.ts";
 
 /**
  * The account store of a Region on the Workers runtime: a D1 database in the Region's
@@ -39,6 +43,7 @@ export function d1AccountStore(db: D1Database, region: Region): AccountStore {
     passkeys: passkeys(db),
     oauth: oauth(db),
     workspaces: workspaces(db),
+    invitations: invitations(db),
     projects: projects(db),
     authDatabase: db,
     async answers() {
@@ -52,6 +57,17 @@ export function d1AccountStore(db: D1Database, region: Region): AccountStore {
         db.prepare("DELETE FROM owner_sessions WHERE expires_at < ?1").bind(cutoff),
         db.prepare("DELETE FROM counters WHERE expires_at < ?1").bind(cutoff),
         db.prepare("DELETE FROM sign_up_claims WHERE expires_at < ?1").bind(cutoff),
+        db
+          .prepare(
+            `UPDATE workspace_invitations SET status = 'expired', email = NULL, settled_at = expires_at
+             WHERE status = 'pending' AND expires_at <= ?1`,
+          )
+          .bind(now),
+        db
+          .prepare(
+            "DELETE FROM workspace_invitations WHERE status <> 'pending' AND settled_at < ?1",
+          )
+          .bind(now - settledInvitationDays * 24 * 3600 * 1000),
       ]);
     },
   };
@@ -953,6 +969,165 @@ function workspaces(db: D1Database): WorkspaceStore {
         .bind(workspaceId, ownerId, ...changes.map(([, value]) => value))
         .first<WorkspaceLimitRow>();
       return row === null ? undefined : limitsOf(row);
+    },
+  };
+}
+
+interface InvitationRow {
+  id: string;
+  workspace_id: string;
+  workspace_name: string;
+  workspace_slug: string;
+  role: "admin" | "member";
+  status: InvitationStatus;
+  email: string | null;
+  inviter_id: string;
+  inviter_name: string | null;
+  member_id: string | null;
+  created_at: number;
+  expires_at: number;
+  settled_at: number | null;
+}
+
+/** The columns of an invitation, with the names of its Workspace and of its inviter. */
+const invitationColumns = `workspace_invitations.id AS id, workspace_id, workspaces.name AS workspace_name,
+  workspaces.slug AS workspace_slug, role, status, workspace_invitations.email AS email, inviter_id,
+  owners.name AS inviter_name, member_id, workspace_invitations.created_at AS created_at,
+  workspace_invitations.expires_at AS expires_at, settled_at
+  FROM workspace_invitations
+  JOIN workspaces ON workspaces.id = workspace_invitations.workspace_id
+  LEFT JOIN owners ON owners.id = workspace_invitations.inviter_id`;
+
+/** An invitation as it stands at `now`: one pending past its expiry has expired. */
+function invitationOf(row: InvitationRow, now: number): Invitation {
+  const lapsed = row.status === "pending" && row.expires_at <= now;
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    workspaceName: row.workspace_name,
+    workspaceSlug: row.workspace_slug,
+    role: row.role,
+    status: lapsed ? "expired" : row.status,
+    email: lapsed ? undefined : (row.email ?? undefined),
+    inviterId: row.inviter_id,
+    inviterName: row.inviter_name ?? "",
+    memberId: row.member_id ?? undefined,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    settledAt: lapsed ? row.expires_at : (row.settled_at ?? undefined),
+  };
+}
+
+function invitations(db: D1Database): InvitationStore {
+  return {
+    async create(invitation, now) {
+      const [, inserted] = await db.batch([
+        // A pending invitation past its expiry no longer holds the address.
+        db
+          .prepare(
+            `UPDATE workspace_invitations SET status = 'expired', email = NULL, settled_at = expires_at
+             WHERE workspace_id = ?1 AND email = ?2 AND status = 'pending' AND expires_at <= ?3`,
+          )
+          .bind(invitation.workspaceId, invitation.email, now),
+        db
+          .prepare(
+            `INSERT INTO workspace_invitations
+               (id, workspace_id, email, role, status, inviter_id, created_at, expires_at)
+             SELECT ?1, ?2, ?3, ?4, 'pending', ?5, ?6, ?7
+             WHERE NOT EXISTS (
+               SELECT 1 FROM workspace_members JOIN owners ON owners.id = workspace_members.owner_id
+               WHERE workspace_members.workspace_id = ?2 AND owners.email = ?3
+             )
+             ON CONFLICT (workspace_id, email) WHERE status = 'pending' DO NOTHING`,
+          )
+          .bind(
+            invitation.id,
+            invitation.workspaceId,
+            invitation.email,
+            invitation.role,
+            invitation.inviterId,
+            now,
+            invitation.expiresAt,
+          ),
+      ]);
+      if (inserted?.meta.changes === 1) {
+        return "created";
+      }
+      const member = await db
+        .prepare(
+          `SELECT 1 AS member FROM workspace_members JOIN owners ON owners.id = workspace_members.owner_id
+           WHERE workspace_members.workspace_id = ?1 AND owners.email = ?2`,
+        )
+        .bind(invitation.workspaceId, invitation.email)
+        .first();
+      return member === null ? "already_invited" : "already_member";
+    },
+    async find(id, now) {
+      const row = await db
+        .prepare(`SELECT ${invitationColumns} WHERE workspace_invitations.id = ?1`)
+        .bind(id)
+        .first<InvitationRow>();
+      return row === null ? undefined : invitationOf(row, now);
+    },
+    async ofWorkspace(workspaceId, now) {
+      const { results } = await db
+        .prepare(
+          `SELECT ${invitationColumns} WHERE workspace_id = ?1
+           ORDER BY workspace_invitations.created_at DESC, workspace_invitations.id DESC`,
+        )
+        .bind(workspaceId)
+        .all<InvitationRow>();
+      return results.map((row) => invitationOf(row, now));
+    },
+    async pendingFor(email, now) {
+      const { results } = await db
+        .prepare(
+          `SELECT ${invitationColumns}
+           WHERE workspace_invitations.email = ?1 AND status = 'pending'
+             AND workspace_invitations.expires_at > ?2
+           ORDER BY workspace_invitations.created_at, workspace_invitations.id`,
+        )
+        .bind(email, now)
+        .all<InvitationRow>();
+      return results.map((row) => invitationOf(row, now));
+    },
+    async accept(id, email, ownerId, memberId, now) {
+      // The Member is added first, while the invitation is still pending, then the invitation is
+      // settled: both in one batch, so that each sees the invitation as the other left it.
+      const [, settled] = await db.batch([
+        db
+          .prepare(
+            `INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at)
+             SELECT ?1, workspace_id, ?2, role, ?3 FROM workspace_invitations
+             WHERE id = ?4 AND email = ?5 AND status = 'pending' AND expires_at > ?6
+               AND NOT EXISTS (
+                 SELECT 1 FROM workspace_members
+                 WHERE workspace_members.workspace_id = workspace_invitations.workspace_id
+                   AND workspace_members.owner_id = ?2
+               )`,
+          )
+          .bind(memberId, ownerId, new Date(now).toISOString(), id, email, now),
+        db
+          .prepare(
+            `UPDATE workspace_invitations
+             SET status = 'accepted', email = NULL, settled_at = ?3, member_id = ?4
+             WHERE id = ?1 AND email = ?2 AND status = 'pending' AND expires_at > ?3`,
+          )
+          .bind(id, email, now, ownerId),
+      ]);
+      return settled?.meta.changes === 1;
+    },
+    async refuse(id, refusal, match, now) {
+      const [column, value] =
+        "email" in match ? ["email", match.email] : ["workspace_id", match.workspaceId];
+      const result = await db
+        .prepare(
+          `UPDATE workspace_invitations SET status = ?2, email = NULL, settled_at = ?4
+           WHERE id = ?1 AND ${column} = ?3 AND status = 'pending' AND expires_at > ?4`,
+        )
+        .bind(id, refusal, value, now)
+        .run();
+      return result.meta.changes === 1;
     },
   };
 }

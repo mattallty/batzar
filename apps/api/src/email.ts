@@ -13,16 +13,17 @@ import { z } from "zod";
 import { storesOf } from "./stores.ts";
 
 /**
- * A sign-in code, a claim link and code sent to the address an Agent named (`service_auth`), or
- * a notice about the account.
+ * A sign-in code, a claim link and code sent to the address an Agent named (`service_auth`), an
+ * invitation to a Workspace sent to the address a Member named, or a notice about the account.
  */
-export type EmailKind = "code" | "claim" | "notice";
+export type EmailKind = "code" | "claim" | "invitation" | "notice";
 
 /**
  * The share of the cap kept for each kind; notices have the rest. No kind spends another's: an
- * Agent that names addresses by the thousand never pauses sign-in.
+ * Agent that names addresses by the thousand never pauses sign-in, nor does a Member who invites
+ * them by the thousand.
  */
-const shares = { code: 0.8, claim: 0.1 } as const;
+const shares = { code: 0.75, claim: 0.1, invitation: 0.05 } as const;
 
 /**
  * `EMAIL_DAILY_CAP`, the emails a deployment may send in 24 hours, or `undefined` when it is
@@ -35,10 +36,12 @@ export function emailCap(env: Pick<Cloudflare.Env, "EMAIL_DAILY_CAP">): number |
 
 /**
  * Takes one email of a kind from the budget of the last 24 hours, or says no when that kind's
- * share is spent: 80% of `EMAIL_DAILY_CAP` for codes, 10% for claim emails, 10% for notices.
- * Notices about passkeys and sign-ins then still go out when someone asks for codes by the
- * thousand, notices, which a signed-in Owner can cause, never stop codes, and claim emails, which
- * an Agent causes with no Turnstile in front, never stop either.
+ * share is spent: 75% of `EMAIL_DAILY_CAP` for codes, 10% for claim emails, 5% for invitations,
+ * 10% for notices. Notices about passkeys and sign-ins then still go out when someone asks for
+ * codes by the thousand, notices, which a signed-in Owner can cause, never stop codes, and claim
+ * emails, which an Agent causes with no Turnstile in front, never stop either. Invitations go to
+ * addresses a Member chose, as claim emails go to addresses an Agent chose, so they have a share
+ * of their own rather than the notices', which warn an Owner about their account.
  */
 export async function takeFromBudget(env: Cloudflare.Env, kind: EmailKind): Promise<boolean> {
   const cap = emailCap(env);
@@ -47,7 +50,13 @@ export async function takeFromBudget(env: Cloudflare.Env, kind: EmailKind): Prom
   }
   const codes = Math.floor(cap * shares.code);
   const claims = Math.floor(cap * shares.claim);
-  const limits = { code: codes, claim: claims, notice: cap - codes - claims };
+  const invitations = Math.floor(cap * shares.invitation);
+  const limits = {
+    code: codes,
+    claim: claims,
+    invitation: invitations,
+    notice: cap - codes - claims - invitations,
+  };
   const limit = limits[kind];
   return storesOf(env).emailBudget.take(kind, limit);
 }

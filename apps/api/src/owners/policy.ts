@@ -25,3 +25,18 @@ export const recentSignInSeconds = 10 * 60;
 
 /** A website session lasts a week. */
 export const sessionLifetimeSeconds = 7 * 24 * 60 * 60;
+
+/**
+ * An invitation to a Workspace is valid for a week (#94): long enough for an invitee who reads
+ * their email once a week, short enough that an address a Member mistyped is not kept for long.
+ */
+export const invitationLifetimeSeconds = 7 * 24 * 60 * 60;
+
+/**
+ * Invitations one Owner may send in 24 hours, across their Workspaces, and one Workspace may
+ * send, from all its `owner`s and `admin`s (#94): enough to bring a team in on its first day,
+ * too few to send email to strangers by the thousand. Every attempt counts, a refused one too, so
+ * that trying addresses one after another costs as much as inviting them.
+ */
+export const invitationsPerOwnerPerDay = 20;
+export const invitationsPerWorkspacePerDay = 50;

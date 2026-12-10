@@ -697,20 +697,20 @@ describe("the sending quota", () => {
     expect(emailsTo(email)).toHaveLength(0);
   });
 
-  test("codes have 80% of the cap over 24 hours, claim emails 10%, notices the rest, and none spends another's", async () => {
+  test("codes have 75% of the cap over 24 hours, claim emails 10%, invitations 5%, notices the rest, and none spends another's", async () => {
     // A day on, nothing that the tests before this one sent is in the window.
     await clock.advance(25 * hour);
-    // A cap of twenty: sixteen codes, two claim emails and two notices.
+    // A cap of twenty: fifteen codes, two claim emails, one invitation and two notices.
     const capped = { EMAIL_DAILY_CAP: "20" };
     const askCapped = (email: string) =>
       post("/auth/code", { email, region: "eu", turnstile_token: human }, { settings: capped });
 
-    // Two Owners sign in with two codes, and fourteen more go out: the seventeenth is paused.
+    // Two Owners sign in with two codes, and thirteen more go out: the sixteenth is paused.
     const firstEmail = freshEmail();
     const first = await signIn(firstEmail, "eu", capped);
     const secondEmail = freshEmail();
     const second = await signIn(secondEmail, "eu", capped);
-    for (let index = 0; index < 14; index++) {
+    for (let index = 0; index < 13; index++) {
       expect((await askCapped(freshEmail())).status).toBe(200);
     }
     const late = freshEmail();

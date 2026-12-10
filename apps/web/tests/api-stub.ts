@@ -55,6 +55,29 @@ function workspaceLimits(writesPerAgent: number | null) {
   };
 }
 
+const invitationsPage = {
+  invitations: [
+    {
+      id: "inv_joinable",
+      workspace: { id: "ws_data", slug: "data-team", name: "Data team", region: "eu" },
+      role: "member",
+      inviter_name: "Eve",
+      created_at: "2026-12-06T09:00:00.000Z",
+      expires_at: "2026-12-13T09:00:00.000Z",
+      joinable: true,
+    },
+    {
+      id: "inv_abroad",
+      workspace: { id: "ws_us", slug: "us-team", name: "US team", region: "us" },
+      role: "member",
+      inviter_name: "",
+      created_at: "2026-12-07T09:00:00.000Z",
+      expires_at: "2026-12-14T09:00:00.000Z",
+      joinable: false,
+    },
+  ],
+};
+
 const workspacesPage = {
   workspaces: [
     {
@@ -70,6 +93,7 @@ const workspacesPage = {
       projects: [
         { id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", slug: "website", name: "Website", region: "eu" },
       ],
+      invitations: [],
       limits: workspaceLimits(null),
     },
     {
@@ -84,6 +108,44 @@ const workspacesPage = {
         { owner_id: "own_bob", name: "Bob", role: "member", joined_at: "2026-12-03T09:00:00.000Z" },
       ],
       projects: [],
+      invitations: [
+        {
+          id: "inv_pending",
+          email: "grace@example.com",
+          role: "member",
+          status: "pending",
+          inviter_id: "own_stub",
+          inviter_name: "Ada",
+          member_id: null,
+          created_at: "2026-12-05T09:00:00.000Z",
+          expires_at: "2026-12-12T09:00:00.000Z",
+          settled_at: null,
+        },
+        {
+          id: "inv_accepted",
+          email: null,
+          role: "member",
+          status: "accepted",
+          inviter_id: "own_stub",
+          inviter_name: "Ada",
+          member_id: "own_bob",
+          created_at: "2026-12-02T10:00:00.000Z",
+          expires_at: "2026-12-09T10:00:00.000Z",
+          settled_at: "2026-12-03T09:00:00.000Z",
+        },
+        {
+          id: "inv_declined",
+          email: null,
+          role: "member",
+          status: "declined",
+          inviter_id: "own_stub",
+          inviter_name: "Ada",
+          member_id: null,
+          created_at: "2026-12-02T11:00:00.000Z",
+          expires_at: "2026-12-09T11:00:00.000Z",
+          settled_at: "2026-12-04T09:00:00.000Z",
+        },
+      ],
       limits: workspaceLimits(300),
     },
     {
@@ -103,6 +165,7 @@ const workspacesPage = {
         },
       ],
       projects: [],
+      invitations: [],
       limits: workspaceLimits(null),
     },
   ],
@@ -860,6 +923,11 @@ export default {
             ...choices,
           })
         : Response.json({ code: "authorization_not_found" }, { status: 404 });
+    }
+    if (url.pathname === "/auth/invitations" && request.method === "GET") {
+      return cookie.includes("batzar-eu.session_token=signed-in")
+        ? Response.json(invitationsPage)
+        : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/workspaces" && request.method === "GET") {
       return cookie.includes("batzar-eu.session_token=signed-in")

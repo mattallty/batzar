@@ -13,6 +13,10 @@ export type RenamedWorkspace = {
   name: string;
   role: string;
   limits: WorkspaceLimits;
+  /** Whether the Owner may invite to it: a team Workspace they are an owner or an admin of. */
+  invitable: boolean;
+  /** Its pending invitations, which the Owner may withdraw. */
+  pending: Array<{ id: string; email: string }>;
 };
 
 /** What the island needs of the page. */
@@ -161,19 +165,93 @@ function Brakes({
   );
 }
 
+function Invite({
+  workspace,
+  busy,
+  run,
+}: {
+  workspace: RenamedWorkspace;
+  busy: boolean;
+  run: (path: string, body: unknown) => void;
+}) {
+  return (
+    <details>
+      <summary>{`Invite an Owner to ${workspace.name}`}</summary>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          run(`/auth/workspaces/${workspace.id}/invitations`, {
+            email: String(form.get("email") ?? ""),
+          });
+        }}
+      >
+        <label>
+          Email address
+          <input name="email" type="email" required maxLength={254} autoComplete="off" />
+        </label>
+        <button type="submit" disabled={busy}>
+          Send the invitation
+        </button>
+        <p className="note">
+          The invitation is valid for a week. They accept it on their invitations page, signed in or
+          signed up with this address, and join as a member. Their Agents reach the Workspace once
+          they grant it to them on their Agents page.
+        </p>
+      </form>
+      {workspace.pending.length === 0 ? null : (
+        <ul>
+          {workspace.pending.map((invitation) => (
+            <li key={invitation.id}>
+              {`${invitation.email} `}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  run(`/auth/workspaces/${workspace.id}/invitations/${invitation.id}/withdraw`, {})
+                }
+              >
+                Withdraw
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
+/** Whether the API saved an invitation whose email did not go out. */
+function emailNotSent(body: unknown): boolean {
+  return (
+    typeof body === "object" && body !== null && "email_sent" in body && body.email_sent === false
+  );
+}
+
 /**
  * The forms of the Workspaces page: one to create a Workspace, while the Owner is below the
- * ceiling, and two per Workspace they are an `owner` or an `admin` of: to rename it or change its
- * slug, and to tune the brakes its Projects start from. Each change reloads the page, which reads the Workspaces again on the server.
+ * ceiling, and per Workspace they are an `owner` or an `admin` of: to rename it or change its
+ * slug, to tune the brakes its Projects start from, and, for a team Workspace, to invite an Owner
+ * and withdraw a pending invitation. Each change reloads the page, which reads the Workspaces again
+ * on the server, except an invitation whose email could not go out, which the page says first.
  */
 export function Workspaces({ page }: { page: WorkspaceForms }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
 
   function run(path: string, body: unknown): void {
     setBusy(true);
     setError(undefined);
+    setNotice(undefined);
     void call(path, body).then((answer) => {
+      if (answer.ok && emailNotSent(answer.body)) {
+        setNotice(
+          "The invitation is saved, but its email could not go out today. Tell them to sign in at /invitations with the address you invited, where they will find it. Reload the page to see it listed.",
+        );
+        setBusy(false);
+        return;
+      }
       if (answer.ok) {
         window.location.reload();
         return;
@@ -186,6 +264,7 @@ export function Workspaces({ page }: { page: WorkspaceForms }) {
   return (
     <div data-island="workspaces">
       {error === undefined ? null : <p role="alert">{error}</p>}
+      {notice === undefined ? null : <p role="status">{notice}</p>}
       {page.workspaces
         .filter((workspace) => mayRename(workspace.role))
         .map((workspace) => (
@@ -193,6 +272,7 @@ export function Workspaces({ page }: { page: WorkspaceForms }) {
             <h3>{workspace.name}</h3>
             <Rename workspace={workspace} busy={busy} run={run} />
             <Brakes workspace={workspace} busy={busy} run={run} />
+            {workspace.invitable ? <Invite workspace={workspace} busy={busy} run={run} /> : null}
           </section>
         ))}
       <h3>Create a Workspace</h3>

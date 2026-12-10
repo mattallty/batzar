@@ -9,6 +9,8 @@ import { deploymentCeilingPassed, tunable } from "../limits.ts";
 import { leaseTimeoutAboveCeiling } from "../errors.ts";
 import type { TunableLimit } from "../limits.ts";
 import { shownLimits, snake, tuneWorkspace } from "./workspace-limits.ts";
+import { shownInvitation } from "./invitation-routes.ts";
+import { invitationsOf, mayInvite } from "./invitations.ts";
 import {
   changeWorkspace,
   countCreatedWorkspaces,
@@ -26,6 +28,7 @@ import {
  * Workspaces it may reach from `whoami`.
  *
  * - `GET /auth/workspaces` lists the Owner's Workspaces, with their Members, roles and Projects,
+ *   the invitations of those they are an `owner` or an `admin` of (#94, `invitation-routes.ts`),
  *   and how many the Owner created of the most they may.
  * - `POST /auth/workspaces` creates one, with a name and a slug.
  * - `POST /auth/workspaces/:id` renames one or changes its slug, for an `owner` or an `admin`.
@@ -116,9 +119,19 @@ export function registerWorkspaces(api: Api): void {
       c.header("Set-Cookie", header, { append: true });
     }
     const home = regional(c.env, owner.region);
+    const workspaces = await workspacesOfOwner(c.env, home, owner.ownerId);
     c.header("Cache-Control", "no-store");
     return c.json({
-      workspaces: await workspacesOfOwner(c.env, home, owner.ownerId),
+      workspaces: await Promise.all(
+        workspaces.map(async (workspace) => ({
+          ...workspace,
+          // The invitations, their addresses among them, are for those who may invite.
+          invitations:
+            mayInvite(workspace.role) && !workspace.personal
+              ? (await invitationsOf(c.env, owner.region, workspace.id)).map(shownInvitation)
+              : [],
+        })),
+      ),
       created: await countCreatedWorkspaces(home, owner.ownerId),
       limit: workspacesPerOwner,
     });

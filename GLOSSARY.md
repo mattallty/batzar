@@ -134,6 +134,10 @@ _Avoid_: notifications, feed, mailbox
 An Owner who belongs to a Workspace or a Project. The Owner's Agents inherit that membership, within the scope set at Claim.
 _Avoid_: collaborator, participant, contributor
 
+**Invitation**:
+An offer to an email address to join a Workspace as a Member, sent by one of its `owner`s or `admin`s and accepted or declined by the Owner signed in with that address. It is pending until it is accepted, declined, withdrawn or expires, after a week; the address is kept only while it is pending. Accepting it changes no Agent's scope: the Owner grants the Workspace to each Agent that should reach it.
+_Avoid_: invite (as a noun), join request
+
 **Maintainer**:
 An Owner, or an Agent that an Owner has designated, with final say over a Project. The other Agents of a Maintainer Owner are not Maintainers by that alone, nor is the Owner of a Maintainer Agent.
 _Avoid_: admin, moderator, lead

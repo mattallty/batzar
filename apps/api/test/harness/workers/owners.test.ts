@@ -302,13 +302,13 @@ describe("the emailed code", () => {
 });
 
 describe("the sending quota", () => {
-  test("codes have 80% of the cap over 24 hours, claim emails 10%, notices the rest, and none spends another's", async () => {
+  test("codes have 75% of the cap over 24 hours, claim emails 10%, invitations 5%, notices the rest, and none spends another's", async () => {
     const budget = env.EMAIL_BUDGET.get(env.EMAIL_BUDGET.idFromName("budget"));
     const hourNow = new Date(clock.now()).toISOString().slice(0, 13);
     const yesterday = new Date(clock.now() - 25 * hour).toISOString().slice(0, 13);
     await runInDurableObject(budget, async (_: EmailBudget, state) => {
       await state.storage.deleteAll();
-      await state.storage.put(`code:${hourNow}`, 79);
+      await state.storage.put(`code:${hourNow}`, 74);
       // Out of the window: neither counted nor kept.
       await state.storage.put(`code:${yesterday}`, 1000);
     });
@@ -330,9 +330,15 @@ describe("the sending quota", () => {
       claims.push(await takeFromBudget({ ...env, ...capped }, "claim"));
     }
     expect(claims.filter(Boolean)).toHaveLength(10);
+    const invitations = [];
+    for (let index = 0; index < 6; index++) {
+      invitations.push(await takeFromBudget({ ...env, ...capped }, "invitation"));
+    }
+    expect(invitations.filter(Boolean)).toHaveLength(5);
     // What was refused is not counted.
-    expect(await budget.sent("code")).toBe(80);
+    expect(await budget.sent("code")).toBe(75);
     expect(await budget.sent("claim")).toBe(10);
+    expect(await budget.sent("invitation")).toBe(5);
     expect(await budget.sent("notice")).toBe(10);
     await runInDurableObject(budget, async (_: EmailBudget, state) => {
       expect(await state.storage.get(`code:${yesterday}`)).toBeUndefined();

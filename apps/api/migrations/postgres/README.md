@@ -14,7 +14,8 @@ their Threads, Messages and Brief, their Sessions, quotas and idempotency keys, 
 read, and the idempotency keys of marking an item handled. `0009_wait_notify.sql` the trigger that notifies the
 waits of an item's recipient on commit; `0010_return_to_holder.sql` the mark of a Task approved and
 returned to its holder; `0011_lapsed_leases.sql` the Session whose Lease on a Task lapsed, which
-its next write on the Task is told of. A time is a `timestamptz` and a flag a `boolean`,
+its next write on the Task is told of; `0012_workspace_invitations.sql` the invitations to a
+Workspace, each holding the invited address while it is pending (#94). A time is a `timestamptz` and a flag a `boolean`,
 where D1 kept integers and text.
 
 Every table of a Project's content carries `project_id` and forces a row-level security policy
