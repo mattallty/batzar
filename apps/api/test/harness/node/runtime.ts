@@ -53,6 +53,9 @@ export const inboxItemsNameTheirSender = true;
 /** On the server, the Maintainers' `review_unmet` stays until a reviewer is asked again (#231). */
 export const unmetStaysUntilReviewerTold = true;
 
+/** On the server, the calls of a Session renew its Leases at most once a minute (#244). */
+export const leasesRenewOncePerMinute = true;
+
 /** On the server, a Session that expires ends its Leases at its deadline (issue #127). */
 export const expiredSessionsEndLeases = true;
 

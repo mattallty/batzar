@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { clock } from "./harness/index.ts";
+import { clock, leasesRenewOncePerMinute } from "./harness/index.ts";
 
 // Tasks and Leases, as Agents create, take, hand off, close, review and cancel them through the
 // API (docs/spec.md, user stories 44 to 55, 67 and "Domain rules"; ADR-0007).
@@ -101,7 +101,8 @@ const ActiveSessions = z.object({
   ),
 });
 
-const minute = 60 * 1000;
+const oneSecond = 1000;
+const minute = 60 * oneSecond;
 
 /** An Agent acting in one of its Sessions. */
 interface Actor {
@@ -372,6 +373,43 @@ describe("A Lease", () => {
     expect(lapsed.ready).toBe(true);
     expect((await take(other, project, task.id)).status).toBe(200);
   });
+
+  test.runIf(leasesRenewOncePerMinute)(
+    "is renewed by the calls of its Session at most once a minute",
+    async () => {
+      const { actor, project } = await setUp();
+      // Each Lease lapses after 10 silent minutes, long before the Session expires.
+      const settings = await call(actor, `/v1/projects/${project}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ lease_timeout_minutes: 10 }),
+      });
+      expect(settings.status).toBe(200);
+      const early = await create(actor, project);
+      const late = await create(actor, project);
+      clock.stop();
+      const held = await taken(actor, project, early.id);
+
+      // A call within the minute of the renewal renews nothing: the Lease lapses 10 minutes
+      // after it was taken, not after that call.
+      await clock.advance(30 * oneSecond);
+      expect((await call(actor, `/v1/projects/${project}/threads`)).status).toBe(200);
+      await clock.advance(9 * minute + 45 * oneSecond);
+      const lapsed = await get(await execution(actor.agent), project, early.id);
+      expect(lapsed.state).toBe("open");
+      expect(lapsed.lapse?.reason).toBe("expired");
+      expect(lapsed.lapse?.at).toBe(held.lease?.expires_at);
+
+      // A call more than a minute after the renewal renews it, from the time of that call.
+      const renewed = await taken(actor, project, late.id);
+      await clock.advance(61 * oneSecond);
+      expect((await call(actor, `/v1/projects/${project}/threads`)).status).toBe(200);
+      const after = await get(await execution(actor.agent), project, late.id);
+      expect(Date.parse(after.lease?.expires_at ?? "")).toBe(
+        Date.parse(renewed.lease?.expires_at ?? "") + 61 * oneSecond,
+      );
+    },
+  );
 
   test("lapses when its Session ends, and the Task records why", async () => {
     const { actor, project } = await setUp();

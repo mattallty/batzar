@@ -65,13 +65,25 @@ export function serverSessions(pool: Pool): SessionStore {
       if (project === undefined) {
         return touched(pool, identityId, id, now, false);
       }
-      const known = await pool.query(
-        "SELECT 1 FROM session_projects WHERE session_id = $1 AND project_id = $2",
-        [id, project.id],
+      // The Session and whether it knows the Project, in one statement (#244).
+      const { rows } = await pool.query<SessionRow & { known: boolean }>(
+        `SELECT ${sessionColumns}, EXISTS (
+           SELECT 1 FROM session_projects WHERE session_id = $1 AND project_id = $3
+         ) AS known
+         FROM sessions WHERE id = $1 AND identity_id = $2 AND ended_at IS NULL`,
+        [id, identityId, project.id],
       );
-      if (known.rowCount !== 0) {
-        // The end of the Session tells this Project already: nothing to add.
-        return touched(pool, identityId, id, now, false);
+      const [row] = rows;
+      if (row === undefined) {
+        return undefined;
+      }
+      if (row.known) {
+        // The end of the Session tells this Project already: nothing to add. A Session whose
+        // activity was recorded within the minute is open and needs no more, as in `touched`.
+        const session = record(row);
+        return now - session.lastActivityAt < activityGranularity
+          ? session
+          : touched(pool, identityId, id, now, false);
       }
       return inTransaction(pool, async (client) => {
         // The Session's row stays locked until the Project is recorded, so that an end that runs
