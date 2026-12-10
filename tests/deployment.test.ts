@@ -124,8 +124,9 @@ function readConfig(app: "api" | "web", env?: Environment): WorkerConfig {
   );
 }
 
-const hostnames: Record<"api" | "web", Record<Environment, string>> = {
-  api: { staging: "api.staging.batzar.io", production: "api.batzar.io" },
+/** Each Worker's hostname; none for production's API, whose hostname is the server's (#175). */
+const hostnames: Record<"api" | "web", Record<Environment, string | undefined>> = {
+  api: { staging: "api.staging.batzar.io", production: undefined },
   web: { staging: "staging.batzar.io", production: "batzar.io" },
 };
 
@@ -140,7 +141,10 @@ describe.each(["api", "web"] as const)("the %s Worker", (app) => {
 
     test("is its own Worker, reachable on its own hostname only", () => {
       expect(config.name).toBe(`batzar-${app}-${env}`);
-      expect(config.routes).toEqual([{ pattern: hostnames[app][env], custom_domain: true }]);
+      const hostname = hostnames[app][env];
+      expect(config.routes ?? []).toEqual(
+        hostname === undefined ? [] : [{ pattern: hostname, custom_domain: true }],
+      );
       expect(config.workers_dev).toBe(false);
       expect(config.preview_urls).toBe(false);
     });
@@ -591,15 +595,18 @@ describe("the smoke check", () => {
   });
 });
 
-/** The settings the Deploy workflow gives the server until the switch, with keys of this test. */
+/** Settings of the form the Deploy workflow gives the server, with values of this test. */
 function serverSettings() {
   return {
     SITE_ORIGIN: "https://batzar.io",
     API_ORIGIN: "https://api.batzar.io",
-    EMAIL_DELIVERY: "log",
-    EMAIL_DAILY_CAP: "100",
-    TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
-    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+    EMAIL_DELIVERY: "send",
+    EMAIL_DAILY_CAP: "800",
+    EMAIL_ACCOUNT_ID: "an-account-of-this-test",
+    EMAIL_API_TOKEN: "a-token-of-this-test",
+    TURNSTILE_SITE_KEY: "a-site-key-of-this-test",
+    TURNSTILE_SECRET_KEY: "a-secret-key-of-this-test",
+    SITE_SECRET: "the-secret-of-the-website-in-the-tests",
     TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),
     TOKEN_SIGNING_KEY_US: newSigningKey("us"),
     AUTH_SECRET: newAuthSecret(),

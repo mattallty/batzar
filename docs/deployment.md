@@ -1,23 +1,21 @@
 # Deployment
 
-The API and the website run on Cloudflare Workers in two environments, each with its own Workers and its own storage. Only the **Deploy** workflow ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) deploys them.
+The website runs on Cloudflare Workers in two environments. Production's API runs on a fixed-cost server in the EU, with PostgreSQL (ADR-0021, ADR-0022), since the switch ([#175](https://github.com/mattallty/batzar/issues/175)): see [The API on the server](#the-api-on-the-server). Staging's API stays on Workers until [#176](https://github.com/mattallty/batzar/issues/176) removes it. Each environment has its own storage. Only the **Deploy** workflow ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) deploys them.
 
-ADR-0021 moves the API to a fixed-cost server in the EU, with PostgreSQL; this page changes with that move. Until the switch ([#175](https://github.com/mattallty/batzar/issues/175)), a merge to `main` also deploys the API to that server, beside the Workers, which stay as they are: see [The API on the server](#the-api-on-the-server).
-
-| Environment | API                             | Website                     | Deployed when                                                      |
-| ----------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------ |
-| staging     | `https://api.staging.batzar.io` | `https://staging.batzar.io` | A change is merged to `main`: the API and the website              |
-| production  | `https://api.batzar.io`         | `https://batzar.io`         | A release of `@batzar/api` or `@batzar/web` is published: that one |
+| Environment | API                                                   | Website                                 | Deployed when                                                      |
+| ----------- | ----------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------ |
+| staging     | `https://api.staging.batzar.io`, on Workers           | `https://staging.batzar.io`, on Workers | A change is merged to `main`: the API and the website              |
+| production  | `https://api.batzar.io`, on the server, by its tunnel | `https://batzar.io`, on Workers         | A release of `@batzar/api` or `@batzar/web` is published: that one |
 
 A prerelease deploys nothing. Staging deploys in parallel with the checks of the merge commit, so it relies on the ruleset of `main` that requires the checks to pass before a pull request merges.
 
 A release is published by the Changesets workflow of [`docs/releases.md`](releases.md), with a tag such as `@batzar/api@1.2.0`; the production deployment runs the code of that tag. Staging always runs the head of `main`.
 
-The environments are the `staging` and `production` sections of each app's `wrangler.jsonc`. The top level of those files is the local Worker of `wrangler dev`, `astro dev` and the tests, and is never deployed. Wrangler picks the environment from the `CLOUDFLARE_ENV` variable, and the `deploy` and `migrate:remote` scripts refuse to run without it, so that nothing reaches the top level by mistake.
+The Workers' environments are the `staging` and `production` sections of each app's `wrangler.jsonc`; production's API on the server takes its settings from the Deploy workflow instead. The top level of those files is the local Worker of `wrangler dev`, `astro dev` and the tests, and is never deployed. Wrangler picks the environment from the `CLOUDFLARE_ENV` variable, and the `deploy` and `migrate:remote` scripts refuse to run without it, so that nothing reaches the top level by mistake.
 
 ## What a deployment does
 
-**API**, in `apps/api`:
+**API on staging**, in `apps/api`, on Workers:
 
 1. `wrangler deploy` uploads the Worker. At the first deployment of an environment it creates the storage, as described below; afterwards it finds it by name.
 2. `wrangler d1 migrations apply --remote` applies the pending migrations of the two account stores and of the Directory. The Worker is already live by then, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
@@ -32,13 +30,15 @@ The environments are the `staging` and `production` sections of each app's `wran
 
 The website depends on the API: it forwards `/auth/*` to the API of its environment at the address that `API_ORIGIN` of `apps/web/wrangler.jsonc` gives (`https://api.staging.batzar.io`, `https://api.batzar.io`), so that Owner sign-in answers on the website's origin (ADR-0012), and so that it follows the API to the server (ADR-0022). The two jobs run in parallel, and the website's smoke check retries for ten minutes, which covers the API's deployment of the same push. In production, release the API with or before a website that needs something new from it: Changesets releases both together when one change touches both.
 
+**API in production**: see [The API on the server](#the-api-on-the-server).
+
 On staging, both smoke checks carry the Cloudflare Access service token, and a last step checks that a request without it is stopped by Access (see [Staging behind Cloudflare Access](#staging-behind-cloudflare-access)).
 
 One deployment of an app runs at a time in each environment. A running deployment is never cancelled; of the ones waiting behind it, only the newest runs.
 
 ## The API on the server
 
-The job **API on the server** of the Deploy workflow deploys the API on Node.js to the server of ADR-0022 at every merge to `main`, until the switch (#175); from then on, a release of `@batzar/api` will. It runs beside the Workers' jobs and changes nothing of them. The server is provisioned from a private repository (ADR-0004), which also holds the script that receives a release on the server and the API's alerts.
+The job **API on the server** of the Deploy workflow deploys production's API, on Node.js, to the server of ADR-0022, when a release of `@batzar/api` is published; a prerelease deploys nothing. Until the switch (#175) a merge to `main` deployed it instead. The server is provisioned from a private repository (ADR-0004), which also holds the script that receives a release on the server, the tunnel that carries `api.batzar.io`, and the API's alerts.
 
 1. `pnpm --filter @batzar/api run build:server` builds the API for Node.js into `apps/api/dist/server`, every dependency bundled, so that the server installs nothing.
 2. `pnpm --filter @batzar/api run bundle:server` packs that build, the SQL migrations of `apps/api/migrations/postgres`, the commit, and the settings into one gzipped tar ([`apps/api/scripts/server-bundle.ts`](../apps/api/scripts/server-bundle.ts)). It checks the settings as the server would, and stops on one that is missing or wrong, naming it without its value. The server names its database itself.
@@ -47,25 +47,33 @@ The job **API on the server** of the Deploy workflow deploys the API on Node.js 
    2. points the service at the new release, writes the settings, and reloads the API: its primary replaces the processes one at a time, each new one listening before an old one stops and finishes its requests ([`apps/api`](../apps/api/README.md#run-it-on-nodejs)). The first deploy of a server starts the service instead;
    3. checks that every process was replaced and that `GET /v1/health` answers `ok` on the server. Otherwise it puts the previous release and settings back and reloads again, and the job fails;
    4. keeps the last five releases.
+4. The smoke check of [What a deployment does](#what-a-deployment-does) then asks `https://api.batzar.io` through Cloudflare and the tunnel, as a caller does: the health report, each Region's signing key, and Owner sign-in behind the real Turnstile keys.
 
 The old processes keep serving while the new ones start, so a migration must leave the schema usable by the code before it and after it, as on Workers: add first, remove in a later deployment.
 
-**Settings.** Until the switch, no website reaches the server, so it runs with `EMAIL_DELIVERY=log`: a sign-in code goes to the server's journal, not out by email, and Cloudflare's Turnstile test keys pass, as they do wherever no email goes out. `SITE_ORIGIN` and `API_ORIGIN` are those of production. These are written in the workflow; #175 sets the real ones. The rest comes from the GitHub environment `server`:
+**Settings.** The workflow writes those that are not secret: `SITE_ORIGIN` and `API_ORIGIN`, production's; `EMAIL_DELIVERY=send`, so that email goes out through the REST API of Email Service; and `EMAIL_DAILY_CAP`, 800, which leaves staging's 150 within the account's 1,000 a day (see [Turnstile and the email budget](#turnstile-and-the-email-budget)). Until the switch it wrote `EMAIL_DELIVERY=log` and Turnstile's test keys, since no website reached the server. The rest comes from the GitHub environment `server`:
 
 | Name                          | Kind     | What it holds                                                                             |
 | ----------------------------- | -------- | ----------------------------------------------------------------------------------------- |
 | `TOKEN_SIGNING_KEY_EU`        | secret   | The private key that signs the EU's tokens, as on Workers                                 |
 | `TOKEN_SIGNING_KEY_US`        | secret   | The US's                                                                                  |
 | `AUTH_SECRET`                 | secret   | The secret that signs the cookies of Owner sign-in                                        |
+| `EMAIL_ACCOUNT_ID`            | secret   | The Cloudflare account of the sending domain                                              |
+| `EMAIL_API_TOKEN`             | secret   | An API token of that account with the permission Email Sending Write, and nothing else    |
+| `TURNSTILE_SITE_KEY`          | secret   | The site key of the Turnstile widget `batzar-production`                                  |
+| `TURNSTILE_SECRET_KEY`        | secret   | Its secret key                                                                            |
+| `SITE_SECRET`                 | secret   | The website's secret, at least 32 characters, also in the environment `production`        |
 | `DEPLOY_SSH_PRIVATE_KEY`      | secret   | The private key of the `deploy` account                                                   |
 | `DEPLOY_ACCESS_CLIENT_ID`     | secret   | The Client ID of the deploy's Cloudflare Access service token                             |
 | `DEPLOY_ACCESS_CLIENT_SECRET` | secret   | Its Client Secret                                                                         |
 | `SERVER_SSH_HOSTNAME`         | variable | The hostname that reaches SSH through the tunnel                                          |
 | `SERVER_SSH_KNOWN_HOSTS`      | variable | The server's SSH host key, as a line of `known_hosts` for that hostname, so SSH checks it |
 
-**Alerts.** Every minute the server checks that the API's service runs every process its settings ask for, and that `GET /v1/health` answers `ok`; each check alerts the owner when it fails, or when its reports stop. Until the switch the health check asks the API on the server itself; #175 gives the API its hostname through the tunnel and points the check at it, so that it goes through Cloudflare as a caller does.
+**Alerts.** Every minute the server checks that the API's service runs every process its settings ask for, and that `GET /v1/health` answers `ok` at `https://api.batzar.io`, through Cloudflare and the tunnel as a caller reaches it; each check alerts the owner when it fails, or when its reports stop.
 
-**One-time setup (owner).** In the private repository, its documentation names the server's hostname and makes the `deploy` account's key and Access token. Then, in **GitHub → Settings → Environments**, create the environment `server`, limit its deployments to the branch `main`, and set its secrets and variables, each value going from a pipe to `gh`, never to the screen:
+**Rolling back.** Re-running the job **API on the server** of an earlier release's run deploys that release's code again, with the secrets of today; GitHub re-runs a run for 30 days. Its migrations stay applied, which the rule above allows. The server's deploy script also keeps the last five releases.
+
+**One-time setup (owner).** In the private repository, its documentation names the server's hostname and makes the `deploy` account's key and Access token. Then, in **GitHub → Settings → Environments**, create the environment `server`, limit its deployments to the tags `@batzar/api@*`, and set its secrets and variables, each value going from a pipe to `gh`, never to the screen. The signing keys and `AUTH_SECRET`:
 
 ```bash
 node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newSigningKey("eu")))' | gh secret set TOKEN_SIGNING_KEY_EU --env server
@@ -73,11 +81,13 @@ node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.
 node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newAuthSecret()))' | gh secret set AUTH_SECRET --env server
 ```
 
-A new signing key invalidates its Region's tokens and a new `AUTH_SECRET` signs every Owner out, as on Workers; the data on the server before the switch is erased at the switch anyway (ADR-0021).
+A new signing key invalidates its Region's tokens and a new `AUTH_SECRET` signs every Owner out, as on Workers.
+
+The others come from the Cloudflare account: `EMAIL_ACCOUNT_ID` is the account of the variable `CLOUDFLARE_ACCOUNT_ID`; `EMAIL_API_TOKEN` is a token made for it in **My Profile → API Tokens**; the Turnstile keys are those of the widget `batzar-production`, in **Turnstile**. `SITE_SECRET` is drawn once and set in both environments, `server` and `production`, from the same pipe, so that the server and the website hold the same value. A new `SITE_SECRET` takes effect when both the API and the website are deployed again.
 
 ## Storage
 
-Each environment has its own storage. Nothing is shared between staging and production, and a test fails if two environments name the same database.
+Each environment has its own storage. Nothing is shared between staging and production, and a test fails if two environments name the same database. Production's API keeps its data in PostgreSQL on the server (ADR-0022); the production storage of the table below belonged to the Workers until the switch, which erased it, and #176 removes it with the rest of the Workers' API.
 
 | Binding       | Staging                      | Production                      | Jurisdiction |
 | ------------- | ---------------------------- | ------------------------------- | ------------ |
@@ -96,6 +106,8 @@ To rebuild an environment from nothing, delete its Worker and its databases in t
 
 ## Secrets the API makes
 
+This section is about the API on Workers, which staging alone runs since the switch. The server's secrets are in [The API on the server](#the-api-on-the-server).
+
 The identity service signs its tokens with one key per Region (ADR-0005), held in the Worker secrets `TOKEN_SIGNING_KEY_EU` and `TOKEN_SIGNING_KEY_US` of each environment, each a private P-256 JSON Web Key with a `kid`. Owner sign-in signs its cookies with `AUTH_SECRET`, a random 32-byte value shared by both Regions' instances (ADR-0012). Nobody handles these secrets: after each deployment, [`apps/api/scripts/ensure-secrets.ts`](../apps/api/scripts/ensure-secrets.ts) lists the Worker's secrets and creates, with `wrangler secret bulk`, each one that is missing. It never replaces a secret that exists, except a Turnstile key whose partner is missing, since the two go together. The values never leave the runner's memory except to Cloudflare: wrangler's debug log file, which would copy them, is turned off, and a failed wrangler command is reported without its output. The deployment token already allows it (Workers Scripts, Edit). The secrets are deliberately not listed as required in the environments of `wrangler.jsonc`: Wrangler would then refuse to deploy a Worker that lacks them, before this step could create them.
 
 To rotate a key, which invalidates every identity assertion and access token of its Region, delete its secret in the Cloudflare dashboard (the Worker's Settings, Variables and Secrets) and re-run the Deploy workflow. Until the key exists, that Region of that environment can neither register an Agent nor accept its tokens (the requests fail with 500), and the smoke check fails; the other Region keeps working.
@@ -106,8 +118,8 @@ To rotate `AUTH_SECRET`, which signs every Owner out and cancels the sign-ins in
 
 Every sign-in code costs an email, and the Cloudflare account may send 1,000 a day across all environments. Two brakes keep that quota out of reach of a script (ADR-0012):
 
-- **Turnstile.** `POST /auth/code` needs a token of Cloudflare's Turnstile widget, which the sign-in page shows and the API checks. Each environment has its own widget, `batzar-staging` or `batzar-production`, on the website's hostname, in managed mode; Cloudflare also lets a widget work on subdomains of its hostnames, so the API checks the exact hostname of each token. The Deploy workflow creates it at the first deployment that lacks it (`wrangler turnstile widget create`), and stores its keys in the API Worker secrets `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, like the signing keys ([Secrets the API makes](#secrets-the-api-makes)); a later run that finds a key missing reuses the widget of that name, after checking that it allows the hostname and is in managed mode, and writes both keys again. The Turnstile API is asked nothing while the Worker has both keys. This needs the permission **Account → Turnstile → Edit** on the deployment token. The site key is public, as every visitor's browser gets it, but it is a resource identifier, so it stays out of the repository (ADR-0004). Without the two secrets, the API sends no code and answers `codes_unavailable`, and so it does when Cloudflare cannot check a token within 5 seconds. The API also checks that a token comes from the website's hostname and the sign-in action. The top level of `apps/api/wrangler.jsonc` holds Cloudflare's test keys, which pass every check, for local development and the tests only; where email really goes out, the API refuses them (`codes_unavailable`), so the smoke check fails.
-- **Daily cap.** The `EmailBudget` Durable Object counts the emails of each environment over the last 24 hours, in hourly buckets, since Cloudflare does not say whether its quota is a calendar day or a sliding one; it holds kinds, hours and counts only. `EMAIL_DAILY_CAP` is 150 in staging and 800 in production, so that the two stay under 1,000 together; a test checks the sum. Sign-in codes have 75% of the cap, claim emails to the address an Agent named (`service_auth`) 10%, invitations to a Workspace 5% and notices 10%, each counted apart, so none spends another's: past their share, codes pause (`codes_paused`) and passkeys keep working, claim emails pause (`temporarily_unavailable`), and an invitation is saved without its email, which its invitee finds on the website. An Owner also gets at most 10 notices a day, so that adding and removing passkeys in a loop cannot spend everyone's.
+- **Turnstile.** `POST /auth/code` needs a token of Cloudflare's Turnstile widget, which the sign-in page shows and the API checks. Each environment has its own widget, `batzar-staging` or `batzar-production`, on the website's hostname, in managed mode; Cloudflare also lets a widget work on subdomains of its hostnames, so the API checks the exact hostname of each token, on Workers and on the server alike. The server reads the keys of `batzar-production` from the secrets of its environment, and the job checks that they are not the test keys. For the Workers of staging, the Deploy workflow creates the widget at the first deployment that lacks it (`wrangler turnstile widget create`), and stores its keys in the API Worker secrets `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, like the signing keys ([Secrets the API makes](#secrets-the-api-makes)); a later run that finds a key missing reuses the widget of that name, after checking that it allows the hostname and is in managed mode, and writes both keys again. The Turnstile API is asked nothing while the Worker has both keys. This needs the permission **Account → Turnstile → Edit** on the deployment token. The site key is public, as every visitor's browser gets it, but it is a resource identifier, so it stays out of the repository (ADR-0004). Without the two secrets, the API sends no code and answers `codes_unavailable`, and so it does when Cloudflare cannot check a token within 5 seconds. The API also checks that a token comes from the website's hostname and the sign-in action. The top level of `apps/api/wrangler.jsonc` holds Cloudflare's test keys, which pass every check, for local development and the tests only; where email really goes out, the API refuses them (`codes_unavailable`), so the smoke check fails.
+- **Daily cap.** The `EmailBudget` Durable Object counts the emails of each environment over the last 24 hours, in hourly buckets, since Cloudflare does not say whether its quota is a calendar day or a sliding one; it holds kinds, hours and counts only. `EMAIL_DAILY_CAP` is 150 in staging and 800 in production, so that the two stay under 1,000 together; a test checks the sum in `wrangler.jsonc`, and the Deploy workflow writes production's 800 for the server. On the server the budget is a table of PostgreSQL rather than a Durable Object, with the same rules. Sign-in codes have 75% of the cap, claim emails to the address an Agent named (`service_auth`) 10%, invitations to a Workspace 5% and notices 10%, each counted apart, so none spends another's: past their share, codes pause (`codes_paused`) and passkeys keep working, claim emails pause (`temporarily_unavailable`), and an invitation is saved without its email, which its invitee finds on the website. An Owner also gets at most 10 notices a day, so that adding and removing passkeys in a loop cannot spend everyone's.
 
 To replace a widget's keys, delete the widget and both secrets, then re-run the Deploy workflow.
 
@@ -123,6 +135,8 @@ Workers Logs receive what the Workers write to the console, and the uncaught exc
 In the API, the only module allowed to write to the console is the request log, which writes identifiers, the method, the route pattern and the status (see [`apps/api`](../apps/api/README.md#logs)), and an error is answered by the API's own handler, which logs nothing. No request or response body can reach Workers Logs (ADR-0001). A test checks these settings in both environments of both Workers, and fails when any other observability setting, such as a log export destination, is added.
 
 ## Hostnames
+
+`api.batzar.io` goes through the server's Cloudflare Tunnel, which the private repository sets up with a proxied DNS record; no Access stands in front of it. The tunnel passes the WebSocket upgrades of `GET /v1/inbox/wait`. Production's API Worker holds no hostname since the switch.
 
 Each Worker is reachable on its custom domain only: `workers_dev` and `preview_urls` are off. `wrangler deploy` creates the DNS record and the certificate of the custom domain at the first deployment; a hostname that already has a CNAME record must have it removed first. The smoke check waits for the new hostname to answer. A hostname two levels under the zone, such as `api.staging.batzar.io`, gets its own certificate, which took about seven minutes the first time.
 
