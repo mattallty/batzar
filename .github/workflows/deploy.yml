@@ -116,6 +116,29 @@ jobs:
 
       # The release, its migrations and its settings in one bundle, which the server's deploy
       # script reads on its standard input. A setting missing or wrong stops the job here, by name.
+      # The server takes SITE_SECRET as optional, and refuses Turnstile's test keys only when a
+      # code is asked: a secret of the environment that is missing or left at a test key stops the
+      # job here, by name, before anything reaches the server.
+      - name: Check the environment's secrets
+        run: |
+          missing=""
+          for name in EMAIL_ACCOUNT_ID EMAIL_API_TOKEN TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY SITE_SECRET; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          case "$TURNSTILE_SITE_KEY$TURNSTILE_SECRET_KEY" in
+            [123]x0000000*|*[123]x0000000000000000000000000000000*) missing="$missing TURNSTILE_SITE_KEY/TURNSTILE_SECRET_KEY (Turnstile's test keys)" ;;
+          esac
+          if [ -n "$missing" ]; then
+            echo "::error::These secrets of the server environment are missing or wrong:$missing (docs/deployment.md)."
+            exit 1
+          fi
+        env:
+          EMAIL_ACCOUNT_ID: ${{ secrets.EMAIL_ACCOUNT_ID }}
+          EMAIL_API_TOKEN: ${{ secrets.EMAIL_API_TOKEN }}
+          TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          SITE_SECRET: ${{ secrets.SITE_SECRET }}
+
       - name: Assemble the release and its settings
         run: pnpm --filter @batzar/api run bundle:server "$RUNNER_TEMP/api-server.tar.gz"
         env:
@@ -167,7 +190,8 @@ jobs:
         run: rm -f "$RUNNER_TEMP/api-server.tar.gz"
 
       # Through Cloudflare and the tunnel, as a caller reaches it: the health report, each Region's
-      # signing key, and Owner sign-in behind the real Turnstile keys and the email cap.
+      # signing key, and Owner sign-in behind real Turnstile keys and a positive email cap. It
+      # sends no email.
       - name: Smoke check
         run: node scripts/smoke-check.ts api https://api.batzar.io
 

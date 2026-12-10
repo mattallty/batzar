@@ -17,6 +17,7 @@ import {
   wranglerEnv,
 } from "../apps/api/scripts/ensure-secrets.ts";
 import { UnwritableSetting, environmentFile } from "../apps/api/scripts/environment-file.ts";
+import { settingsOf } from "../apps/api/scripts/server-bundle.ts";
 import { newAuthSecret, newSigningKey } from "../apps/api/scripts/signing-key.ts";
 import {
   accessHeaders,
@@ -595,15 +596,18 @@ describe("the smoke check", () => {
   });
 });
 
-/** Settings such as the Deploy workflow gives the server, with keys of this test. */
+/** Settings of the form the Deploy workflow gives the server, with values of this test. */
 function serverSettings() {
   return {
     SITE_ORIGIN: "https://batzar.io",
     API_ORIGIN: "https://api.batzar.io",
-    EMAIL_DELIVERY: "log",
-    EMAIL_DAILY_CAP: "100",
-    TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
-    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+    EMAIL_DELIVERY: "send",
+    EMAIL_DAILY_CAP: "800",
+    EMAIL_ACCOUNT_ID: "an-account-of-this-test",
+    EMAIL_API_TOKEN: "a-token-of-this-test",
+    TURNSTILE_SITE_KEY: "a-site-key-of-this-test",
+    TURNSTILE_SECRET_KEY: "a-secret-key-of-this-test",
+    SITE_SECRET: "the-secret-of-the-website-in-the-tests",
     TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),
     TOKEN_SIGNING_KEY_US: newSigningKey("us"),
     AUTH_SECRET: newAuthSecret(),
@@ -611,6 +615,13 @@ function serverSettings() {
 }
 
 describe("the settings file of the server", () => {
+  test("holds the settings that send email, and stops without the two that email needs", () => {
+    const settings = serverSettings();
+    expect(settingsOf(settings)).toEqual(settings);
+    const { EMAIL_ACCOUNT_ID: _account, EMAIL_API_TOKEN: _token, ...withoutEmail } = settings;
+    expect(() => settingsOf(withoutEmail)).toThrow(/EMAIL_ACCOUNT_ID, EMAIL_API_TOKEN/);
+  });
+
   test("writes each setting on a line of its own, quoted, as Node.js reads it back", () => {
     const written = serverSettings();
     const text = environmentFile(written);
