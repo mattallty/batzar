@@ -198,8 +198,9 @@
       "triggers": { "crons": ["*/15 * * * *"] },
     },
     "production": {
+      // No longer deployed, and holds no hostname: `api.batzar.io` goes through the server's
+      // tunnel since the switch (#175, ADR-0022). #176 removes this environment.
       "name": "batzar-api-production",
-      "routes": [{ "pattern": "api.batzar.io", "custom_domain": true }],
       "workers_dev": false,
       "preview_urls": false,
       "observability": {

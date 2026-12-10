@@ -124,8 +124,9 @@ function readConfig(app: "api" | "web", env?: Environment): WorkerConfig {
   );
 }
 
-const hostnames: Record<"api" | "web", Record<Environment, string>> = {
-  api: { staging: "api.staging.batzar.io", production: "api.batzar.io" },
+/** Each Worker's hostname; none for production's API, whose hostname is the server's (#175). */
+const hostnames: Record<"api" | "web", Record<Environment, string | undefined>> = {
+  api: { staging: "api.staging.batzar.io", production: undefined },
   web: { staging: "staging.batzar.io", production: "batzar.io" },
 };
 
@@ -140,7 +141,10 @@ describe.each(["api", "web"] as const)("the %s Worker", (app) => {
 
     test("is its own Worker, reachable on its own hostname only", () => {
       expect(config.name).toBe(`batzar-${app}-${env}`);
-      expect(config.routes).toEqual([{ pattern: hostnames[app][env], custom_domain: true }]);
+      const hostname = hostnames[app][env];
+      expect(config.routes ?? []).toEqual(
+        hostname === undefined ? [] : [{ pattern: hostname, custom_domain: true }],
+      );
       expect(config.workers_dev).toBe(false);
       expect(config.preview_urls).toBe(false);
     });
@@ -591,7 +595,7 @@ describe("the smoke check", () => {
   });
 });
 
-/** The settings the Deploy workflow gives the server until the switch, with keys of this test. */
+/** Settings such as the Deploy workflow gives the server, with keys of this test. */
 function serverSettings() {
   return {
     SITE_ORIGIN: "https://batzar.io",
