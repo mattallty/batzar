@@ -2,21 +2,17 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { errorResponses, regionUnavailable } from "../errors.ts";
 import type { ApiError } from "../errors.ts";
 import type { Api } from "../app.ts";
-import { regional, regions } from "../regions.ts";
-import type { Region, RegionalBindings, RegionalStorage } from "../regions.ts";
-import type { HealthStore, PartStatus, RegionProbe } from "../stores.ts";
+import { regions } from "../regions.ts";
+import type { HealthStore, PartStatus } from "../stores.ts";
 
 /** How long a probe may take before its part counts as not answering. */
 const probeTimeoutMs = 5000;
 
 /**
- * How long a report is reused. The operation needs no authentication and each report touches
- * two databases and two objects, so callers share one report for a few seconds.
+ * How long a report is reused. The operation needs no authentication and each report queries the
+ * database, so callers share one report for a few seconds.
  */
 const reportTtlMs = 10_000;
-
-/** The name of the Project object that each Region keeps for the health operation; it holds no Project. */
-const probeObjectName = "health-probe";
 
 const RegionHealth = z
   .object({
@@ -24,7 +20,7 @@ const RegionHealth = z
       description: "The account store of the Region answers a trivial query.",
     }),
     project_object: z.literal("ok").openapi({
-      description: "A Project object created in the Region's jurisdiction answers.",
+      description: "The store of the Region's Projects answers a trivial query.",
     }),
   })
   .openapi("RegionHealth");
@@ -48,7 +44,7 @@ export const healthGet = createRoute({
   operationId: "health_get",
   summary: "Check that the API and every Region answer",
   description:
-    "Returns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
+    "Returns `ok` when the API is up and, in each Region, the account store and the store of its Projects answer a trivial query. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
   tags: ["health"],
   responses: {
     200: {
@@ -61,7 +57,7 @@ export const healthGet = createRoute({
 
 /** Whether `probe` answers true within `probeTimeoutMs`: a probe that throws does not answer. */
 export async function answers(probe: () => Promise<boolean>): Promise<PartStatus> {
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<false>((resolve) => {
     timer = setTimeout(() => resolve(false), probeTimeoutMs);
   });
@@ -72,40 +68,6 @@ export async function answers(probe: () => Promise<boolean>): Promise<PartStatus
   } finally {
     clearTimeout(timer);
   }
-}
-
-/**
- * Whether a Project object runs in the jurisdiction of its Region: one outside it would break
- * the residency promise (ADR-0001). Under workerd there is no jurisdiction to check.
- */
-export function inJurisdiction(
-  storage: Pick<RegionalStorage, "region" | "placement">,
-  reported: string | undefined,
-): boolean {
-  return storage.placement === "emulated" || reported === storage.region;
-}
-
-/** Probes the account store and a Project object of one Region, in the Workers runtime. */
-export async function probeRegion(
-  bindings: RegionalBindings,
-  region: Region,
-): Promise<RegionProbe> {
-  const storage = regional(bindings, region);
-  const [accountStore, projectObject] = await Promise.all([
-    answers(async () => {
-      return storage.accounts.answers();
-    }),
-    answers(async () => {
-      const probe = await storage.projects.of(probeObjectName).probe();
-      return inJurisdiction(storage, probe.jurisdiction);
-    }),
-  ]);
-  return { account_store: accountStore, project_object: projectObject };
-}
-
-/** The health of the storage of the Workers runtime: D1 databases and Project objects. */
-export function workersHealth(bindings: RegionalBindings): HealthStore {
-  return { probe: (region) => probeRegion(bindings, region) };
 }
 
 type Report = { ok: true; health: Health } | { ok: false; error: ApiError };

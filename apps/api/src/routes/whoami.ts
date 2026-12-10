@@ -9,6 +9,7 @@ import { preClaimScopeDescription } from "../identity/policy.ts";
 import { Access, describeScope } from "../identity/scope.ts";
 import { regional, regions } from "../regions.ts";
 import { standings } from "../project/standing-names.ts";
+import type { Env } from "../env.ts";
 
 const WorkspaceGrant = z
   .object({
@@ -116,7 +117,7 @@ export const whoamiGet = createRoute({
  * operation (ADR-0011).
  */
 export async function identityOf(
-  env: Cloudflare.Env,
+  env: Env,
   caller: Pick<Caller, "region" | "registration" | "scope">,
 ): Promise<z.infer<typeof Identity>> {
   const { region, registration, scope } = caller;

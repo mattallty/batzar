@@ -17,6 +17,7 @@ import { personalWorkspace } from "./workspaces.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
 import { authSecret, emailKey, signedCookieValue } from "./signing.ts";
 import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Owner sign-in, as the website calls it (ADR-0012). These routes are outside `/v1` and
@@ -93,7 +94,7 @@ function forward(
 
 /** The Region whose account store answers yes to `holds`, if any. */
 async function regionHolding(
-  env: Cloudflare.Env,
+  env: Env,
   holds: (accounts: AccountStore) => Promise<boolean>,
 ): Promise<Region | undefined> {
   const found = await Promise.all(
@@ -167,11 +168,11 @@ function wrongCodesKey(email: string): string {
  * Counts an attempt as a wrong code before it is checked, and returns the count: attempts made
  * at once then each see the others. An attempt that turns out right is taken back.
  */
-async function countAttempt(env: Cloudflare.Env, region: Region, email: string): Promise<number> {
+async function countAttempt(env: Env, region: Region, email: string): Promise<number> {
   return addToCount(regional(env, region).accounts, wrongCodesKey(email), 60 * 60);
 }
 
-async function takeBackAttempt(env: Cloudflare.Env, region: Region, email: string): Promise<void> {
+async function takeBackAttempt(env: Env, region: Region, email: string): Promise<void> {
   await takeFromCount(regional(env, region).accounts, wrongCodesKey(email));
 }
 
@@ -228,7 +229,7 @@ async function passkeyChallenges(c: OwnerContext): Promise<Array<string>> {
 }
 
 /** Deletes the challenge of a passkey ceremony, and its copy, in every open Region. */
-async function forgetChallenges(env: Cloudflare.Env, tokens: Array<string>): Promise<void> {
+async function forgetChallenges(env: Env, tokens: Array<string>): Promise<void> {
   await Promise.all(
     tokens.flatMap((token) =>
       openRegions(env).map((region) =>

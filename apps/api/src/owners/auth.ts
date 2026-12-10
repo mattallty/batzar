@@ -31,6 +31,7 @@ import {
   sessionLifetimeSeconds,
   signInCode,
 } from "./policy.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Owner sign-in (ADR-0006, ADR-0012): one Better Auth instance per Region, bound to that
@@ -48,7 +49,7 @@ import {
 export type OwnerAuth = ReturnType<typeof createOwnerAuth>;
 
 /** The bindings Owner sign-in reads. */
-export type OwnerAuthBindings = Cloudflare.Env;
+export type OwnerAuthBindings = Env;
 
 /** The cookie of a pending passkey ceremony, the same in both Regions (see `routes.ts`). */
 export const passkeyChallengeCookie = "passkey-challenge";
@@ -63,7 +64,7 @@ export function basePath(region: Region): string {
 }
 
 /** The website's origin: the relying party of passkeys and the only trusted origin. */
-export function siteOrigin(env: Pick<Cloudflare.Env, "SITE_ORIGIN">): string {
+export function siteOrigin(env: Pick<Env, "SITE_ORIGIN">): string {
   return new URL(env.SITE_ORIGIN).origin;
 }
 

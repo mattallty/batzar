@@ -10,9 +10,8 @@ import type { Located, Region } from "../regions.ts";
 /**
  * The account store of one Region (docs/spec.md, "Modules"): its registrations, Agents, claim
  * ceremonies and counts, and the tables of Better Auth that hold its Owners, their sign-in, their
- * Workspaces and the index of their Projects. It has two implementations until the switch to the
- * server (ADR-0022): a D1 database in the Region's jurisdiction (src/accounts/d1.ts), and the
- * tables of the server's PostgreSQL database. `regional()` reaches it, and nothing else.
+ * Workspaces and the index of their Projects, in the tables of the server's PostgreSQL database
+ * (ADR-0022). `regional()` reaches it, and nothing else.
  *
  * Each method is one step that the store makes whole: what two requests made at once must not
  * both pass, such as a ceiling, is checked in the same statement as the write. Times are
@@ -32,7 +31,7 @@ export interface AccountStore {
   readonly invitations: InvitationStore;
   readonly projects: ProjectIndexStore;
   /** What Better Auth's instance of the Region is given as its `database`. */
-  readonly authDatabase: D1Database | Pool;
+  readonly authDatabase: Pool;
   /** Whether the store answers a trivial query, for `GET /v1/health`. */
   answers(): Promise<boolean>;
   /**
@@ -173,10 +172,9 @@ export interface OwnerStore {
   releaseSignUp(email: string): Promise<void>;
   /**
    * What deleting the account of `ownerId` would do (#109, ADR-0027), read now; `undefined` when
-   * there is no such Owner. `undefined` itself on the Workers runtime, which deletes no account
-   * until the switch (#175).
+   * there is no such Owner.
    */
-  readonly deletion?: (ownerId: string) => Promise<AccountDeletionPlan | undefined>;
+  readonly deletion: (ownerId: string) => Promise<AccountDeletionPlan | undefined>;
   /**
    * Deletes the account of `ownerId` at `now`, in one step (#109, ADR-0027): their Agents are
    * revoked, their registrations, Sessions and Inboxes deleted and their handles retired; their
@@ -185,15 +183,15 @@ export interface OwnerStore {
    * passkeys, website sessions and every row that holds their address go, and their identifiers
    * leave the Directory. A Workspace of which they are the last `owner`, with other Members,
    * refuses the deletion with `refuse`, and makes its first `admin`, else its first `member`, an
-   * `owner` with `promote`. `undefined` on the Workers runtime.
+   * `owner` with `promote`.
    */
-  readonly delete?: (
+  readonly delete: (
     ownerId: string,
     now: number,
     lastOwner: "refuse" | "promote",
   ) => Promise<AccountDeletion>;
   /** The Owner who holds the address `email`, for the operator's command (#109). */
-  readonly idOf?: (email: string) => Promise<string | undefined>;
+  readonly idOf: (email: string) => Promise<string | undefined>;
 }
 
 /** A Workspace as the deletion of an account names it (#109). */
@@ -390,10 +388,9 @@ export interface WorkspaceStore {
    * Leases those Agents hold there end with `access_lost`, their Inbox items about those Projects
    * are settled and their waits on them close, and they stop being Maintainers there; a Project
    * left with none is maintained by the Workspace's `owner`s. Its Projects then re-check their
-   * Tasks in review (#156). `undefined` on the Workers runtime, which removes nobody until the
-   * switch (#175).
+   * Tasks in review (#156).
    */
-  readonly remove?: (
+  readonly remove: (
     workspaceId: string,
     actorId: string,
     memberId: string,

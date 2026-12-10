@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { accept, clock, membersDepart, seed } from "./harness/index.ts";
+import { accept, clock, seed } from "./harness/index.ts";
 import type { WorkspaceRole } from "./harness/index.ts";
 
 // Removing an Owner from a Workspace, and leaving one (docs/spec.md, user story 22; issue #95),
@@ -10,8 +10,7 @@ import type { WorkspaceRole } from "./harness/index.ts";
 // Projects; the Leases their Agents held there end, their Inbox items about those Projects are
 // settled and their waits on them return; they stop being Maintainers there, and a Project left
 // with none is maintained by the Workspace's `owner`s; their grants of the Workspace leave their
-// Agents' scopes. On the server; the Workers runtime refuses with `not_on_this_deployment` until
-// the switch (#175).
+// Agents' scopes.
 
 const Project = z.object({ id: z.string(), maintainers: z.array(z.string()) });
 const Task = z.object({
@@ -219,7 +218,7 @@ async function scopeOf(by: SignedIn, agent: Actor) {
   return found.scope;
 }
 
-describe.runIf(membersDepart)("Removing an Owner from a Workspace", () => {
+describe("Removing an Owner from a Workspace", () => {
   test("takes the Workspace's Projects from the Owner and their Agents in the same second", async () => {
     const { founder, workspace, leaver, worker, kept, theirs } = await setUp();
     expect((await call(worker, `/v1/projects/${kept}`)).status).toBe(200);
@@ -388,7 +387,7 @@ describe.runIf(membersDepart)("Removing an Owner from a Workspace", () => {
   });
 });
 
-describe.runIf(membersDepart)("Leaving a Workspace", () => {
+describe("Leaving a Workspace", () => {
   test("has the same effects as a removal", async () => {
     const { founder, workspace, leaver, keeper, worker, kept, theirs } = await setUp();
     const held = await taken(worker, kept);
@@ -427,15 +426,5 @@ describe.runIf(membersDepart)("Leaving a Workspace", () => {
     await seed.joinWorkspace(second, workspace, "owner");
     expect((await leave(second, workspace)).status).toBe(200);
     expect(await apiError(await leave(founder, workspace))).toBe("last_owner");
-  });
-});
-
-describe.runIf(!membersDepart)("Leaving a Workspace in the Workers runtime", () => {
-  test("is refused until the switch to the server", async () => {
-    const founder = await owner();
-    const workspace = await team(founder);
-    const response = await leave(founder, workspace);
-    expect(response.status).toBe(400);
-    expect(await apiError(response)).toBe("not_on_this_deployment");
   });
 });

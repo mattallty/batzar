@@ -3,8 +3,8 @@ import { logServerEvent } from "../request-log.ts";
 import { inTransaction } from "./sql.ts";
 
 /**
- * The jobs of the server (ADR-0022): the rows of `jobs` (migrations/postgres/0005_tasks.sql) in
- * place of the alarms of the Project objects, each with the time it is due. Every process claims
+ * The jobs of the server (ADR-0022): the rows of `jobs` (migrations/postgres/0005_tasks.sql), each
+ * with the time it is due. Every process claims
  * the due ones with `FOR UPDATE SKIP LOCKED` in a transaction of its own, which marks them claimed
  * for a while, so that no other process runs them meanwhile. It then runs each in the next
  * transaction, which locks the Project's row first, as every write does, then the job's, and checks
@@ -44,7 +44,7 @@ const batch = 50;
 
 /**
  * How many times a job fails before it is given up: about a day of backing off, an hour and a half
- * of doubling waits, then 22 waits of an hour, as the outbox of the Project objects did.
+ * of doubling waits, then 22 waits of an hour.
  */
 export const maxAttempts = 33;
 

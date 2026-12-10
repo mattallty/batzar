@@ -60,22 +60,6 @@ describe("the API at its configured address", () => {
     expect(request.headers.get("origin")).toBe("https://batzar.test");
     expect(request.redirect).toBe("manual");
     expect(await request.text()).toBe('{"email":"ada@example.test"}');
-    expect(request.headers.get("cf-access-client-id")).toBeNull();
-  });
-
-  test("receives the service token of Access where the website has one, as on staging", async () => {
-    const request = await sent(
-      {
-        API_ORIGIN: "https://api.staging.batzar.test",
-        API_ACCESS_CLIENT_ID: "id.access",
-        API_ACCESS_CLIENT_SECRET: "secret",
-      },
-      new Request("https://staging.batzar.test/auth/session"),
-    );
-
-    expect(request.url).toBe("https://api.staging.batzar.test/auth/session");
-    expect(request.headers.get("cf-access-client-id")).toBe("id.access");
-    expect(request.headers.get("cf-access-client-secret")).toBe("secret");
   });
 
   test("receives the visitor's address with the website's secret, where the website has one", async () => {

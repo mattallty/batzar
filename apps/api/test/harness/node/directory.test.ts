@@ -5,8 +5,7 @@ import { freshMailbox, signUp } from "../../ceremony.ts";
 import { fileDatabaseUrl } from "./runtime.ts";
 
 // ADR-0001: the Directory of the server, the tables `identifiers` and `published_identifiers` of
-// its one database, never holds an email address, not even hashed, as the D1 database of the
-// Workers runtime does not (../workers/directory.test.ts).
+// its one database, never holds an email address, not even hashed.
 
 let pool: pg.Pool;
 

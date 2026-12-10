@@ -1,8 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import type { Region } from "../src/regions.ts";
-import { SoftwareAuthenticator } from "./authenticator.ts";
-import type { AuthenticationOptions, RegistrationOptions } from "./authenticator.ts";
+import {
+  AuthenticationOptions,
+  RegistrationOptions,
+  SoftwareAuthenticator,
+} from "./authenticator.ts";
 import {
   answerFromTheInternet,
   bothRegionsOpen,
@@ -28,7 +31,7 @@ const site = "https://batzar.test";
 const api = "https://api.batzar.test";
 
 // Turnstile's verification, answered by the harness rather than by Cloudflare. The token `human`
-// passes, from the website's hostname, with the test secret key of wrangler.jsonc or with
+// passes, from the website's hostname, with the test secret key the harness gives the API or with
 // `realSecret`; `elsewhere` passes from another hostname; any other token fails. With
 // `downSecret`, Cloudflare answers 500.
 const { human, elsewhere, realSecret, downSecret } = turnstile;
@@ -224,7 +227,7 @@ async function addPasskey(region: string, cookie: string, name = "Laptop", setti
     settings,
   });
   expect(options.status).toBe(200);
-  const credential = await authenticator.create(await options.json<RegistrationOptions>());
+  const credential = await authenticator.create(RegistrationOptions.parse(await options.json()));
   const registered = await post(
     `/auth/${region}/passkey/verify-registration`,
     { response: credential, name },
@@ -238,7 +241,10 @@ async function addPasskey(region: string, cookie: string, name = "Laptop", setti
 async function signInWithPasskey(authenticator: SoftwareAuthenticator, origin = site) {
   const options = await call("/auth/passkey/options");
   expect(options.status).toBe(200);
-  const assertion = await authenticator.get(await options.json<AuthenticationOptions>(), origin);
+  const assertion = await authenticator.get(
+    AuthenticationOptions.parse(await options.json()),
+    origin,
+  );
   return post("/auth/passkey/verify", { response: assertion }, { cookie: cookiesOf(options) });
 }
 
@@ -819,7 +825,7 @@ describe("guessing codes", () => {
     const victim = freshEmail();
     await post("/auth/code", { turnstile_token: human, email: victim, region: "eu" });
     const options = await call("/auth/passkey/options");
-    const assertion = await authenticator.get(await options.json<AuthenticationOptions>());
+    const assertion = await authenticator.get(AuthenticationOptions.parse(await options.json()));
     await post(
       "/auth/passkey/verify",
       { response: assertion },
@@ -983,7 +989,7 @@ describe("passkeys", () => {
     // A ceremony from nowhere starts in the EU, and its challenge is copied to the US, where the
     // passkey that answers it is.
     const options = await call("/auth/passkey/options");
-    const challenge = await options.json<AuthenticationOptions>();
+    const challenge = AuthenticationOptions.parse(await options.json());
     const cookie = cookiesOf(options);
     const signedIn = await post(
       "/auth/passkey/verify",
@@ -1066,7 +1072,9 @@ describe("passkeys", () => {
     for (const name of ["First", "Second"]) {
       const authenticator = new SoftwareAuthenticator(site);
       const options = await call(`/auth/${region}/passkey/generate-register-options`, { cookie });
-      const credential = await authenticator.create(await options.json<RegistrationOptions>());
+      const credential = await authenticator.create(
+        RegistrationOptions.parse(await options.json()),
+      );
       results.push({ credential, challenge: cookiesOf(options), name });
     }
     const statuses = [];

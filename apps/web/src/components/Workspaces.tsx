@@ -96,10 +96,9 @@ function Rename({
 }
 
 /**
- * The Workspace's limits as the form holds them, every field sent even when it did not change, so
- * that saving the form again pushes the values again to the Workspace's Projects, as the answer
- * `limits_not_propagated` asks: an empty field returns its limit to the platform default, and a
- * value that is not a whole number is sent as it is, for the API to refuse with its bounds.
+ * The Workspace's limits as the form holds them, every field sent even when it did not change: an
+ * empty field returns its limit to the platform default, and a value that is not a whole number is
+ * sent as it is, for the API to refuse with its bounds.
  */
 export function workspaceLimitsOf(form: FormData): Record<LimitName, number | string | null> {
   const value = (name: LimitName) => {

@@ -12,6 +12,7 @@ import {
   invitationsPerWorkspacePerDay,
 } from "./policy.ts";
 import { mayRename } from "./workspaces.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Invitations to a Workspace (#94). An `owner` or an `admin` of a team Workspace invites an
@@ -57,7 +58,7 @@ const daySeconds = 24 * 60 * 60;
  * inviter's and the Workspace's daily limits before anything else is checked.
  */
 export async function invite(
-  env: Cloudflare.Env,
+  env: Env,
   inviter: SignedInOwner,
   workspaceId: string,
   email: string,
@@ -129,11 +130,7 @@ export async function invite(
  * Sends the email of an invitation, if the budget of invitations allows: whether it went out. An
  * invitation whose email does not go out stays pending, and its invitee finds it on the website.
  */
-async function sendInvitation(
-  env: Cloudflare.Env,
-  invitation: Invitation,
-  email: string,
-): Promise<boolean> {
+async function sendInvitation(env: Env, invitation: Invitation, email: string): Promise<boolean> {
   try {
     if (!(await takeFromBudget(env, "invitation"))) {
       return false;
@@ -151,7 +148,7 @@ async function sendInvitation(
  * address.
  */
 export async function withdraw(
-  env: Cloudflare.Env,
+  env: Env,
   owner: SignedInOwner,
   workspaceId: string,
   invitationId: string,
@@ -170,7 +167,7 @@ export async function withdraw(
 
 /** The invitations of a Workspace, newest first, for one of its `owner`s or `admin`s. */
 export async function invitationsOf(
-  env: Cloudflare.Env,
+  env: Env,
   region: Region,
   workspaceId: string,
 ): Promise<Array<Invitation>> {
@@ -188,7 +185,7 @@ export interface ReceivedInvitation {
  * the address crosses to the other Region for the read only, as sign-in's does (ADR-0001).
  */
 export async function invitationsFor(
-  env: Cloudflare.Env,
+  env: Env,
   owner: SignedInOwner,
 ): Promise<Array<ReceivedInvitation>> {
   const now = Date.now();
@@ -204,7 +201,7 @@ export async function invitationsFor(
 
 /** The invitation `id` if it is pending for the Owner's address, with its Region. */
 async function pendingForOwner(
-  env: Cloudflare.Env,
+  env: Env,
   owner: SignedInOwner,
   id: string,
 ): Promise<ReceivedInvitation | undefined> {
@@ -229,11 +226,7 @@ export type Acceptance =
  * Workspace with its role, unless they are one already. One of a Workspace of another Region than
  * the Owner's is refused: joining it waits for #96.
  */
-export async function accept(
-  env: Cloudflare.Env,
-  owner: SignedInOwner,
-  id: string,
-): Promise<Acceptance> {
+export async function accept(env: Env, owner: SignedInOwner, id: string): Promise<Acceptance> {
   const found = await pendingForOwner(env, owner, id);
   if (found === undefined) {
     return { outcome: "invitation_not_found" };
@@ -255,7 +248,7 @@ export async function accept(
 
 /** Declines an invitation pending for the signed-in Owner's address, in whichever Region. */
 export async function decline(
-  env: Cloudflare.Env,
+  env: Env,
   owner: SignedInOwner,
   id: string,
 ): Promise<"declined" | "invitation_not_found"> {

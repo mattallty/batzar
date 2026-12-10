@@ -1,21 +1,11 @@
 /**
- * Who is a Maintainer of a Project, the one check that the Brief, Tasks and the Project's settings
- * share, so that one meaning of Maintainer holds across the Project (GLOSSARY.md, Maintainer), and
- * how its Maintainers change after its creation (issue #97, ADR-0028).
+ * How the Maintainers of a Project change after its creation (issue #97, ADR-0028), so that one
+ * meaning of Maintainer holds across the Project (GLOSSARY.md, Maintainer).
  */
 
 import type { Reviewer } from "./review-policy.ts";
 import { kindOf } from "./standing.ts";
 import type { Writer } from "./threads.ts";
-
-/**
- * Whether `id`, an Agent or an Owner, is named among the Maintainers of the Project. An Agent is
- * not one through its Owner: the other Agents of a Maintainer Owner are not Maintainers by that
- * alone.
- */
-export function isMaintainer(sql: SqlStorage, id: string): boolean {
-  return sql.exec("SELECT 1 FROM maintainers WHERE id = ?", id).toArray().length > 0;
-}
 
 /** A change of a Project's Maintainers: one designated, or one removed. */
 export type MaintainerChange =

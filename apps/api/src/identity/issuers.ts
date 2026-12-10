@@ -3,7 +3,7 @@ import type { Region } from "../regions.ts";
 
 /**
  * The addresses of the identity service, all derived from the origin the API answers on, so
- * that staging and production each have their own issuers and nothing is configured.
+ * that each deployment has its own issuers and nothing is configured.
  *
  * The API is the protected resource. Each Region is an authorization server of its own, with
  * the issuer `<origin>/<region>`, its own signing key and its own metadata document; the

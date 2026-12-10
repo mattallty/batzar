@@ -17,12 +17,6 @@ export interface ApiSettings {
   /** The API's address, `API_ORIGIN` of `wrangler.jsonc`. */
   readonly API_ORIGIN: string;
   /**
-   * A service token of Cloudflare Access, which stands in front of staging (docs/deployment.md):
-   * Worker secrets that the Deploy workflow gives the staging website only.
-   */
-  readonly API_ACCESS_CLIENT_ID?: string;
-  readonly API_ACCESS_CLIENT_SECRET?: string;
-  /**
    * The secret with which the API trusts the visitor's address the website passes on: a Worker
    * secret, the same as the API's `SITE_SECRET`. Unset, the website passes on no address.
    */
@@ -38,28 +32,21 @@ export const siteSecretHeader = "x-batzar-site-secret";
  * answers: Cloudflare gives the visitor's address in its `cf-connecting-ip` header.
  */
 export function apiOf(settings: ApiSettings, visitor: Request): Api {
-  const {
-    API_ACCESS_CLIENT_ID: id,
-    API_ACCESS_CLIENT_SECRET: secret,
-    SITE_SECRET: site,
-  } = settings;
-  const access = id !== undefined && id !== "" && secret !== undefined && secret !== "";
+  const { SITE_SECRET: site } = settings;
   const address = visitor.headers.get("cf-connecting-ip");
   return apiAt(settings.API_ORIGIN, {
-    token: access ? { id, secret } : undefined,
     visitor:
       site !== undefined && site !== "" && address !== null ? { address, secret: site } : undefined,
   });
 }
 
-/** How the website calls the API: through Access with `token`, for `visitor`, if given. */
+/** How the website calls the API: for `visitor`, if given. */
 export interface Caller {
-  readonly token?: { id: string; secret: string } | undefined;
   readonly visitor?: { address: string; secret: string } | undefined;
 }
 
 /** The API at `origin`, such as `https://api.batzar.io`, called as `caller` says. */
-export function apiAt(origin: string, { token, visitor }: Caller = {}): Api {
+export function apiAt(origin: string, { visitor }: Caller = {}): Api {
   const base = new URL(origin);
   return {
     async fetch(request) {
@@ -73,10 +60,6 @@ export function apiAt(origin: string, { token, visitor }: Caller = {}): Api {
       if (visitor !== undefined) {
         headers.set(visitorAddressHeader, visitor.address);
         headers.set(siteSecretHeader, visitor.secret);
-      }
-      if (token !== undefined) {
-        headers.set("cf-access-client-id", token.id);
-        headers.set("cf-access-client-secret", token.secret);
       }
       const init: RequestInit = { method: request.method, headers, redirect: request.redirect };
       // A form or a JSON body, read whole: a stream would need options that only some runtimes know.

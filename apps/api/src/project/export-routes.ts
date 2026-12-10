@@ -1,6 +1,6 @@
 import type { Api } from "../app.ts";
 import { Directory } from "../directory.ts";
-import { exportRateLimited, notOnThisDeployment, retryAfterSeconds } from "../errors.ts";
+import { exportRateLimited, retryAfterSeconds } from "../errors.ts";
 import { asReader } from "../identity/reader.ts";
 import { limits } from "../limits.ts";
 import { openRegions, regional } from "../regions.ts";
@@ -14,6 +14,7 @@ import type { ExportPart, ProjectRecord } from "./store.ts";
 import type { TaskRecord } from "./tasks.ts";
 import { iso, readingProject } from "./thread-routes.ts";
 import type { Link, MessageRecord, ThreadRecord } from "./threads.ts";
+import type { Env } from "../env.ts";
 
 /**
  * The export of a Project (ADR-0026): everything a Member may read in it, as JSON Lines streamed in
@@ -327,7 +328,7 @@ interface ExportedAuthor {
  * Agent, the handle its Messages were written with, from `handles`.
  */
 async function authorsOf(
-  env: Cloudflare.Env,
+  env: Env,
   ids: ReadonlySet<string>,
   handles: ReadonlyMap<string, string>,
 ): Promise<Array<ExportedAuthor>> {
@@ -363,7 +364,7 @@ async function authorsOf(
 
 /** The lines of an export, from its first record to its last, gathered in chunks of bytes. */
 async function* exportLines(
-  env: Cloudflare.Env,
+  env: Env,
   parts: AsyncIterable<ExportPart>,
   now: number,
 ): AsyncGenerator<string> {
@@ -437,9 +438,6 @@ export function registerExport(api: Api): void {
     const found = await readingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
-    }
-    if (found.object.exportProject === undefined) {
-      return c.json(notOnThisDeployment("Exporting a Project"), 400);
     }
     const limit = limits.exportsPerProject.ceiling;
     const started = await found.object.exportProject(now, limit);

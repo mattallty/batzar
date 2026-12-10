@@ -5,15 +5,10 @@ import type { EmailKind } from "./email.ts";
 import type { ProjectStore } from "./project/store.ts";
 import type { Region } from "./regions.ts";
 import type { SessionStore } from "./sessions/store.ts";
-import { workersStores } from "./workers-stores.ts";
 
 /**
- * Where the API keeps its state, store by store (ADR-0022). Each store has one interface and two
- * implementations until the switch to the server: the Durable Objects and D1 databases behind
- * the Workers entry point (src/index.ts), and PostgreSQL behind the Node.js entry point
- * (src/server/). A store moves to PostgreSQL in a slice of its own, with the same tests; until it
- * has, the Node.js entry point gives a stand-in for it, or reaches it through the bindings of the
- * Workers runtime, which it does not have, and the operations that need it fail there.
+ * Where the API keeps its state, store by store (ADR-0022): one interface each, implemented on
+ * PostgreSQL by the server (src/server/stores.ts).
  */
 export interface Stores {
   /** The Regions whose data these stores hold: the others are refused (src/regions.ts). */
@@ -31,25 +26,12 @@ export interface Stores {
   inboxes(region: Region): InboxStore;
   /** The emails sent over the last 24 hours, for the whole deployment (src/email.ts). */
   readonly emailBudget: EmailBudgetStore;
-  /**
-   * Whether a Session that expires ends its Leases at its deadline (ADR-0023), which lets a
-   * Project's Lease timeout exceed the Session inactivity timeout (src/limits.ts, `ceilingOf`).
-   */
-  readonly expiredSessionsEndLeases: boolean;
 }
 
 /** The count of the emails sent over the last 24 hours, per kind, in hourly buckets. */
 export interface EmailBudgetStore {
   /** Counts one email of `kind` and says yes, unless `limit` went out in the last 24 hours. */
   take(kind: EmailKind, limit: number): Promise<boolean>;
-}
-
-/**
- * The stores of a deployment: those the Node.js entry point gives with its bindings, as `STORES`,
- * or else those of the Workers runtime's bindings.
- */
-export function storesOf(env: Cloudflare.Env): Stores {
-  return env.STORES ?? workersStores(env);
 }
 
 /** Whether a part of the storage answers. */

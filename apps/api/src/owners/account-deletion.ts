@@ -4,6 +4,7 @@ import { regional } from "../regions.ts";
 import { logServerEvent } from "../request-log.ts";
 import type { Region } from "../regions.ts";
 import { deletionEmail } from "./messages.ts";
+import type { Env } from "../env.ts";
 
 /**
  * The deletion of an Owner's account (#109, ADR-0027), from the website or from the operator's
@@ -11,17 +12,13 @@ import { deletionEmail } from "./messages.ts";
  * which nothing keeps after.
  */
 
-/** What deleting the account of `ownerId` would do now, or `not_on_this_deployment`. */
+/** What deleting the account of `ownerId` would do now; `undefined` when there is no such Owner. */
 export async function accountDeletionPlan(
-  env: Cloudflare.Env,
+  env: Env,
   region: Region,
   ownerId: string,
-): Promise<AccountDeletionPlan | undefined | "not_on_this_deployment"> {
-  const { deletion } = regional(env, region).accounts.owners;
-  if (deletion === undefined) {
-    return "not_on_this_deployment";
-  }
-  return deletion(ownerId);
+): Promise<AccountDeletionPlan | undefined> {
+  return regional(env, region).accounts.owners.deletion(ownerId);
 }
 
 /**
@@ -31,16 +28,16 @@ export async function accountDeletionPlan(
  * the last `owner`: the website refuses, the operator promotes (`OwnerStore.delete`).
  */
 export async function deleteOwnerAccount(
-  env: Cloudflare.Env,
+  env: Env,
   region: Region,
   ownerId: string,
   lastOwner: "refuse" | "promote",
-): Promise<AccountDeletion | { readonly status: "not_on_this_deployment" }> {
-  const owners = regional(env, region).accounts.owners;
-  if (owners.delete === undefined) {
-    return { status: "not_on_this_deployment" };
-  }
-  const deleted = await owners.delete(ownerId, Date.now(), lastOwner);
+): Promise<AccountDeletion> {
+  const deleted = await regional(env, region).accounts.owners.delete(
+    ownerId,
+    Date.now(),
+    lastOwner,
+  );
   if (deleted.status === "deleted") {
     await sendDeletionNotice(env, deleted.email);
   }
@@ -52,7 +49,7 @@ export async function deleteOwnerAccount(
  * held in memory only, the account being gone. A notice that cannot go out does not undo the
  * deletion, and is logged without the address.
  */
-async function sendDeletionNotice(env: Cloudflare.Env, to: string): Promise<void> {
+async function sendDeletionNotice(env: Env, to: string): Promise<void> {
   try {
     if (!(await takeFromBudget(env, "notice"))) {
       logServerEvent({ event: "deletion_notice_not_sent", pid: process.pid, reason: "budget" });

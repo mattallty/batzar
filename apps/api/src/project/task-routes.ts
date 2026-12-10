@@ -5,7 +5,6 @@ import {
   errorResponses,
   invalidCursor,
   invalidPageToken,
-  notOnThisDeployment,
   planRefRepeated,
   planRefUnknown,
   taskNotFound,
@@ -48,7 +47,6 @@ import {
   cursorOf,
   inProject,
   iso,
-  messagesThatAct,
   messageFields,
   messageId,
   positionOf,
@@ -61,7 +59,6 @@ import {
   writingProject,
   security,
   threadId,
-  protocolNotHere,
 } from "./thread-routes.ts";
 import type { ReadingProject } from "./thread-routes.ts";
 
@@ -282,14 +279,6 @@ function gatesOf(fields: {
     notBefore: fields.not_before === undefined ? undefined : Date.parse(fields.not_before),
     questions: fields.questions,
   };
-}
-
-/** Whether a request sets gates, which the server alone takes until #175. */
-function setsGates(fields: {
-  not_before?: string | undefined;
-  questions?: Array<string> | undefined;
-}): boolean {
-  return fields.not_before !== undefined || (fields.questions ?? []).length > 0;
 }
 
 const NewTask = z
@@ -962,18 +951,6 @@ export function registerTasks(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const notHere =
-      protocolNotHere(c.env, found, body) ??
-      (messagesThatAct(c.env, found)
-        ? undefined
-        : body.priority !== undefined
-          ? notOnThisDeployment("The priority of a Task")
-          : setsGates(body)
-            ? notOnThisDeployment("The gates of a Task")
-            : undefined);
-    if (notHere !== undefined) {
-      return c.json(notHere, 400);
-    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_create",
       id,
@@ -1102,9 +1079,6 @@ export function registerTasks(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    if (found.object.takeNext === undefined) {
-      return c.json(notOnThisDeployment("Taking the next ready Task"), 400);
-    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_take",
       id,
@@ -1125,9 +1099,6 @@ export function registerTasks(api: Api): void {
     const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
-    }
-    if (found.object.updateTask === undefined) {
-      return c.json(notOnThisDeployment("Changing the priority and the gates of a Task"), 400);
     }
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
@@ -1170,9 +1141,6 @@ export function registerTasks(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    if (found.object.createPlan === undefined) {
-      return c.json(notOnThisDeployment("A plan of Tasks"), 400);
-    }
     const planned = plannedTasks(body.tasks, now);
     if ("error" in planned) {
       return c.json(planned.error, 422);
@@ -1214,14 +1182,6 @@ export function registerTasks(api: Api): void {
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
     }
-    const notHere =
-      protocolNotHere(c.env, found, body) ??
-      (setsGates(body) && !messagesThatAct(c.env, found)
-        ? notOnThisDeployment("Parking a Task with gates")
-        : undefined);
-    if (notHere !== undefined) {
-      return c.json(notHere, 400);
-    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "lease_release",
       id,
@@ -1256,14 +1216,6 @@ export function registerTasks(api: Api): void {
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
     }
-    const notHere =
-      protocolNotHere(c.env, found, body) ??
-      (body.review_again && !messagesThatAct(c.env, found)
-        ? notOnThisDeployment("A result that asks for review again (review_again)")
-        : undefined);
-    if (notHere !== undefined) {
-      return c.json(notHere, 400);
-    }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_close",
       id,
@@ -1296,10 +1248,6 @@ export function registerTasks(api: Api): void {
     }
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
-    }
-    const notHere = protocolNotHere(c.env, found, body);
-    if (notHere !== undefined) {
-      return c.json(notHere, 400);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_review",
@@ -1335,9 +1283,6 @@ export function registerTasks(api: Api): void {
     }
     if (!taskId.safeParse(task).success) {
       return c.json(taskNotFound(), 404);
-    }
-    if (body.replaced_by !== undefined && !messagesThatAct(c.env, found)) {
-      return c.json(notOnThisDeployment("A replacement of a cancelled Task (replaced_by)"), 400);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "task_cancel",

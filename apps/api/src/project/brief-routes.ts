@@ -6,7 +6,6 @@ import {
   errorResponses,
   invalidPageToken,
   messageNotFound,
-  notOnThisDeployment,
   supersededNotPinnable,
 } from "../errors.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
@@ -28,7 +27,6 @@ import {
   iso,
   Message,
   messageId,
-  messagesThatAct,
   projectParams,
   refusal,
   renderMessage,
@@ -480,9 +478,6 @@ export function registerBrief(api: Api): void {
     const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
-    }
-    if (!messagesThatAct(c.env, found)) {
-      return c.json(notOnThisDeployment("Dismissing a proposal"), 400);
     }
     if (!messageId.safeParse(message).success) {
       return c.json(messageNotFound(), 404);

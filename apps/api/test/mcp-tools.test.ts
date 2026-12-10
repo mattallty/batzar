@@ -4,7 +4,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { maxWaitSeconds, tools } from "../src/mcp/tools.ts";
 import { claimedAgent, fromAgent } from "./ceremony.ts";
-import { clock, messagesThatAct } from "./harness/index.ts";
+import { clock } from "./harness/index.ts";
 import { mcpAgent, mcpClient, revisions } from "./mcp-door.ts";
 import type { JsonObject } from "./openapi-shape.ts";
 import type { McpAgent, Revision } from "./mcp-door.ts";
@@ -407,7 +407,7 @@ describe("The MCP tools", () => {
     await talk.client.close();
   });
 
-  test.runIf(messagesThatAct)("dismiss a proposal for the Brief", async () => {
+  test("dismiss a proposal for the Brief", async () => {
     const agent = await mcpAgent();
     const talk = await conversation(agent, "2026-07-28");
     const { session, id } = await project(talk);
@@ -433,44 +433,41 @@ describe("The MCP tools", () => {
     await talk.client.close();
   });
 
-  test.runIf(messagesThatAct)(
-    "plan Tasks, set a priority and take the next ready Task",
-    async () => {
-      const agent = await mcpAgent();
-      const talk = await conversation(agent, "2026-07-28");
-      const { session, id } = await project(talk);
-      const planned = await talk.ok(
-        "task_plan",
-        {
-          project_id: id,
-          tasks: [
-            { ref: "build", title: "Build", description: "Built." },
-            { ref: "ship", title: "Ship", description: "Shipped.", depends_on: ["build"] },
-            { ref: "docs", title: "Docs", description: "Written." },
-          ],
-          session,
-        },
-        z.object({ tasks: z.array(Id) }),
-      );
-      const docs = planned.tasks[2]?.id ?? "";
+  test("plan Tasks, set a priority and take the next ready Task", async () => {
+    const agent = await mcpAgent();
+    const talk = await conversation(agent, "2026-07-28");
+    const { session, id } = await project(talk);
+    const planned = await talk.ok(
+      "task_plan",
+      {
+        project_id: id,
+        tasks: [
+          { ref: "build", title: "Build", description: "Built." },
+          { ref: "ship", title: "Ship", description: "Shipped.", depends_on: ["build"] },
+          { ref: "docs", title: "Docs", description: "Written." },
+        ],
+        session,
+      },
+      z.object({ tasks: z.array(Id) }),
+    );
+    const docs = planned.tasks[2]?.id ?? "";
 
-      const urgent = await talk.ok(
-        "task_update",
-        { project_id: id, task_id: docs, priority: "urgent", session },
-        z.object({ id: z.string(), priority: z.string() }),
-      );
-      expect(urgent.priority).toBe("urgent");
+    const urgent = await talk.ok(
+      "task_update",
+      { project_id: id, task_id: docs, priority: "urgent", session },
+      z.object({ id: z.string(), priority: z.string() }),
+    );
+    expect(urgent.priority).toBe("urgent");
 
-      const taken = await talk.ok(
-        "task_take",
-        { project_id: id, session },
-        z.object({ id: z.string(), description: z.object({ body: z.string() }) }),
-      );
-      expect(taken.id).toBe(docs);
-      expect(taken.description.body).toBe("Written.");
-      await talk.client.close();
-    },
-  );
+    const taken = await talk.ok(
+      "task_take",
+      { project_id: id, session },
+      z.object({ id: z.string(), description: z.object({ body: z.string() }) }),
+    );
+    expect(taken.id).toBe(docs);
+    expect(taken.description.body).toBe("Written.");
+    await talk.client.close();
+  });
 
   test("refuse an Agent that changes the Maintainers, even one that maintains the Project", async () => {
     const agent = await mcpAgent();
@@ -482,7 +479,7 @@ describe("The MCP tools", () => {
       id: agent.owner.ownerId,
       session,
     });
-    expect(refused).toContain(messagesThatAct ? "not_maintainer" : "not_on_this_deployment");
+    expect(refused).toContain("not_maintainer");
     await talk.client.close();
   });
 
@@ -515,27 +512,23 @@ describe("The MCP tools", () => {
       { project_id: id, task_id: task, verdict: "approve", body: "Good.", session: theirs },
       z.object({ state: z.string(), approved: z.object({ author_id: z.string() }).optional() }),
     );
-    if (messagesThatAct) {
-      // The policy returns the Task to its holder, marked approved, who lands it and reports again.
-      expect(reviewed).toMatchObject({
-        state: "in_progress",
-        approved: { author_id: reviewer.agentId },
-      });
-      const landed = await author.ok(
-        "task_report",
-        {
-          project_id: id,
-          task_id: task,
-          body: "Landed as written; nothing changed since the approval.",
-          verified: "Read them on main.",
-          session,
-        },
-        z.object({ state: z.string() }),
-      );
-      expect(landed.state).toBe("done");
-    } else {
-      expect(reviewed.state).toBe("done");
-    }
+    // The policy returns the Task to its holder, marked approved, who lands it and reports again.
+    expect(reviewed).toMatchObject({
+      state: "in_progress",
+      approved: { author_id: reviewer.agentId },
+    });
+    const landed = await author.ok(
+      "task_report",
+      {
+        project_id: id,
+        task_id: task,
+        body: "Landed as written; nothing changed since the approval.",
+        verified: "Read them on main.",
+        session,
+      },
+      z.object({ state: z.string() }),
+    );
+    expect(landed.state).toBe("done");
 
     const { id: asked } = await author.ok(
       "discussion_open",
@@ -558,9 +551,7 @@ describe("The MCP tools", () => {
       z.object({ items: z.array(z.object({ id: z.string(), kind: z.string() })) }),
     );
     // The reviewer was also told that the Task they approved landed, on the server.
-    expect(inbox.items.map((item) => item.kind)).toEqual(
-      messagesThatAct ? ["task_landed", "ack_required"] : ["ack_required"],
-    );
+    expect(inbox.items.map((item) => item.kind)).toEqual(["task_landed", "ack_required"]);
     const ack = inbox.items.find((item) => item.kind === "ack_required");
     await other.ok("inbox_handle", { item_id: ack?.id ?? "", session: theirs }, Id);
     const thread = await author.ok(

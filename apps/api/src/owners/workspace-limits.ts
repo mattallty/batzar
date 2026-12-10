@@ -1,10 +1,10 @@
-import { ceilingOf, tunable } from "../limits.ts";
+import { tunable } from "../limits.ts";
 import type { LimitSettings, TunableLimit } from "../limits.ts";
 import type { WorkspaceLimits } from "../project/store.ts";
 import { regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
-import type { Stores } from "../stores.ts";
 import { mayTune, roleIn } from "./workspaces.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Workspace brakes (issue #105): the limits a Workspace's Projects start from. An `owner` or an
@@ -12,11 +12,8 @@ import { mayTune, roleIn } from "./workspaces.ts";
  * limit of a Project, or returns one to the platform default. They are defaults, not caps: a
  * Project's Maintainers may still set their own.
  *
- * They are stored in the account store of the Workspace's Home Region. On the Workers runtime they
- * are pushed from there to every Project object of the Workspace, in its own Region, as numbers
- * only, with a version that grows at each change so that each Project keeps the newest. On the
- * server a Project reads them from the Workspace's row, so the change that saves them reaches every
- * Project, and nothing is pushed (ADR-0022).
+ * They are stored in the account store of the Workspace's Home Region. A Project reads them from
+ * the Workspace's row, so the change that saves them reaches every Project (ADR-0022).
  */
 
 const tunables = [
@@ -44,17 +41,15 @@ export function snake(name: TunableLimit): string {
 /** What a change of a Workspace's limits came to. */
 export type TunedWorkspace =
   | { readonly outcome: "tuned"; readonly limits: WorkspaceLimits }
-  | { readonly outcome: "not_propagated"; readonly limits: WorkspaceLimits }
   | { readonly outcome: "workspace_not_found" | "role_required" };
 
 /**
  * Sets the limits of the Workspace `workspaceId` that `changes` names, for `ownerId`, one of its
- * `owner`s or `admin`s, then pushes them to every Project of the Workspace. The update re-checks
- * the role in the same statement, and raises the version. A Project that the push misses keeps the
- * values it had; the change is saved all the same, and making it again pushes it again.
+ * `owner`s or `admin`s. The update re-checks the role in the same statement, and raises the
+ * version.
  */
 export async function tuneWorkspace(
-  env: Cloudflare.Env,
+  env: Env,
   region: Region,
   ownerId: string,
   workspaceId: string,
@@ -76,44 +71,19 @@ export async function tuneWorkspace(
   if (limits === undefined) {
     return { outcome: "role_required" };
   }
-  if (home.projects.readsWorkspaceLimits === true) {
-    // The Projects read the Workspace's row: the change reached them as it was saved.
-    return { outcome: "tuned", limits };
-  }
-  return (await pushToProjects(env, home, workspaceId, limits))
-    ? { outcome: "tuned", limits }
-    : { outcome: "not_propagated", limits };
+  // The Projects read the Workspace's row: the change reached them as it was saved.
+  return { outcome: "tuned", limits };
 }
 
 /**
- * Pushes the limits of a Workspace to each of its Projects, in its own Region. Answers whether
- * every push went through.
+ * A Workspace's limits as its page shows them: the value set, if any, and its bounds.
  */
-async function pushToProjects(
-  env: Cloudflare.Env,
-  home: RegionalStorage,
-  workspaceId: string,
-  limits: WorkspaceLimits,
-): Promise<boolean> {
-  const projects = await home.accounts.projects.ofWorkspace(workspaceId);
-  const pushed = await Promise.allSettled(
-    projects.map(async (project) => {
-      await regional(env, project).projects.of(project.id).followWorkspace(limits);
-    }),
-  );
-  return pushed.every((result) => result.status === "fulfilled");
-}
-
-/**
- * A Workspace's limits as its page shows them: the value set, if any, and the bounds on the
- * deployment whose stores are `stores`.
- */
-export function shownLimits(limits: LimitSettings, stores: Stores) {
+export function shownLimits(limits: LimitSettings) {
   const shown = (name: TunableLimit) => ({
     value: limits[name] ?? null,
     default: tunable[name].default,
     floor: tunable[name].floor,
-    ceiling: ceilingOf(name, stores),
+    ceiling: tunable[name].ceiling,
   });
   return {
     writes_per_agent: shown("writesPerAgent"),

@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { Directory } from "../directory.ts";
 import { regional } from "../regions.ts";
+import type { Env } from "../env.ts";
 
 /** Who may review: nobody, the Maintainers, anyone who may write, or a list. */
 export const reviewerSets = ["off", "maintainers", "writers", "designated"] as const;
@@ -35,9 +36,8 @@ export interface ReviewPolicy {
 
 /**
  * The policy of a Project without review. Turning review on without saying more keeps these values
- * and picks the Maintainers as reviewers. A Task returns to its holder by default (ADR-0019) where
- * the store can return it, on the server (#143): see `noReviewReturning`. The Workers runtime keeps
- * `done` until the switch (#175).
+ * and picks the Maintainers as reviewers. A new Project starts from `noReviewReturning`, where a
+ * Task returns to its holder by default (ADR-0019, #143).
  */
 export const noReview: ReviewPolicy = {
   reviewers: "off",
@@ -70,29 +70,18 @@ export function changed(current: ReviewPolicy, change: ReviewPolicyChange): Revi
 }
 
 /** Why a policy is refused when it is set. */
-export type PolicyRefusal =
-  | { readonly code: "review_policy_unsupported"; readonly field: string; readonly value: string }
-  | { readonly code: "review_policy_unmet"; readonly reason: string };
+export type PolicyRefusal = { readonly code: "review_policy_unmet"; readonly reason: string };
 
 /**
  * What refuses `policy` when its Maintainers set it, given the Maintainers and, when the policy
- * names anyone, who may write in the Project: a return to the holder where the store cannot return
- * a Task (`store.returns`, the Workers runtime until #175), a policy with nobody to review, or a named
- * reviewer who may not write in the Project.
+ * names anyone, who may write in the Project: a policy with nobody to review, or a named reviewer
+ * who may not write in the Project.
  */
 export function refusal(
   policy: ReviewPolicy,
   maintainers: ReadonlyArray<string>,
   writers: ReadonlyArray<Reviewer> | undefined,
-  store: { readonly returns: boolean },
 ): PolicyRefusal | undefined {
-  if (policy.afterApproval === "return" && !store.returns) {
-    return {
-      code: "review_policy_unsupported",
-      field: "after_approval",
-      value: policy.afterApproval,
-    };
-  }
   if (policy.reviewers === "off") {
     return undefined;
   }
@@ -193,7 +182,7 @@ export function unmet(
  * account store of the Workspace's Home Region.
  */
 export async function writersOf(
-  env: Cloudflare.Env,
+  env: Env,
   project: { readonly id: string; readonly workspaceId: string },
 ): Promise<Array<Reviewer>> {
   const located = await new Directory(env).locate(project.workspaceId);

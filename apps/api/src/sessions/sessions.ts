@@ -6,6 +6,7 @@ import type { Located } from "../regions.ts";
 import type { Idempotency } from "../idempotency.ts";
 import type { EndedSession, Keyed, SessionRecord } from "./store.ts";
 import { sessionHeader } from "./policy.ts";
+import type { Env } from "../env.ts";
 
 /** A Session's identifier: `ssn_`, then 26 characters of Crockford's base 32. */
 export const sessionIdPattern = /^ssn_[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -19,16 +20,8 @@ export function sessionIdentity(caller: Caller): Located {
   return caller.registration.agent ?? { id: caller.registration.id, region: caller.region };
 }
 
-/**
- * The Agent object of `identity`, in the jurisdiction of its Region (ADR-0013): its Inbox and the
- * keys of its `project_create`, until they move to the server. Its Sessions are in `sessionsOf`.
- */
-export function agentObject(env: Cloudflare.Env, identity: Located) {
-  return regional(env, identity).agents.getByName(identity.id);
-}
-
 /** The Sessions of the caller, in the store of its identity's Region. */
-export function sessionsOf(env: Cloudflare.Env, caller: Caller) {
+export function sessionsOf(env: Env, caller: Caller) {
   const identity = sessionIdentity(caller);
   const store = regional(env, identity).sessions;
   return {
@@ -43,7 +36,7 @@ export function sessionsOf(env: Cloudflare.Env, caller: Caller) {
 
 /** Opens a Session for the caller; see `SessionStore.open` for what a replay of `idempotency` does. */
 export async function openSession(
-  env: Cloudflare.Env,
+  env: Env,
   caller: Caller,
   now: number,
   idempotency?: Idempotency,
@@ -58,7 +51,7 @@ export async function openSession(
  * those that already know.
  */
 export async function endSession(
-  env: Cloudflare.Env,
+  env: Env,
   caller: Caller,
   id: string,
   now: number,
@@ -83,7 +76,7 @@ export async function endSession(
  * the store already knew the Project and the end told it, or the Session is no longer open there.
  */
 export async function recordInProject(
-  env: Cloudflare.Env,
+  env: Env,
   caller: Caller,
   session: SessionRecord,
   agent: { id: string; handle: string },
@@ -105,7 +98,7 @@ export type SessionVariables = CallerVariables & { session: SessionRecord };
  * `authenticate`, so that a call without a valid token is refused for that first.
  */
 export const withSession = createMiddleware<{
-  Bindings: Cloudflare.Env;
+  Bindings: Env;
   Variables: SessionVariables;
 }>(async (c, next) => {
   const id = c.req.header(sessionHeader)?.trim();

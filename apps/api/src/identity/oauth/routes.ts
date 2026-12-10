@@ -37,6 +37,7 @@ import { createOAuthRegistration, deleteRegistration } from "../registrations.ts
 import { tokenScope } from "../scope.ts";
 import { dropChoice, holdChoice } from "./consent-choice.ts";
 import { apiOrigin, regionOfGrantToken } from "./plugins.ts";
+import type { Env } from "../../env.ts";
 
 /**
  * The OAuth endpoints of the MCP door (ADR-0005, ADR-0011), around Better Auth's.
@@ -86,7 +87,7 @@ function chosenRegion(oauthQuery: string, fallback: Region): Region {
  * The address the browser goes back to the client with: the code prefixed by the Region that
  * holds the grant, and the issuer the client chose, which it checks (RFC 9207).
  */
-function towardsClient(env: Cloudflare.Env, url: string, holder: Region, chosen: Region): string {
+function towardsClient(env: Env, url: string, holder: Region, chosen: Region): string {
   if (!URL.canParse(url)) {
     return url;
   }
@@ -181,7 +182,7 @@ export async function revokeRefreshToken(
  * Copies a client registered dynamically in one Region to the others, with the resources it is
  * linked to: it registered before anyone knew which Region would hold its grant.
  */
-async function copyClient(env: Cloudflare.Env, from: Region, clientId: string): Promise<void> {
+async function copyClient(env: Env, from: Region, clientId: string): Promise<void> {
   const rows = await regional(env, from).accounts.oauth.exportClient(clientId);
   for (const region of openRegions(env).filter((other) => other !== from)) {
     await regional(env, region).accounts.oauth.importClient(rows);

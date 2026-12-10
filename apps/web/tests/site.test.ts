@@ -1705,7 +1705,7 @@ test("the configuration in the repository refuses indexing", () => {
 test("the configuration in the repository reaches the API of each environment at its address", () => {
   const { rawConfig } = experimental_readRawConfig({ config: join(root, "wrangler.jsonc") });
   expect(rawConfig.vars?.API_ORIGIN).toBe("http://localhost:8787");
-  expect(rawConfig.env?.staging?.vars?.API_ORIGIN).toBe("https://api.staging.batzar.io");
+  expect(rawConfig.env?.staging).toBeUndefined();
   expect(rawConfig.env?.production?.vars?.API_ORIGIN).toBe("https://api.batzar.io");
   expect(rawConfig.services).toBeUndefined();
 });

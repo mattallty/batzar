@@ -106,7 +106,7 @@ async function columnsOf(...types: ReadonlyArray<string>): Promise<ReadonlyArray
 }
 
 describe("the tables", () => {
-  test("keep every time as a timestamptz, which D1 kept as an integer or as text", async () => {
+  test("keep every time as a timestamptz", async () => {
     const { rows } = await pool.query<{ name: string; type: string }>(
       `SELECT table_name || '.' || column_name AS name, data_type AS type
        FROM information_schema.columns

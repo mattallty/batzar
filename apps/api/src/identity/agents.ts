@@ -4,6 +4,7 @@ import type { Located, RegionalStorage } from "../regions.ts";
 import { agentsPerOwner } from "./policy.ts";
 import type { Registration } from "./registrations.ts";
 import type { AgentScope } from "./scope.ts";
+import type { Env } from "../env.ts";
 
 /**
  * The Agents of one Region's account store: those claimed by the Owners whose Home Region it is
@@ -37,10 +38,7 @@ export async function findAgent(storage: RegionalStorage, id: string): Promise<A
 }
 
 /** The Agent a registration names, unless it is gone or revoked. */
-export async function activeAgent(
-  env: Cloudflare.Env,
-  located: Located,
-): Promise<Agent | undefined> {
+export async function activeAgent(env: Env, located: Located): Promise<Agent | undefined> {
   const agent = await findAgent(regional(env, located), located.id);
   return agent === undefined || agent.revokedAt !== undefined ? undefined : agent;
 }
@@ -55,7 +53,7 @@ export type AgentStanding =
   | { readonly state: "revoked" | "replaced" | "gone" };
 
 export async function agentOf(
-  env: Cloudflare.Env,
+  env: Env,
   registration: Registration & { agent: Located },
 ): Promise<AgentStanding> {
   const agent = await findAgent(regional(env, registration.agent), registration.agent.id);

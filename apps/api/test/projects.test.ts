@@ -426,8 +426,4 @@ describe("an idempotency key on the creation of a Project", () => {
     expect((await createWithKey(agent, body, "retry")).status).toBe(409);
     expect((await createWithKey(agent, { ...body, slug: freshSlug() }, "retry")).status).toBe(201);
   });
-
-  // A key still being handled answers that it is in progress, until its reservation lapses: no
-  // request leaves a key reserved, so test/harness/workers/projects.test.ts reserves it in the
-  // Agent object, as a first call that failed halfway did.
 });

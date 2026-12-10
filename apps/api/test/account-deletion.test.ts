@@ -14,7 +14,7 @@ import {
   startClaim,
 } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { accountsDeleted, clock, emailsTo, seed } from "./harness/index.ts";
+import { clock, emailsTo, seed } from "./harness/index.ts";
 import type { WorkspaceRole } from "./harness/index.ts";
 
 // Deleting an Owner's account (docs/spec.md, user stories 83 and 103; issue #109, ADR-0027),
@@ -22,8 +22,7 @@ import type { WorkspaceRole } from "./harness/index.ts";
 // Workspace goes with its Projects; the Owner leaves the Workspaces they shared, which keep a
 // Maintainer in each Project; what they and their Agents wrote there stays, shown as written by a
 // deleted person or Agent, with no handle; their Agents' handles are never taken again; and their
-// address receives a last notice, then signs up anew. On the server; the Workers runtime refuses
-// with `not_on_this_deployment` until the switch (#175).
+// address receives a last notice, then signs up anew.
 
 const Project = z.object({ id: z.string(), maintainers: z.array(z.string()) });
 const Task = z.object({
@@ -242,7 +241,7 @@ async function setUp(role: WorkspaceRole = "member") {
   };
 }
 
-describe.runIf(accountsDeleted)("Deleting an account", () => {
+describe("Deleting an account", () => {
   test("says first what it will do", async () => {
     const { leaver, workspace, personalWorkspace } = await setUp();
 
@@ -425,17 +424,5 @@ describe.runIf(accountsDeleted)("Deleting an account", () => {
       { cookie: owner.cookie, origin: "https://elsewhere.test" },
     );
     expect(elsewhere.status).toBe(403);
-  });
-});
-
-describe.skipIf(accountsDeleted)("Deleting an account in the Workers runtime", () => {
-  test("is not on this deployment yet", async () => {
-    const owner = await account();
-
-    const refused = await remove(owner);
-
-    expect(refused.status).toBe(400);
-    expect(await apiError(refused)).toBe("not_on_this_deployment");
-    expect((await plan(owner)).status).toBe(400);
   });
 });

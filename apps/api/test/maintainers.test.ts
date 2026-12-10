@@ -2,13 +2,12 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, membersDepart, messagesThatAct, seed } from "./harness/index.ts";
+import { clock, seed } from "./harness/index.ts";
 
 // The Maintainers of a Project change after its creation (issue #97, ADR-0028): an Owner who
 // maintains it designates another Member Owner, or an Agent of one, and removes a Maintainer,
 // through `/v1` with their session cookie; an Agent never does, even a Maintainer. Two Owners
-// share one Workspace, as #85 could not test yet. The server changes them; the Workers runtime
-// refuses until the switch (#175).
+// share one Workspace, as #85 could not test yet.
 
 const Project = z.object({ id: z.string(), maintainers: z.array(z.string()) });
 const Discussion = z.object({ id: z.string(), message: z.object({ id: z.string() }) });
@@ -158,7 +157,7 @@ function cancel(owner: SignedIn, project: string, id: string) {
   });
 }
 
-describe.runIf(messagesThatAct)("A Maintainer who is an Owner", () => {
+describe("A Maintainer who is an Owner", () => {
   test("designates another Member Owner, who may then pin to the Brief and cancel a Task they did not write", async () => {
     const { maker, owner, member, project } = await setUp();
     const message = await proposal(maker, project);
@@ -271,7 +270,7 @@ describe.runIf(messagesThatAct)("A Maintainer who is an Owner", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("Who may not change the Maintainers", () => {
+describe("Who may not change the Maintainers", () => {
   test("an Agent, even one that maintains the Project, and an Owner who does not", async () => {
     const { maker, member, helper, project } = await setUp();
     const byAgent = await call(maker, `/v1/projects/${project}/maintainers`, {
@@ -293,7 +292,7 @@ describe.runIf(messagesThatAct)("Who may not change the Maintainers", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("A change of the Maintainers", () => {
+describe("A change of the Maintainers", () => {
   test("moves the Project's order: a catch-up from an earlier cursor shows them as they stand", async () => {
     const { maker, owner, member, project } = await setUp();
     const first = await call(maker, `/v1/projects/${project}/catch-up`);
@@ -351,7 +350,7 @@ describe.runIf(messagesThatAct)("A change of the Maintainers", () => {
   });
 });
 
-describe.runIf(membersDepart)("An Owner removed from the Workspace", () => {
+describe("An Owner removed from the Workspace", () => {
   test("never leaves a Project with Agents alone among its Maintainers: its owners maintain it then", async () => {
     const founder: SignedIn = { ...(await signUp("eu")), region: "eu" };
     slugs++;
@@ -413,12 +412,3 @@ async function ownerTold(owner: SignedIn, thread: string): Promise<Array<string>
     .items.filter((item) => item.thread_id === thread)
     .map((item) => item.kind);
 }
-
-describe.skipIf(messagesThatAct)("The Maintainers on the Workers runtime", () => {
-  test("are not changed until the switch to the server", async () => {
-    const { owner, member, project } = await setUp();
-    const refused = await designate(owner, project, member.ownerId);
-    expect(refused.status).toBe(400);
-    expect(await apiError(refused)).toBe("not_on_this_deployment");
-  });
-});

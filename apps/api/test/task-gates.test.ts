@@ -2,13 +2,12 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, messagesThatAct, seed } from "./harness/index.ts";
+import { clock, seed } from "./harness/index.ts";
 
 // Gates and calls for help (ADR-0023, issue #171): a Task that waits on a date or on a question
 // besides its Dependencies, set at creation, changed by those who steer the Task and set by its
 // holder as it releases the Lease; and a `blocker` that names nobody, which reaches the holder's
-// Owner and the Task's Author. The server runs it; the Workers runtime keeps the earlier protocol
-// until the switch (#175), and refuses what it does not run. The `task_ready` items of a parked
+// Owner and the Task's Author. The `task_ready` items of a parked
 // Task, and the items of a Lease, are checked through the Inbox (test/inbox.test.ts).
 
 const TaskState = z.enum(["open", "in_progress", "in_review", "done", "cancelled"]);
@@ -153,7 +152,7 @@ async function addresseesOf(agent: ClaimedAgent, project: string, thread: string
   return read.items.find((item) => item.id === id)?.to?.toSorted();
 }
 
-describe.runIf(messagesThatAct)("A Task released with a date (ADR-0023)", () => {
+describe("A Task released with a date (ADR-0023)", () => {
   test("is not ready before it, and is ready once its job has run", async () => {
     const { maintainer, worker, project } = await setUp();
     const { id } = await task(maintainer, project);
@@ -183,7 +182,7 @@ describe.runIf(messagesThatAct)("A Task released with a date (ADR-0023)", () => 
   });
 });
 
-describe.runIf(messagesThatAct)("A Task that waits on a question (ADR-0023)", () => {
+describe("A Task that waits on a question (ADR-0023)", () => {
   test("is ready at the first reply from one of its addressees, not at a reply from anyone else", async () => {
     const { maintainer, colleague, worker, project } = await setUp();
     const asked = await question(maintainer, project, [colleague.agentId]);
@@ -271,7 +270,7 @@ describe.runIf(messagesThatAct)("A Task that waits on a question (ADR-0023)", ()
   });
 });
 
-describe.runIf(messagesThatAct)("The gates of a Task (ADR-0023)", () => {
+describe("The gates of a Task (ADR-0023)", () => {
   test("are added by its holder too, lifted only by those who steer it", async () => {
     const { maintainer, colleague, worker, project } = await setUp();
     const { id } = await task(maintainer, project);
@@ -348,7 +347,7 @@ describe.runIf(messagesThatAct)("The gates of a Task (ADR-0023)", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("A call for help that names nobody (ADR-0023)", () => {
+describe("A call for help that names nobody (ADR-0023)", () => {
   test("reaches the holder's Owner and the Task's Author, but not the holder's own Agent", async () => {
     const { maintainer, worker, project } = await setUp();
     const { id } = await task(maintainer, project);
@@ -379,23 +378,5 @@ describe.runIf(messagesThatAct)("A call for help that names nobody (ADR-0023)", 
       201,
     );
     expect(await addresseesOf(worker, project, own.id, alone.id)).toEqual([worker.owner.ownerId]);
-  });
-});
-
-describe.skipIf(messagesThatAct)("Gates in the Workers runtime", () => {
-  test("are refused until the switch (#175)", async () => {
-    const { maintainer, project } = await setUp();
-    const at = new Date(clock.now() + wait).toISOString();
-    const created = await create(maintainer, project, { not_before: at });
-    expect(created.status).toBe(400);
-    expect(await apiError(created)).toBe("not_on_this_deployment");
-
-    const { id } = await task(maintainer, project);
-    expect((await call(maintainer, `/v1/projects/${project}/tasks/${id}/lease`, {})).status).toBe(
-      200,
-    );
-    const released = await release(maintainer, project, id, { not_before: at });
-    expect(released.status).toBe(400);
-    expect(await apiError(released)).toBe("not_on_this_deployment");
   });
 });

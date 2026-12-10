@@ -5,6 +5,7 @@ import type { Region } from "../regions.ts";
 import { authorKinds, standings } from "./standing-names.ts";
 import type { AuthorKind as AuthorKindName, Standing } from "./standing-names.ts";
 import type { ProjectRecord } from "./store.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Standing (ADR-0008): what the Author of a Message, a Thread or a Task is to the one who reads
@@ -119,7 +120,7 @@ function standingOf(
  * reader wrote all of them.
  */
 export async function standingsFor(
-  env: Cloudflare.Env,
+  env: Env,
   reader: Reader,
   project: Pick<ProjectRecord, "workspaceId" | "maintainers">,
   authorIds: Iterable<string>,

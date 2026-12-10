@@ -3,20 +3,13 @@ import { z } from "zod";
 import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import {
-  clock,
-  expiredSessionsEndLeases,
-  leaseTimeoutCeiling,
-  openRegions,
-  secondRegion,
-  seed,
-} from "./harness/index.ts";
+import { clock, openRegions, secondRegion, seed } from "./harness/index.ts";
 
 // Workspace brakes (issue #105): an `owner` or an `admin` of a Workspace sets the limits its
 // Projects start from, between the same floors and platform ceilings as a Project's. A Project
 // with no value of its own follows its Workspace's, and one whose Workspace set none the
 // platform's; `project_get` says where each limit in force comes from. The values are defaults,
-// not caps, and reach each Project object, in its own Region, from the next write.
+// not caps, and reach each Project from the next write, which reads them from its Workspace.
 
 const Limit = z.object({
   value: z.number(),
@@ -152,7 +145,7 @@ describe("The brakes of a Workspace", () => {
         source: "platform",
         default: 30,
         floor: 10,
-        ceiling: leaseTimeoutCeiling,
+        ceiling: 240,
       },
     });
   });
@@ -304,21 +297,14 @@ describe("The brakes of a Workspace", () => {
       expect(error.code).toBe("invalid_request");
       expect(error.message).toContain(bounds);
     }
-    // Where an expired Session does not end its Leases, the ceiling of the Lease timeout is the
-    // Session inactivity timeout (issue #127).
+    // An expired Session ends its Leases, so the Lease timeout may exceed the Session inactivity
+    // timeout (issue #127).
     const longer = await tuneWorkspace(owner, workspace, { lease_timeout_minutes: 45 });
-    if (expiredSessionsEndLeases) {
-      expect(longer.status).toBe(200);
-      expect((await limitsOf(actor, id)).lease_timeout_minutes).toMatchObject({
-        value: 45,
-        source: "workspace",
-      });
-    } else {
-      expect(longer.status).toBe(400);
-      expect(ApiError.parse(await longer.json()).message).toContain(
-        "lease_timeout_minutes between 10 and 30 minutes on this deployment",
-      );
-    }
+    expect(longer.status).toBe(200);
+    expect((await limitsOf(actor, id)).lease_timeout_minutes).toMatchObject({
+      value: 45,
+      source: "workspace",
+    });
     const empty = await tuneWorkspace(owner, workspace, {});
     expect(empty.status).toBe(400);
     expect((await limitsOf(actor, id)).writes_per_agent.value).toBe(120);

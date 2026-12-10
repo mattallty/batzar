@@ -12,8 +12,8 @@ import {
 } from "./ceremony.ts";
 import { bothRegionsOpen, openRegions } from "./harness/index.ts";
 
-// The Regions a deployment opens (ADR-0022): the Workers runtime opens both; the server opens the
-// EU alone, and refuses a request that names the US with an error naming the open Regions.
+// The Regions a deployment opens (ADR-0022): the server opens the EU alone, and refuses a request
+// that names the US with an error naming the open Regions.
 
 const ApiError = z.object({ code: z.string(), message: z.string(), hint: z.string() });
 const OAuthError = z.object({ error: z.string(), error_description: z.string() });

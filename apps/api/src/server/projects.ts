@@ -52,7 +52,6 @@ import type { JobHandler, JobKind } from "./jobs.ts";
 import { search } from "./search.ts";
 import { inTransaction } from "./sql.ts";
 import { writersIn } from "./accounts.ts";
-import { serverRegion } from "./stores.ts";
 import {
   acknowledge,
   check,
@@ -105,11 +104,10 @@ import {
 import type { ProjectTransaction } from "./threads.ts";
 
 /**
- * The Projects on the server (ADR-0022): rows of migrations/postgres/0003_projects.sql in place of
- * one Project object each (ADR-0002). Each operation runs in one transaction for one Project,
+ * The Projects on the server (ADR-0022): rows of migrations/postgres/0003_projects.sql. Each operation runs in one transaction for one Project,
  * which `SET LOCAL batzar.project_id` names, so that row-level security keeps every other
  * Project's rows out of reach. A write locks the Project's row first (`FOR NO KEY UPDATE`), so
- * that the writes of one Project take turns, as they did in its object, and those of two Projects
+ * that the writes of one Project take turns (ADR-0002), and those of two Projects
  * never wait on each other; a read takes no lock and sees one snapshot. The timers of a Project,
  * the warning and lapse of its Leases and its erasure once deleted, are jobs (./jobs.ts), which
  * `projectJobs` runs.
@@ -117,8 +115,6 @@ import type { ProjectTransaction } from "./threads.ts";
 export function serverProjects(pool: Pool): ProjectStore {
   return {
     of: (id) => serverProject(pool, id),
-    readsWorkspaceLimits: true,
-    messagesThatAct: true,
     create: (made, identityId, idempotency, now) =>
       createProject(pool, made, identityId, idempotency, now),
     recheckReviews: (workspaceIds, now) => recheckReviews(pool, workspaceIds, now),
@@ -791,14 +787,6 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
     return read(work);
   };
   return {
-    // The rows of every Project are in the server's one Region (ADR-0022).
-    probe: async () => ({ jurisdiction: serverRegion, schemaVersion: 0 }),
-
-    // The store makes a Project on the server, in one transaction with its Directory and index.
-    create: async () => {
-      throw new Error("On the server, a Project is made by its store: ProjectStore.create.");
-    },
-
     read: () =>
       read(async (client) => {
         const found = await stored(client, id, false);
@@ -884,9 +872,7 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
               }
               if (settings.review !== undefined) {
                 const review = changed(project.review, settings.review);
-                const refused = policyRefusal(review, project.maintainers, writers, {
-                  returns: true,
-                });
+                const refused = policyRefusal(review, project.maintainers, writers);
                 if (refused !== undefined) {
                   return { error: refused };
                 }
@@ -954,9 +940,6 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
           },
         ),
       ),
-
-    // The Project reads its Workspace's limits from the Workspace's row: there is nothing to follow.
-    followWorkspace: async () => {},
 
     // A call records its Session in the Project, and renews its Leases, at most once a minute,
     // as a Session records its activity (#244): most calls then write nothing.
@@ -1229,10 +1212,5 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
       write(now, (transaction) => acknowledge(transaction, messageId, author, now, idempotency)),
 
     exportProject: (now, limit) => startExport(pool, id, now, limit),
-
-    destroy: () =>
-      inProject(pool, id, "write", async (client) => {
-        await client.query("DELETE FROM project_records WHERE id = $1", [id]);
-      }),
   };
 }

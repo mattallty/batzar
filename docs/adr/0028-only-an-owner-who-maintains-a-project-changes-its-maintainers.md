@@ -9,7 +9,7 @@ A Project must not depend on one person (user story 27), so its Maintainers chan
 - **No consent is asked.** The designated Owner is already a Member of the Workspace, and removes themself if they do not want the role; a pending state would add an Inbox item and a page for little.
 - **A Project keeps at least one Maintainer who is an Owner.** Any Maintainer may be removed, the one who asks included, but the removal of the last Owner among them is refused with `last_owner_maintainer`: without one, nobody could change the Maintainers again. An Agent left alone among them would not be enough, as it may not change them.
 - **A change applies at once and is seen.** What a Maintainer may do follows the new list from the next call. The change takes a position in the Project's order, so that a catch-up from a cursor before it lists the Maintainers as they stand in `changes.maintainers`; `project_get` lists them. The Tasks in review are told again under the new Maintainers in the same transaction, as a change of the review policy is: a reviewer added is asked, one removed has their item settled, and where nobody is left to review a result, the Maintainers left are told with `review_unmet` (ADR-0019, #156).
-- **The server only.** The Workers runtime answers `not_on_this_deployment` until the switch (#175).
+- **The server only.** The Workers runtime answers `not_on_this_deployment` until the switch (#175). (Amended by #176: the Workers runtime is removed, and `not_on_this_deployment` with it.)
 
 ## Consequences
 

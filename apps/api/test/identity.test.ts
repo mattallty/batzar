@@ -32,6 +32,9 @@ const hour = 60 * 60 * 1000;
 /** How long an unclaimed registration lasts, and its identity assertion and claim token. */
 const day = 24 * hour;
 
+/** A JSON Web Key Set, as a Region publishes it. */
+const KeySet = z.object({ keys: z.array(z.looseObject({ kty: z.string() })) });
+
 function call(path: string, init?: RequestInit): Promise<Response> {
   return send(`${origin}${path}`, init);
 }
@@ -329,7 +332,9 @@ describe("POST /agent/identity", () => {
 
   test("the assertion verifies against the key set its Region publishes", async () => {
     const body = await registered(secondRegion);
-    const jwks = await (await call(`/${secondRegion}/.well-known/jwks.json`)).json<JSONWebKeySet>();
+    const jwks: JSONWebKeySet = KeySet.parse(
+      await (await call(`/${secondRegion}/.well-known/jwks.json`)).json(),
+    );
     expect(JSON.stringify(jwks)).not.toContain('"d"');
 
     const { payload } = await jwtVerify(body.identity_assertion, createLocalJWKSet(jwks), {
@@ -520,7 +525,9 @@ describe("POST /oauth2/token", () => {
     // Ten minutes are left of the registration's day.
     await clock.advance(day - 10 * 60 * 1000);
 
-    const token = await (await exchange(body.identity_assertion)).json<{ expires_in: number }>();
+    const token = z
+      .object({ expires_in: z.number() })
+      .parse(await (await exchange(body.identity_assertion)).json());
     expect(token.expires_in).toBeLessThanOrEqual(600);
     expect(token.expires_in).toBeGreaterThan(590);
   });

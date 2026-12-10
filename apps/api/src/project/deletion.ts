@@ -3,6 +3,7 @@ import { regional } from "../regions.ts";
 import type { RegionalStorage } from "../regions.ts";
 import type { DeletedProject, DeletionRefusal, ProjectRecord } from "./store.ts";
 import { indexed } from "./projects.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Deleting a Project (ADR-0017): a Maintainer Owner deletes it on the website, which hides it at
@@ -20,7 +21,7 @@ export const deletionGrace = 30 * 24 * 60 * 60 * 1000;
  * slug and identifier in the Directory, so that a new Project can take the slug. Each step can be
  * made again. The object then forgets everything itself.
  */
-export async function eraseOutside(env: Cloudflare.Env, project: ProjectRecord): Promise<void> {
+export async function eraseOutside(env: Env, project: ProjectRecord): Promise<void> {
   const directory = new Directory(env);
   const workspace = await directory.locate(project.workspaceId);
   if (workspace !== undefined) {
@@ -43,7 +44,7 @@ async function entryOf(home: RegionalStorage, ownerId: string, id: string) {
  * typed its slug as `confirmation`. Deleting a deleted Project again answers it as it stands.
  */
 export async function deleteProject(
-  env: Cloudflare.Env,
+  env: Env,
   home: RegionalStorage,
   ownerId: string,
   id: string,
@@ -64,7 +65,7 @@ export async function deleteProject(
 
 /** Restores the deleted Project `id`, of a Workspace of the Owner, if they are one of its Maintainers. */
 export async function restoreProject(
-  env: Cloudflare.Env,
+  env: Env,
   home: RegionalStorage,
   ownerId: string,
   id: string,
@@ -79,7 +80,7 @@ export async function restoreProject(
 
 /** The deleted Projects of the Workspaces an Owner belongs to, not erased yet, oldest first. */
 export async function deletedProjectsOfOwner(
-  env: Cloudflare.Env,
+  env: Env,
   home: RegionalStorage,
   ownerId: string,
 ): Promise<Array<DeletedProject>> {

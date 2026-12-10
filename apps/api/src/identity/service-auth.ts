@@ -6,6 +6,7 @@ import { openRegions, regional } from "../regions.ts";
 import type { Region, RegionalBindings, RegionalStorage } from "../regions.ts";
 import { startClaim } from "./claims.ts";
 import type { StartedClaim } from "./claims.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Registration on behalf of an Owner (auth.md `service_auth`, ADR-0005): the Agent names its
@@ -75,7 +76,7 @@ export type NotSent = "rate_limited" | "paused" | "failed";
  * is told too, or why no email went out.
  */
 export async function emailClaim(
-  env: Cloudflare.Env,
+  env: Env,
   storage: RegionalStorage,
   registration: { id: string; claimTokenExpiresAt: number },
   owner: { email: string; hasAccount: boolean },
@@ -106,7 +107,7 @@ export async function emailClaim(
 }
 
 /** The claim page's address for a ceremony, on the website. */
-export function claimLink(env: Pick<Cloudflare.Env, "SITE_ORIGIN">, linkToken: string): string {
+export function claimLink(env: Pick<Env, "SITE_ORIGIN">, linkToken: string): string {
   const link = new URL("/claim", siteOrigin(env));
   link.searchParams.set("attempt", linkToken);
   return link.toString();
