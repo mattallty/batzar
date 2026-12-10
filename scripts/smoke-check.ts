@@ -1,7 +1,7 @@
 // The smoke check that follows each deployment (docs/deployment.md):
 //
 //   node scripts/smoke-check.ts api https://api.batzar.io
-//     (the health report, the signing key of each Region, then Owner sign-in)
+//     (the health report, the token signing key, then Owner sign-in)
 //   node scripts/smoke-check.ts web https://batzar.io refused
 //     (the home page, then Owner sign-in through the website)
 //
@@ -35,17 +35,15 @@ export type Verdict =
 
 const Health = z.object({
   status: z.literal("ok"),
-  regions: z.object({
-    eu: z.object({ account_store: z.literal("ok"), project_object: z.literal("ok") }),
-    us: z.object({ account_store: z.literal("ok"), project_object: z.literal("ok") }),
-  }),
+  account_store: z.literal("ok"),
+  project_store: z.literal("ok"),
 });
 
 const ApiError = z.object({ code: z.string(), message: z.string() });
 
 /**
- * `GET /v1/health` answers 200 only when, in each Region, the account store and the store of its
- * Projects answer. Anything else fails the deployment.
+ * `GET /v1/health` answers 200 only when the account store and the store of the Projects
+ * answer. Anything else fails the deployment.
  */
 export async function judgeApi(response: Response): Promise<Verdict> {
   const text = await response.text();
@@ -56,7 +54,7 @@ export async function judgeApi(response: Response): Promise<Verdict> {
     return { ok: false, reason: `GET /v1/health answered ${response.status} without JSON.` };
   }
   if (response.status === 200 && Health.safeParse(body).success) {
-    return { ok: true, summary: "GET /v1/health: every Region answers." };
+    return { ok: true, summary: "GET /v1/health: every store answers." };
   }
   const error = ApiError.safeParse(body);
   const detail = error.success ? `${error.data.code}: ${error.data.message}` : text.slice(0, 500);
@@ -68,12 +66,12 @@ const KeySet = z.object({
 });
 
 /**
- * `GET /<region>/.well-known/jwks.json` answers 200 with one key only when the Region's token
- * signing key is set and loads (docs/deployment.md, "Secrets the API makes"): without it, the
- * Region can neither register an Agent nor accept its tokens.
+ * `GET /.well-known/jwks.json` answers 200 with one key only when the token signing key is set
+ * and loads (docs/deployment.md, "Secrets the API makes"): without it, the API can neither
+ * register an Agent nor accept its tokens.
  */
-export async function judgeKeySet(response: Response, region: string): Promise<Verdict> {
-  const path = `GET /${region}/.well-known/jwks.json`;
+export async function judgeKeySet(response: Response): Promise<Verdict> {
+  const path = "GET /.well-known/jwks.json";
   const text = await response.text();
   let body: unknown;
   try {
@@ -82,7 +80,7 @@ export async function judgeKeySet(response: Response, region: string): Promise<V
     return { ok: false, reason: `${path} answered ${response.status} without JSON.` };
   }
   if (response.status === 200 && KeySet.safeParse(body).success) {
-    return { ok: true, summary: `${path}: the Region's signing key is published.` };
+    return { ok: true, summary: `${path}: the signing key is published.` };
   }
   return { ok: false, reason: `${path} answered ${response.status}. ${text.slice(0, 500)}` };
 }
@@ -213,12 +211,7 @@ async function main(args: ReadonlyArray<string>): Promise<number> {
       const origin = input[1];
       checks.push(
         () => check(new URL("/v1/health", origin), judgeApi),
-        ...["eu", "us"].map(
-          (region) => () =>
-            check(new URL(`/${region}/.well-known/jwks.json`, origin), (response) =>
-              judgeKeySet(response, region),
-            ),
-        ),
+        () => check(new URL("/.well-known/jwks.json", origin), judgeKeySet),
         () => check(new URL("/auth/passkey/options", origin), judgeSignIn),
         () => check(new URL("/auth/code/options", origin), judgeCodeOptions),
       );

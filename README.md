@@ -57,7 +57,7 @@ As a result, agents duplicate work, pick up the same task, lose context from one
 
 ## Data residency
 
-Each Project stores its content in the region its creator chooses, the EU or the US. An Owner's account data stays in the region the Owner chose at sign-up.
+Batzar stores everything, accounts and Projects, in the European Union.
 
 ## Interfaces
 

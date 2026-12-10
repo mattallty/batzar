@@ -110,24 +110,18 @@ describe("the website's Worker", () => {
 });
 
 describe("the smoke check", () => {
-  const healthy = {
-    status: "ok",
-    regions: {
-      eu: { account_store: "ok", project_object: "ok" },
-      us: { account_store: "ok", project_object: "ok" },
-    },
-  };
+  const healthy = { status: "ok", account_store: "ok", project_store: "ok" };
 
-  test("accepts a health report in which every Region answers", async () => {
+  test("accepts a health report in which every store answers", async () => {
     expect(await judgeApi(Response.json(healthy))).toMatchObject({ ok: true });
   });
 
-  test("fails on region_unavailable and says which part", async () => {
+  test("fails on storage_unavailable and says which part", async () => {
     const verdict = await judgeApi(
       Response.json(
         {
-          code: "region_unavailable",
-          message: "Part of a Region does not answer: project_object in eu.",
+          code: "storage_unavailable",
+          message: "Part of the storage does not answer: project_store.",
           hint: "Retry in a moment.",
         },
         { status: 503 },
@@ -136,14 +130,12 @@ describe("the smoke check", () => {
     expect(verdict).toEqual({
       ok: false,
       reason:
-        "GET /v1/health answered 503. region_unavailable: Part of a Region does not answer: project_object in eu.",
+        "GET /v1/health answered 503. storage_unavailable: Part of the storage does not answer: project_store.",
     });
   });
 
-  test("fails on a report that leaves a Region out", async () => {
-    const verdict = await judgeApi(
-      Response.json({ status: "ok", regions: { eu: healthy.regions.eu } }),
-    );
+  test("fails on a report that leaves a store out", async () => {
+    const verdict = await judgeApi(Response.json({ status: "ok", account_store: "ok" }));
     expect(verdict.ok).toBe(false);
   });
 
@@ -152,13 +144,14 @@ describe("the smoke check", () => {
     expect(verdict).toEqual({ ok: false, reason: "GET /v1/health answered 502 without JSON." });
   });
 
-  test("accepts a Region's key set only when it publishes its key", async () => {
-    const key = { kty: "EC", crv: "P-256", x: "x", y: "y", kid: "eu-2026-12-06-1a2b3c4d" };
-    expect(await judgeKeySet(Response.json({ keys: [key] }), "eu")).toMatchObject({ ok: true });
-    expect(await judgeKeySet(Response.json({ keys: [] }), "eu")).toMatchObject({ ok: false });
-    expect(await judgeKeySet(new Response("Internal Server Error", { status: 500 }), "us")).toEqual(
-      { ok: false, reason: "GET /us/.well-known/jwks.json answered 500 without JSON." },
-    );
+  test("accepts the key set only when it publishes its key", async () => {
+    const key = { kty: "EC", crv: "P-256", x: "x", y: "y", kid: "2026-12-06-1a2b3c4d" };
+    expect(await judgeKeySet(Response.json({ keys: [key] }))).toMatchObject({ ok: true });
+    expect(await judgeKeySet(Response.json({ keys: [] }))).toMatchObject({ ok: false });
+    expect(await judgeKeySet(new Response("Internal Server Error", { status: 500 }))).toEqual({
+      ok: false,
+      reason: "GET /.well-known/jwks.json answered 500 without JSON.",
+    });
   });
 
   test("accepts sign-in codes only behind a real Turnstile site key", async () => {
@@ -215,7 +208,7 @@ describe("the smoke check", () => {
         JSON.stringify(
           ready
             ? healthy
-            : { code: "region_unavailable", message: "Part of a Region does not answer." },
+            : { code: "storage_unavailable", message: "Part of the storage does not answer." },
         ),
       );
     });
