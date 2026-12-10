@@ -6,7 +6,7 @@ import { regional } from "../regions.ts";
 import { storesOf } from "../stores.ts";
 import { currentOwner } from "./routes.ts";
 import { deploymentCeilingPassed, tunable } from "../limits.ts";
-import { leaseTimeoutAboveCeiling } from "../errors.ts";
+import { leaseTimeoutAboveCeiling, notOnThisDeployment } from "../errors.ts";
 import type { TunableLimit } from "../limits.ts";
 import { shownLimits, snake, tuneWorkspace } from "./workspace-limits.ts";
 import { invitationsOf, mayInvite, shownInvitation } from "./invitations.ts";
@@ -15,6 +15,7 @@ import {
   countCreatedWorkspaces,
   createWorkspace,
   invalidChoice,
+  removeFromWorkspace,
   workspacesOfOwner,
   workspacesPerOwner,
 } from "./workspaces.ts";
@@ -33,6 +34,11 @@ import {
  * - `POST /auth/workspaces/:id` renames one or changes its slug, for an `owner` or an `admin`.
  * - `POST /auth/workspaces/:id/limits` sets the limits its Projects start from, for an `owner` or
  *   an `admin` (issue #105), and pushes them to each of its Projects.
+ * - `POST /auth/workspaces/:id/members/:owner/remove` removes another Member, for an `owner` or an
+ *   `admin` (issue #95); only an `owner` removes an `owner`.
+ * - `POST /auth/workspaces/:id/leave` takes the signed-in Owner out of a team Workspace (#95).
+ *
+ * A Workspace keeps at least one `owner`: its last one neither leaves nor is removed.
  */
 type WorkspacesContext = Context<ApiEnv>;
 
@@ -108,7 +114,91 @@ function slugTaken(c: WorkspacesContext, slug: string) {
   );
 }
 
+/**
+ * What a departure from a Workspace answers (#95): the Owner who left or was removed, or why not.
+ */
+async function departure(c: WorkspacesContext, memberId: string | undefined) {
+  const signedIn = await ownerOfChange(c);
+  if (!signedIn.ok) {
+    return signedIn.refusal;
+  }
+  const owner = signedIn.value;
+  const leaving = memberId === undefined || memberId === owner.ownerId;
+  const departed = await removeFromWorkspace(
+    c.env,
+    owner.region,
+    owner.ownerId,
+    c.req.param("id") ?? "",
+    memberId ?? owner.ownerId,
+  );
+  switch (departed) {
+    case "not_on_this_deployment":
+      return c.json(notOnThisDeployment("Removing a Member from a Workspace, or leaving one"), 400);
+    case "workspace_not_found":
+      return failure(
+        c,
+        404,
+        "workspace_not_found",
+        "You belong to no Workspace with this identifier.",
+        "Choose among the Workspaces the page lists.",
+      );
+    case "workspace_personal":
+      return failure(
+        c,
+        403,
+        "workspace_personal",
+        "A personal Workspace has one Member, its Owner, who cannot leave it.",
+        "Leave or remove Members in a team Workspace.",
+      );
+    case "role_required":
+      return failure(
+        c,
+        403,
+        "workspace_role_required",
+        "Only an owner or an admin of the Workspace removes another Member.",
+        "Ask one of its owners or admins, or leave the Workspace yourself.",
+      );
+    case "owner_role_required":
+      return failure(
+        c,
+        403,
+        "workspace_role_required",
+        "Only an owner of the Workspace removes another owner.",
+        "Ask one of its owners.",
+      );
+    case "member_not_found":
+      return failure(
+        c,
+        404,
+        "member_not_found",
+        "No Member of the Workspace has this identifier: they may have left it, or been removed.",
+        "Reload the page to see its Members.",
+      );
+    case "last_owner":
+      return failure(
+        c,
+        409,
+        "last_owner",
+        leaving
+          ? "You are the last owner of the Workspace, which always keeps one."
+          : "This Member is the last owner of the Workspace, which always keeps one.",
+        "Its last owner stays a Member until the Workspace can be deleted, which is not possible yet.",
+      );
+    default:
+      c.header("Cache-Control", "no-store");
+      return c.json({
+        workspace_id: c.req.param("id"),
+        owner_id: memberId ?? owner.ownerId,
+        status: leaving ? "left" : "removed",
+      });
+  }
+}
+
 export function registerWorkspaces(api: Api): void {
+  api.post("/auth/workspaces/:id/members/:owner/remove", (c) => departure(c, c.req.param("owner")));
+
+  api.post("/auth/workspaces/:id/leave", (c) => departure(c, undefined));
+
   api.get("/auth/workspaces", async (c) => {
     const owner = await currentOwner(c);
     if (owner === undefined) {

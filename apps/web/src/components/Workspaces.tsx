@@ -17,6 +17,10 @@ export type RenamedWorkspace = {
   invitable: boolean;
   /** Its pending invitations, which the Owner may withdraw. */
   pending: Array<{ id: string; email: string }>;
+  /** The Members the Owner may remove from it (#95), by identifier and name. */
+  removable: Array<{ ownerId: string; name: string }>;
+  /** Whether the Owner may leave it: a team Workspace (#95). */
+  leavable: boolean;
 };
 
 /** What the island needs of the page. */
@@ -221,6 +225,81 @@ function Invite({
   );
 }
 
+/** The name of a Member, or what stands for an empty one. */
+function shownName(name: string): string {
+  return name === "" ? "an Owner with no name" : name;
+}
+
+function Remove({
+  workspace,
+  busy,
+  run,
+}: {
+  workspace: RenamedWorkspace;
+  busy: boolean;
+  run: (path: string, body: unknown) => void;
+}) {
+  return (
+    <details>
+      <summary>{`Remove a Member from ${workspace.name}`}</summary>
+      <ul>
+        {workspace.removable.map((member) => (
+          <li key={member.ownerId}>
+            {`${shownName(member.name)} `}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm(`Remove ${shownName(member.name)} from ${workspace.name}?`)) {
+                  run(`/auth/workspaces/${workspace.id}/members/${member.ownerId}/remove`, {});
+                }
+              }}
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="note">
+        From that moment, they and their Agents reach none of its Projects: the Leases their Agents
+        hold there end, their grants of the Workspace leave their Agents, and the Workspace&apos;s
+        owners maintain the Projects that they alone maintained. What they wrote stays.
+      </p>
+    </details>
+  );
+}
+
+function Leave({
+  workspace,
+  busy,
+  run,
+}: {
+  workspace: RenamedWorkspace;
+  busy: boolean;
+  run: (path: string, body: unknown) => void;
+}) {
+  return (
+    <details>
+      <summary>{`Leave ${workspace.name}`}</summary>
+      <p className="note">
+        You and your Agents stop reaching its Projects at once, and the Leases your Agents hold
+        there end. Joining it again takes a new invitation. Its last owner cannot leave it.
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          if (window.confirm(`Leave ${workspace.name}?`)) {
+            run(`/auth/workspaces/${workspace.id}/leave`, {});
+          }
+        }}
+      >
+        Leave the Workspace
+      </button>
+    </details>
+  );
+}
+
 /** Whether the API saved an invitation whose email did not go out. */
 function emailNotSent(body: unknown): boolean {
   return (
@@ -231,8 +310,9 @@ function emailNotSent(body: unknown): boolean {
 /**
  * The forms of the Workspaces page: one to create a Workspace, while the Owner is below the
  * ceiling, and per Workspace they are an `owner` or an `admin` of: to rename it or change its
- * slug, to tune the brakes its Projects start from, and, for a team Workspace, to invite an Owner
- * and withdraw a pending invitation. Each change reloads the page, which reads the Workspaces again
+ * slug, to tune the brakes its Projects start from, and, for a team Workspace, to invite an Owner,
+ * withdraw a pending invitation and remove a Member; and per team Workspace, to leave it (#95).
+ * Each change reloads the page, which reads the Workspaces again
  * on the server, except an invitation whose email could not go out, which the page says first.
  */
 export function Workspaces({ page }: { page: WorkspaceForms }) {
@@ -266,13 +346,21 @@ export function Workspaces({ page }: { page: WorkspaceForms }) {
       {error === undefined ? null : <p role="alert">{error}</p>}
       {notice === undefined ? null : <p role="status">{notice}</p>}
       {page.workspaces
-        .filter((workspace) => mayRename(workspace.role))
+        .filter((workspace) => mayRename(workspace.role) || workspace.leavable)
         .map((workspace) => (
           <section key={workspace.id} data-workspace={workspace.id}>
             <h3>{workspace.name}</h3>
-            <Rename workspace={workspace} busy={busy} run={run} />
-            <Brakes workspace={workspace} busy={busy} run={run} />
+            {mayRename(workspace.role) ? (
+              <>
+                <Rename workspace={workspace} busy={busy} run={run} />
+                <Brakes workspace={workspace} busy={busy} run={run} />
+              </>
+            ) : null}
             {workspace.invitable ? <Invite workspace={workspace} busy={busy} run={run} /> : null}
+            {workspace.removable.length > 0 ? (
+              <Remove workspace={workspace} busy={busy} run={run} />
+            ) : null}
+            {workspace.leavable ? <Leave workspace={workspace} busy={busy} run={run} /> : null}
           </section>
         ))}
       <h3>Create a Workspace</h3>

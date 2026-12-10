@@ -1,4 +1,4 @@
-import type { AccountStore, WorkspaceName } from "../accounts/store.ts";
+import type { AccountStore, Departure, WorkspaceName } from "../accounts/store.ts";
 import { Directory, isPublishedIdentifier } from "../directory.ts";
 import type { PublishedName } from "../directory.ts";
 import { newId } from "../ids.ts";
@@ -336,4 +336,23 @@ export async function changeWorkspace(
     await directory.withdraw(slugName(current.slug), current.id).catch(() => undefined);
   }
   return changed;
+}
+
+/**
+ * Takes `memberId` out of a team Workspace of the actor's Home Region, on behalf of `actorId`, who
+ * leaves it when they are the same (#95): see `WorkspaceStore.remove`. `not_on_this_deployment`
+ * on the Workers runtime, which removes nobody until the switch to the server (#175).
+ */
+export async function removeFromWorkspace(
+  env: Cloudflare.Env,
+  region: Region,
+  actorId: string,
+  workspaceId: string,
+  memberId: string,
+): Promise<Departure | "not_on_this_deployment"> {
+  const { remove } = regional(env, region).accounts.workspaces;
+  if (remove === undefined) {
+    return "not_on_this_deployment";
+  }
+  return remove(workspaceId, actorId, memberId, Date.now());
 }

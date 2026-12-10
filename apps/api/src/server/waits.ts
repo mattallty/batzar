@@ -10,9 +10,9 @@ import type { ItemRow } from "./inboxes.ts";
  * The waits of one process of the server (ADR-0022): each a WebSocket that the process accepted,
  * held in its memory, and woken through PostgreSQL's `NOTIFY`. A transaction that puts an item in
  * an Inbox notifies the channel `batzar_waits` on commit (migrations/postgres/0009_wait_notify.sql),
- * and so do the end of a Session and the deletion of a Project, which close waits; every process
- * listens there on a connection of its own, and wakes the waits it holds that the notification
- * concerns. A notification sent while that connection is down is lost: once it is back, the
+ * and so do the end of a Session, the deletion of a Project and an Owner's departure from its
+ * Workspace, which close waits; every process listens there on a connection of its own, and wakes
+ * the waits it holds that the notification concerns. A notification sent while that connection is down is lost: once it is back, the
  * process checks every wait it holds.
  */
 
@@ -21,12 +21,13 @@ export const waitsChannel = "batzar_waits";
 
 /**
  * What a notification on the channel says: an item awaits `recipient`, the Session `session`
- * ended, or the Project `project` was deleted. Identifiers only (ADR-0001).
+ * ended, the Project `project` was deleted, or, given `recipients`, those Agents lost access to it
+ * (#95). Identifiers only (ADR-0001).
  */
 export type WaitNotice =
   | { readonly recipient: string }
   | { readonly session: string }
-  | { readonly project: string };
+  | { readonly project: string; readonly recipients?: ReadonlyArray<string> };
 
 /** Notifies the waits of every process of `notice`, on the commit of the transaction of `client`. */
 export async function notifyWaits(client: PoolClient, notice: WaitNotice): Promise<void> {
@@ -229,8 +230,14 @@ export class Waits {
         this.#check(wait);
       } else if ("session" in notice && notice.session === wait.sessionId) {
         wait.socket.close(1000, "session_ended");
-      } else if ("project" in notice && notice.project === wait.projectId) {
-        // Opened again, the wait is refused, as the Project is no longer found (ADR-0017).
+      } else if (
+        "project" in notice &&
+        notice.project === wait.projectId &&
+        (!("recipients" in notice) ||
+          (Array.isArray(notice.recipients) && notice.recipients.includes(wait.recipient)))
+      ) {
+        // Opened again, the wait is refused, as the Project is no longer found for its Agent: it
+        // was deleted (ADR-0017), or the Agent's Owner left its Workspace (#95).
         wait.socket.close(4404, "project_not_found");
       }
     }

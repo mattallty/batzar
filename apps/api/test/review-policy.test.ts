@@ -458,8 +458,30 @@ describe.runIf(accessLossRechecksReviews)("A Task in review whose reviewers lose
   );
 
   test("tells the Maintainers when the Owner of its only designated reviewer leaves the Workspace", async () => {
-    const { maker, owner, first, project } = await setUp();
-    const workspace = maker.agent.workspace.id;
+    // Only a team Workspace can be left (#95): the Project is made in one, by an Agent of its owner.
+    const founder = { ...(await signUp("eu")), region: "eu" as const };
+    const made = await postFromSite(
+      "/auth/workspaces",
+      { name: "Review team", slug: `review-team-${Date.now().toString(36)}` },
+      { cookie: founder.cookie },
+    );
+    expect(made.status).toBe(201);
+    const workspace = z.object({ id: z.string() }).parse(await made.json()).id;
+    const maker = await execution(
+      await claimedAgent({ owner: founder, scope: () => scopeIn(workspace, "write") }),
+    );
+    const first = await execution(
+      await claimedAgent({ owner: founder, scope: () => scopeIn(workspace, "write") }),
+    );
+    slugs++;
+    const created = await send(maker, "/v1/projects", {
+      name: "Review",
+      slug: `review-${slugs}`,
+      region: "eu",
+      workspace_id: workspace,
+    });
+    expect(created.status).toBe(201);
+    const project = Project.parse(await created.json()).id;
     const other = { ...(await signUp("eu")), region: "eu" as const };
     await seed.joinWorkspace(other, workspace);
     const colleague = await execution(
@@ -473,11 +495,17 @@ describe.runIf(accessLossRechecksReviews)("A Task in review whose reviewers lose
     await deliver();
     expect(await told(colleague, task)).toEqual(["review_requested"]);
 
-    await seed.leaveWorkspace(other, workspace);
+    // The departure goes through the API, which re-checks the Tasks in review of the Workspace.
+    const left = await postFromSite(
+      `/auth/workspaces/${workspace}/leave`,
+      {},
+      { cookie: other.cookie },
+    );
+    expect(left.status).toBe(200);
     await deliver();
 
     expect(await told(maker, task)).toEqual(["review_unmet"]);
-    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+    expect(await ownerTold(founder.cookie, task)).toEqual(["review_unmet"]);
   });
 
   test("leaves the Maintainers untold while someone left may review it", async () => {

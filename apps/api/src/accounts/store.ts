@@ -325,6 +325,22 @@ export interface WorkspaceStore {
   ): Promise<"renamed" | "changed_meanwhile" | "slug_taken">;
   limits(workspaceId: string): Promise<WorkspaceLimits | undefined>;
   /**
+   * Takes the Owner `memberId` out of a team Workspace at `now`, on behalf of `actorId`, who
+   * leaves when they are the same (#95), in one step: the Owner and their Agents lose access to
+   * its Projects, their grants of the Workspace and its Projects leave their Agents' scopes, the
+   * Leases those Agents hold there end with `access_lost`, their Inbox items about those Projects
+   * are settled and their waits on them close, and they stop being Maintainers there; a Project
+   * left with none is maintained by the Workspace's `owner`s. Its Projects then re-check their
+   * Tasks in review (#156). `undefined` on the Workers runtime, which removes nobody until the
+   * switch (#175).
+   */
+  readonly remove?: (
+    workspaceId: string,
+    actorId: string,
+    memberId: string,
+    now: number,
+  ) => Promise<Departure>;
+  /**
    * Sets the limits `changes` names, `null` for the default, and raises their version, while
    * `ownerId` is an `owner` or an `admin`: `undefined` otherwise.
    */
@@ -334,6 +350,22 @@ export interface WorkspaceStore {
     changes: ReadonlyArray<readonly [TunableLimit, number | null]>,
   ): Promise<WorkspaceLimits | undefined>;
 }
+
+/**
+ * What taking a Member out of a Workspace came to (#95): `removed`, or why not. The actor is no
+ * Member (`workspace_not_found`); the Workspace is personal (`workspace_personal`); a `member`
+ * removes another (`role_required`); an `admin` removes an `owner` (`owner_role_required`); the
+ * Owner removed is no Member (`member_not_found`); or they are its last `owner`, whom a Workspace
+ * always keeps (`last_owner`).
+ */
+export type Departure =
+  | "removed"
+  | "workspace_not_found"
+  | "workspace_personal"
+  | "role_required"
+  | "owner_role_required"
+  | "member_not_found"
+  | "last_owner";
 
 /** The days a settled invitation stays listed, with no address, before it is deleted. */
 export const settledInvitationDays = 30;

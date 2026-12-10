@@ -633,6 +633,27 @@ export async function endAllLeases(transaction: ProjectTransaction, now: number)
   }
 }
 
+/**
+ * Ends the Leases that the Agents `agentIds` hold in the Project, which they lost access to at
+ * `now` (#95): their Tasks open again, recording `access_lost`, and a Task in review stays in
+ * review, as when a Session ends. Nobody is told: their Owner's departure settles their Inboxes.
+ */
+export async function endLeasesOfAgents(
+  transaction: ProjectTransaction,
+  agentIds: ReadonlyArray<string>,
+  now: number,
+): Promise<void> {
+  const { client, project } = transaction;
+  const { rows } = await client.query<{ task_id: string }>(
+    `SELECT task_id FROM leases WHERE project_id = $1 AND agent_id = ANY($2::text[])
+     ORDER BY task_id COLLATE "C"`,
+    [project.id, agentIds],
+  );
+  for (const lease of rows) {
+    await reopen(transaction, lease.task_id, "access_lost", now);
+  }
+}
+
 /** Whether the Session `sessionId` ended, as the Project knows. */
 async function ended(client: PoolClient, projectId: string, sessionId: string): Promise<boolean> {
   const { rows } = await client.query(

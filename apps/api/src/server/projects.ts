@@ -122,17 +122,17 @@ export function serverProjects(pool: Pool): ProjectStore {
 
 /**
  * Sets, due at `now`, the job that re-checks the Tasks in review of each Project of
- * `workspaceIds`, which someone may no longer write in (#156). One statement: the jobs are set
- * together, in the order of the Projects so that two calls take their rows in the same order, and
- * a job already set is only brought forward, unless it failed and waits out its backoff, as
- * `schedule` does.
+ * `workspaceIds`, which someone may no longer write in (#156), in the transaction of `db` when it
+ * is in one. One statement: the jobs are set together, in the order of the Projects so that two
+ * calls take their rows in the same order, and a job already set is only brought forward, unless
+ * it failed and waits out its backoff, as `schedule` does.
  */
-async function recheckReviews(
-  pool: Pool,
+export async function recheckReviews(
+  db: Pick<Pool | PoolClient, "query">,
   workspaceIds: ReadonlyArray<string>,
   now: number,
 ): Promise<void> {
-  await pool.query(
+  await db.query(
     `INSERT INTO jobs (kind, project_id, subject, due_at)
      SELECT 'review', id, '', $2 FROM projects WHERE workspace_id = ANY($1::text[])
      ORDER BY id COLLATE "C"
@@ -290,7 +290,7 @@ interface StoredProject {
 }
 
 /** The Project as stored, deleted or not, with whether it is deleted. */
-async function stored(
+export async function stored(
   client: PoolClient,
   id: string,
   lock: boolean,
