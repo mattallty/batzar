@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
+import type { RateLimit } from "../../../src/env.ts";
 import { inMemory } from "../../../src/server/rate-limits.ts";
 import { clock } from "../index.ts";
 

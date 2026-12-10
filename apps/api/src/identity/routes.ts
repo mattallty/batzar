@@ -59,6 +59,7 @@ import {
   verifyIdentityAssertion,
   verifyMcpAccessToken,
 } from "./tokens.ts";
+import type { Env } from "../env.ts";
 
 /**
  * The endpoints that auth.md fixes, outside `/v1` and outside the OpenAPI document: their
@@ -155,7 +156,7 @@ async function readJson<T>(c: IdentityContext, schema: z.ZodType<T>): Promise<T 
  * a `reason` (`revoked`, `replaced`, `gone`) that the `invalid_grant` carries besides OAuth's fields.
  */
 async function scopeOf(
-  env: Cloudflare.Env,
+  env: Env,
   registration: Registration,
 ): Promise<
   | { scope: Array<string>; agent?: Agent }

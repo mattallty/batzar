@@ -6,10 +6,10 @@ import { z } from "zod";
  * name any URL as a `client_id`, so the fetch must not become a way to reach addresses that are
  * not on the public internet, nor the service itself (ADR-0011).
  *
- * A Worker's `fetch` already reaches the public internet only: no private network is attached to
- * this Worker, and Cloudflare refuses a fetch to an IP address. A Worker cannot resolve a name
- * once and pin the address it connects to, as Better Auth's Node.js transport does, so this one
- * checks what it can before the fetch:
+ * The server's `fetch` connects wherever the name resolves, the loopback and private networks
+ * included, and resolves it again when it connects, so a name that changes its answer between
+ * the check and the fetch passes the check. This one does not pin the address it connects to, as
+ * Better Auth's Node.js transport does; it checks what it can before the fetch:
  *
  * - the URL is `https`, on the default port, without credentials;
  * - its host is a domain name, not an IP address, and not a name reserved for local or private
@@ -208,7 +208,7 @@ async function resolve(
 export function clientMetadataFetch(
   ownHosts: ReadonlyArray<string>,
   fetcher: typeof fetch = (input, init) => fetch(input, init),
-): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> {
+): (input: Request | string | URL, init?: RequestInit) => Promise<Response> {
   return async (input, init) => {
     const request = new Request(input, init);
     if (request.method !== "GET" && request.method !== "HEAD") {

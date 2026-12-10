@@ -1,8 +1,8 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  // The top level is the local Worker of `astro dev` and the tests. The deployed Workers are the
-  // `staging` and `production` environments below, chosen at build time with `CLOUDFLARE_ENV`, and
-  // only the Deploy workflow deploys them (docs/deployment.md).
+  // The top level is the local Worker of `astro dev` and the tests. The deployed Worker is the
+  // `production` environment below, chosen at build time with `CLOUDFLARE_ENV`, and only the Deploy
+  // workflow deploys it (docs/deployment.md).
   "name": "batzar-web",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-12-01",
@@ -19,35 +19,21 @@
     "INDEXING": "refused",
     // The address of the API, to which the website forwards `/auth/*`, so that Owner sign-in runs
     // on the website's origin with its cookies (ADR-0012), and which its pages read on the server
-    // side (ADR-0022). Locally, `wrangler dev` of apps/api, or the server on Node.js.
+    // side (ADR-0022). Locally, the API's server on Node.js.
     "API_ORIGIN": "http://localhost:8787",
   },
 
-  // Variables are not inherited by an environment, so each one sets `INDEXING` and `API_ORIGIN`
+  // Variables are not inherited by an environment, so production sets `INDEXING` and `API_ORIGIN`
   // again.
   "env": {
-    "staging": {
-      "name": "batzar-web-staging",
-      "routes": [{ "pattern": "staging.batzar.io", "custom_domain": true }],
+    "production": {
+      "name": "batzar-web-production",
+      "routes": [{ "pattern": "batzar.io", "custom_domain": true }],
       // Reachable on its own hostname only: no workers.dev address, no preview URLs.
       "workers_dev": false,
       "preview_urls": false,
       // Logs are kept for errors only: no invocation log, which records the URL and headers of
       // every request, and no traces (ADR-0001).
-      "observability": {
-        "enabled": true,
-        "redact_query_string": true,
-        "logs": { "enabled": true, "invocation_logs": false },
-        "traces": { "enabled": false },
-      },
-      // Staging refuses indexing for good, even after the public launch. A test checks it.
-      "vars": { "INDEXING": "refused", "API_ORIGIN": "https://api.staging.batzar.io" },
-    },
-    "production": {
-      "name": "batzar-web-production",
-      "routes": [{ "pattern": "batzar.io", "custom_domain": true }],
-      "workers_dev": false,
-      "preview_urls": false,
       "observability": {
         "enabled": true,
         "redact_query_string": true,

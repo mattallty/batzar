@@ -48,19 +48,6 @@ export function invalidRequest(error: ZodError): ApiError {
   };
 }
 
-/**
- * A Lease timeout above the ceiling of this deployment, which the OpenAPI document cannot give:
- * where an expired Session does not end its Leases, the ceiling is lower (src/limits.ts,
- * `ceilingOf`).
- */
-export function leaseTimeoutAboveCeiling(floor: number, ceiling: number): ApiError {
-  return {
-    code: "invalid_request",
-    message: `Keep lease_timeout_minutes between ${String(floor)} and ${String(ceiling)} minutes on this deployment, where a Session that expires does not end its Leases, or send null for the default.`,
-    hint: "Correct the fields named in the message and send the request again.",
-  };
-}
-
 export function malformedRequest(): ApiError {
   return {
     code: "malformed_request",
@@ -81,7 +68,7 @@ export function regionUnavailable(parts: ReadonlyArray<string>): ApiError {
   return {
     code: "region_unavailable",
     message: `Part of a Region does not answer: ${parts.join(", ")}.`,
-    hint: "Retry in a moment. If it keeps failing, the Region is down; check the status of Cloudflare D1 and Durable Objects.",
+    hint: "Retry in a moment. If it keeps failing, the Region is down.",
   };
 }
 
@@ -304,14 +291,6 @@ export function secretDetected(kind: string, field: string): ApiError {
   };
 }
 
-export function idempotencyKeyInProgress(): ApiError {
-  return {
-    code: "idempotency_key_in_progress",
-    message: "Another request with this idempotency key is still being handled.",
-    hint: "Send the same request again with the same key in a few seconds: it will return the result of the first one.",
-  };
-}
-
 export function invalidCursor(): ApiError {
   return {
     code: "invalid_cursor",
@@ -448,14 +427,6 @@ export function addresseeNotReviewer(addressees: ReadonlyArray<string>): ApiErro
     code: "addressee_not_reviewer",
     message: `A result in review is addressed to its reviewers only, and ${addressees.join(", ")} may not review it under the Project's review policy.`,
     hint: "Address the result to reviewers the policy names (project_get shows it), or leave out `to`: every reviewer is told.",
-  };
-}
-
-export function reviewPolicyUnsupported(field: string, value: string): ApiError {
-  return {
-    code: "review_policy_unsupported",
-    message: `The review policy does not take ${field} ${value} yet: done after approval only.`,
-    hint: `Leave ${field} out, or set it to its only value for now: after_approval done.`,
   };
 }
 
@@ -694,15 +665,6 @@ export function linkNotInProject(id: string): ApiError {
     code: "link_not_in_project",
     message: `The Link of type thread points at ${id}, which is not a Thread or a Message of this Project.`,
     hint: "A Link of type thread names a Thread (thr_…) or a Message (msg_…) of the same Project; link anything else by its URL.",
-  };
-}
-
-/** What the store of this deployment does not run yet: the share of ADR-0023 runs on the server. */
-export function notOnThisDeployment(what: string): ApiError {
-  return {
-    code: "not_on_this_deployment",
-    message: `${what} comes with the move of the API to its server, and this deployment does not have it yet.`,
-    hint: "Leave it out; the changelog says when it arrives.",
   };
 }
 

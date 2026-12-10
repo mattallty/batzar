@@ -10,14 +10,6 @@ import {
   joinWorkspace,
   joinWorkspaceAcrossRegions,
   leaveWorkspace,
-  accessLossRechecksReviews as backendRechecks,
-  unmetStaysUntilReviewerTold as backendUnmetStays,
-  leasesRenewOncePerMinute as backendLeasesRenewOncePerMinute,
-  inboxItemsNameTheirSender as backendNamesSender,
-  expiredSessionsEndLeases as backendEndsLeases,
-  membersDepart as backendDeparts,
-  accountsDeleted as backendDeletes,
-  messagesThatAct as backendActs,
   openRegions as backendRegions,
   runDue,
   send as sendRequest,
@@ -25,14 +17,13 @@ import {
   sentEmails,
   setting as settingOf,
   turnstile as turnstileKeys,
-} from "#harness-backend";
+} from "./node/runtime.ts";
 import type { Email } from "./backend.ts";
 
 // The harness: how the API tests reach the API, move its clock and read what it sent out. It is
-// the only code of those tests that knows where the API runs (ADR-0022): a test imports this
-// module, never a backend. vite.config.ts gives each project of tests its backend as
-// `#harness-backend`: the Workers runtime (./workers/runtime.ts) or the server on Node.js with
-// PostgreSQL (./node/runtime.ts).
+// the only code of those tests that knows where the API runs: the server on Node.js with
+// PostgreSQL (ADR-0022), which ./node/runtime.ts starts. A test imports this module, never the
+// runtime.
 
 export type {
   Answer,
@@ -52,8 +43,8 @@ export type {
 export const send = sendRequest;
 
 /**
- * The Regions the API opens: both in the Workers runtime, the EU alone on the server (ADR-0022). A
- * request that names another is refused with `region_not_open`.
+ * The Regions the API opens: the EU alone on the server (ADR-0022). A request that names another
+ * is refused with `region_not_open`.
  */
 export const openRegions = backendRegions;
 
@@ -65,63 +56,6 @@ export const bothRegionsOpen = regions.every((region) => openRegions.includes(re
  * something in another Region than the EU where it can names this one.
  */
 export const secondRegion: Region = openRegions.at(-1) ?? "eu";
-
-/**
- * Whether the API runs the protocol of ADR-0023 in a Project's core: the server does, the Workers
- * runtime keeps the earlier one until the switch (#175). A test of that protocol runs only where
- * it does, with `describe.runIf(messagesThatAct)`.
- */
-export const messagesThatAct: boolean = backendActs;
-
-/**
- * Whether a loss of access, an Agent revoked or its scope changed or an Owner out of a Workspace,
- * re-checks the Tasks in review of the Projects it touches, and tells their Maintainers of a
- * result nobody left may review (issue #156): on the server, not in the Workers runtime.
- */
-export const accessLossRechecksReviews: boolean = backendRechecks;
-
-/**
- * Whether the Maintainers' `review_unmet` stays in their Inbox until a reviewer of the result has
- * an unsettled `review_requested`, or the result leaves review (issue #231): on the server, not in
- * the Workers runtime.
- */
-export const unmetStaysUntilReviewerTold: boolean = backendUnmetStays;
-
-/**
- * Whether the calls of a Session renew its Leases in a Project at most once a minute, unless one
- * was warned of its lapse (issue #244): on the server, not in the Workers runtime, where every
- * call renews them.
- */
-export const leasesRenewOncePerMinute: boolean = backendLeasesRenewOncePerMinute;
-
-/**
- * Whether an Inbox item names its sender, the Author of the Message it is about, with their kind
- * and Standing (issue #102): on the server, which reads it beside the item, not in the Workers
- * runtime, whose Inboxes live apart from their Projects.
- */
-export const inboxItemsNameTheirSender: boolean = backendNamesSender;
-
-/**
- * Whether a Session that expires ends its Leases, which lets a Lease timeout exceed the Session
- * inactivity timeout (issue #127): on the server, not in the Workers runtime, where the ceiling
- * of the Lease timeout stays 30 minutes.
- */
-export const expiredSessionsEndLeases: boolean = backendEndsLeases;
-
-/**
- * Whether a Member leaves a Workspace, or is removed from it, through the API (issue #95): on the
- * server, not in the Workers runtime, which answers `not_on_this_deployment`.
- */
-export const membersDepart: boolean = backendDeparts;
-
-/**
- * Whether an Owner deletes their account through the API (issue #109): on the server, not in the
- * Workers runtime, which answers `not_on_this_deployment`.
- */
-export const accountsDeleted: boolean = backendDeletes;
-
-/** The ceiling of the Lease timeout, in minutes, on this deployment: see `expiredSessionsEndLeases`. */
-export const leaseTimeoutCeiling: number = expiredSessionsEndLeases ? 240 : 30;
 
 /** Sends a request to the API run with other settings of its deployment, such as a lower cap. */
 export const sendWith = sendRequestWith;
@@ -158,9 +92,8 @@ export const turnstile = turnstileKeys;
 /**
  * The time the API reads. It runs as the real clock does, and only a test moves it, forward: it
  * never goes back, so each test starts where the last test of its file left it. What comes due
- * runs once the clock has moved, at its new time, as after a pause of the server: today the
- * alarms of the Project objects and the cron trigger, on the server its jobs. A Lease past its
- * end when its job runs lapses without the warning it was due first.
+ * runs once the clock has moved, at its new time, as after a pause of the server: its jobs and its
+ * purges. A Lease past its end when its job runs lapses without the warning it was due first.
  */
 export const clock = {
   /** The time the API reads now, in milliseconds since the epoch. */
@@ -188,11 +121,10 @@ export const clock = {
 /**
  * Runs `observe`, which calls the API past one of its rate limits, inside one window of that limit,
  * and gives back what it saw: the test checks it once `observe` is done. The clock stops, then
- * moves a minute on, so that every window opened before has ended. On the server, whose limiters
- * count on that clock, nothing a test sent before counts and no window rolls over. In the Workers
- * runtime, Cloudflare's limiters count in windows of the wall clock instead: where one rolled over
- * while `observe` ran, it runs again. So `observe` calls from keys of its own each time it runs:
- * network addresses, email addresses and access tokens that nothing else sends from.
+ * moves a minute on, so that every window opened before has ended. The server's limiters count on
+ * that clock: nothing a test sent before counts and no window rolls over. `observe` still calls
+ * from keys of its own: network addresses, email addresses and access tokens that nothing else
+ * sends from.
  */
 export async function withinOneLimitWindow<T>(observe: () => Promise<T>): Promise<T> {
   stop();
@@ -213,8 +145,8 @@ export const seed = {
   joinWorkspace,
 
   /**
-   * Takes `owner` out of the Workspace in the Workers runtime, which has no operation for it until
-   * the switch (#175). On the server, a test leaves through the API (#95), where `membersDepart`.
+   * Takes `owner` out of the Workspace without the API's departure (#95), and has its Projects
+   * re-check their Tasks in review as a departure does: for the tests that are not about it.
    */
   leaveWorkspace,
 

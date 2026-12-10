@@ -1,5 +1,4 @@
 import type { Idempotency } from "../idempotency.ts";
-import type { AgentNamespace, OwnerNamespace } from "../regions.ts";
 import type { Keyed } from "../sessions/store.ts";
 import type { InboxItem, InboxPage, InboxQuery } from "./inbox.ts";
 
@@ -17,9 +16,8 @@ export type InboxRead = Omit<InboxQuery, "sessionId">;
 
 /**
  * The Inboxes of one Region (ADR-0022): those of the Agents and the Owners whose Home Region it
- * is. Projects write their items, in the transaction of the change that makes them on the server
- * (src/server/inbox-items.ts), through the outbox of ADR-0015 on the Workers runtime; this store
- * reads them, marks them handled at their reader's request, and holds the waits on them.
+ * is. Projects write their items, in the transaction of the change that makes them
+ * (src/server/inbox-items.ts); this store reads them, marks them handled at their reader's request, and holds the waits on them.
  */
 export interface InboxStore {
   /**
@@ -53,39 +51,4 @@ export interface InboxStore {
     reader: { readonly agent: string; readonly sessionId: string },
     projectId: string | undefined,
   ): Promise<Response>;
-}
-
-/**
- * The Inboxes of one Region on the Workers runtime: each in the object of its Agent (ADR-0013) or
- * of its Owner, which holds the waits on it too, with the Hibernation API.
- */
-export function objectInboxes(agents: AgentNamespace, owners: OwnerNamespace): InboxStore {
-  return {
-    list: async (reader, page) =>
-      "owner" in reader
-        ? owners.getByName(reader.owner).inbox({ ...page, sessionId: undefined })
-        : agents.getByName(reader.agent).inbox({ ...page, sessionId: reader.sessionId }),
-
-    awaiting: async (reader, projectId) =>
-      "owner" in reader
-        ? owners.getByName(reader.owner).awaiting(projectId)
-        : agents.getByName(reader.agent).awaiting(projectId, reader.sessionId),
-
-    // The website handles an Owner's items without an idempotency key: handling is idempotent.
-    handle: async (reader, id, now, idempotency) =>
-      "owner" in reader
-        ? owners.getByName(reader.owner).handle(id, now)
-        : agents.getByName(reader.agent).handle(id, reader.sessionId, now, idempotency),
-
-    wait: async (reader, projectId) => {
-      const target = new URL("https://agent/wait");
-      target.searchParams.set("session_id", reader.sessionId);
-      if (projectId !== undefined) {
-        target.searchParams.set("project_id", projectId);
-      }
-      return agents
-        .getByName(reader.agent)
-        .fetch(new Request(target, { headers: { upgrade: "websocket" } }));
-    },
-  };
 }

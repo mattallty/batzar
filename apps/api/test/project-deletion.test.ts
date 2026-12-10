@@ -338,9 +338,8 @@ describe("Restoring a deleted Project", () => {
   });
 });
 
-// Restoring a deleted Project past its grace is refused, even before the alarm erases it: the clock
-// that moves past the grace runs the alarm too, so test/harness/workers/project-deletion.test.ts
-// makes the alarm late in the Project object.
+// Restoring a deleted Project past its grace is refused, even before its job erases it: the clock
+// that moves past the grace runs that job too, so no test through the API reaches that moment.
 
 describe("Erasing a deleted Project", () => {
   test("after 30 days leaves nothing of it, and its slug can be taken again", async () => {
@@ -355,7 +354,7 @@ describe("Erasing a deleted Project", () => {
     await clock.advance(30 * day + minute);
 
     // No Agent reaches it, nor lists it. What the stores keep of it is tested on them
-    // (test/harness/workers/project-deletion.test.ts).
+    // (test/harness/node/tasks.test.ts).
     const later = await renewed(actor);
     const read = await call(later, `/v1/projects/${project}`);
     expect(read.status).toBe(404);

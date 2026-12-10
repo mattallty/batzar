@@ -8,8 +8,7 @@ import type { ProjectTransaction } from "./threads.ts";
 
 /**
  * Messages addressed to the holder of a Task, on the server (ADR-0019, ADR-0022): the rows of
- * `holder_items` in place of those of the Project object (src/project/holders.ts), with the same
- * rules. Their Inbox items belong to the Session that holds the Task's Lease, follow the Lease to
+ * `holder_items`, with the keys of src/project/holders.ts. Their Inbox items belong to the Session that holds the Task's Lease, follow the Lease to
  * its next holder, and fall back to the Agent of the last holder when nobody holds the Task. Each
  * move is written in the Inbox in the transaction of the change that makes it. Call every function
  * under the lock of the Project's row.

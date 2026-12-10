@@ -18,7 +18,6 @@ import {
   renderWritten,
   threadId,
   authorOf,
-  protocolNotHere,
   readingProject,
 } from "../project/thread-routes.ts";
 import { newId } from "../ids.ts";
@@ -31,6 +30,7 @@ import type { MessageRecord } from "../project/threads.ts";
 import type { SessionRecord } from "./store.ts";
 import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
 import { endSession, openSession, sessionIdPattern, sessionsOf } from "./sessions.ts";
+import type { Env } from "../env.ts";
 
 const sessionId = z.string().regex(sessionIdPattern);
 
@@ -222,7 +222,7 @@ function open(session: SessionRecord) {
  * reaches its Project; `reused` if the key came with another request.
  */
 async function replayedHandoff(
-  env: Cloudflare.Env,
+  env: Env,
   caller: Caller,
   project: string,
   idempotency: Idempotency,
@@ -331,10 +331,6 @@ export function registerSessions(api: Api): void {
     const found = await inProject(c.env, caller, open, handoff.project_id, "write", now);
     if ("error" in found) {
       return c.json(found.error, found.status);
-    }
-    const notHere = protocolNotHere(c.env, found, handoff);
-    if (notHere !== undefined) {
-      return c.json(notHere, 400);
     }
     if (!threadId.safeParse(handoff.thread_id).success) {
       return c.json(threadNotFound(), 404);

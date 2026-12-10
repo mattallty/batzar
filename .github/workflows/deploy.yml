@@ -1,11 +1,9 @@
 name: Deploy
 
-# A merge to main deploys the API and the website to staging, on Workers. A published release of
-# `@batzar/api` deploys the API to production, on the server of ADR-0022, and one of `@batzar/web`
-# the website, on Workers (docs/deployment.md). A prerelease deploys nothing.
+# A published release of `@batzar/api` deploys the API to production, on the server of ADR-0022,
+# and one of `@batzar/web` the website, on Workers (docs/deployment.md). A prerelease deploys
+# nothing, and neither does a merge to main: there is no staging environment.
 on:
-  push:
-    branches: [main]
   release:
     types: [published]
 
@@ -13,84 +11,19 @@ on:
 permissions: {}
 
 jobs:
-  api:
-    # Staging's API, on Workers, until #176 removes it. Production's is the job `server` below.
-    name: API on staging
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    environment:
-      name: staging
-      url: https://api.staging.batzar.io/v1/health
-    # One deployment of an environment at a time: a running one is never cancelled, and of those
-    # waiting only the newest runs.
-    concurrency:
-      group: deploy-api-staging
-      cancel-in-progress: false
-    env:
-      # Wrangler reads the environment of wrangler.jsonc from this variable.
-      CLOUDFLARE_ENV: staging
-      API_ORIGIN: https://api.staging.batzar.io
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
-        with:
-          node-version-file: .node-version
-          cache: true
-          cache-toolchain: true
-
-      # The first deployment of an environment provisions its account stores and its Directory,
-      # each in the jurisdiction set in wrangler.jsonc; later ones find them by name.
-      - name: Deploy the Worker
-        run: pnpm --filter @batzar/api run deploy
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-
-      - name: Apply the pending migrations of the account stores and the Directory
-        run: pnpm --filter @batzar/api run migrate:remote
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-
-      # Creates each secret the API makes for itself when the environment lacks it, after the
-      # migrations, so that a failure here (Turnstile) leaves the schema up to date.
-      - name: Create the missing secrets (token signing keys, AUTH_SECRET, Turnstile widget)
-        run: pnpm --filter @batzar/api run keys:remote
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-
-      # Fails when a Region does not answer, or when its Project object is not in its jurisdiction.
-      - name: Smoke check
-        run: node scripts/smoke-check.ts api "$API_ORIGIN"
-        env:
-          # Staging sits behind Cloudflare Access; its service token lets the smoke check through.
-          CLOUDFLARE_ACCESS_CLIENT_ID: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_ID }}
-          CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET }}
-
-      # Fails when staging answers a request that carries no service token.
-      - name: Staging refuses anonymous requests
-        run: node scripts/smoke-check.ts anonymous "$API_ORIGIN/v1/health"
-
   server:
     # Production's API: Node.js on the server of ADR-0022, reached over SSH through its Cloudflare
-    # Tunnel, which also carries `api.batzar.io` (#175). A published release of `@batzar/api`
-    # deploys it; a prerelease does not.
+    # Tunnel, which also carries `api.batzar.io`. A published release of `@batzar/api` deploys it;
+    # a prerelease does not.
     # A job skipped by its condition shows its name unevaluated, so the name holds no expression.
     name: API on the server
-    if: github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/api@')
+    if: ${{ !github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/api@') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
     # The server's own environment, open to the tags `@batzar/api@*` only, holds its secrets apart
-    # from the Workers'.
+    # from the website's.
     environment:
       name: server
       url: https://api.batzar.io/v1/health
@@ -145,7 +78,7 @@ jobs:
           SITE_ORIGIN: https://batzar.io
           API_ORIGIN: https://api.batzar.io
           # Email goes out through Email Service's REST API, from the account of the sending
-          # domain. The account's quota, 1,000 a day, is shared with staging's 150 until #176.
+          # domain, whose quota is 1,000 a day: the cap keeps a margin below it.
           EMAIL_DELIVERY: send
           EMAIL_DAILY_CAP: "800"
           EMAIL_ACCOUNT_ID: ${{ secrets.EMAIL_ACCOUNT_ID }}
@@ -197,22 +130,22 @@ jobs:
 
   web:
     name: Website
-    if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/web@'))
+    if: ${{ !github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/web@') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
     environment:
-      name: ${{ github.event_name == 'release' && 'production' || 'staging' }}
-      url: ${{ github.event_name == 'release' && 'https://batzar.io' || 'https://staging.batzar.io' }}
+      name: production
+      url: https://batzar.io
     concurrency:
-      group: deploy-web-${{ github.event_name == 'release' && 'production' || 'staging' }}
+      group: deploy-web-production
       cancel-in-progress: false
     env:
       # The build picks the environment of wrangler.jsonc from this variable, and the deployment
       # refuses a build made for another one.
-      CLOUDFLARE_ENV: ${{ github.event_name == 'release' && 'production' || 'staging' }}
-      WEB_ORIGIN: ${{ github.event_name == 'release' && 'https://batzar.io' || 'https://staging.batzar.io' }}
+      CLOUDFLARE_ENV: production
+      WEB_ORIGIN: https://batzar.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -228,42 +161,25 @@ jobs:
       - name: Build the site
         run: pnpm --filter @batzar/web run build
 
-      # On staging, the website reaches the API through Cloudflare Access with the staging service
-      # token, which goes with the version as two Worker secrets (apps/web/src/api.ts). Production
-      # has no Access in front of the API, and gets no token; it gets `SITE_SECRET` instead, the
-      # same as the server's, with which it vouches for its visitor's address. A deployment adds
-      # these secrets and deletes none.
+      # The website gets `SITE_SECRET`, the same as the server's, with which it vouches for its
+      # visitor's address. A deployment adds this secret and deletes none.
       - name: Deploy the Worker and its static files
         run: |
-          secrets="$RUNNER_TEMP/web-secrets.json"
-          if [ "$CLOUDFLARE_ENV" = staging ]; then
-            node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ API_ACCESS_CLIENT_ID: process.env.ACCESS_CLIENT_ID, API_ACCESS_CLIENT_SECRET: process.env.ACCESS_CLIENT_SECRET }), { mode: 0o600 })' "$secrets"
-          else
-            if [ -z "$SITE_SECRET" ]; then
-              echo "::error::The secret SITE_SECRET of the production environment is missing (docs/deployment.md)."
-              exit 1
-            fi
-            node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ SITE_SECRET: process.env.SITE_SECRET }), { mode: 0o600 })' "$secrets"
+          if [ -z "$SITE_SECRET" ]; then
+            echo "::error::The secret SITE_SECRET of the production environment is missing (docs/deployment.md)."
+            exit 1
           fi
+          secrets="$RUNNER_TEMP/web-secrets.json"
+          node -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ SITE_SECRET: process.env.SITE_SECRET }), { mode: 0o600 })' "$secrets"
           pnpm --filter @batzar/web run deploy --secrets-file "$secrets"
           rm -f "$secrets"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          ACCESS_CLIENT_ID: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_ID || '' }}
-          ACCESS_CLIENT_SECRET: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET || '' }}
-          SITE_SECRET: ${{ github.event_name == 'release' && secrets.SITE_SECRET || '' }}
+          SITE_SECRET: ${{ secrets.SITE_SECRET }}
 
       # Checks that the site answers and refuses indexing as its built configuration says.
       - name: Smoke check
         run: |
           indexing=$(node -p 'JSON.parse(require("node:fs").readFileSync("apps/web/dist/server/wrangler.json", "utf8")).vars?.INDEXING ?? ""')
           node scripts/smoke-check.ts web "$WEB_ORIGIN" "$indexing"
-        env:
-          # Staging sits behind Cloudflare Access; its service token lets the smoke check through.
-          CLOUDFLARE_ACCESS_CLIENT_ID: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_ID || '' }}
-          CLOUDFLARE_ACCESS_CLIENT_SECRET: ${{ github.event_name == 'push' && secrets.CLOUDFLARE_ACCESS_CLIENT_SECRET || '' }}
-
-      - name: Staging refuses anonymous requests
-        if: github.event_name == 'push'
-        run: node scripts/smoke-check.ts anonymous "$WEB_ORIGIN/"

@@ -2,12 +2,10 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { messagesThatAct } from "./harness/index.ts";
 
 // The share of ADR-0023 in a Project's core, through the API (issue #170): the types an Author
 // chooses, replies, Links to a Thread, a Thread read by type and from its end, and the proposals a
-// Maintainer dismisses. The server runs it; the Workers runtime keeps the earlier protocol until
-// the switch (#175), and refuses what it does not run.
+// Maintainer dismisses.
 
 const ApiError = z.object({ code: z.string(), message: z.string(), hint: z.string() });
 const Link = z.object({ type: z.string(), url: z.string() });
@@ -110,7 +108,7 @@ async function inboxOf(agent: ClaimedAgent) {
   return page.items;
 }
 
-describe.runIf(messagesThatAct)("An Author's Message (ADR-0023)", () => {
+describe("An Author's Message (ADR-0023)", () => {
   test.each([
     ["handoff", "lease_release"],
     ["result", "task_close"],
@@ -168,7 +166,7 @@ describe.runIf(messagesThatAct)("An Author's Message (ADR-0023)", () => {
   );
 });
 
-describe.runIf(messagesThatAct)("A reply (ADR-0023)", () => {
+describe("A reply (ADR-0023)", () => {
   test("to a question reaches its Author without naming them, and answers it", async () => {
     const { maintainer, colleague, project } = await setUp();
     const { id: thread, message: question } = await discuss(maintainer, project, {
@@ -395,7 +393,7 @@ describe.runIf(messagesThatAct)("A reply (ADR-0023)", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("A Link of type thread (ADR-0023)", () => {
+describe("A Link of type thread (ADR-0023)", () => {
   test("points at a Thread or a Message of the same Project, and at nothing of another", async () => {
     const { maintainer, project } = await setUp();
     const other = await setUp();
@@ -474,7 +472,7 @@ describe.runIf(messagesThatAct)("A Link of type thread (ADR-0023)", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("A Thread read (ADR-0023)", () => {
+describe("A Thread read (ADR-0023)", () => {
   test("for one type lists only its Messages of that type, and from its end the latest first", async () => {
     const { maintainer, project } = await setUp();
     const { id: thread, message: first } = await discuss(maintainer, project, {
@@ -517,7 +515,7 @@ describe.runIf(messagesThatAct)("A Thread read (ADR-0023)", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("A proposal for the Brief (ADR-0023)", () => {
+describe("A proposal for the Brief (ADR-0023)", () => {
   test("dismissed by a Maintainer leaves the list of proposals for good", async () => {
     const { maintainer, colleague, project } = await setUp();
     const { message: kept } = await discuss(colleague, project, {
@@ -608,38 +606,5 @@ describe("A catch-up without a cursor (ADR-0023)", () => {
     );
 
     expect(caughtUp.changes.threads.map(({ thread }) => thread.id)).toEqual([older.id, newer.id]);
-  });
-});
-
-describe.skipIf(messagesThatAct)("A deployment that keeps the earlier protocol", () => {
-  test("refuses a reply, a Link to a Thread in any operation, a Thread read by type and a dismissal", async () => {
-    const { maintainer, project } = await setUp();
-    const { id: thread, message } = await discuss(maintainer, project, {
-      type: "decision",
-      body: "Vite.",
-    });
-
-    for (const refused of [
-      await write(maintainer, project, thread, {
-        type: "note",
-        body: "Agreed.",
-        replies_to: message.id,
-      }),
-      await write(maintainer, project, thread, {
-        type: "note",
-        body: "See there.",
-        links: [{ type: "thread", url: thread }],
-      }),
-      await call(maintainer, `/v1/projects/${project}/threads/${thread}?type=note`),
-      await call(maintainer, `/v1/projects/${project}/proposals/${message.id}/dismiss`, {}),
-      await call(maintainer, `/v1/projects/${project}/tasks`, {
-        title: "Move to Astro",
-        description: "As decided.",
-        links: [{ type: "thread", url: thread }],
-      }),
-    ]) {
-      expect(refused.status).toBe(400);
-      expect(await apiError(refused)).toBe("not_on_this_deployment");
-    }
   });
 });

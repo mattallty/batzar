@@ -41,40 +41,16 @@ import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./databas
 //
 export { answer, captureLog, turnstile };
 
-/** The server runs the share of ADR-0023 in a Project's core. */
-export const messagesThatAct = true;
-
-/** On the server, a loss of access re-checks the Tasks in review of the Projects it touches (#156). */
-export const accessLossRechecksReviews = true;
-
-/** On the server, an Inbox item names its sender, the Author of its Message, read beside it (#102). */
-export const inboxItemsNameTheirSender = true;
-
-/** On the server, the Maintainers' `review_unmet` stays until a reviewer is asked again (#231). */
-export const unmetStaysUntilReviewerTold = true;
-
-/** On the server, the calls of a Session renew its Leases at most once a minute (#244). */
-export const leasesRenewOncePerMinute = true;
-
-/** On the server, a Session that expires ends its Leases at its deadline (issue #127). */
-export const expiredSessionsEndLeases = true;
-
-/** On the server, a Member leaves a Workspace or is removed from it (issue #95). */
-export const membersDepart = true;
-
-/** On the server, an Owner deletes their account (issue #109). */
-export const accountsDeleted = true;
-
 /** The server opens its one Region (ADR-0022). */
 export const openRegions: ReadonlyArray<Region> = [serverRegion];
 
-/** The settings of the server in the tests, as vite.config.ts gives the Worker its bindings. */
+/** The settings of the server in the tests. */
 const settings: ApiSettings = {
   SITE_ORIGIN: "https://batzar.test",
   API_ORIGIN: "https://api.batzar.test",
   EMAIL_DELIVERY: "capture",
   EMAIL_DAILY_CAP: "1000",
-  // Cloudflare's test keys of Turnstile, as wrangler.jsonc gives them.
+  // Cloudflare's test keys of Turnstile.
   TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
   TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
   // Fresh keys for every run: the tests never see a key that is used anywhere else.
@@ -239,7 +215,7 @@ const upgraded = new WeakMap<Response, LocalSocket>();
 
 /**
  * Opens a WebSocket with the server listening on `port` as Cloudflare Tunnel carries one, and
- * answers as the Workers runtime does: `101` with the WebSocket, which `accept` gives, or the
+ * answers as a WebSocket client sees it: `101` with the WebSocket, which `accept` gives, or the
  * API's refusal. What the WebSocket receives before `accept` is kept for it.
  */
 function upgradeOverTheTunnel(
@@ -264,7 +240,7 @@ function upgradeOverTheTunnel(
   join(socket, near);
   return new Promise((resolve, reject) => {
     socket.once("open", () => {
-      // Node.js makes no Response of status 101: this one says it, as the Workers runtime does.
+      // Node.js makes no Response of status 101: this one says it.
       const answer = Object.defineProperty(new Response(null), "status", { value: 101 });
       upgraded.set(answer, far);
       resolve(answer);
@@ -346,7 +322,8 @@ let purgedAt = Date.now();
 
 /**
  * Runs what came due: the jobs of the server, such as the warnings and lapses of Leases, and the
- * purges, once 15 minutes of the clock have passed since the last, as the Worker's cron trigger.
+ * purges, once 15 minutes of the clock have passed since the last, as each process of the server
+ * runs them.
  */
 export async function runDue(): Promise<void> {
   await running().runJobs();
@@ -379,7 +356,7 @@ export async function leaveWorkspace(owner: Owner, workspaceId: string): Promise
     [workspaceId, owner.ownerId],
   );
   // As removal and leaving will (#95): the Workspace's Projects re-check their Tasks in review.
-  await serverProjects(seedPool()).recheckReviews?.([workspaceId], Date.now());
+  await serverProjects(seedPool()).recheckReviews([workspaceId], Date.now());
 }
 
 export function joinWorkspaceAcrossRegions(

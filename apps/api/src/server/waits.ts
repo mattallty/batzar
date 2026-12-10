@@ -34,12 +34,12 @@ export async function notifyWaits(client: PoolClient, notice: WaitNotice): Promi
   await client.query("SELECT pg_notify($1, $2)", [waitsChannel, JSON.stringify(notice)]);
 }
 
-/** How many items a wait sends at most at once, as the Agent object does. */
+/** How many items a wait sends at most at once. */
 const waitBacklog = 20;
 
 /**
  * How often a wait records its Session's activity: well within the 30 minutes of silence after
- * which a Session expires, so that a Session with a wait open stays alive, as on Workers.
+ * which a Session expires, so that a Session with a wait open stays alive.
  */
 export const waitKeepAliveMs = 10 * 60 * 1000;
 
@@ -108,7 +108,7 @@ export class Waits {
       checking: Promise.resolve(),
     };
     held.addEventListener("message", ({ data }) => {
-      // The keepalive of a wait, answered as the Workers runtime answers it.
+      // The keepalive of a wait: `ping` is answered `pong`.
       if (data === "ping" && !held.closed) {
         held.send("pong");
       }
@@ -245,7 +245,7 @@ export class Waits {
 
   /**
    * Sends `wait` the items that await it and that it has not sent, after the check under way: the
-   * `oldest` as it opens, as the Agent object does, and the `latest` as items arrive.
+   * `oldest` as it opens, and the `latest` as items arrive.
    */
   #check(wait: Wait, which: "oldest" | "latest" = "latest"): void {
     wait.checking = wait.checking.then(async () => {

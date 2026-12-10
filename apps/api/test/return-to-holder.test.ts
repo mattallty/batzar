@@ -2,12 +2,11 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { clock, messagesThatAct } from "./harness/index.ts";
+import { clock } from "./harness/index.ts";
 
 // The return to the holder (ADR-0019, issue #143): under a review policy that returns a Task, an
 // approval sends it back to its holder, marked approved, and the Task is done only once its work
-// has landed, at the holder's next result. Through the HTTP API, on the server (ADR-0022); the
-// Workers runtime keeps `done` on approval until the switch (#175).
+// has landed, at the holder's next result. Through the HTTP API, on the server (ADR-0022).
 
 const Approved = z.object({ message_id: z.string(), author_id: z.string(), at: z.string() });
 const Task = z.object({
@@ -144,7 +143,7 @@ async function told(actor: Actor, task: string): Promise<Array<string>> {
   return items.items.filter((item) => item.thread_id === task).map((item) => item.kind);
 }
 
-describe.runIf(messagesThatAct)("An approval that returns the Task to its holder", () => {
+describe("An approval that returns the Task to its holder", () => {
   test("is the default: a new Project returns a Task to its holder once review is on", async () => {
     const { maker, project } = await setUp();
     const policy = await json(
@@ -333,17 +332,3 @@ describe("An approval under a policy that makes the Task done", () => {
     expect((await read(maker, project, waiting.id)).ready).toBe(true);
   });
 });
-
-describe.skipIf(messagesThatAct)(
-  "A result that asks for review again in the Workers runtime",
-  () => {
-    test("is refused until the switch (#175)", async () => {
-      const { holder, project } = await setUp({ after_approval: "done" });
-      const task = await create(holder, project);
-      expect((await take(holder, project, task.id)).status).toBe(200);
-      const refused = await close(holder, project, task.id, { review_again: true });
-      expect(refused.status).toBe(400);
-      expect(await apiError(refused)).toBe("not_on_this_deployment");
-    });
-  },
-);

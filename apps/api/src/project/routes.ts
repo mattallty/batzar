@@ -3,16 +3,12 @@ import type { Api } from "../app.ts";
 import { isPublishedIdentifier } from "../directory.ts";
 import {
   errorResponses,
-  idempotencyKeyInProgress,
   idempotencyKeyReused,
   quotaExceeded,
   retryAfterSeconds,
   insufficientScope,
   invalidPageToken,
-  leaseTimeoutAboveCeiling,
-  notOnThisDeployment,
   reviewPolicyUnmet,
-  reviewPolicyUnsupported,
   settingsForMaintainers,
   notClaimed,
   projectNotFound,
@@ -24,44 +20,28 @@ import { activeAgent } from "../identity/agents.ts";
 import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
-import {
-  ceilingOf,
-  deploymentCeilingPassed,
-  limitsInForce,
-  sourceOf,
-  tunable,
-  workspaceDefaults,
-} from "../limits.ts";
+import { limitsInForce, sourceOf, tunable, workspaceDefaults } from "../limits.ts";
 import type { TunableLimit } from "../limits.ts";
 import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
-import {
-  agentObject,
-  recordInProject,
-  sessionIdentity,
-  withSession,
-} from "../sessions/sessions.ts";
+import { recordInProject, sessionIdentity, withSession } from "../sessions/sessions.ts";
 import { Access } from "../identity/scope.ts";
 import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
 import { regional, regions } from "../regions.ts";
-import { storesOf } from "../stores.ts";
-import type { Stores } from "../stores.ts";
 import type { RegionalStorage } from "../regions.ts";
 import type { ProjectRecord } from "./store.ts";
 import {
   afterApprovals,
   independences,
   maxNamedReviewers,
-  noReview,
   noReviewReturning,
   reviewerSets,
   writersOf,
 } from "./review-policy.ts";
 import type { ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
 import {
-  createProject,
   projectForAgent,
   projectForOwner,
   projectsForAgent,
@@ -73,6 +53,7 @@ import type { MaintainerChange } from "./maintainers.ts";
 import { readingProject, refusal, writingProject } from "./thread-routes.ts";
 import { Party, partyOf, standingsFor } from "./standing.ts";
 import type { Standings } from "./standing.ts";
+import type { Env } from "../env.ts";
 
 export const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
 
@@ -157,7 +138,7 @@ const policyFields = {
   }),
   after_approval: z.enum(afterApprovals).openapi({
     description:
-      "What an approval does. `return`, the default: the Task returns to its holder, `in_progress` and marked `approved` with its Lease (`open` when nobody holds it), and is done at the holder's next `result`, which says how the work landed, without another review. `done`: the Task is done at once, for work whose result is the deliverable. Deployments that cannot return a Task yet refuse `return` with `review_policy_unsupported`.",
+      "What an approval does. `return`, the default: the Task returns to its holder, `in_progress` and marked `approved` with its Lease (`open` when nobody holds it), and is done at the holder's next `result`, which says how the work landed, without another review. `done`: the Task is done at once, for work whose result is the deliverable.",
   }),
 };
 
@@ -275,7 +256,7 @@ const ProjectSettings = z
     lease_timeout_minutes: limitSetting(
       "leaseTimeoutMinutes",
       "minutes",
-      "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases; project_get gives the ceiling of this deployment, which may be lower.",
+      "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases.",
     ),
   })
   .openapi("ProjectSettings");
@@ -484,7 +465,7 @@ export const maintainerRemove = createRoute({
 
 /** The claimed Agent that calls, and the account store of its Owner's Home Region. */
 export async function claimedCaller(
-  env: Cloudflare.Env,
+  env: Env,
   caller: Caller,
 ): Promise<{ agent: Agent; home: RegionalStorage } | undefined> {
   const located = caller.registration.agent;
@@ -515,7 +496,6 @@ function summary({ project, access }: ReachedProject) {
  */
 async function detail(
   reached: ReachedProject,
-  stores: Stores,
   standings: (ids: ReadonlyArray<string>) => Promise<Standings>,
 ) {
   const seen = await standings(reached.project.maintainers);
@@ -526,12 +506,12 @@ async function detail(
     created_at: new Date(reached.project.createdAt).toISOString(),
     review: shownPolicy(reached.project.review),
     review_required: reached.project.review.reviewers !== "off",
-    limits: limitsOf(reached.project, stores),
+    limits: limitsOf(reached.project),
   };
 }
 
 /** The limits in force in `project`, with where each comes from, its default and its bounds. */
-function limitsOf(project: ProjectRecord, stores: Stores) {
+function limitsOf(project: ProjectRecord) {
   const defaults = workspaceDefaults(project.workspaceLimits);
   const inForce = limitsInForce(project.limits, defaults);
   const shown = (name: TunableLimit) => ({
@@ -539,7 +519,7 @@ function limitsOf(project: ProjectRecord, stores: Stores) {
     source: sourceOf(name, project.limits, project.workspaceLimits),
     default: defaults[name],
     floor: tunable[name].floor,
-    ceiling: ceilingOf(name, stores),
+    ceiling: tunable[name].ceiling,
   });
   return {
     writes_per_agent: shown("writesPerAgent"),
@@ -558,7 +538,7 @@ function regionNotice(project: ProjectRecord): string {
  * among the Projects of their Workspaces.
  */
 async function projectsForReader(
-  env: Cloudflare.Env,
+  env: Env,
   reader: Reader,
   page: { after?: string; limit: number },
 ): Promise<{ items: Array<ReachedProject>; more: boolean; last: string | undefined }> {
@@ -576,7 +556,7 @@ async function projectsForReader(
  * call in its Session, or an Owner among the Projects of their Workspaces.
  */
 export async function projectForReader(
-  env: Cloudflare.Env,
+  env: Env,
   reader: Reader,
   id: string,
   now: number,
@@ -639,44 +619,8 @@ async function workspaceToMakeIn(
  * The review policy a new Project starts with: `start`, without review, unless `review_required`
  * turns it on with the Maintainers.
  */
-function reviewOf(body: z.infer<typeof NewProject>, start: ReviewPolicy = noReview): ReviewPolicy {
+function reviewOf(body: z.infer<typeof NewProject>, start: ReviewPolicy): ReviewPolicy {
   return body.review_required ? { ...start, reviewers: "maintainers" } : start;
-}
-
-/**
- * Makes the Project that `body` describes in a Workspace of the Agent's Owner, with the identifier
- * `id` if given, or says why it cannot: the Workspace is not one of the Owner's, the Agent may not
- * write in it, or its slug is taken.
- */
-async function makeProject(
-  env: Cloudflare.Env,
-  caller: { agent: Agent; home: RegionalStorage },
-  body: z.infer<typeof NewProject>,
-  id: string | undefined,
-  now: number,
-): Promise<{ project: ProjectRecord } | { error: ApiError; status: 403 | 404 | 409 }> {
-  const workspace = await workspaceToMakeIn(caller, body);
-  if ("error" in workspace) {
-    return workspace;
-  }
-  const project = await createProject(
-    env,
-    {
-      id,
-      workspaceId: workspace.workspaceId,
-      home: caller.home,
-      slug: body.slug,
-      name: body.name,
-      region: body.region,
-      review: reviewOf(body),
-      agent: caller.agent,
-    },
-    now,
-  );
-  if (project === "slug_taken") {
-    return { error: projectSlugTaken(body.slug), status: 409 };
-  }
-  return { project };
 }
 
 export function registerProjects(api: Api): void {
@@ -688,7 +632,7 @@ export function registerProjects(api: Api): void {
     const { agent, home } = caller;
     const body = c.req.valid("json");
     const now = Date.now();
-    // The key lives in the Agent object, since no Project exists before the call (ADR-0014).
+    // The store keeps the key in the transaction that makes the Project (ADR-0022).
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "project_create",
       body,
@@ -700,113 +644,54 @@ export function registerProjects(api: Api): void {
       await recordInProject(c.env, c.get("caller"), c.get("session"), agent, project, now);
       return c.json(
         {
-          ...(await detail({ project, access: "write" }, storesOf(c.env), asCreator(project))),
+          ...(await detail({ project, access: "write" }, asCreator(project))),
           notice: regionNotice(project),
         },
         201,
       );
     };
-    // Where the store makes a Project in one transaction, it keeps the key there (ADR-0022).
-    const create = regional(c.env, body.region).projects.create;
-    if (create !== undefined) {
-      const workspace = await workspaceToMakeIn(caller, body);
-      if ("error" in workspace) {
-        return c.json(workspace.error, workspace.status);
-      }
-      const made = await create(
-        {
-          workspaceId: workspace.workspaceId,
-          slug: body.slug,
-          name: body.name,
-          region: body.region,
-          // The server returns a Task to its holder by default (ADR-0019, #143).
-          review: reviewOf(body, noReviewReturning),
-          maintainers: [agent.ownerId, agent.id],
-        },
-        identityId,
-        idempotency,
-        now,
-      );
-      if (made === "idempotency_key_reused") {
-        return c.json(idempotencyKeyReused(), 422);
-      }
-      if (made === "slug_taken") {
-        return c.json(projectSlugTaken(body.slug), 409);
-      }
-      if (made === "workspace_not_found") {
-        // Its Owner left the Workspace, or was removed, since the check above (#95).
-        return c.json(workspaceNotFound(), 404);
-      }
-      if (made.replayed) {
-        // A replay answers the Project the first call made, as the Agent may reach it now.
-        const reached = await projectForAgent(c.env, home, agent, made.project.id);
-        if (reached === undefined) {
-          return c.json(projectNotFound(), 404);
-        }
-        await recordInProject(
-          c.env,
-          c.get("caller"),
-          c.get("session"),
-          agent,
-          reached.project,
-          now,
-        );
-        return c.json(
-          {
-            ...(await detail(reached, storesOf(c.env), asCreator(reached.project))),
-            notice: regionNotice(reached.project),
-          },
-          201,
-        );
-      }
-      return answer(made.project);
+    const workspace = await workspaceToMakeIn(caller, body);
+    if ("error" in workspace) {
+      return c.json(workspace.error, workspace.status);
     }
-    const keys = agentObject(c.env, sessionIdentity(c.get("caller")));
-    let held =
-      idempotency === undefined ? undefined : await keys.reserveProjectKey(idempotency, now);
-    if (held === "idempotency_key_reused") {
+    const made = await regional(c.env, body.region).projects.create(
+      {
+        workspaceId: workspace.workspaceId,
+        slug: body.slug,
+        name: body.name,
+        region: body.region,
+        // A Task returns to its holder by default (ADR-0019, #143).
+        review: reviewOf(body, noReviewReturning),
+        maintainers: [agent.ownerId, agent.id],
+      },
+      identityId,
+      idempotency,
+      now,
+    );
+    if (made === "idempotency_key_reused") {
       return c.json(idempotencyKeyReused(), 422);
     }
-    if (idempotency !== undefined && held !== undefined && !held.fresh) {
-      // A replay answers the Project the first call made, as it stands now.
-      const reached = await projectForAgent(c.env, home, agent, held.projectId);
-      if (reached !== undefined) {
-        await recordInProject(
-          c.env,
-          c.get("caller"),
-          c.get("session"),
-          agent,
-          reached.project,
-          now,
-        );
-        return c.json(
-          {
-            ...(await detail(reached, storesOf(c.env), asCreator(reached.project))),
-            notice: regionNotice(reached.project),
-          },
-          201,
-        );
-      }
-      // Not made yet: another call is making it, or failed to and left its reservation.
-      held = await keys.takeOverProjectKey(idempotency, held, now);
-      if (held === undefined) {
-        return c.json(idempotencyKeyInProgress(), 409);
-      }
+    if (made === "slug_taken") {
+      return c.json(projectSlugTaken(body.slug), 409);
     }
-    const release = async () => {
-      if (idempotency !== undefined && held !== undefined) {
-        await keys.releaseProjectKey(idempotency, held);
+    if (made === "workspace_not_found") {
+      // Its Owner left the Workspace, or was removed, since the check above (#95).
+      return c.json(workspaceNotFound(), 404);
+    }
+    if (made.replayed) {
+      // A replay answers the Project the first call made, as the Agent may reach it now.
+      const reached = await projectForAgent(c.env, home, agent, made.project.id);
+      if (reached === undefined) {
+        return c.json(projectNotFound(), 404);
       }
-    };
-    const made = await makeProject(c.env, caller, body, held?.projectId, now).catch(
-      async (error: unknown) => {
-        await release();
-        throw error;
-      },
-    );
-    if ("error" in made) {
-      await release();
-      return c.json(made.error, made.status);
+      await recordInProject(c.env, c.get("caller"), c.get("session"), agent, reached.project, now);
+      return c.json(
+        {
+          ...(await detail(reached, asCreator(reached.project))),
+          notice: regionNotice(reached.project),
+        },
+        201,
+      );
     }
     return answer(made.project);
   });
@@ -833,7 +718,7 @@ export function registerProjects(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    return c.json(await detail(found.reached, storesOf(c.env), found.standings), 200);
+    return c.json(await detail(found.reached, found.standings), 200);
   });
 
   api.openapi(projectUpdate, async (c) => {
@@ -843,14 +728,6 @@ export function registerProjects(api: Api): void {
     const found = await writingProject(c.env, c.get("reader"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
-    }
-    const ceiling = deploymentCeilingPassed(
-      "leaseTimeoutMinutes",
-      body.lease_timeout_minutes,
-      storesOf(c.env),
-    );
-    if (ceiling !== undefined) {
-      return c.json(leaseTimeoutAboveCeiling(tunable.leaseTimeoutMinutes.floor, ceiling), 400);
     }
     const idempotency = await idempotencyOf(c.req.valid("header")["idempotency-key"], [
       "project_update",
@@ -887,8 +764,6 @@ export function registerProjects(api: Api): void {
           );
         case "idempotency_key_reused":
           return c.json(idempotencyKeyReused(), 422);
-        case "review_policy_unsupported":
-          return c.json(reviewPolicyUnsupported(refused.field, refused.value), 422);
         case "review_policy_unmet":
           return c.json(reviewPolicyUnmet(refused.reason), 422);
         default:
@@ -896,11 +771,7 @@ export function registerProjects(api: Api): void {
       }
     }
     return c.json(
-      await detail(
-        { project: updated.ok, access: found.reached.access },
-        storesOf(c.env),
-        found.standings,
-      ),
+      await detail({ project: updated.ok, access: found.reached.access }, found.standings),
       200,
     );
   });
@@ -948,7 +819,7 @@ export function registerProjects(api: Api): void {
  * it stands then, or why the change is refused (ADR-0028).
  */
 async function changeMaintainers(
-  env: Cloudflare.Env,
+  env: Env,
   reader: Reader,
   id: string,
   change: MaintainerChange,
@@ -966,9 +837,6 @@ async function changeMaintainers(
   if ("error" in found) {
     return found;
   }
-  if (found.object.changeMaintainers === undefined) {
-    return { error: notOnThisDeployment("Changing the Maintainers of a Project"), status: 400 };
-  }
   const changed = await found.object.changeMaintainers(
     change,
     found.author,
@@ -980,10 +848,6 @@ async function changeMaintainers(
     return refusal(changed.error);
   }
   return {
-    project: await detail(
-      { project: changed.ok, access: found.reached.access },
-      storesOf(env),
-      found.standings,
-    ),
+    project: await detail({ project: changed.ok, access: found.reached.access }, found.standings),
   };
 }

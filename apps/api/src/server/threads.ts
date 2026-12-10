@@ -30,8 +30,7 @@ import type {
 
 /**
  * Threads and Messages of a Project on the server (ADR-0022): the rows of
- * migrations/postgres/0003_projects.sql, in place of `Threads` in the Project object
- * (src/project/threads.ts), with the same rules. Every function runs inside a transaction that the
+ * migrations/postgres/0003_projects.sql, with the types of src/project/threads.ts. Every function runs inside a transaction that the
  * Project store opened for one Project (./projects.ts), under the lock of its row for a write, and
  * names the Project in every query, which row-level security backs up. Times are the API's,
  * milliseconds since the epoch, stored as `timestamptz`.
@@ -443,8 +442,7 @@ export type KeyedWrite<T, K extends MadeKind> = (
 ) => Promise<{ ok: T; made: MadeOf<K> } | { error: WriteRefusal }>;
 
 /**
- * Runs `write` with the idempotency key, if any, as `keyed()` does in the Project object
- * (src/project/threads.ts): a key already used for the same request hands `write` what the first
+ * Runs `write` with the idempotency key, if any: a key already used for the same request hands `write` what the first
  * write made, one used for another request is refused, a refused write records no key, and a first
  * write counts as `weight` writes against the quotas of `writer` and is refused over them, but for
  * a change of the Project's settings. A refused write undoes what it wrote before it was refused.

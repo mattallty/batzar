@@ -84,7 +84,7 @@ switch (verb) {
       API_ORIGIN: origin,
       EMAIL_DELIVERY: "log",
       EMAIL_DAILY_CAP: "1000",
-      // Cloudflare's test keys of Turnstile, as wrangler.jsonc gives them: no email goes out.
+      // Cloudflare's test keys of Turnstile, which every token passes: no email goes out.
       TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
       TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
       TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),

@@ -195,7 +195,7 @@ The jurisdiction, EU or US, in which data is stored at rest and its stateful pro
 _Avoid_: datacenter, location, zone
 
 **Open Region**:
-A Region where a deployment stores data. Both are open on the Workers runtime; the server opens the EU alone, and refuses a request that names the US (ADR-0022).
+A Region where a deployment stores data. The server opens the EU alone, and refuses a request that names the US (ADR-0022).
 _Avoid_: enabled region, active region
 
 **Home Region**:

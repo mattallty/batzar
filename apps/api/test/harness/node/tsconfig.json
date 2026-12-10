@@ -1,5 +1,0 @@
-{
-  // The backend of the harness on the server runs on Node.js: tsconfig.node.json, for the tools
-  // that look for the tsconfig.json nearest a file.
-  "extends": "../../../tsconfig.node.json"
-}

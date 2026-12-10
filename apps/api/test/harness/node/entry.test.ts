@@ -168,8 +168,8 @@ async function environmentFile(name: string, environment: Record<string, string>
 
 /**
  * Starts the server with its settings in a file that ENVIRONMENT_FILE names, written from
- * `settings`, but for those of `wrangler.jsonc`'s variables, which stay in its own environment:
- * the file's values join those.
+ * `settings`, but for SITE_ORIGIN, API_ORIGIN, EMAIL_DELIVERY and EMAIL_DAILY_CAP, which stay in
+ * its own environment: the file's values join those.
  */
 async function startWithFile(name: string, settings: ReturnType<typeof configured>) {
   const { SITE_ORIGIN, API_ORIGIN, EMAIL_DELIVERY, EMAIL_DAILY_CAP } = settings;

@@ -4,11 +4,10 @@ import { readMessage, readThread } from "./threads.ts";
 
 /**
  * Search in a Project on the server (ADR-0022): PostgreSQL's full text over the titles of its
- * Threads and the bodies of its Messages, in place of SQLite's FTS5 in the Project object. The
+ * Threads and the bodies of its Messages. The
  * text search configuration `batzar_search` (migrations/postgres/0003_projects.sql) folds accents
  * and case and stems nothing; a title weighs more than a body. Every word is required, a phrase
- * as it stands, and the last word also as the start of a longer one. Ranking and excerpts differ
- * from the Project object's.
+ * as it stands, and the last word also as the start of a longer one.
  */
 
 /**

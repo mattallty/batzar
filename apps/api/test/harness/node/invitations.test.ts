@@ -5,8 +5,7 @@ import { freshMailbox, postFromSite, signUp } from "../../ceremony.ts";
 import { fileDatabaseUrl } from "./runtime.ts";
 
 // ADR-0001, for invitations (#94), on the server: the invited address is stored with its
-// invitation while it is pending and erased once it is settled, and the Directory never holds it,
-// as in the D1 databases of the Workers runtime (../workers/invitations.test.ts).
+// invitation while it is pending and erased once it is settled, and the Directory never holds it.
 
 let pool: pg.Pool;
 

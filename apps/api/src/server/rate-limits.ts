@@ -1,17 +1,17 @@
 import type { CounterStore } from "../accounts/store.ts";
 import { limits } from "../limits.ts";
 import { authSecret, keyedHash } from "../owners/signing.ts";
+import type { Env, RateLimit } from "../env.ts";
 
 /**
- * The rate limiters of the server, in place of the Worker's rate limiting bindings (ADR-0022).
- * Their numbers are those that `wrangler.jsonc` gives the bindings: a number of calls per key in a
- * window of a minute, counted from the window's first call.
+ * The rate limiters of the server (ADR-0022): a number of calls per key in a window of a minute,
+ * counted from the window's first call.
  */
 
-/** How long a window of every limiter lasts: the `period` that wrangler.jsonc gives each binding. */
+/** How long a window of every limiter lasts. */
 export const windowMs = 60_000;
 
-/** The calls a minute that the limiters of registrations and of sign-in codes allow, as wrangler.jsonc says. */
+/** The calls a minute that the limiters of registrations and of sign-in codes allow. */
 export const rareLimits = {
   REGISTRATION_RATE_LIMIT: 5,
   CODE_EMAIL_RATE_LIMIT: 3,
@@ -61,7 +61,7 @@ export function inMemory(limit: number, processes: number): RateLimit {
 export function inDatabase(
   counters: () => CounterStore,
   name: RareLimit,
-  settings: Pick<Cloudflare.Env, "AUTH_SECRET">,
+  settings: Pick<Env, "AUTH_SECRET">,
 ): RateLimit {
   return {
     async limit({ key }) {
