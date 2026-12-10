@@ -495,6 +495,14 @@ export interface ProjectStore {
     idempotency: Idempotency | undefined,
     now: number,
   ) => Promise<ProjectMade>;
+  /**
+   * Re-checks, soon after `now`, the Tasks in review of every Project of `workspaceIds`, after
+   * someone may have lost access to them: an Agent revoked or its scope changed, an Owner out of
+   * the Workspace. Whose items the change leaves pending are settled, and where nobody left may
+   * review a result, its Project's Maintainers are told with `review_unmet` (ADR-0019, #156).
+   * `undefined` on the Workers runtime, where nothing re-checks them until the switch (#175).
+   */
+  readonly recheckReviews?: (workspaceIds: ReadonlyArray<string>, now: number) => Promise<void>;
 }
 
 /** The Projects of one Region on the Workers runtime: one Durable Object each (ADR-0002). */

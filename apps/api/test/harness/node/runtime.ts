@@ -10,6 +10,7 @@ import { resume } from "../../../src/server/clock.ts";
 import type { ApiSettings } from "../../../src/server/config.ts";
 import { LocalSocket } from "../../../src/local-socket.ts";
 import { join, purgeIntervalMs, startServer } from "../../../src/server/server.ts";
+import { serverProjects } from "../../../src/server/projects.ts";
 import { serverRegion } from "../../../src/server/stores.ts";
 import type { RunningServer } from "../../../src/server/server.ts";
 import { newSigningKey } from "../../../scripts/signing-key.ts";
@@ -42,6 +43,9 @@ export { answer, captureLog, turnstile };
 
 /** The server runs the share of ADR-0023 in a Project's core. */
 export const messagesThatAct = true;
+
+/** On the server, a loss of access re-checks the Tasks in review of the Projects it touches (#156). */
+export const accessLossRechecksReviews = true;
 
 /** On the server, a Session that expires ends its Leases at its deadline (issue #127). */
 export const expiredSessionsEndLeases = true;
@@ -333,6 +337,8 @@ export async function leaveWorkspace(owner: Owner, workspaceId: string): Promise
     "DELETE FROM workspace_members WHERE workspace_id = $1 AND owner_id = $2",
     [workspaceId, owner.ownerId],
   );
+  // As removal and leaving will (#95): the Workspace's Projects re-check their Tasks in review.
+  await serverProjects(seedPool()).recheckReviews?.([workspaceId], Date.now());
 }
 
 export function joinWorkspaceAcrossRegions(

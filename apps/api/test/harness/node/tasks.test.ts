@@ -190,7 +190,13 @@ describe("the jobs of the server", () => {
       });
       running.delete(job.subject);
     };
-    const handlers = { leases: record, erase: record, gates: record, session: record };
+    const handlers = {
+      leases: record,
+      erase: record,
+      gates: record,
+      session: record,
+      review: record,
+    };
 
     // Small batches, so that every process gets some.
     await Promise.all([
@@ -214,7 +220,13 @@ describe("the jobs of the server", () => {
       "INSERT INTO jobs (kind, project_id, subject, due_at) VALUES ('erase', $1, 'failing', $2)",
       [projectId, new Date(start)],
     );
-    const handlers = { leases: failing, erase: failing, gates: failing, session: failing };
+    const handlers = {
+      leases: failing,
+      erase: failing,
+      gates: failing,
+      session: failing,
+      review: failing,
+    };
 
     await runDueJobs(api, start, handlers);
     const { rows } = await admin.query<{ attempts: number; due_at: Date }>(

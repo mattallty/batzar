@@ -362,26 +362,7 @@ function agents(pool: Pool): AgentStore {
         inWorkspace: row.in_workspace,
       }));
     },
-    async writers(workspaceId, projectId) {
-      const { rows } = await pool.query<{ id: string; owner_id: string }>(
-        `SELECT id, owner_id FROM (
-         SELECT owner_id AS id, owner_id FROM workspace_members WHERE workspace_id = $1
-         UNION
-         SELECT agents.id, agents.owner_id FROM agents
-         JOIN workspace_members ON workspace_members.owner_id = agents.owner_id
-           AND workspace_members.workspace_id = $1
-         WHERE agents.revoked_at IS NULL AND (
-           EXISTS (SELECT 1 FROM jsonb_array_elements(agents.scope -> 'workspaces') AS g
-             WHERE g ->> 'id' = $1 AND g ->> 'access' = 'write')
-           OR EXISTS (SELECT 1 FROM jsonb_array_elements(agents.scope -> 'projects') AS g
-             WHERE g ->> 'id' = $2 AND g ->> 'access' = 'write')
-         )
-         ) AS writers
-         ORDER BY id COLLATE "C"`,
-        [workspaceId, projectId],
-      );
-      return rows.map((row) => ({ id: row.id, ownerId: row.owner_id }));
-    },
+    writers: (workspaceId, projectId) => writersIn(pool, workspaceId, projectId),
   };
 }
 
@@ -1005,4 +986,34 @@ function projects(pool: Pool): ProjectIndexStore {
       });
     },
   };
+}
+
+/**
+ * The Members of a Workspace, and the Agents of its Members, not revoked, whose scope lets them
+ * write in it or in the Project `projectId`, by identifier: read with `db`, a pool or the
+ * connection of a transaction, such as a Project's that re-checks its Tasks in review (#156).
+ */
+export async function writersIn(
+  db: Pool | PoolClient,
+  workspaceId: string,
+  projectId: string,
+): Promise<Array<{ id: string; ownerId: string }>> {
+  const { rows } = await db.query<{ id: string; owner_id: string }>(
+    `SELECT id, owner_id FROM (
+     SELECT owner_id AS id, owner_id FROM workspace_members WHERE workspace_id = $1
+     UNION
+     SELECT agents.id, agents.owner_id FROM agents
+     JOIN workspace_members ON workspace_members.owner_id = agents.owner_id
+       AND workspace_members.workspace_id = $1
+     WHERE agents.revoked_at IS NULL AND (
+       EXISTS (SELECT 1 FROM jsonb_array_elements(agents.scope -> 'workspaces') AS g
+         WHERE g ->> 'id' = $1 AND g ->> 'access' = 'write')
+       OR EXISTS (SELECT 1 FROM jsonb_array_elements(agents.scope -> 'projects') AS g
+         WHERE g ->> 'id' = $2 AND g ->> 'access' = 'write')
+     )
+     ) AS writers
+     ORDER BY id COLLATE "C"`,
+    [workspaceId, projectId],
+  );
+  return rows.map((row) => ({ id: row.id, ownerId: row.owner_id }));
 }

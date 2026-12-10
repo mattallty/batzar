@@ -40,6 +40,10 @@ What it gives a test:
   where a Lease timeout may then exceed the Session inactivity timeout (issue #127), and not in
   the Workers runtime, where its ceiling stays 30 minutes; **`leaseTimeoutCeiling`** is that
   ceiling.
+- **`accessLossRechecksReviews`**, whether a loss of access, an Agent revoked or its scope
+  changed or an Owner out of a Workspace, has the Workspace's Projects check their Tasks in review
+  again and tell their Maintainers of a result nobody left may review (issue #156): on the server,
+  not in the Workers runtime.
 - **`openRegions`**, the Regions the API opens: both in the Workers runtime, the EU alone on the
   server, which refuses the other with `region_not_open`. **`secondRegion`** is the last of them,
   the US where both are open: a test names it where it puts something in another Region than the

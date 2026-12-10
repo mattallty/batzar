@@ -43,6 +43,7 @@ import { schedule } from "./jobs.ts";
 import type { JobHandler, JobKind } from "./jobs.ts";
 import { search } from "./search.ts";
 import { inTransaction } from "./sql.ts";
+import { writersIn } from "./accounts.ts";
 import { serverRegion } from "./stores.ts";
 import {
   acknowledge,
@@ -110,7 +111,31 @@ export function serverProjects(pool: Pool): ProjectStore {
     messagesThatAct: true,
     create: (made, identityId, idempotency, now) =>
       createProject(pool, made, identityId, idempotency, now),
+    recheckReviews: (workspaceIds, now) => recheckReviews(pool, workspaceIds, now),
   };
+}
+
+/**
+ * Sets, due at `now`, the job that re-checks the Tasks in review of each Project of
+ * `workspaceIds`, which someone may no longer write in (#156). One statement: the jobs are set
+ * together, in the order of the Projects so that two calls take their rows in the same order, and
+ * a job already set is only brought forward, unless it failed and waits out its backoff, as
+ * `schedule` does.
+ */
+async function recheckReviews(
+  pool: Pool,
+  workspaceIds: ReadonlyArray<string>,
+  now: number,
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO jobs (kind, project_id, subject, due_at)
+     SELECT 'review', id, '', $2 FROM projects WHERE workspace_id = ANY($1::text[])
+     ORDER BY id COLLATE "C"
+     ON CONFLICT (kind, project_id, subject) DO UPDATE SET due_at = CASE
+       WHEN jobs.attempts = 0 THEN least(jobs.due_at, excluded.due_at)
+       ELSE jobs.due_at END`,
+    [workspaceIds, new Date(now)],
+  );
 }
 
 /** Undoes all that a creation wrote, from its savepoint `making`, for the reason it answers. */
@@ -370,8 +395,9 @@ async function isMaintainer(
 /**
  * The jobs of the Projects (./jobs.ts), each run in a transaction that locked the Project's row:
  * `leases` warns and lapses the Leases due, `gates` opens the gates of the dates come, `session`
- * ends the Leases of a Session at its deadline (ADR-0023), and `erase` erases a deleted Project at
- * the end of its grace (ADR-0017).
+ * ends the Leases of a Session at its deadline (ADR-0023), `review` re-checks the Tasks in review
+ * after someone lost access (#156), and `erase` erases a deleted Project at the end of its grace
+ * (ADR-0017).
  */
 export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
   return {
@@ -400,6 +426,17 @@ export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
       const transaction = { client, project: found.project };
       await sessionDue(transaction, job.subject, now);
       await scheduleLeases(transaction);
+    },
+    async review(client, job, now) {
+      const found = await stored(client, job.projectId, false);
+      if (found === undefined || found.deleted) {
+        return;
+      }
+      const { project } = found;
+      // Who may write in the Project now, read in this transaction: a loss of access committed
+      // before the job was set is seen.
+      const writers = await writersIn(client, project.workspaceId, project.id);
+      await retell({ client, project }, writers, now);
     },
     async erase(client, job, now) {
       const found = await stored(client, job.projectId, false);
