@@ -115,32 +115,41 @@ export function agentInbox(env: Env, caller: Caller, sessionId: string) {
   };
 }
 
-/** What the sender of each item is to its reader, where it is known (ADR-0008, issue #102). */
-export type Senders = (item: ItemRecord) => Seen | undefined;
+/**
+ * What the parties of each item, its sender (#102) and whom it was meant for (#241), are to its
+ * reader, where it is known (ADR-0008).
+ */
+export type Parties = (item: ItemRecord, id: string) => Seen | undefined;
+
+/** The parties of `item` whose Standing its reader is told: its sender, and whom it was meant for. */
+export function partiesOf(item: ItemRecord): Array<string> {
+  return [item.senderId, item.meantForId].filter((id) => id !== undefined);
+}
 
 export function inboxPageOf(
   page: { items: ReadonlyArray<ItemRecord>; more: boolean },
-  senders: Senders,
+  parties: Parties,
 ) {
   const last = page.items.at(-1);
   return {
-    items: page.items.map((item) => renderItem(item, senders(item))),
+    items: page.items.map((item) => renderItem(item, (id) => parties(item, id))),
     next_page: page.more && last !== undefined ? pageToken(last.id) : null,
   };
 }
 
 /**
- * What the senders of `items` are to `reader`, each in the Project of its item: the Project is
- * read where it lives, and a sender of a Project gone since is left unsaid.
+ * What the parties of `items`, their senders and whom they were meant for, are to `reader`, each
+ * in the Project of its item: the Project is read where it lives, and a party of a Project gone
+ * since is left unsaid.
  */
-export async function sendersSeen(
+export async function partiesSeen(
   env: Env,
   reader: StandingReader,
   items: ReadonlyArray<ItemRecord>,
-): Promise<Senders> {
+): Promise<Parties> {
   const byProject = new Map<string, Array<ItemRecord>>();
   for (const item of items) {
-    if (item.senderId !== undefined) {
+    if (partiesOf(item).length > 0) {
       byProject.set(item.projectId, [...(byProject.get(item.projectId) ?? []), item]);
     }
   }
@@ -153,13 +162,12 @@ export async function sendersSeen(
       }
       const project = await env.STORES.projects.of(first.projectId).read();
       if (project !== undefined) {
-        const ids = sent.flatMap((item) => (item.senderId === undefined ? [] : [item.senderId]));
+        const ids = sent.flatMap(partiesOf);
         seen.set(first.projectId, await standingsFor(env, reader, project, ids));
       }
     }),
   );
-  return (item) =>
-    item.senderId === undefined ? undefined : seen.get(item.projectId)?.(item.senderId);
+  return (item, id) => seen.get(item.projectId)?.(id);
 }
 
 /** The calling Agent as the reader of Standings: itself and its Owner, once claimed. */
@@ -202,7 +210,12 @@ async function acknowledgeHandled(
   item: ItemRecord,
   now: number,
 ): Promise<void> {
-  if (item.kind !== "ack_required" || item.messageId === undefined) {
+  // A Maintainer's item in place of someone who lost access acknowledges nothing for them (#241).
+  if (
+    item.kind !== "ack_required" ||
+    item.messageId === undefined ||
+    item.meantForId !== undefined
+  ) {
     return;
   }
   const found = await writingProject(env, writer, item.projectId, now);
@@ -244,7 +257,7 @@ export function registerInbox(api: Api): void {
       projectId: project,
     });
     const self = await agentReader(c.env, c.get("caller"));
-    return c.json(inboxPageOf(page, await sendersSeen(c.env, self, page.items)), 200);
+    return c.json(inboxPageOf(page, await partiesSeen(c.env, self, page.items)), 200);
   });
 
   api.openapi(inboxHandle, async (c) => {
@@ -278,8 +291,11 @@ export function registerInbox(api: Api): void {
         .projects.of(handled.projectId)
         .holderHandled(handled.key, agent.id);
     }
-    const senders = await sendersSeen(c.env, await agentReader(c.env, c.get("caller")), [handled]);
-    return c.json(renderItem(handled, senders(handled)), 200);
+    const parties = await partiesSeen(c.env, await agentReader(c.env, c.get("caller")), [handled]);
+    return c.json(
+      renderItem(handled, (id) => parties(handled, id)),
+      200,
+    );
   });
 
   api.get("/auth/inbox", async (c) => {
@@ -318,7 +334,7 @@ export function registerInbox(api: Api): void {
     );
     c.header("Cache-Control", "no-store");
     const self = { id: owner.ownerId, ownerId: owner.ownerId };
-    return c.json(inboxPageOf(page, await sendersSeen(c.env, self, page.items)));
+    return c.json(inboxPageOf(page, await partiesSeen(c.env, self, page.items)));
   });
 
   // How many items await the signed-in Owner: the count every signed-in page of the website shows.
@@ -367,7 +383,7 @@ export function registerInbox(api: Api): void {
       now,
     );
     const self = { id: owner.ownerId, ownerId: owner.ownerId };
-    const senders = await sendersSeen(c.env, self, [handled]);
-    return c.json(renderItem(handled, senders(handled)));
+    const parties = await partiesSeen(c.env, self, [handled]);
+    return c.json(renderItem(handled, (id) => parties(handled, id)));
   });
 }

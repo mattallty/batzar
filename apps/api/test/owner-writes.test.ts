@@ -26,7 +26,14 @@ const Message = z.object({
 const Created = z.object({ id: z.string(), title: z.string(), ...authorship, message: Message });
 const ThreadWithMessages = z.object({ id: z.string(), items: z.array(Message) });
 const InboxPage = z.object({
-  items: z.array(z.object({ kind: z.string(), thread_id: z.string(), message_id: z.string() })),
+  items: z.array(
+    z.object({
+      kind: z.string(),
+      thread_id: z.string(),
+      message_id: z.string(),
+      meant_for_id: z.string().optional(),
+    }),
+  ),
 });
 
 function call(agent: ClaimedAgent, path: string, init: RequestInit = {}): Promise<Response> {
@@ -137,7 +144,7 @@ describe("A signed-in Owner", () => {
   });
 
   test("puts an item in the Inbox of the Agents and Owners a Message is addressed to", async () => {
-    const { other, owner, project } = await setUp();
+    const { agent, other, owner, project } = await setUp();
     const opened = await openDiscussion(owner, project, { to: [other.agentId] });
     const peer = await signUp();
     const written = await asOwner(owner, `/v1/projects/${project}/threads/${opened.id}/messages`, {
@@ -160,9 +167,15 @@ describe("A signed-in Owner", () => {
     );
     const owners = await fromSite("/auth/inbox", { cookie: peer.cookie });
     expect(owners.status).toBe(200);
-    expect(InboxPage.parse(await owners.json()).items).toEqual([
-      expect.objectContaining({ thread_id: opened.id, message_id: message.id }),
-    ]);
+    // The peer is no Member of the Project's Workspace: their item reaches the Maintainers
+    // instead, but its Author (#241), and the peer sees nothing of the Project.
+    expect(InboxPage.parse(await owners.json()).items).toEqual([]);
+    const maintainer = await call(agent, "/v1/inbox");
+    expect(
+      InboxPage.parse(await maintainer.json()).items.filter(
+        (item) => item.message_id === message.id,
+      ),
+    ).toEqual([expect.objectContaining({ kind: "ack_required", meant_for_id: peer.ownerId })]);
   });
 
   test("supersedes and deletes their own Message, and the deletion leaves a trace", async () => {

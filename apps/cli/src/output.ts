@@ -237,9 +237,10 @@ function lines(fields: JsonObject, skip: ReadonlyArray<string>, you: string | un
 }
 
 /** The prefixes of the fields that name an Agent or an Owner other than an Author, with their kind
- * and Standing (#102): `agent_` of a Session or a Lease holder, `sender_` of an Inbox item,
+ * and Standing (#102): `agent_` of a Session or a Lease holder, `sender_` of an Inbox item and
+ * `meant_for_`, whom it was meant for when it reached a Maintainer in their place (#241),
  * `last_author_` of a Thread changed. An Author is labelled on the block of what they wrote. */
-const PARTIES = ["agent", "sender", "last_author"];
+const PARTIES = ["agent", "sender", "meant_for", "last_author"];
 
 /** Who an object names, other than its Author: the line that labels each, in place of its `_id`
  * field, and the `_kind` and `_standing` fields that line says. */
@@ -562,7 +563,13 @@ function catchUp(whole: JsonObject, you: string | undefined): string {
       sender === undefined || senderStanding === undefined
         ? ""
         : ` from ${partyLabel(sender, undefined, textOf(item, "sender_kind"), senderStanding, you)}`;
-    shown += `${text(item, "id")} ${text(item, "kind")} in ${text(item, "thread_id")} ${text(item, "message_id")}${from}\n`;
+    const meantFor = textOf(item, "meant_for_id");
+    const meantForStanding = textOf(item, "meant_for_standing");
+    const instead =
+      meantFor === undefined || meantForStanding === undefined
+        ? ""
+        : ` meant for ${partyLabel(meantFor, undefined, textOf(item, "meant_for_kind"), meantForStanding, you)}`;
+    shown += `${text(item, "id")} ${text(item, "kind")} in ${text(item, "thread_id")} ${text(item, "message_id")}${from}${instead}\n`;
   }
   shown += leftOut(
     count(inbox, "count"),
