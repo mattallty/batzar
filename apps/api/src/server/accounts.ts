@@ -9,13 +9,11 @@ import type {
   InvitationStatus,
   InvitationStore,
   InvitedRole,
-  OAuthClientRows,
   OAuthStore,
   OwnerStore,
   PasskeyStore,
   ProjectIndexStore,
   RegistrationStore,
-  StoredRow,
   VerificationStore,
   WorkspaceStore,
 } from "../accounts/store.ts";
@@ -25,14 +23,12 @@ import type { ClaimAttempt, ClaimStatus } from "../identity/claims.ts";
 import type { Registration, RegistrationType } from "../identity/registrations.ts";
 import { AgentScope } from "../identity/scope.ts";
 import type { WorkspaceLimits } from "../project/store.ts";
-import { isRegion } from "../regions.ts";
-import type { Region } from "../regions.ts";
 import { accountDeletionPlan, deleteAccount, ownerWithEmail } from "./account-deletion.ts";
 import { removeMember } from "./departures.ts";
 import { inTransaction } from "./sql.ts";
 
 /**
- * The account store of the server's Region, on PostgreSQL (ADR-0022): the tables of
+ * The account store of the server, on PostgreSQL (ADR-0022): the tables of
  * `migrations/postgres/0001_accounts.sql`. Times cross it as milliseconds since the epoch, or ISO
  * 8601 text for Better Auth's, and are `timestamptz` in the database. The time is the API's,
  * passed in, never PostgreSQL's `now()`, so that the clock of the tests moves it.
@@ -42,9 +38,8 @@ import { inTransaction } from "./sql.ts";
  * next one starts. A departure from a Workspace changes its Projects too, in the same transaction
  * (./departures.ts), and so does the deletion of an account (./account-deletion.ts).
  */
-export function serverAccountStore(pool: Pool, region: Region): AccountStore {
+export function serverAccountStore(pool: Pool): AccountStore {
   return {
-    region,
     registrations: registrations(pool),
     agents: agents(pool),
     claims: claims(pool),
@@ -67,7 +62,6 @@ export function serverAccountStore(pool: Pool, region: Region): AccountStore {
         await client.query("DELETE FROM verifications WHERE expires_at < $1", [cutoff]);
         await client.query("DELETE FROM owner_sessions WHERE expires_at < $1", [cutoff]);
         await client.query("DELETE FROM counters WHERE expires_at < $1", [cutoff]);
-        await client.query("DELETE FROM sign_up_claims WHERE expires_at < $1", [cutoff]);
         await client.query(
           `UPDATE workspace_invitations SET status = 'expired', email = NULL, settled_at = expires_at
            WHERE status = 'pending' AND expires_at <= $1`,
@@ -113,7 +107,6 @@ interface RegistrationRow {
   type: RegistrationType;
   status: "unclaimed" | "claimed";
   agent_id: string | null;
-  agent_region: string | null;
   claimed_at: Date | null;
   claim_token_expires_at: Date | null;
   created_at: Date;
@@ -121,7 +114,7 @@ interface RegistrationRow {
 }
 
 const registrationColumns =
-  "id, type, status, agent_id, agent_region, claimed_at, claim_token_expires_at, created_at, expires_at";
+  "id, type, status, agent_id, claimed_at, claim_token_expires_at, created_at, expires_at";
 
 function registrationOf(row: RegistrationRow | undefined): Registration | undefined {
   if (row === undefined) {
@@ -131,10 +124,7 @@ function registrationOf(row: RegistrationRow | undefined): Registration | undefi
     id: row.id,
     type: row.type,
     status: row.status,
-    agent:
-      row.agent_id !== null && isRegion(row.agent_region)
-        ? { id: row.agent_id, region: row.agent_region }
-        : undefined,
+    agentId: row.agent_id ?? undefined,
     claimedAt: msOrUndefined(row.claimed_at),
     claimTokenExpiresAt: ms(row.claim_token_expires_at ?? row.expires_at),
     createdAt: ms(row.created_at),
@@ -159,11 +149,10 @@ function registrations(pool: Pool): RegistrationStore {
     },
     async createClaimed(registration) {
       await pool.query(
-        "INSERT INTO agent_registrations (id, type, status, agent_id, agent_region, claimed_at, created_at, expires_at) VALUES ($1, 'oauth', 'claimed', $2, $3, $4, $4, $5)",
+        "INSERT INTO agent_registrations (id, type, status, agent_id, claimed_at, created_at, expires_at) VALUES ($1, 'oauth', 'claimed', $2, $3, $3, $4)",
         [
           registration.id,
-          registration.agent.id,
-          registration.agent.region,
+          registration.agentId,
           at(registration.createdAt),
           at(registration.expiresAt),
         ],
@@ -207,11 +196,11 @@ function registrations(pool: Pool): RegistrationStore {
       );
       return rows[0]?.owner_email ?? undefined;
     },
-    async markClaimed(id, agent, claimedAt, expiresAt) {
+    async markClaimed(id, agentId, claimedAt, expiresAt) {
       return one(
         await pool.query(
-          "UPDATE agent_registrations SET status = 'claimed', agent_id = $2, agent_region = $3, claimed_at = $4, expires_at = $5, owner_email = NULL WHERE id = $1 AND status = 'unclaimed'",
-          [id, agent.id, agent.region, at(claimedAt), at(expiresAt)],
+          "UPDATE agent_registrations SET status = 'claimed', agent_id = $2, claimed_at = $3, expires_at = $4, owner_email = NULL WHERE id = $1 AND status = 'unclaimed'",
+          [id, agentId, at(claimedAt), at(expiresAt)],
         ),
       );
     },
@@ -525,22 +514,6 @@ function owners(pool: Pool): OwnerStore {
       ]);
       return rows[0]?.name;
     },
-    async claimSignUp(email, until) {
-      await pool.query(
-        "INSERT INTO sign_up_claims (email, expires_at) VALUES ($1, $2) ON CONFLICT (email) DO UPDATE SET expires_at = excluded.expires_at",
-        [email, at(until)],
-      );
-    },
-    async holdsSignUp(email, now) {
-      const { rowCount } = await pool.query(
-        "SELECT 1 FROM owners WHERE email = $1 UNION ALL SELECT 1 FROM sign_up_claims WHERE email = $1 AND expires_at > $2",
-        [email, at(now)],
-      );
-      return (rowCount ?? 0) > 0;
-    },
-    async releaseSignUp(email) {
-      await pool.query("DELETE FROM sign_up_claims WHERE email = $1", [email]);
-    },
   };
 }
 
@@ -666,16 +639,6 @@ function passkeys(pool: Pool): PasskeyStore {
   };
 }
 
-/** The tables of a client's rows, in the order they are written: what a row refers to first. */
-const clientTables = {
-  resources: "oauth_resources",
-  clients: "oauth_clients",
-  links: "oauth_client_resources",
-} as const;
-
-/** A column's name as PostgreSQL reads it, from a row this store wrote itself. */
-const columnName = /^[a-z_][a-z0-9_]*$/;
-
 function oauth(pool: Pool): OAuthStore {
   return {
     async client(clientId) {
@@ -693,34 +656,11 @@ function oauth(pool: Pool): OAuthStore {
         ? undefined
         : { clientId: row.client_id, name: row.name, uri: row.uri, icon: row.icon };
     },
-    async exportClient(clientId) {
-      const read = async (sql: string) => (await pool.query<StoredRow>(sql, [clientId])).rows;
-      return {
-        clients: await read("SELECT * FROM oauth_clients WHERE client_id = $1"),
-        links: await read("SELECT * FROM oauth_client_resources WHERE client_id = $1"),
-        resources: await read(
-          "SELECT * FROM oauth_resources WHERE identifier IN (SELECT resource_id FROM oauth_client_resources WHERE client_id = $1)",
-        ),
-      };
-    },
-    async importClient(rows: OAuthClientRows) {
-      await inTransaction(pool, async (client) => {
-        for (const part of ["resources", "clients", "links"] as const) {
-          for (const row of rows[part]) {
-            const names = Object.keys(row).filter((name) => columnName.test(name));
-            await client.query(
-              `INSERT INTO ${clientTables[part]} (${names.join(", ")}) VALUES (${names.map((_, index) => `$${String(index + 1)}`).join(", ")}) ON CONFLICT DO NOTHING`,
-              names.map((name) => row[name] ?? null),
-            );
-          }
-        }
-      });
-    },
   };
 }
 
-/** Whether a write failed on the uniqueness of the Workspaces' slugs in this Region. */
-function slugTakenInRegion(error: unknown): boolean {
+/** Whether a write failed on the uniqueness of the Workspaces' slugs. */
+function slugTaken(error: unknown): boolean {
   return (
     error instanceof Error &&
     "code" in error &&
@@ -876,7 +816,7 @@ function workspaces(pool: Pool): WorkspaceStore {
           return "created";
         });
       } catch (error) {
-        if (slugTakenInRegion(error)) {
+        if (slugTaken(error)) {
           return "slug_taken";
         }
         throw error;
@@ -901,7 +841,7 @@ function workspaces(pool: Pool): WorkspaceStore {
         );
         return one(updated) ? "renamed" : "changed_meanwhile";
       } catch (error) {
-        if (slugTakenInRegion(error)) {
+        if (slugTaken(error)) {
           return "slug_taken";
         }
         throw error;
@@ -938,7 +878,6 @@ interface IndexRow {
   id: string;
   workspace_id: string;
   slug: string;
-  region: string;
 }
 
 interface InvitationRow {
@@ -1098,17 +1037,14 @@ function invitations(pool: Pool): InvitationStore {
 }
 
 function indexedOf(row: IndexRow): IndexedProject {
-  if (!isRegion(row.region)) {
-    throw new Error(`The Project ${row.id} is indexed in a Region this service does not know.`);
-  }
-  return { id: row.id, workspaceId: row.workspace_id, slug: row.slug, region: row.region };
+  return { id: row.id, workspaceId: row.workspace_id, slug: row.slug };
 }
 
 function projects(pool: Pool): ProjectIndexStore {
   return {
     async ofOwner(ownerId, filter) {
       const { rows } = await pool.query<IndexRow>(
-        `SELECT id, workspace_id, slug, region FROM projects
+        `SELECT id, workspace_id, slug FROM projects
          WHERE EXISTS (
              SELECT 1 FROM workspace_members
              WHERE workspace_members.workspace_id = projects.workspace_id AND workspace_members.owner_id = $1
@@ -1143,8 +1079,8 @@ function projects(pool: Pool): ProjectIndexStore {
     async add(entry) {
       return one(
         await pool.query(
-          "INSERT INTO projects (id, workspace_id, slug, region) VALUES ($1, $2, $3, $4) ON CONFLICT (workspace_id, slug) DO NOTHING",
-          [entry.id, entry.workspaceId, entry.slug, entry.region],
+          "INSERT INTO projects (id, workspace_id, slug) VALUES ($1, $2, $3) ON CONFLICT (workspace_id, slug) DO NOTHING",
+          [entry.id, entry.workspaceId, entry.slug],
         ),
       );
     },
@@ -1152,16 +1088,11 @@ function projects(pool: Pool): ProjectIndexStore {
       await pool.query("DELETE FROM projects WHERE id = $1", [id]);
     },
     async ofWorkspace(workspaceId) {
-      const { rows } = await pool.query<{ id: string; region: string }>(
-        "SELECT id, region FROM projects WHERE workspace_id = $1",
+      const { rows } = await pool.query<{ id: string }>(
+        "SELECT id FROM projects WHERE workspace_id = $1",
         [workspaceId],
       );
-      return rows.map(({ id, region }) => {
-        if (!isRegion(region)) {
-          throw new Error(`The Project ${id} is indexed in a Region this service does not know.`);
-        }
-        return { id, region };
-      });
+      return rows.map(({ id }) => id);
     },
   };
 }

@@ -1,29 +1,26 @@
 import { SignJWT, decodeProtectedHeader, jwtVerify } from "jose";
 import { newId } from "../ids.ts";
-import type { Region } from "../regions.ts";
-import { addresses, issuer, mcpResource, regionOfIssuer } from "./issuers.ts";
-import { keyById, regionKey, signingAlgorithm } from "./keys.ts";
+import { addresses, issuer, mcpResource } from "./issuers.ts";
+import { keyById, signingKey, signingAlgorithm } from "./keys.ts";
 import type { SigningKeyBindings } from "./keys.ts";
 
 /**
- * The two tokens of auth.md, both JWTs signed by the key of the registration's Region:
+ * The two tokens of auth.md, both JWTs signed by the API's key (ADR-0029):
  *
  * - the **identity assertion** (`typ: oauth-id-jag+jwt`), the Agent's long-lived secret, whose
- *   `sub` is the registration and whose `iss` and `aud` are the Region's issuer;
+ *   `sub` is the registration and whose `iss` and `aud` are the issuer;
  * - the **access token** (`typ: at+jwt`, RFC 9068), valid one hour, whose `aud` is the API.
  */
 export const identityAssertionType = "oauth-id-jag+jwt";
 export const accessTokenType = "at+jwt";
 
 export interface IdentityAssertion {
-  readonly region: Region;
   readonly registrationId: string;
   /** The claimed Agent it was issued for (`agent_id`); `undefined` before the Claim. */
   readonly agentId: string | undefined;
 }
 
 export interface AccessToken {
-  readonly region: Region;
   readonly registrationId: string;
   readonly scope: ReadonlyArray<string>;
   readonly jti: string;
@@ -48,15 +45,14 @@ export async function mintIdentityAssertion(
   env: SigningKeyBindings,
   origin: string,
   claims: {
-    region: Region;
     registrationId: string;
     agentId?: string | undefined;
     issuedAt: number;
     expiresAt: number;
   },
 ): Promise<string> {
-  const key = await regionKey(env, claims.region);
-  const iss = issuer(origin, claims.region);
+  const key = await signingKey(env);
+  const iss = issuer(origin);
   return new SignJWT(agentClaim(claims.agentId))
     .setProtectedHeader({ alg: signingAlgorithm, kid: key.kid, typ: identityAssertionType })
     .setIssuer(iss)
@@ -72,7 +68,6 @@ export async function mintAccessToken(
   env: SigningKeyBindings,
   origin: string,
   claims: {
-    region: Region;
     registrationId: string;
     agentId?: string | undefined;
     scope: ReadonlyArray<string>;
@@ -80,7 +75,7 @@ export async function mintAccessToken(
     expiresAt: number;
   },
 ): Promise<{ token: string; jti: string }> {
-  const key = await regionKey(env, claims.region);
+  const key = await signingKey(env);
   const jti = newId("tok");
   const token = await new SignJWT({
     scope: claims.scope.join(" "),
@@ -88,7 +83,7 @@ export async function mintAccessToken(
     ...agentClaim(claims.agentId),
   })
     .setProtectedHeader({ alg: signingAlgorithm, kid: key.kid, typ: accessTokenType })
-    .setIssuer(issuer(origin, claims.region))
+    .setIssuer(issuer(origin))
     .setAudience(addresses(origin).resource)
     .setSubject(claims.registrationId)
     .setJti(jti)
@@ -99,15 +94,15 @@ export async function mintAccessToken(
 }
 
 /**
- * Verifies a token signed by one of the Regions: its key is found by `kid`, and its `iss`
- * must be the issuer of that key's Region. Answers `undefined` for anything that does not
+ * Verifies a token signed by the API: its key is found by `kid`, and its `iss` must be the
+ * issuer. Answers `undefined` for anything that does not
  * verify, whatever the reason, so that callers cannot leak which check failed.
  */
 async function verify(
   env: SigningKeyBindings,
   origin: string,
   token: string,
-  expected: { typ: string; audience: (region: Region) => string },
+  expected: { typ: string; audience: string },
 ) {
   let kid: string | undefined;
   try {
@@ -131,14 +126,14 @@ async function verify(
     }>(token, key.publicKey, {
       algorithms: [signingAlgorithm],
       typ: expected.typ,
-      issuer: issuer(origin, key.region),
-      audience: expected.audience(key.region),
+      issuer: issuer(origin),
+      audience: expected.audience,
       requiredClaims: ["sub", "jti", "iat", "exp"],
     });
-    if (regionOfIssuer(origin, payload.iss ?? "") !== key.region || payload.sub === undefined) {
+    if (payload.sub === undefined) {
       return undefined;
     }
-    return { region: key.region, payload: { ...payload, sub: payload.sub } };
+    return { payload: { ...payload, sub: payload.sub } };
   } catch {
     return undefined;
   }
@@ -151,11 +146,10 @@ export async function verifyIdentityAssertion(
 ): Promise<IdentityAssertion | undefined> {
   const verified = await verify(env, origin, token, {
     typ: identityAssertionType,
-    audience: (region) => issuer(origin, region),
+    audience: issuer(origin),
   });
   return (
     verified && {
-      region: verified.region,
       registrationId: verified.payload.sub,
       agentId: agentIdOf(verified.payload),
     }
@@ -169,7 +163,7 @@ export async function verifyAccessToken(
 ): Promise<AccessToken | undefined> {
   const verified = await verify(env, origin, token, {
     typ: accessTokenType,
-    audience: () => addresses(origin).resource,
+    audience: addresses(origin).resource,
   });
   if (verified === undefined) {
     return undefined;
@@ -177,7 +171,6 @@ export async function verifyAccessToken(
   const { payload } = verified;
   const scope = typeof payload.scope === "string" ? payload.scope.split(" ") : [];
   return {
-    region: verified.region,
     registrationId: payload.sub,
     scope: scope.filter((item) => item !== ""),
     jti: String(payload.jti),
@@ -187,12 +180,11 @@ export async function verifyAccessToken(
 }
 
 /**
- * An access token of an MCP client (ADR-0005): signed by the Region that holds its grant, bound to
+ * An access token of an MCP client (ADR-0005): signed by the API, bound to
  * the MCP endpoint (RFC 8707), and naming the Owner who consented (`sub`), the client, the Agent
  * and the registration the grant is.
  */
 export interface McpAccessToken {
-  readonly region: Region;
   readonly ownerId: string;
   readonly clientId: string;
   readonly registrationId: string;
@@ -209,7 +201,7 @@ export async function verifyMcpAccessToken(
 ): Promise<McpAccessToken | undefined> {
   const verified = await verify(env, origin, token, {
     typ: accessTokenType,
-    audience: () => mcpResource(origin),
+    audience: mcpResource(origin),
   });
   if (verified === undefined) {
     return undefined;
@@ -224,7 +216,6 @@ export async function verifyMcpAccessToken(
     return undefined;
   }
   return {
-    region: verified.region,
     ownerId: payload.sub,
     clientId,
     registrationId,

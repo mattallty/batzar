@@ -38,7 +38,7 @@ The job **API on the server** of the Deploy workflow deploys production's API, o
    2. points the service at the new release, writes the settings, and reloads the API: its primary replaces the processes one at a time, each new one listening before an old one stops and finishes its requests ([`apps/api`](../apps/api/README.md#the-server)). The first deploy of a server starts the service instead;
    3. checks that every process was replaced and that `GET /v1/health` answers `ok` on the server. Otherwise it puts the previous release and settings back and reloads again, and the job fails;
    4. keeps the last five releases.
-4. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) then asks `https://api.batzar.io` through Cloudflare and the tunnel, as a caller does, for at most ten minutes: `GET /v1/health`, which answers 200 only when, in each Region, the account store and the store of its Projects answer; `/eu/.well-known/jwks.json` and `/us/.well-known/jwks.json`, which publish a key only when the Region's signing key is set and loads; `/auth/passkey/options`, which hands out a passkey challenge only when Owner sign-in works; and `/auth/code/options`, which gives a Turnstile site key only when both Turnstile keys are set and are not the test keys, and `EMAIL_DAILY_CAP` is a positive whole number (see [Turnstile and the email budget](#turnstile-and-the-email-budget)).
+4. The smoke check ([`scripts/smoke-check.ts`](../scripts/smoke-check.ts)) then asks `https://api.batzar.io` through Cloudflare and the tunnel, as a caller does, for at most ten minutes: `GET /v1/health`, which answers 200 only when the account store and the store of the Projects answer; `/.well-known/jwks.json`, which publishes a key only when the signing key is set and loads; `/auth/passkey/options`, which hands out a passkey challenge only when Owner sign-in works; and `/auth/code/options`, which gives a Turnstile site key only when both Turnstile keys are set and are not the test keys, and `EMAIL_DAILY_CAP` is a positive whole number (see [Turnstile and the email budget](#turnstile-and-the-email-budget)).
 
 The old processes keep serving while the new ones start, so a migration must leave the schema usable by the code before it and after it: add first, remove in a later deployment.
 
@@ -46,8 +46,7 @@ The old processes keep serving while the new ones start, so a migration must lea
 
 | Name                          | Kind     | What it holds                                                                             |
 | ----------------------------- | -------- | ----------------------------------------------------------------------------------------- |
-| `TOKEN_SIGNING_KEY_EU`        | secret   | The private key that signs the EU's tokens (ADR-0005)                                     |
-| `TOKEN_SIGNING_KEY_US`        | secret   | The US's                                                                                  |
+| `TOKEN_SIGNING_KEY`           | secret   | The private key that signs the tokens (ADR-0005)                                          |
 | `AUTH_SECRET`                 | secret   | The secret that signs the cookies of Owner sign-in                                        |
 | `EMAIL_ACCOUNT_ID`            | secret   | The Cloudflare account of the sending domain                                              |
 | `EMAIL_API_TOKEN`             | secret   | An API token of that account with the permission Email Sending Write, and nothing else    |
@@ -64,15 +63,14 @@ The old processes keep serving while the new ones start, so a migration must lea
 
 **Rolling back.** Re-running the job **API on the server** of an earlier release's run deploys that release's code again, with the secrets of today; GitHub re-runs a run for 30 days. Its migrations stay applied, which the rule above allows. The server's deploy script also keeps the last five releases.
 
-**One-time setup (owner).** In the private repository, its documentation names the server's hostname and makes the `deploy` account's key and Access token. Then, in **GitHub → Settings → Environments**, create the environment `server`, limit its deployments to the tags `@batzar/api@*`, and set its secrets and variables, each value going from a pipe to `gh`, never to the screen. The signing keys and `AUTH_SECRET`:
+**One-time setup (owner).** In the private repository, its documentation names the server's hostname and makes the `deploy` account's key and Access token. Then, in **GitHub → Settings → Environments**, create the environment `server`, limit its deployments to the tags `@batzar/api@*`, and set its secrets and variables, each value going from a pipe to `gh`, never to the screen. The signing key and `AUTH_SECRET`:
 
 ```bash
-node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newSigningKey("eu")))' | gh secret set TOKEN_SIGNING_KEY_EU --env server
-node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newSigningKey("us")))' | gh secret set TOKEN_SIGNING_KEY_US --env server
+node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newSigningKey()))' | gh secret set TOKEN_SIGNING_KEY --env server
 node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newAuthSecret()))' | gh secret set AUTH_SECRET --env server
 ```
 
-A new signing key invalidates its Region's tokens and a new `AUTH_SECRET` signs every Owner out.
+A new signing key invalidates every token and a new `AUTH_SECRET` signs every Owner out.
 
 The others come from the Cloudflare account: `EMAIL_ACCOUNT_ID` is the account of the variable `CLOUDFLARE_ACCOUNT_ID`; `EMAIL_API_TOKEN` is a token made for it in **My Profile → API Tokens**; the Turnstile keys are those of the widget `batzar-production`, in **Turnstile**. `SITE_SECRET` is drawn once and set in both environments, `server` and `production`, from the same pipe, so that the server and the website hold the same value. A new `SITE_SECRET` takes effect when both the API and the website are deployed again.
 

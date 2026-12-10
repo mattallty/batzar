@@ -73,7 +73,7 @@ async function directoryText(): Promise<string> {
 
 describe("an anonymous registration on the server", () => {
   test("holds no personal data, and keeps only the hash of the claim token", async () => {
-    const body = await register("eu");
+    const body = await register();
     const { rows } = await pool.query<{ claim_token_hash: string; owner_email: string | null }>(
       "SELECT claim_token_hash, owner_email FROM agent_registrations WHERE id = $1",
       [body.registration_id],
@@ -95,7 +95,6 @@ describe("a registration on behalf of an Owner, on the server", () => {
     const response = await json("/agent/identity", {
       type: "service_auth",
       login_hint: email,
-      region: "eu",
     });
     expect(response.status).toBe(200);
     const { registration_id: id } = z
@@ -110,10 +109,9 @@ describe("a registration on behalf of an Owner, on the server", () => {
 
     // An address that has an account is never in the Directory either.
     const owner = freshMailbox();
-    await signUp("eu", owner);
+    await signUp(owner);
     expect(
-      (await json("/agent/identity", { type: "service_auth", login_hint: owner, region: "eu" }))
-        .status,
+      (await json("/agent/identity", { type: "service_auth", login_hint: owner })).status,
     ).toBe(200);
     expect(await directoryText()).not.toContain(owner);
   });
@@ -121,9 +119,9 @@ describe("a registration on behalf of an Owner, on the server", () => {
 
 describe("the purge of expired registrations on the server", () => {
   test("deletes expired registrations and their revoked tokens, and keeps live ones", async () => {
-    const expired = await register("eu");
+    const expired = await register();
     await clock.advance(23 * hour);
-    const live = await register("eu");
+    const live = await register();
     await revoke(await accessToken(expired.identity_assertion));
     expect(await count("revoked_access_tokens", expired.registration_id)).toBe(1);
 
@@ -136,8 +134,8 @@ describe("the purge of expired registrations on the server", () => {
   });
 
   test("deletes a revoked token whose registration expired, though the token has not expired itself", async () => {
-    const expired = await register("eu");
-    const live = await register("eu");
+    const expired = await register();
+    const live = await register();
     for (const { identity_assertion: assertion } of [expired, live]) {
       await revoke(await accessToken(assertion));
     }

@@ -9,8 +9,6 @@ import { mcpAuthorisationPlugins } from "../identity/oauth/plugins.ts";
 import type { Email } from "../email.ts";
 import { newId } from "../ids.ts";
 import type { IdKind } from "../ids.ts";
-import { openRegions, regional } from "../regions.ts";
-import type { Region } from "../regions.ts";
 import { noticeEmail } from "./messages.ts";
 import { addToCount } from "./counters.ts";
 import { keyedHash } from "./signing.ts";
@@ -34,34 +32,30 @@ import {
 import type { Env } from "../env.ts";
 
 /**
- * Owner sign-in (ADR-0006, ADR-0012): one Better Auth instance per Region, bound to that
- * Region's account store, with the email OTP and passkey plugins, and Workspaces through the
- * organization plugin. Its endpoints live under `/auth/<region>`; the website forwards
- * `/auth/*` to the API, so that, for the browser, they are on the website's origin.
+ * Owner sign-in (ADR-0006, ADR-0012): one Better Auth instance, bound to the account store, with
+ * the email OTP and passkey plugins, and Workspaces through the organization plugin. Its endpoints
+ * live under `/auth`; the website forwards `/auth/*` to the API, so that, for the browser, they
+ * are on the website's origin.
  *
- * Each instance is also the OAuth authorization server of its Region for MCP clients, through the
- * plugins of `src/identity/oauth` (ADR-0005, ADR-0011).
+ * The instance is also the OAuth authorization server for MCP clients, through the plugins of
+ * `src/identity/oauth` (ADR-0005, ADR-0011).
  *
  * Nothing outside `src/owners` and `src/identity/oauth` calls Better Auth. The routes in
- * `routes.ts` and `src/identity/oauth/routes.ts` decide which Region a request belongs to and
- * expose only part of each instance.
+ * `routes.ts` and `src/identity/oauth/routes.ts` expose only part of the instance.
  */
 export type OwnerAuth = ReturnType<typeof createOwnerAuth>;
 
 /** The bindings Owner sign-in reads. */
 export type OwnerAuthBindings = Env;
 
-/** The cookie of a pending passkey ceremony, the same in both Regions (see `routes.ts`). */
+/** The cookie of a pending passkey ceremony (see `routes.ts`). */
 export const passkeyChallengeCookie = "passkey-challenge";
 
-export function cookiePrefix(region: Region): string {
-  return `batzar-${region}`;
-}
+/** The prefix of the instance's cookies. */
+export const cookiePrefix = "batzar";
 
-/** The path under which a Region's instance answers. */
-export function basePath(region: Region): string {
-  return `/auth/${region}`;
-}
+/** The path under which the instance answers. */
+export const basePath = "/auth";
 
 /** The website's origin: the relying party of passkeys and the only trusted origin. */
 export function siteOrigin(env: Pick<Env, "SITE_ORIGIN">): string {
@@ -122,45 +116,18 @@ async function sendNotice(
   }
 }
 
-/** How long a sign-up's claim on its address holds (`sign_up_claims`). */
-const claimSeconds = 60;
-
-/**
- * Claims an address for a new account in `region`, and says whether the account may be made.
- * The claim is written in this Region first, then the other Regions are read for an account or a
- * claim of their own. Of two sign-ups of one address that run at once in two Regions, at least
- * one sees the other's claim, so they cannot both succeed; both may fail, and the next attempt
- * finds the way clear. The address never leaves its Region's store (ADR-0001).
- */
-async function claimSignUp(
-  env: OwnerAuthBindings,
-  region: Region,
-  email: string,
-): Promise<boolean> {
-  const { accounts } = regional(env, region);
-  const now = Date.now();
-  await accounts.owners.claimSignUp(email, now + claimSeconds * 1000);
-  for (const other of openRegions(env).filter((candidate) => candidate !== region)) {
-    if (await regional(env, other).accounts.owners.holdsSignUp(email, now)) {
-      await accounts.owners.releaseSignUp(email);
-      return false;
-    }
-  }
-  return true;
-}
-
-function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
+function createOwnerAuth(env: OwnerAuthBindings) {
   const origin = siteOrigin(env);
   const secret = env.AUTH_SECRET;
   if (typeof secret !== "string" || secret.length < 32) {
     throw new Error("The secret AUTH_SECRET is not set, or shorter than 32 characters.");
   }
-  const accounts = regional(env, region).accounts;
+  const accounts = env.STORES.accounts;
 
   return betterAuth({
     appName: "Batzar",
     baseURL: origin,
-    basePath: basePath(region),
+    basePath,
     secret,
     trustedOrigins: [origin],
     database: accounts.authDatabase,
@@ -181,7 +148,7 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
     // console (ADR-0001).
     logger: { disabled: true },
     advanced: {
-      cookiePrefix: cookiePrefix(region),
+      cookiePrefix,
       useSecureCookies: origin.startsWith("https:"),
       ipAddress: { disableIpTracking: true },
       database: {
@@ -189,20 +156,13 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
       },
     },
     databaseHooks: {
-      user: {
-        create: {
-          // One address, one account: never a second one in the other Region (ADR-0012).
-          before: async (owner) =>
-            (await claimSignUp(env, region, owner.email)) ? undefined : false,
-        },
-      },
       session: {
         create: {
-          // At every sign-in, the Owner is in the Directory with its Region and has a personal
+          // At every sign-in, the Owner is in the Directory and has a personal
           // Workspace whose slug the Directory keeps unique (ADR-0001). Done here rather than
           // when the account is made, so that a failure is repaired at the next sign-in.
           after: async (session) => {
-            await ensurePersonalWorkspace(env, region, session.userId);
+            await ensurePersonalWorkspace(env, session.userId);
           },
         },
       },
@@ -244,7 +204,7 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
         // since a Workspace's slug is published in the Directory first.
         allowUserToCreateOrganization: false,
       }),
-      ...mcpAuthorisationPlugins(env, region),
+      ...mcpAuthorisationPlugins(env),
     ],
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
@@ -318,20 +278,15 @@ function createOwnerAuth(env: OwnerAuthBindings, region: Region) {
   });
 }
 
-// One instance per Region and per set of bindings, kept for the life of the isolate.
-const instances = new WeakMap<object, Map<Region, OwnerAuth>>();
+// One instance per set of bindings, kept for the life of the process.
+const instances = new WeakMap<object, OwnerAuth>();
 
-/** The Better Auth instance of a Region. */
-export function ownerAuth(env: OwnerAuthBindings, region: Region): OwnerAuth {
-  let byRegion = instances.get(env);
-  if (byRegion === undefined) {
-    byRegion = new Map();
-    instances.set(env, byRegion);
-  }
-  let auth = byRegion.get(region);
+/** The Better Auth instance. */
+export function ownerAuth(env: OwnerAuthBindings): OwnerAuth {
+  let auth = instances.get(env);
   if (auth === undefined) {
-    auth = createOwnerAuth(env, region);
-    byRegion.set(region, auth);
+    auth = createOwnerAuth(env);
+    instances.set(env, auth);
   }
   return auth;
 }

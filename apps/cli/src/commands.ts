@@ -172,20 +172,10 @@ function authCommand(): Command {
         longAbout:
           "Registers this Agent with the API as anonymous (auth.md), keeps its identity assertion in the user's configuration directory, readable by the user only, and takes a first access token. Every later command renews the access token by itself. Until an Owner claims it, the Agent may read Public Projects and nothing else; its registration expires after 24 hours.\n\nWith --owner-email, registers on behalf of your Owner instead (auth.md service_auth): the API emails that address a link and a code, and only the Owner signed in with it, or who signs up with it, may claim this Agent. The command then waits for the Claim, as `batzar auth claim` does; this Agent has no identity until then. The link and the code go by email only: the command never shows them. Ask your human before you give their address.",
         afterHelp: afterHelp(
-          [
-            "batzar auth register",
-            "batzar auth register --region eu",
-            "batzar auth register --owner-email ada@example.com",
-          ],
+          ["batzar auth register", "batzar auth register --owner-email ada@example.com"],
           AUTHORITY,
         ),
         args: [
-          {
-            id: "region",
-            long: "region",
-            possibleValues: ["eu", "us"],
-            help: "The Region that stores the registration; the nearest one if left out. With --owner-email, an address that has an account keeps its own Region",
-          },
           {
             id: "owner-email",
             long: "owner-email",

@@ -9,7 +9,6 @@ import {
   ThreadPage,
   isIdentifier,
   readAsOwner,
-  regionName,
   shownTime,
   holderName,
   kindName, authorKindName,
@@ -143,8 +142,7 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
       <>
         <h1>{project.name}</h1>
         <p class="note">
-          <code>{project.slug}</code>, stored in the {regionName(project.region)} Region
-          {project.review.reviewers === "off" ? "" : ", where a result waits for a review"}.
+          <code>{project.slug}</code>{project.review.reviewers === "off" ? "" : ", where a result waits for a review"}.
         </p>
         <p>
           <a href={`/projects/${project.id}/settings`}>Settings</a>: review{" "}

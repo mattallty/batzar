@@ -42,7 +42,7 @@ describe("the API at its configured address", () => {
   test("receives the path, query, method, headers, body and redirect mode of the request", async () => {
     const request = await sent(
       { API_ORIGIN: "https://api.batzar.test" },
-      new Request("https://batzar.test/auth/code?region=eu", {
+      new Request("https://batzar.test/auth/code?next=x", {
         method: "POST",
         headers: {
           cookie: "a=b",
@@ -54,7 +54,7 @@ describe("the API at its configured address", () => {
       }),
     );
 
-    expect(request.url).toBe("https://api.batzar.test/auth/code?region=eu");
+    expect(request.url).toBe("https://api.batzar.test/auth/code?next=x");
     expect(request.method).toBe("POST");
     expect(request.headers.get("cookie")).toBe("a=b");
     expect(request.headers.get("origin")).toBe("https://batzar.test");

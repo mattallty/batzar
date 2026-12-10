@@ -7,7 +7,7 @@ import {
   kindShown,
   showItems,
 } from "../auth/inbox.ts";
-import { isIdentifier, readAsOwner, regionName, shownTime, authorKindName, standingName } from "../auth/projects.ts";
+import { isIdentifier, readAsOwner, shownTime, authorKindName, standingName } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { keyOf, newKey, writeAsOwner } from "../auth/writes.ts";
 import type { WriteRefused } from "../auth/writes.ts";
@@ -17,7 +17,7 @@ import Page from "../layouts/Page.astro";
 // Rendered for each request: what awaits the signed-in Owner across their Projects, read with
 // `GET /auth/inbox`. Each item leads to its Thread; the Owner marks any item handled, with
 // `POST /auth/inbox/:id/handle`, which acknowledges its Message when that was asked (ADR-0023). The
-// titles and Authors come from the Projects, each read in its Region: an item holds pointers only.
+// titles and Authors come from the Projects: an item holds pointers only.
 export const prerender = false;
 
 const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
@@ -95,8 +95,7 @@ const threadLink = (item: (typeof shown)[number]["item"], after: string | undefi
                   <code>{item.project_id}</code>
                 ) : (
                   <>
-                    <a href={`/projects/${project.id}`}>{project.name}</a> (
-                    {regionName(project.region)})
+                    <a href={`/projects/${project.id}`}>{project.name}</a>
                   </>
                 )}
               </p>

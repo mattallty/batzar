@@ -19,7 +19,7 @@ afterAll(async () => {
 
 describe("the account store of the server", () => {
   test("lists no writer of a Workspace without Members", async () => {
-    const accounts = serverAccountStore(pool, "eu");
+    const accounts = serverAccountStore(pool);
 
     expect(await accounts.agents.writers(newId("ws"), newId("prj"))).toEqual([]);
   });

@@ -54,8 +54,7 @@ describe("the profile", () => {
 describe("a small run against the server", () => {
   const database = databaseName("file");
   const keys = {
-    TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),
-    TOKEN_SIGNING_KEY_US: newSigningKey("us"),
+    TOKEN_SIGNING_KEY: newSigningKey(),
   };
   const settings: ApiSettings = {
     ...keys,

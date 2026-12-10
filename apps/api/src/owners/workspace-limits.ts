@@ -1,8 +1,7 @@
+import type { Stores } from "../stores.ts";
 import { tunable } from "../limits.ts";
 import type { LimitSettings, TunableLimit } from "../limits.ts";
 import type { WorkspaceLimits } from "../project/store.ts";
-import { regional } from "../regions.ts";
-import type { Region, RegionalStorage } from "../regions.ts";
 import { mayTune, roleIn } from "./workspaces.ts";
 import type { Env } from "../env.ts";
 
@@ -12,7 +11,7 @@ import type { Env } from "../env.ts";
  * limit of a Project, or returns one to the platform default. They are defaults, not caps: a
  * Project's Maintainers may still set their own.
  *
- * They are stored in the account store of the Workspace's Home Region. A Project reads them from
+ * They are stored in the account store. A Project reads them from
  * the Workspace's row, so the change that saves them reaches every Project (ADR-0022).
  */
 
@@ -24,7 +23,7 @@ const tunables = [
 
 /** The limits the Workspace `workspaceId` set for its Projects, or none if it does not exist. */
 export async function workspaceLimits(
-  home: RegionalStorage,
+  home: Stores,
   workspaceId: string,
 ): Promise<WorkspaceLimits | undefined> {
   return home.accounts.workspaces.limits(workspaceId);
@@ -50,12 +49,11 @@ export type TunedWorkspace =
  */
 export async function tuneWorkspace(
   env: Env,
-  region: Region,
   ownerId: string,
   workspaceId: string,
   changes: WorkspaceLimitChanges,
 ): Promise<TunedWorkspace> {
-  const home = regional(env, region);
+  const home = env.STORES;
   const role = await roleIn(home, ownerId, workspaceId);
   if (role === undefined) {
     return { outcome: "workspace_not_found" };

@@ -6,10 +6,8 @@ import {
   invalidRequest,
   malformedRequest,
   projectNotFound,
-  regionNotOpen,
   routeNotFound,
 } from "./errors.ts";
-import { isRegionNotOpen } from "./regions.ts";
 import { requestLog } from "./request-log.ts";
 import type { RequestLogVariables } from "./request-log.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
@@ -87,10 +85,6 @@ export function createApi(): Api {
     if (error instanceof HTTPException && error.status < 500) {
       return c.json(malformedRequest(), 400);
     }
-    // A Region named in a request that this deployment does not open, wherever it was read.
-    if (isRegionNotOpen(error)) {
-      return c.json(regionNotOpen(error.region, error.open), 400);
-    }
     // A Project deleted between the edge's check and the write that locked it.
     if (isProjectGone(error)) {
       return c.json(projectNotFound(), 404);
@@ -119,7 +113,6 @@ export function createApi(): Api {
   registerAgents(api);
   registerSessions(api);
   registerIdentity(api);
-  // Before the Owners' routes, whose `/auth/<region>/*` would take the authorization endpoint.
   registerOAuth(api);
   registerMcp(api);
   registerOwners(api);

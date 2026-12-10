@@ -120,8 +120,8 @@ async function write(
     );
     await client.query(
       `INSERT INTO agent_registrations
-         (id, type, status, claim_token_hash, claim_token_expires_at, agent_id, agent_region, claimed_at, created_at, expires_at)
-       SELECT reg, 'anonymous', 'claimed', hash, $4, agt, 'eu', $4, $4, $5
+         (id, type, status, claim_token_hash, claim_token_expires_at, agent_id, claimed_at, created_at, expires_at)
+       SELECT reg, 'anonymous', 'claimed', hash, $4, agt, $4, $4, $5
        FROM unnest($1::text[], $2::text[], $3::text[]) AS r (reg, agt, hash)`,
       [
         agents.map(({ agent }) => agent.registrationId),
@@ -144,13 +144,12 @@ async function write(
         at,
       ],
     );
-    // The Directory, as signing in and the Claim fill it: every identifier and its Region, and the
+    // The Directory, as signing in and the Claim fill it: every identifier, and the
     // published handles and slugs, here the identifiers themselves in lower case, with a hyphen.
     const ids = [...owners, ...workspaces, ...agents.map(({ agent }) => agent.agentId)];
-    await client.query(
-      "INSERT INTO identifiers (id, region) SELECT id, 'eu' FROM unnest($1::text[]) AS id",
-      [ids],
-    );
+    await client.query("INSERT INTO identifiers (id) SELECT id FROM unnest($1::text[]) AS id", [
+      ids,
+    ]);
     await client.query(
       `INSERT INTO published_identifiers (kind, value, id)
        SELECT kind, replace(lower(id), '_', '-'), id FROM unnest($1::text[], $2::text[]) AS p (kind, id)`,

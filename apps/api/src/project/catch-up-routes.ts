@@ -8,7 +8,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
 import { errorResponses, invalidCursor } from "../errors.ts";
 import { authenticate } from "../identity/authenticate.ts";
-import { InboxPage, agentInbox, inboxPageOf } from "../inbox/routes.ts";
+import { InboxPage, agentInbox, inboxPageOf, partiesOf } from "../inbox/routes.ts";
 import { FollowedStandings } from "../routes/whoami.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { AuthorKind, AuthorStanding } from "./standing.ts";
@@ -188,7 +188,7 @@ export function registerCatchUp(api: Api): void {
       ...stands.held.items,
     ]);
     const senders = await found.standings([
-      ...inbox.items.flatMap((item) => (item.senderId === undefined ? [] : [item.senderId])),
+      ...inbox.items.flatMap(partiesOf),
       ...stands.threads.items.map((change) => change.lastAuthorId),
     ]);
     const { threads, tasks } = stands;
@@ -215,9 +215,7 @@ export function registerCatchUp(api: Api): void {
         },
         ready_tasks: { ...taskPageOf(stands.ready, standings), count: stands.readyCount },
         inbox: {
-          ...inboxPageOf(inbox, (item) =>
-            item.senderId === undefined ? undefined : senders(item.senderId),
-          ),
+          ...inboxPageOf(inbox, (_item, party) => senders(party)),
           count: awaiting,
         },
         leases: {

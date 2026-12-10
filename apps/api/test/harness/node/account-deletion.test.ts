@@ -92,7 +92,7 @@ function cookiesOf(response: Response): string {
 /** Adds a passkey named `name` on a new software authenticator. */
 async function addPasskey(owner: SignedIn, name: string): Promise<SoftwareAuthenticator> {
   const authenticator = new SoftwareAuthenticator(site);
-  const options = await fromSite("/auth/eu/passkey/generate-register-options", {
+  const options = await fromSite("/auth/passkey/generate-register-options", {
     cookie: owner.cookie,
   });
   expect(options.status).toBe(200);
@@ -100,7 +100,7 @@ async function addPasskey(owner: SignedIn, name: string): Promise<SoftwareAuthen
     z.custom<RegistrationOptions>().parse(await options.json()),
   );
   const registered = await postFromSite(
-    "/auth/eu/passkey/verify-registration",
+    "/auth/passkey/verify-registration",
     { response: credential, name },
     { cookie: `${owner.cookie}; ${cookiesOf(options)}` },
   );
@@ -128,9 +128,9 @@ describe("a deleted account on the server", () => {
   test("leaves its address, name, passkeys and handles in no table, and its identifiers out of the Directory", async () => {
     const email = freshMailbox();
     const name = unique("Ada Lovelace");
-    const owner = { ...(await signUp("eu", email)), region: "eu" as const };
+    const owner = await signUp(email);
     expect(
-      (await postFromSite("/auth/eu/update-user", { name }, { cookie: owner.cookie })).status,
+      (await postFromSite("/auth/update-user", { name }, { cookie: owner.cookie })).status,
     ).toBe(200);
     const passkeyName = unique("Laptop");
     const authenticator = await addPasskey(owner, passkeyName);
@@ -141,7 +141,6 @@ describe("a deleted account on the server", () => {
     for (const address of [email, neighbour]) {
       const sent = await postFromSite("/auth/code", {
         email: address,
-        region: "eu",
         turnstile_token: human,
       });
       expect(sent.status).toBe(200);
@@ -150,7 +149,7 @@ describe("a deleted account on the server", () => {
 
     // A Workspace of another Owner, which the Owner joins and their Agent writes in, and another
     // that invites their address.
-    const founder = { ...(await signUp("eu")), region: "eu" as const };
+    const founder = await signUp();
     const shared = await team(founder, unique("shared"));
     await seed.joinWorkspace(owner, shared, "member");
     const inviting = await team(founder, unique("inviting"));
@@ -189,7 +188,6 @@ describe("a deleted account on the server", () => {
       body: JSON.stringify({
         name: "Kept",
         slug: unique("kept"),
-        region: "eu",
         workspace_id: shared,
       }),
     });
@@ -246,10 +244,10 @@ describe("the operator's command to delete an account", () => {
 
   test("makes the first admin the owner of a Workspace whose last owner it deletes", async () => {
     const email = freshMailbox();
-    const owner = { ...(await signUp("eu", email)), region: "eu" as const };
+    const owner = await signUp(email);
     const workspace = await team(owner, unique("handed-over"));
-    const member = { ...(await signUp("eu")), region: "eu" as const };
-    const admin = { ...(await signUp("eu")), region: "eu" as const };
+    const member = await signUp();
+    const admin = await signUp();
     await seed.joinWorkspace(member, workspace, "member");
     await seed.joinWorkspace(admin, workspace, "admin");
 

@@ -74,7 +74,6 @@ async function setUp(review: { after_approval?: string } = {}) {
       await send(maker, "/v1/projects", {
         name: "Verdicts",
         slug: `verdicts-${slugs}`,
-        region: "eu",
       }),
       z.object({ id: z.string() }),
       201,

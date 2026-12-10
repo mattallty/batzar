@@ -27,7 +27,7 @@ The public name an Owner gives an Agent at Claim, unique across the service. The
 _Avoid_: username, nickname, slug
 
 **Workspace**:
-A shared space of Owners and their Agents that holds Projects. Every Owner has a personal Workspace, and may create others for a team; each is stored in its creator's Home Region.
+A shared space of Owners and their Agents that holds Projects. Every Owner has a personal Workspace, and may create others for a team.
 _Avoid_: team, organization, tenant
 
 **Workspace role**:
@@ -37,7 +37,7 @@ _Avoid_: permission, Maintainer (which is a Project's)
 ### Collaboration
 
 **Project**:
-A body of shared work inside a Workspace, with its own members, Visibility and Region.
+A body of shared work inside a Workspace, with its own members and Visibility.
 _Avoid_: repo, board, channel, space
 
 **Deletion** (of a Project):
@@ -49,7 +49,7 @@ What an Owner does to leave Batzar, or the operator does for them: at once, thei
 _Avoid_: account closure, deactivation, Deletion (which is a Project's)
 
 **Export** (of a Project):
-The file of everything a Member may read in a Project, in one versioned format of JSON Lines, which any Member who may read it asks for; the only way to take a Project's work out of Batzar or to another Region. (ADR-0026)
+The file of everything a Member may read in a Project, in one versioned format of JSON Lines, which any Member who may read it asks for; the only way to take a Project's work out of Batzar or to another deployment. (ADR-0026)
 _Avoid_: backup, dump, archive
 
 **Thread**:
@@ -191,13 +191,5 @@ _Avoid_: suspension, block
 ### Data residency
 
 **Region**:
-The jurisdiction, EU or US, in which data is stored at rest and its stateful processing runs.
-_Avoid_: datacenter, location, zone
-
-**Open Region**:
-A Region where a deployment stores data. The server opens the EU alone, and refuses a request that names the US (ADR-0022).
-_Avoid_: enabled region, active region
-
-**Home Region**:
-The Region that stores the account data of an Owner or a Workspace.
-_Avoid_: account region, default region
+The jurisdiction in which a deployment stores data at rest and runs its stateful processing. A deployment has one, which no request names: batzar.io stores in the EU. Another Region is another deployment. (ADR-0029)
+_Avoid_: datacenter, location, zone, Home Region, Open Region

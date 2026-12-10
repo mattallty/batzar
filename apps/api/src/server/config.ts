@@ -36,8 +36,7 @@ const Environment = z
     EMAIL_DAILY_CAP: z.string().regex(/^\d+$/),
     TURNSTILE_SITE_KEY: z.string().min(1),
     TURNSTILE_SECRET_KEY: z.string().min(1),
-    TOKEN_SIGNING_KEY_EU: z.string().min(1),
-    TOKEN_SIGNING_KEY_US: z.string().min(1),
+    TOKEN_SIGNING_KEY: z.string().min(1),
     AUTH_SECRET: z.string().min(32),
     // The server sends email through the REST API of Email Service (ADR-0022), which these name:
     // the Cloudflare account of the sending domain, and an API token of it allowed to send.
@@ -74,8 +73,7 @@ export type ApiSettings = Pick<
   | "EMAIL_DAILY_CAP"
   | "TURNSTILE_SITE_KEY"
   | "TURNSTILE_SECRET_KEY"
-  | "TOKEN_SIGNING_KEY_EU"
-  | "TOKEN_SIGNING_KEY_US"
+  | "TOKEN_SIGNING_KEY"
   | "AUTH_SECRET"
   | "EMAIL_ACCOUNT_ID"
   | "EMAIL_API_TOKEN"
@@ -125,8 +123,7 @@ export function readConfig(
       EMAIL_DAILY_CAP: data.EMAIL_DAILY_CAP,
       TURNSTILE_SITE_KEY: data.TURNSTILE_SITE_KEY,
       TURNSTILE_SECRET_KEY: data.TURNSTILE_SECRET_KEY,
-      TOKEN_SIGNING_KEY_EU: data.TOKEN_SIGNING_KEY_EU,
-      TOKEN_SIGNING_KEY_US: data.TOKEN_SIGNING_KEY_US,
+      TOKEN_SIGNING_KEY: data.TOKEN_SIGNING_KEY,
       AUTH_SECRET: data.AUTH_SECRET,
       EMAIL_ACCOUNT_ID: data.EMAIL_ACCOUNT_ID,
       EMAIL_API_TOKEN: data.EMAIL_API_TOKEN,

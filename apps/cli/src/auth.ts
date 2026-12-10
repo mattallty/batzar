@@ -43,10 +43,6 @@ export const CONFIG_DIR_VARIABLE = "BATZAR_CONFIG_DIR";
 /** The credentials of one registration with one API. */
 export interface Credentials {
   registration_id: string;
-  /** The Region that stores the registration. Unknown while a registration made on behalf of an Owner
-   * waits for its Claim: the API does not say it, so as not to tell whether the Owner's address has an
-   * account. The identity assertion names it once claimed. */
-  region?: string | undefined;
   /** Empty while a registration made on behalf of an Owner waits for its Claim, which brings the first
    * identity assertion. */
   identity_assertion: string;
@@ -122,9 +118,6 @@ function isObject(value: Json | undefined): value is JsonObject {
 /** The fields of credentials in the order the file keeps them, without those left empty. */
 function credentialsJson(credentials: Credentials): JsonObject {
   const kept: JsonObject = { registration_id: credentials.registration_id };
-  if (credentials.region !== undefined) {
-    kept.region = credentials.region;
-  }
   if (credentials.identity_assertion !== "") {
     kept.identity_assertion = credentials.identity_assertion;
   }
@@ -165,7 +158,6 @@ function readCredentials(value: Json, path: string): Credentials {
   const expiresAt = fields.access_token_expires_at;
   return {
     registration_id: required("registration_id"),
-    region: optional("region"),
     identity_assertion: optional("identity_assertion") ?? "",
     identity_expires_at: required("identity_expires_at"),
     claim_token: optional("claim_token"),
@@ -569,19 +561,14 @@ async function renew(api: string, credentials: Credentials): Promise<void> {
 
 /** Registers this Agent as `anonymous`, keeps its credentials and takes a first access token. Returns
  * what to print: who it is and what it may do, never a secret. */
-export async function register(
-  store: Store,
-  api: string,
-  region: string | undefined,
-): Promise<Json> {
-  const request = region === undefined ? { type: "anonymous" } : { type: "anonymous", region };
+export async function register(store: Store, api: string): Promise<Json> {
+  const request = { type: "anonymous" };
   const body = answerOf(
     await send({ method: "POST", url: `${api}/agent/identity`, json: request }),
   );
   const claimToken = body.claim_token;
   const credentials: Credentials = {
     registration_id: text(body, "registration_id"),
-    region: text(body, "region"),
     identity_assertion: text(body, "identity_assertion"),
     identity_expires_at: text(body, "assertion_expires"),
     claim_token: typeof claimToken === "string" ? claimToken : undefined,
@@ -592,7 +579,6 @@ export async function register(
   store.put(api, credentials);
   return {
     registration_id: credentials.registration_id,
-    region: credentials.region ?? null,
     scope: body.pre_claim_scopes ?? null,
     scope_description: body.pre_claim_scope_description ?? null,
     identity_expires_at: credentials.identity_expires_at,
@@ -608,12 +594,8 @@ export async function registerOnBehalf(
   store: Store,
   api: string,
   email: string,
-  region: string | undefined,
 ): Promise<JsonObject> {
-  const request =
-    region === undefined
-      ? { type: "service_auth", login_hint: email }
-      : { type: "service_auth", login_hint: email, region };
+  const request = { type: "service_auth", login_hint: email };
   const body = answerOf(
     await send({ method: "POST", url: `${api}/agent/identity`, json: request }),
   );
@@ -641,13 +623,6 @@ function claimsOf(token: string): JsonObject | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** The Region an identity assertion's issuer names (`<API origin>/<region>`, ADR-0005), read without
- * checking its signature: the API checks it, the CLI only keeps what it says. */
-export function regionOf(assertion: string): string | undefined {
-  const issuer = claimsOf(assertion)?.iss;
-  return typeof issuer === "string" ? issuer.split("/").pop() : undefined;
 }
 
 /** The Agent a token was issued to, from its `agent_id` claim: absent before the Claim, or when the
@@ -774,10 +749,6 @@ export async function waitForClaim(
     }
     credentials.identity_assertion = text(body, "identity_assertion");
     credentials.identity_expires_at = text(body, "assertion_expires");
-    const region = regionOf(credentials.identity_assertion);
-    if (region !== undefined) {
-      credentials.region = region;
-    }
     credentials.access_token = text(body, "access_token");
     credentials.access_token_expires_at = nowSecs() + wholeNumber(body.expires_in);
     credentials.claim_token = undefined;

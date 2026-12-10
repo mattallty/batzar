@@ -44,27 +44,60 @@ function note(body: string): MessageContent {
   return { type: "note", body, links: [], to: [], ackRequired: false };
 }
 
-/** An Agent the Directory knows, whose Inbox a Message may reach, in a Session of its own. */
-async function agent(): Promise<Actor> {
-  const id = newId("agt", start);
-  await admin.query("INSERT INTO identifiers (id, region) VALUES ($1, 'eu')", [id]);
-  return {
-    id,
-    ownerId: newId("own", start),
-    handle: "worker",
-    sessionId: newId("ssn", start),
-  };
+/**
+ * The Workspace of every Project and Agent of this file, made at its first use: an Inbox item
+ * reaches only those who reach its Project (#241).
+ */
+let shared: Promise<string> | undefined;
+
+function workspace(): Promise<string> {
+  shared ??= (async () => {
+    const id = newId("ws", start);
+    await admin.query(
+      "INSERT INTO workspaces (id, name, slug, created_at) VALUES ($1, $2, $3, $4)",
+      [id, "Tasks", id.toLowerCase().replace("_", "-"), new Date(start)],
+    );
+    return id;
+  })();
+  return shared;
 }
 
-/** A Project of a new Workspace, with `maintainers`. */
+/**
+ * An Agent the Directory knows, whose Inbox a Message may reach, in a Session of its own: its
+ * Owner is a Member of the file's Workspace, and its scope lets it write there.
+ */
+async function agent(): Promise<Actor> {
+  const id = newId("agt", start);
+  const ownerId = newId("own", start);
+  const workspaceId = await workspace();
+  await admin.query("INSERT INTO identifiers (id) VALUES ($1)", [id]);
+  await admin.query(
+    `INSERT INTO owners (id, name, email, email_verified, created_at, updated_at)
+     VALUES ($1, 'Owner', $2, true, $3, $3)`,
+    [ownerId, `${ownerId.toLowerCase()}@example.com`, new Date(start)],
+  );
+  await admin.query(
+    `INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at)
+     VALUES ($1, $2, $3, 'member', $4)`,
+    [newId("mem", start), workspaceId, ownerId, new Date(start)],
+  );
+  await admin.query(
+    `INSERT INTO agents (id, owner_id, handle, scope, created_at)
+     VALUES ($1, $2, $3, $4::jsonb, $5)`,
+    [
+      id,
+      ownerId,
+      id.toLowerCase(),
+      JSON.stringify({ workspaces: [{ id: workspaceId, access: "write" }], projects: [] }),
+      new Date(start),
+    ],
+  );
+  return { id, ownerId, handle: "worker", sessionId: newId("ssn", start) };
+}
+
+/** A Project of the file's Workspace, with `maintainers`. */
 async function made(maintainers: ReadonlyArray<string> = []): Promise<ProjectHandle> {
-  const workspaceId = newId("ws", start);
-  await admin.query("INSERT INTO workspaces (id, name, slug, created_at) VALUES ($1, $2, $3, $4)", [
-    workspaceId,
-    "Tasks",
-    workspaceId.toLowerCase().replace("_", "-"),
-    new Date(start),
-  ]);
+  const workspaceId = await workspace();
   const create = store.create;
   if (create === undefined) {
     throw new Error("The server makes a Project in one transaction.");
@@ -74,7 +107,6 @@ async function made(maintainers: ReadonlyArray<string> = []): Promise<ProjectHan
       workspaceId,
       slug: `tasks-${String(++slugs)}`,
       name: "Tasks",
-      region: "eu",
       maintainers,
       review: noReview,
     },
@@ -456,7 +488,7 @@ describe("a call for help that names nobody, on the server", () => {
   test("reaches the holder's Owner and the Task's Author, and not the holder", async () => {
     const author = await agent();
     const holder = await agent();
-    await admin.query("INSERT INTO identifiers (id, region) VALUES ($1, 'eu')", [holder.ownerId]);
+    await admin.query("INSERT INTO identifiers (id) VALUES ($1)", [holder.ownerId]);
     const handle = await made();
     const id = await task(handle, author);
     await handle.recordSession(

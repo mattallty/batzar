@@ -46,7 +46,7 @@ import {
 } from "./brief.ts";
 import { openDates } from "./gates.ts";
 import { holderHandled } from "./holders.ts";
-import { settleProject } from "./inbox-items.ts";
+import { rehome, settleProject } from "./inbox-items.ts";
 import { schedule } from "./jobs.ts";
 import type { JobHandler, JobKind } from "./jobs.ts";
 import { search } from "./search.ts";
@@ -213,7 +213,7 @@ async function createProject(
       return "workspace_not_found";
     }
     await client.query("SELECT set_config('batzar.project_id', $1, true)", [id]);
-    await client.query("INSERT INTO identifiers (id, region) VALUES ($1, $2)", [id, made.region]);
+    await client.query("INSERT INTO identifiers (id) VALUES ($1)", [id]);
     const published = await client.query(
       `INSERT INTO published_identifiers (kind, within, value, id)
          VALUES ('project_slug', $1, $2, $3) ON CONFLICT (kind, within, value) DO NOTHING`,
@@ -223,18 +223,10 @@ async function createProject(
       return notMade(client);
     }
     await client.query(
-      `INSERT INTO project_records (id, workspace_id, slug, name, region, visibility, created_at,
+      `INSERT INTO project_records (id, workspace_id, slug, name, visibility, created_at,
            review_policy)
-         VALUES ($1, $2, $3, $4, $5, 'private', $6, $7::jsonb)`,
-      [
-        id,
-        made.workspaceId,
-        made.slug,
-        made.name,
-        made.region,
-        new Date(now),
-        storedPolicy(made.review),
-      ],
+         VALUES ($1, $2, $3, $4, 'private', $5, $6::jsonb)`,
+      [id, made.workspaceId, made.slug, made.name, new Date(now), storedPolicy(made.review)],
     );
     for (const [rank, maintainer] of made.maintainers.entries()) {
       await client.query(
@@ -243,9 +235,9 @@ async function createProject(
       );
     }
     const indexed = await client.query(
-      `INSERT INTO projects (id, workspace_id, slug, region) VALUES ($1, $2, $3, $4)
+      `INSERT INTO projects (id, workspace_id, slug) VALUES ($1, $2, $3)
          ON CONFLICT (workspace_id, slug) DO NOTHING`,
-      [id, made.workspaceId, made.slug, made.region],
+      [id, made.workspaceId, made.slug],
     );
     if (indexed.rowCount === 0) {
       return notMade(client);
@@ -263,7 +255,6 @@ type ProjectRow = {
   workspace_id: string;
   slug: string;
   name: string;
-  region: "eu" | "us";
   visibility: "private";
   created_at: Date;
   review_policy: string | null;
@@ -279,9 +270,8 @@ type ProjectRow = {
 
 // The limits of the Project's Workspace are read from the Workspace's row, in the same snapshot, so
 // that a change of them reaches every Project of the Workspace in the transaction that makes it.
-// That holds while a Project and its Workspace share one database, as they do while the server
-// opens one Region (ADR-0022); a second Region would need another way.
-const projectColumns = `p.id, p.workspace_id, p.slug, p.name, p.region, p.visibility, p.created_at,
+// That holds while a Project and its Workspace share one database (ADR-0029).
+const projectColumns = `p.id, p.workspace_id, p.slug, p.name, p.visibility, p.created_at,
   p.review_policy::text AS review_policy, p.writes_per_agent, p.writes_per_owner,
   p.lease_timeout_minutes, w.writes_per_agent AS workspace_writes_per_agent,
   w.writes_per_owner AS workspace_writes_per_owner,
@@ -304,22 +294,54 @@ interface StoredProject {
   readonly eraseAt: number | undefined;
 }
 
+/**
+ * The read of `stored` for the Project `project`, a parameter or a quoted literal. The Maintainers
+ * come in the same statement: one round trip per Project read (#244).
+ */
+function storedRead(project: string): string {
+  return `SELECT ${projectColumns},
+       ARRAY(SELECT m.id FROM project_maintainers m WHERE m.project_id = p.id ORDER BY m.rank)
+         AS maintainers
+     FROM project_records p LEFT JOIN workspaces w ON w.id = p.workspace_id
+     WHERE p.id = ${project}`;
+}
+
+/** A row of `stored`'s read: the Project's columns and its Maintainers. */
+type StoredRow = ProjectRow & { maintainers: Array<string> };
+
+/**
+ * The rows of `storedRead` for the Project `id`, read under the lock of its row. Under READ
+ * COMMITTED a statement reads from the snapshot it took when it began: one that waited for the
+ * lock would read the Maintainers as they stood before the write it waited for, so that two
+ * removals that each leave an Owner could together leave none (#255). The lock is taken first, in
+ * a statement of its own, and the Project read in the next one, whose snapshot follows it: one
+ * round trip still, a simple query of two statements with quoted literals.
+ */
+async function lockedRows(client: PoolClient, id: string): Promise<Array<StoredRow>> {
+  const project = pg.escapeLiteral(id);
+  const answered: unknown = await client.query(
+    `SELECT 1 FROM project_records WHERE id = ${project} FOR NO KEY UPDATE;
+     ${storedRead(project)}`,
+  );
+  const [, result] = lockedAnswer.parse(answered);
+  return result.rows;
+}
+
+/**
+ * What `lockedRows` reads: the lock's result, then the Project's rows, typed as the parameterised
+ * read types them, PostgreSQL giving the columns.
+ */
+const lockedAnswer = z.tuple([z.unknown(), z.object({ rows: z.array(z.custom<StoredRow>()) })]);
+
 /** The Project as stored, deleted or not, with whether it is deleted. */
 export async function stored(
   client: PoolClient,
   id: string,
   lock: boolean,
 ): Promise<StoredProject | undefined> {
-  // The Maintainers come in the same statement: one round trip per Project read (#244).
-  const { rows } = await client.query<ProjectRow & { maintainers: Array<string> }>(
-    `SELECT ${projectColumns},
-       ARRAY(SELECT m.id FROM project_maintainers m WHERE m.project_id = p.id ORDER BY m.rank)
-         AS maintainers
-     FROM project_records p LEFT JOIN workspaces w ON w.id = p.workspace_id
-     WHERE p.id = $1${lock ? " FOR NO KEY UPDATE OF p" : ""}`,
-    [id],
-  );
-  const [row] = rows;
+  const [row] = lock
+    ? await lockedRows(client, id)
+    : (await client.query<StoredRow>(storedRead("$1"), [id])).rows;
   if (row === undefined) {
     return undefined;
   }
@@ -329,7 +351,6 @@ export async function stored(
       workspaceId: row.workspace_id,
       slug: row.slug,
       name: row.name,
-      region: row.region,
       visibility: row.visibility,
       createdAt: row.created_at.getTime(),
       maintainers: row.maintainers,
@@ -504,6 +525,8 @@ export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
       // before the job was set is seen.
       const writers = await writersIn(client, project.workspaceId, project.id);
       await retell({ client, project }, writers, now);
+      // The items of those who no longer reach the Project go to its Maintainers (#241).
+      await rehome({ client, project }, now);
     },
     async erase(client, job, now) {
       const found = await stored(client, job.projectId, false);
@@ -546,7 +569,7 @@ async function anonymise(client: PoolClient, projectId: string): Promise<void> {
 }
 
 /**
- * Sets, due at `at`, the job that anonymises each Project of the Region, after the deletion of an
+ * Sets, due at `at`, the job that anonymises each Project, after the deletion of an
  * account (#109): any of them may hold what its Agents wrote, since an Owner may have left a
  * Workspace before. One statement, as `recheckReviews`; a job already set is only brought forward.
  */

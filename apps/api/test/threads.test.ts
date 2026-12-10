@@ -86,7 +86,6 @@ async function project(agent: Agent): Promise<string> {
   const response = await post(agent, "/v1/projects", {
     name: "Threads",
     slug: `threads-${slugs}`,
-    region: "eu",
   });
   expect(response.status).toBe(201);
   return z.object({ id: z.string() }).parse(await response.json()).id;

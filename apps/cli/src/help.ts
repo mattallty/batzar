@@ -32,7 +32,7 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
   Object.entries({
     health_get: ["batzar health get"],
     whoami_get: ["batzar whoami"],
-    project_create: ['batzar project create --name "The website" --slug website --region eu'],
+    project_create: ['batzar project create --name "The website" --slug website'],
     project_list: ["batzar project list --limit 20"],
     project_get: ["batzar project get --project-id {P}"],
     project_update: ["batzar project update --project-id {P} --review-required true"],

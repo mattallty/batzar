@@ -3,7 +3,6 @@ import type { Api } from "../app.ts";
 import { errorResponses, invalidPageToken, sessionEnded, sessionRequired } from "../errors.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader } from "../identity/reader.ts";
-import { regional } from "../regions.ts";
 import { projectForAgent } from "../project/projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import {
@@ -236,9 +235,7 @@ async function replayedHandoff(
   if (claimed === undefined || reached === undefined) {
     return undefined;
   }
-  return regional(env, reached.project)
-    .projects.of(reached.project.id)
-    .replayed(claimed.agent.id, idempotency, now);
+  return env.STORES.projects.of(reached.project.id).replayed(claimed.agent.id, idempotency, now);
 }
 
 function endedAt(ended: SessionRecord & { readonly endedAt: number }) {
@@ -376,8 +373,8 @@ export function registerSessions(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const page = await regional(c.env, found.reached.project)
-      .projects.of(found.reached.project.id)
+    const page = await c.env.STORES.projects
+      .of(found.reached.project.id)
       .activeSessions(now, { after, limit });
     const standings = await found.standings(page.items.map((session) => session.agentId));
     return c.json(

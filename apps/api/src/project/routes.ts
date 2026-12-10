@@ -1,3 +1,4 @@
+import type { Stores } from "../stores.ts";
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
 import { isPublishedIdentifier } from "../directory.ts";
@@ -29,8 +30,6 @@ import type { Idempotency } from "../idempotency.ts";
 import { recordInProject, sessionIdentity, withSession } from "../sessions/sessions.ts";
 import { Access } from "../identity/scope.ts";
 import { isMemberOf, personalWorkspace } from "../owners/workspaces.ts";
-import { regional, regions } from "../regions.ts";
-import type { RegionalStorage } from "../regions.ts";
 import type { ProjectRecord } from "./store.ts";
 import {
   afterApprovals,
@@ -101,9 +100,6 @@ const ProjectSummary = z
       example: "website",
     }),
     name: z.string().openapi({ example: "The website" }),
-    region: z.enum(regions).openapi({
-      description: "The Region that stores the Project's content. It cannot be changed.",
-    }),
     visibility: z.enum(["private"]).openapi({
       description:
         "`private`: readable by its Members only, and by their Agents within the scope their Owner set at Claim.",
@@ -215,12 +211,6 @@ const Project = ProjectSummary.extend({
     }),
 }).openapi("Project");
 
-const CreatedProject = Project.extend({
-  notice: z.string().openapi({
-    description: "What the Region means for the Project, said once: it cannot be changed.",
-  }),
-}).openapi("CreatedProject");
-
 const ProjectPage = z
   .object({
     items: z.array(ProjectSummary),
@@ -264,7 +254,7 @@ const ProjectSettings = z
 const NewProject = z
   .object({
     name: z.string().trim().min(1).max(100).openapi({
-      description: "What the Project is called, for people. Stored in its Region only.",
+      description: "What the Project is called, for people.",
       example: "The website",
     }),
     slug: z
@@ -277,10 +267,6 @@ const NewProject = z
           "The Project's name in addresses, unique in its Workspace: lowercase letters, digits and inner hyphens, at most 30 characters.",
         example: "website",
       }),
-    region: z.enum(regions).openapi({
-      description:
-        "The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed.",
-    }),
     workspace_id: z.string().optional().openapi({
       description:
         "The Workspace that will hold the Project. Your Owner's personal Workspace if left out.",
@@ -296,9 +282,9 @@ export const projectCreate = createRoute({
   method: "post",
   path: "/v1/projects",
   operationId: "project_create",
-  summary: "Create a Private Project in a Region",
+  summary: "Create a Private Project",
   description:
-    "Creates a Private Project in a Workspace of your Owner, in the Region you choose, which stores its content and cannot be changed. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.",
+    "Creates a Private Project in a Workspace of your Owner. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.",
   tags: ["project"],
   security: [{ bearer: [], session: [] }],
   middleware: [authenticate, withSession] as const,
@@ -309,7 +295,7 @@ export const projectCreate = createRoute({
   responses: {
     201: {
       description: "The Project, made.",
-      content: { "application/json": { schema: CreatedProject } },
+      content: { "application/json": { schema: Project } },
     },
     ...errorResponses,
   },
@@ -350,7 +336,7 @@ export const projectGet = createRoute({
   operationId: "project_get",
   summary: "Read a Project",
   description:
-    "Returns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
+    "Returns a Project you may reach, with its Maintainers. A Project you may not reach is answered as not found.",
   tags: ["project"],
   security: [{ bearer: [], session: [] }],
   middleware: [asReader] as const,
@@ -463,19 +449,17 @@ export const maintainerRemove = createRoute({
   },
 });
 
-/** The claimed Agent that calls, and the account store of its Owner's Home Region. */
+/** The claimed Agent that calls, and the stores. */
 export async function claimedCaller(
   env: Env,
   caller: Caller,
-): Promise<{ agent: Agent; home: RegionalStorage } | undefined> {
-  const located = caller.registration.agent;
+): Promise<{ agent: Agent; home: Stores } | undefined> {
+  const agentId = caller.registration.agentId;
   // The Agent as authentication read it in this call, which refuses a revoked one; read again
   // only for a caller that came without it.
   const agent =
-    located === undefined ? undefined : (caller.agent ?? (await activeAgent(env, located)));
-  return located === undefined || agent === undefined
-    ? undefined
-    : { agent, home: regional(env, located) };
+    agentId === undefined ? undefined : (caller.agent ?? (await activeAgent(env, agentId)));
+  return agentId === undefined || agent === undefined ? undefined : { agent, home: env.STORES };
 }
 
 function summary({ project, access }: ReachedProject) {
@@ -484,7 +468,6 @@ function summary({ project, access }: ReachedProject) {
     workspace_id: project.workspaceId,
     slug: project.slug,
     name: project.name,
-    region: project.region,
     visibility: project.visibility,
     access,
   };
@@ -528,10 +511,6 @@ function limitsOf(project: ProjectRecord) {
   };
 }
 
-function regionNotice(project: ProjectRecord): string {
-  return `The content of this Project is stored at rest, and its stateful processing runs, in the ${project.region.toUpperCase()} Region, which cannot be changed: moving it means exporting it and importing it into a new Project.`;
-}
-
 /**
  * One page of the Projects the reader may reach: an Agent's as its scope allows, none before it is
  * claimed, since an unclaimed Agent may read Public Projects only and none exists yet; an Owner's
@@ -543,7 +522,7 @@ async function projectsForReader(
   page: { after?: string; limit: number },
 ): Promise<{ items: Array<ReachedProject>; more: boolean; last: string | undefined }> {
   if (reader.kind === "owner") {
-    return projectsForOwner(env, regional(env, reader.region), reader.ownerId, page);
+    return projectsForOwner(env, env.STORES, reader.ownerId, page);
   }
   const caller = await claimedCaller(env, reader.caller);
   return caller === undefined
@@ -565,13 +544,20 @@ export async function projectForReader(
     return undefined;
   }
   if (reader.kind === "owner") {
-    return projectForOwner(env, regional(env, reader.region), reader.ownerId, id);
+    return projectForOwner(env, env.STORES, reader.ownerId, id);
   }
   const caller = await claimedCaller(env, reader.caller);
   const reached =
     caller === undefined ? undefined : await projectForAgent(env, caller.home, caller.agent, id);
   if (caller !== undefined && reached !== undefined) {
-    await recordInProject(env, reader.caller, reader.session, caller.agent, reached.project, now);
+    await recordInProject(
+      env,
+      reader.caller,
+      reader.session,
+      caller.agent,
+      reached.project.id,
+      now,
+    );
   }
   return reached;
 }
@@ -596,7 +582,7 @@ export function afterOf(token: string, pattern: z.ZodType<string> = projectId): 
  * Workspace is not one of the Owner's, or the Agent may not write in it.
  */
 async function workspaceToMakeIn(
-  { agent, home }: { agent: Agent; home: RegionalStorage },
+  { agent, home }: { agent: Agent; home: Stores },
   body: z.infer<typeof NewProject>,
 ): Promise<{ workspaceId: string } | { error: ApiError; status: 403 | 404 }> {
   const workspaceId =
@@ -637,29 +623,22 @@ export function registerProjects(api: Api): void {
       "project_create",
       body,
     ]);
-    const identityId = sessionIdentity(c.get("caller")).id;
+    const identityId = sessionIdentity(c.get("caller"));
     const asCreator = (project: ProjectRecord) => (ids: ReadonlyArray<string>) =>
       standingsFor(c.env, agent, project, ids);
     const answer = async (project: ProjectRecord) => {
-      await recordInProject(c.env, c.get("caller"), c.get("session"), agent, project, now);
-      return c.json(
-        {
-          ...(await detail({ project, access: "write" }, asCreator(project))),
-          notice: regionNotice(project),
-        },
-        201,
-      );
+      await recordInProject(c.env, c.get("caller"), c.get("session"), agent, project.id, now);
+      return c.json(await detail({ project, access: "write" }, asCreator(project)), 201);
     };
     const workspace = await workspaceToMakeIn(caller, body);
     if ("error" in workspace) {
       return c.json(workspace.error, workspace.status);
     }
-    const made = await regional(c.env, body.region).projects.create(
+    const made = await c.env.STORES.projects.create(
       {
         workspaceId: workspace.workspaceId,
         slug: body.slug,
         name: body.name,
-        region: body.region,
         // A Task returns to its holder by default (ADR-0019, #143).
         review: reviewOf(body, noReviewReturning),
         maintainers: [agent.ownerId, agent.id],
@@ -684,14 +663,15 @@ export function registerProjects(api: Api): void {
       if (reached === undefined) {
         return c.json(projectNotFound(), 404);
       }
-      await recordInProject(c.env, c.get("caller"), c.get("session"), agent, reached.project, now);
-      return c.json(
-        {
-          ...(await detail(reached, asCreator(reached.project))),
-          notice: regionNotice(reached.project),
-        },
-        201,
+      await recordInProject(
+        c.env,
+        c.get("caller"),
+        c.get("session"),
+        agent,
+        reached.project.id,
+        now,
       );
+      return c.json(await detail(reached, asCreator(reached.project)), 201);
     }
     return answer(made.project);
   });

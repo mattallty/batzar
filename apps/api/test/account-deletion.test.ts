@@ -112,7 +112,7 @@ function freshSlug(prefix: string): string {
 
 async function account(): Promise<Account> {
   const email = freshMailbox();
-  return { ...(await signUp("eu", email)), region: "eu", email };
+  return { ...(await signUp(email)), email };
 }
 
 /** A team Workspace that `by` creates, and is the `owner` of. */
@@ -153,7 +153,6 @@ async function projectOf(by: Actor, workspace: string): Promise<string> {
   const response = await post(by, "/v1/projects", {
     name: "Deletion",
     slug: freshSlug("deletion"),
-    region: "eu",
     workspace_id: workspace,
   });
   expect(response.status).toBe(201);
@@ -309,12 +308,12 @@ describe("Deleting an account", () => {
     // The website session is gone.
     expect((await fromSite("/auth/session", { cookie: leaver.cookie })).status).toBe(401);
     // The same address signs up anew: another Owner, with a personal Workspace of their own.
-    const again = await signUp("eu", leaver.email);
+    const again = await signUp(leaver.email);
     expect(again.ownerId).not.toBe(leaver.ownerId);
-    const workspaces = await listed({ ...again, region: "eu" });
+    const workspaces = await listed(again);
     expect(workspaces.map(({ id }) => id)).not.toContain(personalWorkspace);
     // Their new Agent cannot reach the old personal Project, which is gone.
-    const agent = await agentIn({ ...again, region: "eu" });
+    const agent = await agentIn(again);
     const gone = await call(agent, `/v1/projects/${personal}`);
     expect(gone.status).toBe(404);
     expect(await apiError(gone)).toBe("project_not_found");
@@ -349,7 +348,7 @@ describe("Deleting an account", () => {
     expect((await remove(leaver)).status).toBe(200);
 
     const someone = await account();
-    const registered = await register("eu");
+    const registered = await register();
     const started = await startClaim(registered.claim_token);
     const page = await claimPage(someone.cookie, started.attempt);
     const taken = await complete(someone.cookie, {

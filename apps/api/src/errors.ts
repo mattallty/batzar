@@ -64,19 +64,11 @@ export function internalError(requestId: string): ApiError {
   };
 }
 
-export function regionUnavailable(parts: ReadonlyArray<string>): ApiError {
+export function storageUnavailable(parts: ReadonlyArray<string>): ApiError {
   return {
-    code: "region_unavailable",
-    message: `Part of a Region does not answer: ${parts.join(", ")}.`,
-    hint: "Retry in a moment. If it keeps failing, the Region is down.",
-  };
-}
-
-export function regionNotOpen(region: string, open: ReadonlyArray<string>): ApiError {
-  return {
-    code: "region_not_open",
-    message: `The Region ${region} is not open. The open Regions are: ${open.join(", ")}.`,
-    hint: `Name one of the open Regions (${open.join(", ")}), or name none to get the nearest.`,
+    code: "storage_unavailable",
+    message: `Part of the storage does not answer: ${parts.join(", ")}.`,
+    hint: "Retry in a moment. If it keeps failing, the service is down.",
   };
 }
 

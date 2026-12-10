@@ -24,7 +24,7 @@ async function createProject(body: string): Promise<Response> {
 
 function aProject(fields: { readonly name?: string | number } = {}): string {
   projects++;
-  return JSON.stringify({ name: "A probe", slug: `probe-${projects}`, region: "eu", ...fields });
+  return JSON.stringify({ name: "A probe", slug: `probe-${projects}`, ...fields });
 }
 
 describe("the error shape", () => {

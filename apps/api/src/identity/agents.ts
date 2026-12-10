@@ -1,14 +1,12 @@
-import { regional } from "../regions.ts";
+import type { Stores } from "../stores.ts";
 import { logServerEvent } from "../request-log.ts";
-import type { Located, RegionalStorage } from "../regions.ts";
 import { agentsPerOwner } from "./policy.ts";
 import type { Registration } from "./registrations.ts";
 import type { AgentScope } from "./scope.ts";
 import type { Env } from "../env.ts";
 
 /**
- * The Agents of one Region's account store: those claimed by the Owners whose Home Region it is
- * (ADR-0001). Reached through `regional()` only.
+ * The Agents of the account store: those claimed by Owners.
  */
 export interface Agent {
   readonly id: string;
@@ -33,13 +31,13 @@ export interface Agent {
 const activityResolutionMs = 60 * 1000;
 
 /** The Agent stored here under `id`, revoked or not. */
-export async function findAgent(storage: RegionalStorage, id: string): Promise<Agent | undefined> {
+export async function findAgent(storage: Stores, id: string): Promise<Agent | undefined> {
   return storage.accounts.agents.find(id);
 }
 
 /** The Agent a registration names, unless it is gone or revoked. */
-export async function activeAgent(env: Env, located: Located): Promise<Agent | undefined> {
-  const agent = await findAgent(regional(env, located), located.id);
+export async function activeAgent(env: Env, agentId: string): Promise<Agent | undefined> {
+  const agent = await findAgent(env.STORES, agentId);
   return agent === undefined || agent.revokedAt !== undefined ? undefined : agent;
 }
 
@@ -54,9 +52,9 @@ export type AgentStanding =
 
 export async function agentOf(
   env: Env,
-  registration: Registration & { agent: Located },
+  registration: Registration & { agentId: string },
 ): Promise<AgentStanding> {
-  const agent = await findAgent(regional(env, registration.agent), registration.agent.id);
+  const agent = await findAgent(env.STORES, registration.agentId);
   if (agent === undefined) {
     return { state: "gone" };
   }
@@ -70,11 +68,7 @@ export async function agentOf(
 }
 
 /** Records that the Agent made an authenticated call at `now`, unless it did in the last minute. */
-export async function recordActivity(
-  storage: RegionalStorage,
-  agent: Agent,
-  now: number,
-): Promise<void> {
+export async function recordActivity(storage: Stores, agent: Agent, now: number): Promise<void> {
   if (agent.lastActiveAt !== undefined && agent.lastActiveAt > now - activityResolutionMs) {
     return;
   }
@@ -82,7 +76,7 @@ export async function recordActivity(
 }
 
 /** The Agents of an Owner that are not revoked: what the ceiling counts. */
-export async function countAgents(storage: RegionalStorage, ownerId: string): Promise<number> {
+export async function countAgents(storage: Stores, ownerId: string): Promise<number> {
   return storage.accounts.agents.count(ownerId);
 }
 
@@ -91,7 +85,7 @@ export async function countAgents(storage: RegionalStorage, ownerId: string): Pr
  * `after`, at most `limit`, and whether more follow.
  */
 export async function agentsOfOwner(
-  storage: RegionalStorage,
+  storage: Stores,
   ownerId: string,
   page: { after?: string | undefined; limit?: number } = {},
 ): Promise<{ items: Array<Agent>; more: boolean }> {
@@ -106,7 +100,7 @@ export async function agentsOfOwner(
  * Returns `false` when the ceiling refused it.
  */
 export async function createAgent(
-  storage: RegionalStorage,
+  storage: Stores,
   agent: {
     id: string;
     ownerId: string;
@@ -121,8 +115,8 @@ export async function createAgent(
 }
 
 /** Deletes an Agent that was stored for a Claim that then failed. */
-export async function forgetAgent(storage: RegionalStorage, agent: Located): Promise<void> {
-  await storage.accounts.agents.delete(agent.id);
+export async function forgetAgent(storage: Stores, agentId: string): Promise<void> {
+  await storage.accounts.agents.delete(agentId);
 }
 
 /** What attaching a registration to an Agent changes, and what undoing it puts back. */
@@ -138,7 +132,7 @@ export interface Attachment {
  * `undefined` when the Owner has no such Agent.
  */
 export async function attachRegistration(
-  storage: RegionalStorage,
+  storage: Stores,
   agent: Agent,
   attachment: { registrationId: string; identityExpiresAt: number; scope: AgentScope },
 ): Promise<Attachment | undefined> {
@@ -158,7 +152,7 @@ export async function attachRegistration(
  * Agent still has the registration that attachment set, so that one made meanwhile is not undone.
  */
 export async function detachRegistration(
-  storage: RegionalStorage,
+  storage: Stores,
   agentId: string,
   attached: string,
   previous: Attachment,
@@ -176,7 +170,7 @@ export async function detachRegistration(
  * or it was revoked already.
  */
 export async function revokeAgent(
-  storage: RegionalStorage,
+  storage: Stores,
   ownerId: string,
   agentId: string,
   now: number,
@@ -193,7 +187,7 @@ export async function revokeAgent(
  * call. Returns `false` when the Owner has no such Agent.
  */
 export async function changeScope(
-  storage: RegionalStorage,
+  storage: Stores,
   ownerId: string,
   agentId: string,
   scope: AgentScope,
@@ -211,11 +205,7 @@ export async function changeScope(
  * awaits a result, and the Maintainers learn of a result nobody left may review (#156). Its
  * Agents write only where their Owner is a Member.
  */
-async function accessChanged(
-  storage: RegionalStorage,
-  ownerId: string,
-  now: number,
-): Promise<void> {
+async function accessChanged(storage: Stores, ownerId: string, now: number): Promise<void> {
   const { recheckReviews } = storage.projects;
   if (recheckReviews === undefined) {
     return;

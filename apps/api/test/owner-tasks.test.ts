@@ -71,7 +71,6 @@ async function setUp(settings: { review_required?: boolean } = {}) {
   const response = await call(agent, "/v1/projects", {
     name: "Steering",
     slug: `owner-tasks-${slugs}`,
-    region: "eu",
     ...settings,
   });
   expect(response.status).toBe(201);
@@ -96,7 +95,7 @@ async function setUp(settings: { review_required?: boolean } = {}) {
  */
 async function sharedSetUp() {
   const { agent: maintainer, owner, project } = await setUp();
-  const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
+  const member: SignedIn = await signUp();
   const workspace = maintainer.workspace.id;
   await seed.joinWorkspace(member, workspace, "member");
   const helper = await claimedAgent({

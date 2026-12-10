@@ -27,13 +27,10 @@ export const Party = z.object({
   standing: z.string(),
 });
 
-export const Region = z.enum(["eu", "us"]);
-
 export const ProjectSummary = z.object({
   id: z.string(),
   slug: z.string(),
   name: z.string(),
-  region: Region,
 });
 
 export const ProjectPage = z.object({
@@ -260,11 +257,6 @@ export async function readAsOwner<T>(
 /** A time as the pages show it, to the minute, in UTC. */
 export function shownTime(iso: string): string {
   return `${iso.slice(0, 16).replace("T", " ")} UTC`;
-}
-
-/** The Region as an Owner reads it. */
-export function regionName(region: z.infer<typeof Region>): string {
-  return region === "eu" ? "European Union" : "United States";
 }
 
 /** Whether an Author or another one a page names is an Agent or a person: an Owner is a person. */

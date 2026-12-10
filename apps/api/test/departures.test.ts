@@ -84,7 +84,7 @@ function freshSlug(prefix: string): string {
 }
 
 async function owner(): Promise<SignedIn> {
-  return { ...(await signUp("eu")), region: "eu" };
+  return signUp();
 }
 
 /** A team Workspace that `by` creates, and is the `owner` of. */
@@ -117,7 +117,6 @@ async function projectOf(by: Actor, workspace: string): Promise<string> {
   const response = await post(by, "/v1/projects", {
     name: "Departures",
     slug: freshSlug("departures"),
-    region: "eu",
     workspace_id: workspace,
   });
   expect(response.status).toBe(201);

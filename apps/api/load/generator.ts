@@ -36,8 +36,8 @@ export interface ShardConfig {
   readonly target: string;
   /** The API's address as callers use it (API_ORIGIN): sent in `Host`, as Cloudflare Tunnel does. */
   readonly origin: string;
-  /** The signing keys of the API of the run, to sign each Agent's identity assertion. */
-  readonly keys: { readonly TOKEN_SIGNING_KEY_EU: string; readonly TOKEN_SIGNING_KEY_US: string };
+  /** The signing key of the API of the run, to sign each Agent's identity assertion. */
+  readonly keys: { readonly TOKEN_SIGNING_KEY: string };
   readonly profile: Profile;
   readonly projects: ReadonlyArray<SeededProject>;
   /** The calls a second this shard makes, every kind together. */
@@ -188,7 +188,6 @@ export class Shard {
     const now = Date.now();
     for (const agent of this.#agents) {
       agent.assertion = await mintIdentityAssertion(this.#config.keys, this.#config.origin, {
-        region: "eu",
         registrationId: agent.seeded.registrationId,
         agentId: agent.seeded.agentId,
         issuedAt: now,
@@ -419,7 +418,6 @@ export class Shard {
     const created = await this.#call(first, "project_create", "POST", "/v1/projects", {
       name: `Load ${seeded.slug}`,
       slug: seeded.slug,
-      region: "eu",
       workspace_id: seeded.workspaceId,
     });
     project.id = created?.fields.id;

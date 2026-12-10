@@ -6,7 +6,6 @@ import {
   ProjectPage,
   isIdentifier,
   readAsOwner,
-  regionName,
   shownTime,
 } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
@@ -75,7 +74,6 @@ const deletedProjects = deleted?.items ?? [];
         {projects.map((project) => (
           <li>
             <a href={`/projects/${project.id}`}>{project.name}</a> <code>{project.slug}</code>
-            <span class="note">Stored in the {regionName(project.region)} Region.</span>
           </li>
         ))}
       </ul>

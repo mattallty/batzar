@@ -1,5 +1,5 @@
-// Makes the secrets the API needs: the private keys that sign the identity service's tokens,
-// one per Region (ADR-0005), and AUTH_SECRET, which signs the cookies of Owner sign-in (ADR-0012).
+// Makes the secrets the API needs: the private key that signs the identity service's tokens
+// (ADR-0005, ADR-0029), and AUTH_SECRET, which signs the cookies of Owner sign-in (ADR-0012).
 //
 // `node scripts/signing-key.ts` writes the settings of the local server to `.env.local`, which
 // `pnpm dev` reads through ENVIRONMENT_FILE (src/server/main.ts): those it lacks only, so that its
@@ -12,41 +12,33 @@ import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { environmentFile } from "./environment-file.ts";
 
-export type KeyRegion = "eu" | "us";
-
-/** A private P-256 JSON Web Key, as a secret of the server holds it, with a `kid` naming its Region. */
-export function newSigningKey(region: KeyRegion): string {
+/** A private P-256 JSON Web Key, as a secret of the server holds it, with a `kid` naming its day. */
+export function newSigningKey(): string {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = privateKey.export({ format: "jwk" });
-  const kid = `${region}-${new Date().toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}`;
+  const kid = `${new Date().toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}`;
   return JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, d: jwk.d, kid });
 }
 
-/** The secret that signs the cookies of Owner sign-in in both Regions (ADR-0012). */
+/** The secret that signs the cookies of Owner sign-in (ADR-0012). */
 export function newAuthSecret(): string {
   return randomBytes(32).toString("base64url");
 }
 
 /**
  * Every secret the API makes for itself, by name, with how to make a new one. None is ever
- * replaced once it exists: a new signing key invalidates its Region's tokens, a new
+ * replaced once it exists: a new signing key invalidates every token, a new
  * AUTH_SECRET signs every Owner out.
  */
-export const generatedSecrets = [
-  "TOKEN_SIGNING_KEY_EU",
-  "TOKEN_SIGNING_KEY_US",
-  "AUTH_SECRET",
-] as const;
+export const generatedSecrets = ["TOKEN_SIGNING_KEY", "AUTH_SECRET"] as const;
 
 export type GeneratedSecret = (typeof generatedSecrets)[number];
 
 /** A new value for one of the secrets the API makes. */
 export function newSecret(name: GeneratedSecret): string {
   switch (name) {
-    case "TOKEN_SIGNING_KEY_EU":
-      return newSigningKey("eu");
-    case "TOKEN_SIGNING_KEY_US":
-      return newSigningKey("us");
+    case "TOKEN_SIGNING_KEY":
+      return newSigningKey();
     case "AUTH_SECRET":
       return newAuthSecret();
   }

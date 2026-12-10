@@ -5,8 +5,6 @@ import { useState } from "react";
 import { call, ceremonyFailure, hasChallenge } from "../auth/client.ts";
 import type { AccountSession } from "../auth/session.ts";
 
-const regionNames = { eu: "European Union", us: "United States" } as const;
-
 function day(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
 }
@@ -17,12 +15,12 @@ function field(event: FormEvent<HTMLFormElement>, name: string): string {
 }
 
 /**
- * The signed-in Owner's account: name, Home Region, personal Workspace, passkeys and sign-out.
+ * The signed-in Owner's account: name, personal Workspace, passkeys and sign-out.
  * Each change reloads the page, which reads the account again on the server.
  */
 export function Account({ session }: { session: AccountSession }) {
-  const { owner, region, passkeys } = session;
-  const base = `/auth/${region}`;
+  const { owner, passkeys } = session;
+  const base = "/auth";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [removing, setRemoving] = useState<string | undefined>();
@@ -91,7 +89,6 @@ export function Account({ session }: { session: AccountSession }) {
 
   function signOut(): void {
     setBusy(true);
-    // Out of every Region at once, so that no other session of this browser shows next.
     void call("/auth/sign-out", {}).then(() => window.location.assign("/sign-in"));
   }
 
@@ -111,8 +108,6 @@ export function Account({ session }: { session: AccountSession }) {
         <dl>
           <dt>Email address</dt>
           <dd>{owner.email}</dd>
-          <dt>Home Region</dt>
-          <dd data-region={region}>{regionNames[region]}</dd>
           <dt>Personal Workspace</dt>
           <dd>
             {session.personal_workspace === null

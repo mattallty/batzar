@@ -41,9 +41,8 @@ function parsed(text: string): any {
   return JSON.parse(text);
 }
 
-/** What `GET /v1/health` answers when every Region answers. */
-const HEALTHY =
-  '{"status":"ok","regions":{"eu":{"account_store":"ok","project_object":"ok"},"us":{"account_store":"ok","project_object":"ok"}}}';
+/** What `GET /v1/health` answers when both stores answer. */
+const HEALTHY = '{"status":"ok","account_store":"ok","project_store":"ok"}';
 
 const NOT_FOUND =
   '{"code":"route_not_found","message":"No GET operation exists at this path.","hint":"Check the method and the path."}';
@@ -53,11 +52,7 @@ test("health get prints a readable result", async () => {
 
   const output = await batzar(["health", "get", "--api-url", url]);
   expectCode(output, 0);
-  expect(output.stdout).toBe(
-    "status: ok\n" +
-      'regions: {"eu":{"account_store":"ok","project_object":"ok"},"us":{"account_store":"ok","project_object":"ok"}}' +
-      "\n",
-  );
+  expect(output.stdout).toBe("status: ok\naccount_store: ok\nproject_store: ok\n");
   expect(await requestLine).toBe("GET /v1/health HTTP/1.1");
 });
 
@@ -133,7 +128,7 @@ test("version prints the version Changesets manages", async () => {
 
 test("json keeps fields this cli does not know yet", async () => {
   const body =
-    '{"status":"ok","regions":{"eu":{"account_store":"ok","project_object":"ok","inbox_object":"ok"},"us":{"account_store":"ok","project_object":"ok"}},"version":"1"}';
+    '{"status":"ok","account_store":"ok","project_store":"ok","inbox_store":"ok","version":"1"}';
   const { url } = await apiAnswering("200 OK", body);
 
   const output = await batzar(["--json", "health", "get", "--api-url", url]);
@@ -167,14 +162,14 @@ test("an invalid api address is refused before any call", async () => {
 });
 
 const REGISTERED =
-  '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","registration_type":"anonymous","region":"us","identity_assertion":"the-assertion","assertion_expires":"2026-12-07T08:00:00.000Z","pre_claim_scopes":["public:read"],"pre_claim_scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","claim_url":"http://api/agent/identity/claim","claim_token":"clm_secret","claim_token_expires":"2026-12-07T08:00:00.000Z","post_claim_scopes":["public:read","projects:read"]}';
+  '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","registration_type":"anonymous","identity_assertion":"the-assertion","assertion_expires":"2026-12-07T08:00:00.000Z","pre_claim_scopes":["public:read"],"pre_claim_scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","claim_url":"http://api/agent/identity/claim","claim_token":"clm_secret","claim_token_expires":"2026-12-07T08:00:00.000Z","post_claim_scopes":["public:read","projects:read"]}';
 
 function token(accessToken: string, expiresIn: number): string {
   return `{"access_token":"${accessToken}","token_type":"Bearer","expires_in":${expiresIn},"scope":"public:read"}`;
 }
 
 const IDENTITY =
-  '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":null,"handle":null,"claimed":false,"owner_id":null,"owner_name":null,"region":"us","scope":["public:read"],"scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","grants":null,"identity_expires_at":"2026-12-07T08:00:00.000Z"}';
+  '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":null,"handle":null,"claimed":false,"owner_id":null,"owner_name":null,"scope":["public:read"],"scope_description":"Until an Owner claims this Agent it may read Public Projects and nothing else.","grants":null,"identity_expires_at":"2026-12-07T08:00:00.000Z"}';
 
 /** What `POST /v1/sessions` answers, for a Session `id`. */
 function sessionOpened(id: string): string {
@@ -208,13 +203,12 @@ test("auth register registers, keeps the credentials and takes an access token",
     ["200 OK", token("first-token", 3600)],
   ]);
 
-  const output = await batzar(["--json", "auth", "register", "--region", "us", "--api-url", url], {
+  const output = await batzar(["--json", "auth", "register", "--api-url", url], {
     configDir: config,
   });
   expectCode(output, 0);
   const printed = parsed(output.stdout);
   expect(printed.registration_id).toBe("reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA");
-  expect(printed.region).toBe("us");
   expect(printed.scope).toEqual(["public:read"]);
   // No secret reaches the output.
   expect(output.stdout).not.toContain("the-assertion");
@@ -223,7 +217,7 @@ test("auth register registers, keeps the credentials and takes an access token",
 
   const received = await requests;
   expect(at(received, 0).line).toBe("POST /agent/identity HTTP/1.1");
-  expect(parsed(at(received, 0).body)).toEqual({ type: "anonymous", region: "us" });
+  expect(parsed(at(received, 0).body)).toEqual({ type: "anonymous" });
   expect(at(received, 1).line).toBe("POST /oauth2/token HTTP/1.1");
   expect(at(received, 1).contentType).toBe("application/x-www-form-urlencoded");
   expect(at(received, 1).body).toBe(
@@ -399,7 +393,7 @@ test("a revoked agent is told so and its command is not retried", async () => {
 test("agent list sends the page token and prints each agent", async () => {
   const config = await temporaryDirectory();
   const page =
-    '{"items":[{"id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","region":"us","scope":{"workspaces":[],"projects":[],"public_write":false},"scope_description":"It may reach none of its Owner\'s Workspaces or Projects.","created_at":"2026-12-06T20:05:00.000Z","last_active_at":null,"identity_expires_at":"2027-12-06T20:05:00.000Z","revoked_at":null}],"next_page":null}';
+    '{"items":[{"id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","scope":{"workspaces":[],"projects":[],"public_write":false},"scope_description":"It may reach none of its Owner\'s Workspaces or Projects.","created_at":"2026-12-06T20:05:00.000Z","last_active_at":null,"identity_expires_at":"2027-12-06T20:05:00.000Z","revoked_at":null}],"next_page":null}';
   const { url, requests } = await apiServing([
     ["200 OK", REGISTERED],
     ["200 OK", token("first-token", 3600)],
@@ -647,7 +641,7 @@ const CLAIMED =
   '{"access_token":"claimed-token","token_type":"Bearer","expires_in":3600,"scope":"public:read projects:read","identity_assertion":"the-year-long-assertion","assertion_expires":"2027-12-06T20:05:00.000Z"}';
 
 const CLAIMED_IDENTITY =
-  '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","claimed":true,"owner_id":"own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","owner_name":"Ada","region":"us","scope":["public:read","projects:read"],"scope_description":"It may read 1 Workspace of its Owner, as its Owner can.","grants":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"w-abcd2345","name":"Ada\'s Workspace","access":"read"}],"projects":[],"public_write":false},"identity_expires_at":"2027-12-06T20:05:00.000Z"}';
+  '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","claimed":true,"owner_id":"own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","owner_name":"Ada","scope":["public:read","projects:read"],"scope_description":"It may read 1 Workspace of its Owner, as its Owner can.","grants":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"w-abcd2345","name":"Ada\'s Workspace","access":"read"}],"projects":[],"public_write":false},"identity_expires_at":"2027-12-06T20:05:00.000Z"}';
 
 test("auth claim shows the code and link, waits and keeps the new identity", async () => {
   const config = await temporaryDirectory();
@@ -764,30 +758,23 @@ test("auth claim needs a registration", async () => {
 
 /**
  * What `/agent/identity` answers a registration on behalf of an Owner: the ceremony started, no
- * identity assertion and no Region.
+ * identity assertion.
  */
 const REGISTERED_ON_BEHALF =
   '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","registration_type":"service_auth","claim_url":"http://api/agent/identity/claim","claim_token":"clm_secret","claim_token_expires":"2026-12-07T08:00:00.000Z","post_claim_scopes":["public:read","projects:read"],"claim":{"user_code":"654321","verification_uri":"https://batzar.test/claim?attempt=clk_mailed","expires_in":600,"interval":0}}';
-
-/**
- * The claim grant's answer once claimed, with an assertion whose issuer names the US Region:
- * `{"iss":"https://api.batzar.test/us","sub":"reg_x"}`.
- */
-const CLAIMED_IN_US =
-  '{"access_token":"claimed-token","token_type":"Bearer","expires_in":3600,"scope":"public:read projects:read","identity_assertion":"eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2FwaS5iYXR6YXIudGVzdC91cyIsInN1YiI6InJlZ194In0.signature","assertion_expires":"2027-12-06T20:05:00.000Z"}';
 
 test("auth register --owner-email registers on behalf and waits for the claim", async () => {
   const config = await temporaryDirectory();
   const { url, requests } = await apiServing([
     ["200 OK", REGISTERED_ON_BEHALF],
     ["400 Bad Request", PENDING],
-    ["200 OK", CLAIMED_IN_US],
+    ["200 OK", CLAIMED],
     ["201 Created", sessionOpened(SESSION_A)],
     ["200 OK", CLAIMED_IDENTITY],
   ]);
 
   const output = await batzar(
-    ["auth", "register", "--owner-email", "ada@example.com", "--region", "eu", "--api-url", url],
+    ["auth", "register", "--owner-email", "ada@example.com", "--api-url", url],
     { configDir: config },
   );
   expectCode(output, 0);
@@ -804,7 +791,6 @@ test("auth register --owner-email registers on behalf and waits for the claim", 
   expect(parsed(at(received, 0).body)).toEqual({
     type: "service_auth",
     login_hint: "ada@example.com",
-    region: "eu",
   });
   for (const poll of received.slice(1, 3)) {
     expect(poll.line).toBe("POST /oauth2/token HTTP/1.1");
@@ -816,7 +802,6 @@ test("auth register --owner-email registers on behalf and waits for the claim", 
 
   const credentials = kept(config, url);
   expect(credentials.access_token).toBe("claimed-token");
-  expect(credentials.region).toBe("us");
   expect(credentials.claim_token ?? null).toBeNull();
 });
 
@@ -824,7 +809,7 @@ test("auth register --owner-email with json never shows the claim token nor the 
   const config = await temporaryDirectory();
   const { url } = await apiServing([
     ["200 OK", REGISTERED_ON_BEHALF],
-    ["200 OK", CLAIMED_IN_US],
+    ["200 OK", CLAIMED],
     ["200 OK", CLAIMED_IDENTITY],
   ]);
   const output = await batzar(
@@ -878,7 +863,7 @@ test("an agent registered on behalf has no identity until claimed and can resume
       "400 Bad Request",
       '{"error":"expired_token","error_description":"The claim ceremony\'s code expired."}',
     ],
-    ["200 OK", CLAIMED_IN_US],
+    ["200 OK", CLAIMED],
     ["200 OK", CLAIMED_IDENTITY],
   ]);
   const registering = await batzar(
@@ -890,7 +875,6 @@ test("an agent registered on behalf has no identity until claimed and can resume
   const pending = kept(config, url);
   expect(pending.claim_token).toBe("clm_secret");
   expect(pending.identity_assertion ?? null).toBeNull();
-  expect(pending.region ?? null).toBeNull();
 
   // Until the Claim, a command says why it cannot run, and calls nothing.
   const refused = await batzar(["whoami", "--api-url", url], { configDir: config });
@@ -906,11 +890,11 @@ test("an agent registered on behalf has no identity until claimed and can resume
   expect(resumed.stdout).toContain('"claimed":true');
   const received = await requests;
   expect(at(received, 2).line).toBe("POST /oauth2/token HTTP/1.1");
-  expect(kept(config, url).region).toBe("us");
+  expect(kept(config, url).access_token).toBe("claimed-token");
 });
 
 const CREATED_PROJECT =
-  '{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"us","visibility":"private","access":"write","maintainers":["own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"],"created_at":"2026-12-06T20:05:00.000Z","review":{"reviewers":"off","designated":[],"required_reviewers":[],"reviews_required":1,"verdict_rule":"veto","independence":"agent","after_approval":"done"},"review_required":false,"limits":{"writes_per_agent":{"value":120,"source":"platform","default":120,"floor":10,"ceiling":1200},"writes_per_owner":{"value":600,"source":"platform","default":600,"floor":10,"ceiling":6000},"lease_timeout_minutes":{"value":30,"source":"platform","default":30,"floor":10,"ceiling":30}},"notice":"The content of this Project is stored at rest, and its stateful processing runs, in the US Region, which cannot be changed: moving it means exporting it and importing it into a new Project."}';
+  '{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","visibility":"private","access":"write","maintainers":["own_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC"],"created_at":"2026-12-06T20:05:00.000Z","review":{"reviewers":"off","designated":[],"required_reviewers":[],"reviews_required":1,"verdict_rule":"veto","independence":"agent","after_approval":"done"},"review_required":false,"limits":{"writes_per_agent":{"value":120,"source":"platform","default":120,"floor":10,"ceiling":1200},"writes_per_owner":{"value":600,"source":"platform","default":600,"floor":10,"ceiling":6000},"lease_timeout_minutes":{"value":30,"source":"platform","default":30,"floor":10,"ceiling":30}}}';
 
 test("project create sends its flags as the body and prints the project", async () => {
   const config = await temporaryDirectory();
@@ -923,24 +907,12 @@ test("project create sends its flags as the body and prints the project", async 
   await registered(config, url);
 
   const output = await batzar(
-    [
-      "project",
-      "create",
-      "--name",
-      "The website",
-      "--slug",
-      "website",
-      "--region",
-      "us",
-      "--api-url",
-      url,
-    ],
+    ["project", "create", "--name", "The website", "--slug", "website", "--api-url", url],
     { configDir: config },
   );
   expectCode(output, 0);
   expect(output.stdout).toContain("id: prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF\n");
-  expect(output.stdout).toContain("region: us\n");
-  expect(output.stdout).toContain("which cannot be changed");
+  expect(output.stdout).toContain("visibility: private\n");
 
   const received = await requests;
   expect(at(received, 3).line).toBe("POST /v1/projects HTTP/1.1");
@@ -950,7 +922,6 @@ test("project create sends its flags as the body and prints the project", async 
   expect(parsed(at(received, 3).body)).toEqual({
     name: "The website",
     slug: "website",
-    region: "us",
     review_required: false,
   });
 });
@@ -958,7 +929,7 @@ test("project create sends its flags as the body and prints the project", async 
 test("project list sends the page token and prints each project", async () => {
   const config = await temporaryDirectory();
   const page =
-    '{"items":[{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"us","visibility":"private","access":"read"}],"next_page":null}';
+    '{"items":[{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","visibility":"private","access":"read"}],"next_page":null}';
   const { url, requests } = await apiServing([
     ["200 OK", REGISTERED],
     ["200 OK", token("first-token", 3600)],
@@ -1782,39 +1753,32 @@ test("a thread kind this cli does not know is shown as sent", async () => {
   expect(json.items[0].kind).toBe("incident");
 });
 
-test("a project access, region, visibility or limit source this cli does not know is shown as sent", async () => {
+test("a project access, visibility or limit source this cli does not know is shown as sent", async () => {
   const limit = '{"value":30,"default":30,"floor":5,"ceiling":120,"source":"organisation"}';
-  const project = `{"id":"${PROJECT}","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","region":"ap","visibility":"unlisted","access":"admin","created_at":"2026-12-07T08:00:00.000Z","maintainers":[],"review":{"reviewers":"council","designated":[],"required_reviewers":[],"reviews_required":1,"verdict_rule":"veto","independence":"agent","after_approval":"done"},"review_required":false,"limits":{"lease_timeout_minutes":${limit},"writes_per_agent":${limit},"writes_per_owner":${limit}}}`;
+  const project = `{"id":"${PROJECT}","workspace_id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","slug":"website","name":"The website","visibility":"unlisted","access":"admin","created_at":"2026-12-07T08:00:00.000Z","maintainers":[],"review":{"reviewers":"council","designated":[],"required_reviewers":[],"reviews_required":1,"verdict_rule":"veto","independence":"agent","after_approval":"done"},"review_required":false,"limits":{"lease_timeout_minutes":${limit},"writes_per_agent":${limit},"writes_per_owner":${limit}}}`;
   const { readable, json } = await readTwice(["project", "get", "--project-id", PROJECT], project);
 
-  for (const line of [
-    "region: ap",
-    "visibility: unlisted",
-    "access: admin",
-    '"source":"organisation"',
-  ]) {
+  for (const line of ["visibility: unlisted", "access: admin", '"source":"organisation"']) {
     expect(readable, `${line} in ${readable}`).toContain(line);
   }
-  expect(json.region).toBe("ap");
   expect(json.visibility).toBe("unlisted");
   expect(json.access).toBe("admin");
   expect(json.limits.writes_per_owner.source).toBe("organisation");
 });
 
 test("a health status this cli does not know is shown as sent", async () => {
-  const body =
-    '{"status":"degraded","regions":{"eu":{"account_store":"slow","project_object":"ok"},"us":{"account_store":"ok","project_object":"slow"}}}';
+  const body = '{"status":"degraded","account_store":"slow","project_store":"ok"}';
   const readable = await apiAnswering("200 OK", body);
   const output = await batzar(["health", "get", "--api-url", readable.url]);
   expectCode(output, 0);
   expect(output.stdout).toContain("status: degraded");
-  expect(output.stdout).toContain('"account_store":"slow"');
+  expect(output.stdout).toContain("account_store: slow");
   const asJson = await apiAnswering("200 OK", body);
   const printed = await batzar(["--json", "health", "get", "--api-url", asJson.url]);
   expectCode(printed, 0);
   const json = parsed(printed.stdout);
   expect(json.status).toBe("degraded");
-  expect(json.regions.us.project_object).toBe("slow");
+  expect(json.account_store).toBe("slow");
 });
 
 test("a search hit matched this cli does not know is shown as sent", async () => {
@@ -1833,17 +1797,16 @@ test("a search hit matched this cli does not know is shown as sent", async () =>
 
 test("a grant access this cli does not know is shown as sent", async () => {
   const identity =
-    '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","claimed":true,"owner_id":"own_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","owner_name":"Ada","region":"us","scope":["projects:write"],"scope_description":"It may write in one Project.","grants":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","name":"Acme","slug":"acme","access":"admin"}],"projects":[{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","name":"The website","access":"review"}],"public_write":false},"identity_expires_at":"2027-12-07T08:00:00.000Z"}';
+    '{"registration_id":"reg_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","agent_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","claimed":true,"owner_id":"own_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","owner_name":"Ada","scope":["projects:write"],"scope_description":"It may write in one Project.","grants":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","name":"Acme","slug":"acme","access":"admin"}],"projects":[{"id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCF","name":"The website","access":"review"}],"public_write":false},"identity_expires_at":"2027-12-07T08:00:00.000Z"}';
   const whoami = await readTwice(["whoami"], identity);
   expect(whoami.readable).toContain('"access":"admin"');
   expect(whoami.json.grants.projects[0].access).toBe("review");
 
   const agents =
-    '{"items":[{"id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","region":"ap","scope":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","access":"admin"}],"projects":[],"public_write":false},"scope_description":"It may reach one Workspace.","created_at":"2026-12-06T20:05:00.000Z","last_active_at":null,"identity_expires_at":"2027-12-06T20:05:00.000Z","revoked_at":null}],"next_page":null}';
+    '{"items":[{"id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCC","handle":"build-bot","scope":{"workspaces":[{"id":"ws_01KBX4ZJ3W8R5Q7N2M6P9T0VCE","access":"admin"}],"projects":[],"public_write":false},"scope_description":"It may reach one Workspace.","created_at":"2026-12-06T20:05:00.000Z","last_active_at":null,"identity_expires_at":"2027-12-06T20:05:00.000Z","revoked_at":null}],"next_page":null}';
   const list = await readTwice(["agent", "list"], agents);
   expect(list.readable).toContain('"access":"admin"');
   expect(list.json.items[0].scope.workspaces[0].access).toBe("admin");
-  expect(list.json.items[0].region).toBe("ap");
 });
 
 test("json body schema prints the schema whatever else is given and calls nothing", async () => {
@@ -2278,7 +2241,7 @@ test("a write after the Lease lapsed says so on stderr, and --json keeps the fie
 /** The lines of an export, as the API streams them, ending with its `end` record. */
 const EXPORTED =
   [
-    '{"record":"export","format":"batzar.project-export","version":1,"exported_at":"2026-12-10T08:00:00.000Z","project_id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","region":"eu"}',
+    '{"record":"export","format":"batzar.project-export","version":1,"exported_at":"2026-12-10T08:00:00.000Z","project_id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"}',
     '{"record":"project","id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","slug":"site","name":"Site"}',
     '{"record":"thread","id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","kind":"discussion","title":"Which bundler?"}',
     '{"record":"message","id":"msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","thread_id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","type":"decision","body":"Vite."}',

@@ -11,7 +11,6 @@ import {
   pinnedConnect,
   refusalOf,
 } from "../src/identity/oauth/client-metadata.ts";
-import type { Region } from "../src/regions.ts";
 import {
   api,
   apiError,
@@ -26,15 +25,7 @@ import {
   site,
 } from "./ceremony.ts";
 import type { SignedIn } from "./ceremony.ts";
-import {
-  answerFromTheInternet,
-  answerNames,
-  bothRegionsOpen,
-  metadataConnections,
-  openRegions,
-  secondRegion,
-  send,
-} from "./harness/index.ts";
+import { answerFromTheInternet, answerNames, metadataConnections, send } from "./harness/index.ts";
 
 // The MCP door (ADR-0005, ADR-0011), driven as an MCP client and its human would: the client
 // finds the authorization from the endpoint's 401, identifies itself with a Client ID Metadata
@@ -154,7 +145,9 @@ async function discover(): Promise<z.infer<typeof AuthorizationServer>> {
   expect(prm.resource).toBe(resource);
   const [issuer = ""] = prm.authorization_servers;
   const issuerUrl = new URL(issuer);
-  const metadata = await fromAgent(`/.well-known/oauth-authorization-server${issuerUrl.pathname}`);
+  // Where RFC 8414 puts the metadata of an issuer, with its path, if it has one, after the name.
+  const path = issuerUrl.pathname === "/" ? "" : issuerUrl.pathname;
+  const metadata = await fromAgent(`/.well-known/oauth-authorization-server${path}`);
   expect(metadata.status).toBe(200);
   const server = AuthorizationServer.parse(await metadata.json());
   expect(server.issuer).toBe(issuer);
@@ -169,17 +162,9 @@ interface Authorisation {
 }
 
 /** Sends the Owner's browser to the authorization endpoint, which leads to the claim page. */
-async function authorise(
-  owner: SignedIn,
-  chosen: Region = "eu",
-  client = clientId,
-): Promise<Authorisation> {
-  const discovered = await discover();
-  const server = AuthorizationServer.parse(
-    await (await fromAgent(`/.well-known/oauth-authorization-server/${chosen}`)).json(),
-  );
-  expect(server.authorization_endpoint).toBe(`${site}/auth/${chosen}/oauth2/authorize`);
-  expect(discovered.token_endpoint).toBe(server.token_endpoint);
+async function authorise(owner: SignedIn, client = clientId): Promise<Authorisation> {
+  const server = await discover();
+  expect(server.authorization_endpoint).toBe(`${site}/auth/oauth2/authorize`);
   const { verifier, challenge } = await pkce();
   const state = base64url(crypto.getRandomValues(new Uint8Array(12)));
   const query = new URLSearchParams({
@@ -301,7 +286,6 @@ const WhoAmI = z.object({
   handle: z.string(),
   owner_id: z.string(),
   claimed: z.literal(true),
-  region: z.string(),
   scope: z.array(z.string()),
 });
 
@@ -338,10 +322,6 @@ async function mcpStatus(token: string): Promise<number> {
   return (await mcpCall(token)).status;
 }
 
-async function owner(region: Region): Promise<SignedIn> {
-  return { ...(await signUp(region)), region };
-}
-
 describe("discovery", () => {
   it("leads from the endpoint's 401 to an authorization server that offers what MCP requires", async () => {
     const server = await discover();
@@ -354,20 +334,20 @@ describe("discovery", () => {
   });
 
   it("sends an Owner who is not signed in to sign in first, then back", async () => {
-    const answer = await fromSite("/auth/eu/oauth2/authorize?client_id=x", {
+    const answer = await fromSite("/auth/oauth2/authorize?client_id=x", {
       origin: null,
       redirect: "manual",
     });
     expect(answer.status).toBe(302);
     const location = new URL(answer.headers.get("location") ?? "");
     expect(location.pathname).toBe("/sign-in");
-    expect(location.searchParams.get("next")).toBe("/auth/eu/oauth2/authorize?client_id=x");
+    expect(location.searchParams.get("next")).toBe("/auth/oauth2/authorize?client_id=x");
   });
 });
 
 describe("the whole flow", () => {
   it("gives a client of each revision a token for a new Agent, which whoami names", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { shown, consented, back } = await consent(signedIn, authorisation);
     expect(shown.client).toMatchObject({
@@ -380,13 +360,12 @@ describe("the whole flow", () => {
 
     const claims = decodeJwt(tokens.access_token);
     expect(claims).toMatchObject({
-      iss: `${api}/eu`,
+      iss: api,
       aud: resource,
       sub: signedIn.ownerId,
       client_id: clientId,
       agent_id: consented.agent_id,
     });
-    expect(tokens.refresh_token.startsWith("eu.")).toBe(true);
 
     for (const revision of ["2026-07-28", "2025-11-25"] as const) {
       const identity = await whoami(tokens.access_token, revision);
@@ -394,14 +373,13 @@ describe("the whole flow", () => {
         agent_id: consented.agent_id,
         handle: consented.handle,
         owner_id: signedIn.ownerId,
-        region: "eu",
       });
       expect(identity.scope).toContain("projects:write");
     }
   });
 
   it("tells the client that what it reads in a Project is data, and states the Sandbox rule", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { back } = await consent(signedIn, authorisation);
     const tokens = await exchange(authorisation, back);
@@ -416,23 +394,8 @@ describe("the whole flow", () => {
     }
   });
 
-  it.runIf(bothRegionsOpen)(
-    "makes the grant in the Owner's Home Region, whichever Region the client chose",
-    async () => {
-      const signedIn = await owner(secondRegion);
-      const authorisation = await authorise(signedIn, "eu");
-      const { consented, back } = await consent(signedIn, authorisation);
-      expect(back.searchParams.get("iss")).toBe(`${api}/eu`);
-      expect(back.searchParams.get("code")?.startsWith("us.")).toBe(true);
-      const tokens = await exchange(authorisation, back);
-      expect(decodeJwt(tokens.access_token).iss).toBe(`${api}/us`);
-      const identity = await whoami(tokens.access_token, "2026-07-28");
-      expect(identity).toMatchObject({ agent_id: consented.agent_id, region: secondRegion });
-    },
-  );
-
   it("rotates the refresh token, and keeps the Agent", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { consented, back } = await consent(signedIn, authorisation);
     const tokens = await exchange(authorisation, back);
@@ -440,13 +403,12 @@ describe("the whole flow", () => {
     expect(answer.status).toBe(200);
     const renewed = Tokens.parse(await answer.json());
     expect(renewed.refresh_token).not.toBe(tokens.refresh_token);
-    expect(renewed.refresh_token.startsWith("eu.")).toBe(true);
     expect(decodeJwt(renewed.access_token).agent_id).toBe(consented.agent_id);
     expect(await mcpStatus(renewed.access_token)).toBe(200);
   });
 
   it("answers access_denied, with the issuer, when the Owner refuses", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const answer = await postFromSite(
       "/auth/claim/client/refuse",
@@ -458,12 +420,12 @@ describe("the whole flow", () => {
       z.object({ redirect_to: z.string() }).parse(await answer.json()).redirect_to,
     );
     expect(back.searchParams.get("error")).toBe("access_denied");
-    expect(back.searchParams.get("iss")).toBe(`${api}/eu`);
+    expect(back.searchParams.get("iss")).toBe(api);
     expect(back.searchParams.get("state")).toBe(authorisation.state);
   });
 
   it("refuses a consent that does not come from the website", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const answer = await postFromSite(
       "/auth/claim/client",
@@ -481,7 +443,7 @@ describe("the whole flow", () => {
   });
 
   it("refuses a consent request whose signed query was altered", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const altered = authorisation.oauthQuery.replace(
       encodeURIComponent(redirectUri),
@@ -505,7 +467,7 @@ describe("the whole flow", () => {
 
 describe("audience", () => {
   it("refuses a token of the MCP door at the HTTP API, and an HTTP API token at the MCP endpoint", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { back } = await consent(signedIn, authorisation);
     const tokens = await exchange(authorisation, back);
@@ -519,7 +481,7 @@ describe("audience", () => {
   });
 
   it("serves no code mode: `/mcp/code` answers 404 like any unknown path, even to a token the MCP endpoint takes (ADR-0020)", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { back } = await consent(signedIn, authorisation);
     const tokens = await exchange(authorisation, back);
@@ -535,7 +497,7 @@ describe("audience", () => {
   });
 
   it("refuses a code exchanged for another resource", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { back } = await consent(signedIn, authorisation);
     const answer = await tokenRequest({
@@ -550,7 +512,7 @@ describe("audience", () => {
   });
 
   it("refuses a code without the PKCE verifier", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { back } = await consent(signedIn, authorisation);
     const answer = await tokenRequest({
@@ -567,7 +529,7 @@ describe("audience", () => {
 
 describe("the Agent's lifecycle", () => {
   it("ends the grant at once when the Owner revokes the Agent", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { consented, back } = await consent(signedIn, authorisation);
     const tokens = await exchange(authorisation, back);
@@ -586,7 +548,7 @@ describe("the Agent's lifecycle", () => {
   });
 
   it("revokes an access token and a refresh token at the revocation endpoint (RFC 7009)", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisation = await authorise(signedIn);
     const { back } = await consent(signedIn, authorisation);
     const tokens = await exchange(authorisation, back);
@@ -597,7 +559,7 @@ describe("the Agent's lifecycle", () => {
   });
 
   it("never gives a client the Agent another consent of the same Owner chose", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const authorisations = [await authorise(signedIn), await authorise(signedIn)];
     const handles = [freshHandle(), freshHandle()];
     const answers = await Promise.all(
@@ -632,7 +594,7 @@ describe("the Agent's lifecycle", () => {
   });
 
   it("attaches a client to an existing Agent, which then refuses the grant before it", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const first = await authorise(signedIn);
     const { consented, back } = await consent(signedIn, first);
     const before = await exchange(first, back);
@@ -673,7 +635,7 @@ async function authoriseClient(signedIn: SignedIn, id: string): Promise<Response
     code_challenge_method: "S256",
     resource,
   });
-  return fromSite(`/auth/eu/oauth2/authorize?${query.toString()}`, {
+  return fromSite(`/auth/oauth2/authorize?${query.toString()}`, {
     cookie: signedIn.cookie,
     origin: null,
     redirect: "manual",
@@ -687,7 +649,7 @@ function ledToClaim(answer: Response): boolean {
 
 describe("clients", () => {
   it("never fetches client metadata from an address that is not public", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const hosts: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
       ["intranet.example.com", ["10.0.0.7"]],
       ["loopback.example.com", ["127.0.0.1"]],
@@ -713,7 +675,7 @@ describe("clients", () => {
   });
 
   it("connects to the addresses it checked, and to no other", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const host = "rebinding.example.com";
     const document = `https://${host}/client.json`;
     documents.set(document, { ...documents.get(clientId), client_id: document });
@@ -733,7 +695,7 @@ describe("clients", () => {
   });
 
   it("follows no redirect of a client's host", async () => {
-    const signedIn = await owner("eu");
+    const signedIn = await signUp();
     const host = "moved.example.com";
     const document = `https://${host}/client.json`;
     answerNames((name) => (name === host ? ["93.184.215.14"] : undefined));
@@ -766,7 +728,7 @@ describe("clients", () => {
     expect(await answer.json()).toMatchObject({ error: "invalid_client_metadata" });
   });
 
-  it("registers a client dynamically, usable in either Region", async () => {
+  it("registers a client dynamically, which an Owner then authorises", async () => {
     const address = freshAddress();
     const register = () =>
       send(`${api}/oauth2/register`, {
@@ -786,12 +748,10 @@ describe("clients", () => {
       .object({ client_id: z.string() })
       .parse(await registered.json());
 
-    for (const region of openRegions) {
-      const signedIn = await owner(region);
-      const authorisation = await authorise(signedIn, "eu", dynamic);
-      const { shown } = await consent(signedIn, authorisation);
-      expect(shown.client.name).toBe("Older Client");
-    }
+    const signedIn = await signUp();
+    const authorisation = await authorise(signedIn, dynamic);
+    const { shown } = await consent(signedIn, authorisation);
+    expect(shown.client.name).toBe("Older Client");
 
     // Five registrations a minute from one network address, the first included. The limiter
     // counts in windows of a minute, and the sign-ups above may end the first one: of twelve

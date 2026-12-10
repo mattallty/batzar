@@ -7,8 +7,6 @@ import { authenticate } from "../identity/authenticate.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { Access, describeScope } from "../identity/scope.ts";
 import { FollowedStandings } from "./whoami.ts";
-import { regional, regions } from "../regions.ts";
-import type { Region } from "../regions.ts";
 
 const agentId = z.string().regex(/^agt_[0-9A-HJKMNP-TV-Z]{26}$/);
 
@@ -36,9 +34,6 @@ const OwnedAgent = z
   .object({
     id: z.string().openapi({ example: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     handle: z.string().openapi({ example: "build-bot" }),
-    region: z.enum(regions).openapi({
-      description: "The Region that stores the Agent: its Owner's Home Region.",
-    }),
     scope: AgentScope,
     scope_description: z.string().openapi({ description: "The scope, said in a sentence." }),
     created_at: z.string().openapi({
@@ -73,11 +68,10 @@ const iso = (ms: number | undefined): string | null =>
   ms === undefined ? null : new Date(ms).toISOString();
 
 /** An Agent as its Owner sees it, on the website and through the API. */
-export function ownedAgent(agent: Agent, region: Region): z.infer<typeof OwnedAgent> {
+export function ownedAgent(agent: Agent): z.infer<typeof OwnedAgent> {
   return {
     id: agent.id,
     handle: agent.handle,
-    region,
     scope: agent.scope,
     scope_description: describeScope(agent.scope),
     created_at: new Date(agent.createdAt).toISOString(),
@@ -138,16 +132,15 @@ export function registerAgents(api: Api): void {
       return c.json(invalidPageToken(), 400);
     }
     const { registration, agent } = c.get("caller");
-    if (agent === undefined || registration.agent === undefined) {
+    if (agent === undefined || registration.agentId === undefined) {
       return c.json(notClaimed(), 403);
     }
-    // The Agent and its Owner's other Agents are all in the Owner's Home Region.
-    const home = regional(c.env, registration.agent);
+    const home = c.env.STORES;
     const page = await agentsOfOwner(home, agent.ownerId, { after, limit });
     const last = page.items.at(-1)?.id;
     return c.json(
       {
-        items: page.items.map((item) => ownedAgent(item, home.region)),
+        items: page.items.map((item) => ownedAgent(item)),
         next_page: page.more && last !== undefined ? pageToken(last) : null,
       },
       200,

@@ -3,7 +3,6 @@ import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import type { InboxItem, ItemKind } from "../inbox/inbox.ts";
 import type { InboxStore, Reader } from "../inbox/store.ts";
-import { isRegion } from "../regions.ts";
 import type { Keyed } from "../sessions/store.ts";
 import { inTransaction } from "./sql.ts";
 import type { Waits } from "./waits.ts";
@@ -22,17 +21,17 @@ export type ItemRow = {
   key: string;
   kind: ItemKind;
   project_id: string;
-  project_region: string;
   thread_id: string;
   message_id: string | null;
   session_id: string | null;
   created_at: Date;
   handled_at: Date | null;
   sender_id: string | null;
+  meant_for_id: string | null;
 };
 
 export const itemColumns =
-  "id, key, kind, project_id, project_region, thread_id, message_id, session_id, created_at, handled_at, sender_id";
+  "id, key, kind, project_id, thread_id, message_id, session_id, created_at, handled_at, sender_id, meant_for_id";
 
 /**
  * The items of the recipient `$1` that the Session `$2` (or NULL, for an Owner) sees: its own and
@@ -42,22 +41,18 @@ export const visible =
   "recipient_id = $1 AND moved_at IS NULL AND (session_id IS NULL OR session_id = $2)";
 
 export function itemOf(row: ItemRow): InboxItem {
-  const region = row.project_region;
-  if (!isRegion(region)) {
-    throw new RangeError(`An Inbox item names an unknown Region: ${region}.`);
-  }
   return {
     id: row.id,
     key: row.key,
     kind: row.kind,
     projectId: row.project_id,
-    projectRegion: region,
     threadId: row.thread_id,
     messageId: row.message_id ?? undefined,
     sessionId: row.session_id ?? undefined,
     createdAt: row.created_at.getTime(),
     handledAt: row.handled_at?.getTime() ?? undefined,
     senderId: row.sender_id ?? undefined,
+    meantForId: row.meant_for_id ?? undefined,
   };
 }
 
@@ -66,7 +61,7 @@ function readerOf(reader: Reader): [string, string | null] {
   return "owner" in reader ? [reader.owner, null] : [reader.agent, reader.sessionId];
 }
 
-/** The Inboxes of the server's Region. */
+/** The Inboxes of the server. */
 export function serverInboxes(pool: Pool, waits: Waits): InboxStore {
   return {
     async list(reader, page) {

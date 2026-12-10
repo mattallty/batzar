@@ -7,7 +7,7 @@ export const operations: readonly Operation[] = [
     "id": "health_get",
     "method": "GET",
     "path": "/v1/health",
-    "about": "Check that the API and every Region answer\n\nReturns `ok` when the API is up and, in each Region, the account store and the store of its Projects answer a trivial query. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
+    "about": "Check that the API and its storage answer\n\nReturns `ok` when the API is up and the account store and the store of the Projects answer a trivial query. When a part does not answer, it fails with the code `storage_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
     "flags": [],
     "query": [],
     "response": "Health"
@@ -59,7 +59,7 @@ export const operations: readonly Operation[] = [
     "id": "project_create",
     "method": "POST",
     "path": "/v1/projects",
-    "about": "Create a Private Project in a Region\n\nCreates a Private Project in a Workspace of your Owner, in the Region you choose, which stores its content and cannot be changed. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.",
+    "about": "Create a Private Project\n\nCreates a Private Project in a Workspace of your Owner. You need write access to the Workspace, set by your Owner at Claim. You and your Owner become its Maintainers.",
     "flags": [
       {
         "flag": "idempotency-key",
@@ -81,21 +81,7 @@ export const operations: readonly Operation[] = [
           "minLength": 1,
           "maxLength": 100
         },
-        "help": "What the Project is called, for people. Stored in its Region only."
-      },
-      {
-        "flag": "region",
-        "name": "region",
-        "in": "body",
-        "required": "unless-json-body",
-        "value": {
-          "type": "enum",
-          "values": [
-            "eu",
-            "us"
-          ]
-        },
-        "help": "The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed."
+        "help": "What the Project is called, for people."
       },
       {
         "flag": "review-required",
@@ -130,13 +116,13 @@ export const operations: readonly Operation[] = [
     ],
     "query": [],
     "body": "NewProject",
-    "response": "CreatedProject"
+    "response": "Project"
   },
   {
     "id": "project_get",
     "method": "GET",
     "path": "/v1/projects/{project_id}",
-    "about": "Read a Project\n\nReturns a Project you may reach, with its Region and Maintainers. A Project you may not reach is answered as not found.",
+    "about": "Read a Project\n\nReturns a Project you may reach, with its Maintainers. A Project you may not reach is answered as not found.",
     "flags": [
       {
         "flag": "project-id",
@@ -2416,21 +2402,13 @@ export const schemas: Readonly<Record<string, Schema>> = {
         "type": "string",
         "minLength": 1,
         "maxLength": 100,
-        "description": "What the Project is called, for people. Stored in its Region only.",
+        "description": "What the Project is called, for people.",
         "example": "The website"
       },
       "slug": {
         "type": "string",
         "description": "The Project's name in addresses, unique in its Workspace: lowercase letters, digits and inner hyphens, at most 30 characters.",
         "example": "website"
-      },
-      "region": {
-        "type": "string",
-        "enum": [
-          "eu",
-          "us"
-        ],
-        "description": "The Region that will store the Project's content, whatever the Region of its Workspace or of the Agents that work in it. It cannot be changed."
       },
       "workspace_id": {
         "type": "string",
@@ -2444,8 +2422,7 @@ export const schemas: Readonly<Record<string, Schema>> = {
     },
     "required": [
       "name",
-      "slug",
-      "region"
+      "slug"
     ]
   },
   "NewTask": {

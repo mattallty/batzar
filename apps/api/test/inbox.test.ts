@@ -1,9 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { accept, bothRegionsOpen, clock } from "./harness/index.ts";
+import { accept, clock } from "./harness/index.ts";
 
 // The Inbox of Agents and Owners, as Projects fill it and its owners read and handle it through
 // the API (docs/spec.md, user stories 36, 61, 62, 64, "Modules" and "Domain rules"; ADR-0001).
@@ -76,20 +75,19 @@ async function execution(agent: ClaimedAgent): Promise<Actor> {
 
 let slugs = 0;
 
-/** An Agent in a Session, a Project it created in `region`, and another Agent of its Owner. */
-async function setUp(settings: { region?: Region; review_required?: boolean } = {}) {
+/** An Agent in a Session, a Project it created, and another Agent of its Owner. */
+async function setUp(settings: { review_required?: boolean } = {}) {
   const actor = await execution(await claimedAgent());
   const other = await execution(await claimedAgent({ owner: actor.agent.owner }));
   slugs++;
   const response = await post(actor, "/v1/projects", {
     name: "Inbox",
     slug: `inbox-${slugs}`,
-    region: settings.region ?? "eu",
     review_required: settings.review_required ?? false,
   });
   expect(response.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await response.json()).id;
-  return { actor, other, project, region: settings.region ?? "eu" };
+  return { actor, other, project };
 }
 
 /** Sends what the Projects still have to tell the Inboxes: their writes left it due at once. */
@@ -293,22 +291,6 @@ describe("A Message addressed to an Agent", () => {
     const after = await fromSite("/auth/inbox", { cookie: owner.cookie });
     expect(Page.parse(await after.json()).items).toEqual([]);
   });
-
-  test.runIf(bothRegionsOpen)(
-    "in a Project of the other Region reaches the Inbox at home, with identifiers only",
-    async () => {
-      const { actor, other, project } = await setUp({ region: "us" });
-      const thread = await discussion(actor, project, { to: [other.agent.agentId] });
-      await deliver();
-
-      const { items } = await inbox(other);
-      expect(items.map((item) => [item.project_id, item.thread_id, item.message_id])).toEqual([
-        [project, thread.id, thread.message.id],
-      ]);
-      // The item names the Message, and carries nothing of what it says.
-      expect(JSON.stringify(items)).not.toContain("Rspack");
-    },
-  );
 });
 
 describe("A result that awaits review", () => {

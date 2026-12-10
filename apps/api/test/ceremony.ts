@@ -1,6 +1,5 @@
 import { expect } from "vite-plus/test";
 import { z } from "zod";
-import type { Region } from "../src/regions.ts";
 import type { AgentScope } from "../src/identity/scope.ts";
 import { clock, emailsTo, send, turnstile } from "./harness/index.ts";
 import { sessionFor } from "./session.ts";
@@ -100,11 +99,8 @@ export function freshMailbox(): string {
  * Signs an Owner up with an emailed code, or in when the address has an account already, and
  * returns the session cookie and the Owner.
  */
-export async function signUp(
-  region: Region,
-  email = freshMailbox(),
-): Promise<{ cookie: string; ownerId: string }> {
-  const sent = await postFromSite("/auth/code", { email, region, turnstile_token: human });
+export async function signUp(email = freshMailbox()): Promise<{ cookie: string; ownerId: string }> {
+  const sent = await postFromSite("/auth/code", { email, turnstile_token: human });
   expect(sent.status).toBe(200);
   const code = /\b(\d{6})\b/.exec(emailsTo(email).at(-1)?.subject ?? "")?.[1];
   const signedIn = await postFromSite("/auth/code/verify", { email, code });
@@ -125,8 +121,8 @@ export const Registered = z.object({
   claim_token_expires: z.iso.datetime(),
 });
 
-export async function register(region: Region = "eu") {
-  const response = await json("/agent/identity", { type: "anonymous", region });
+export async function register() {
+  const response = await json("/agent/identity", { type: "anonymous" });
   expect(response.status).toBe(200);
   return Registered.parse(await response.json());
 }
@@ -245,7 +241,6 @@ export const year = 365 * 24 * 60 * 60 * 1000;
 export interface SignedIn {
   cookie: string;
   ownerId: string;
-  region: Region;
 }
 
 /** A claimed Agent, ready to call the API. */
@@ -259,19 +254,17 @@ export interface ClaimedAgent {
 }
 
 /**
- * Registers an Agent in `region` and has `owner`, or a new Owner of the same Region, claim it with
- * the scope that `scope` makes from the Owner's personal Workspace: write on it if left out.
+ * Registers an Agent and has `owner`, or a new Owner, claim it with the scope that `scope` makes
+ * from the Owner's personal Workspace: write on it if left out.
  */
 export async function claimedAgent(
   options: {
-    region?: Region;
     owner?: SignedIn;
     scope?: (workspace: { id: string }) => z.input<typeof AgentScope>;
   } = {},
 ): Promise<ClaimedAgent> {
-  const region = options.region ?? "eu";
-  const owner = options.owner ?? { ...(await signUp(region)), region };
-  const registered = await register(region);
+  const owner = options.owner ?? (await signUp());
+  const registered = await register();
   const started = await startClaim(registered.claim_token);
   const page = await claimPage(owner.cookie, started.attempt);
   const [workspace] = page.workspaces;

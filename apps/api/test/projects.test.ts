@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import type { Region } from "../src/regions.ts";
 import {
   apiError,
   claimedAgent,
@@ -12,7 +11,6 @@ import {
   startClaim,
 } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { bothRegionsOpen, secondRegion } from "./harness/index.ts";
 
 // Projects, as a claimed Agent creates, lists and reads them through the API (docs/spec.md, user
 // stories 24, 28, 32 and 82; ADR-0002 and ADR-0008).
@@ -22,14 +20,11 @@ const Project = z.object({
   workspace_id: z.string(),
   slug: z.string(),
   name: z.string(),
-  region: z.enum(["eu", "us"]),
   visibility: z.literal("private"),
   access: z.enum(["read", "write"]),
   maintainers: z.array(z.string()),
   created_at: z.iso.datetime(),
 });
-
-const Created = Project.extend({ notice: z.string() });
 
 const Page = z.object({
   items: z.array(Project.omit({ maintainers: true, created_at: true })),
@@ -51,12 +46,12 @@ function freshSlug(): string {
 
 function create(
   agent: Pick<ClaimedAgent, "accessToken">,
-  fields: { name?: string; slug?: string; region?: Region; workspace_id?: string } = {},
+  fields: { name?: string; slug?: string; workspace_id?: string } = {},
 ): Promise<Response> {
   return call(agent.accessToken, "/v1/projects", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "The website", slug: freshSlug(), region: "eu", ...fields }),
+    body: JSON.stringify({ name: "The website", slug: freshSlug(), ...fields }),
   });
 }
 
@@ -66,7 +61,7 @@ async function created(
 ) {
   const response = await create(agent, fields);
   expect(response.status).toBe(201);
-  return Created.parse(await response.json());
+  return Project.parse(await response.json());
 }
 
 async function list(agent: Pick<ClaimedAgent, "accessToken">, query = "") {
@@ -80,24 +75,22 @@ function get(agent: Pick<ClaimedAgent, "accessToken">, id: string): Promise<Resp
 }
 
 describe("a claimed Agent with write access to its Owner's Workspace", () => {
-  test("creates a Private Project in a Region and is told the Region cannot change", async () => {
-    const agent = await claimedAgent({ region: "eu" });
+  test("creates a Private Project in its Owner's Workspace", async () => {
+    const agent = await claimedAgent();
 
-    const project = await created(agent, {
-      name: "  The website  ",
-      slug: "website",
-      region: "eu",
-    });
+    const response = await create(agent, { name: "  The website  ", slug: "website" });
 
-    expect(project).toMatchObject({
+    expect(response.status).toBe(201);
+    const body: unknown = await response.json();
+    expect(Project.parse(body)).toMatchObject({
       workspace_id: agent.workspace.id,
       slug: "website",
       name: "The website",
-      region: "eu",
       visibility: "private",
       access: "write",
     });
-    expect(project.notice).toMatch(/EU Region, which cannot be changed/);
+    expect(body).not.toHaveProperty("region");
+    expect(body).not.toHaveProperty("notice");
   });
 
   test("makes itself and its Owner the Project's Maintainers", async () => {
@@ -113,29 +106,12 @@ describe("a claimed Agent with write access to its Owner's Workspace", () => {
     ]);
   });
 
-  test.runIf(bothRegionsOpen).each([
-    ["eu", "us"],
-    ["us", "eu"],
-  ] as const)(
-    "of the %s Region creates and reads a Project in the %s Region",
-    async (home, region) => {
-      const agent = await claimedAgent({ region: home });
-
-      const project = await created(agent, { region });
-      const read = await get(agent, project.id);
-
-      expect(read.status).toBe(200);
-      expect(Project.parse(await read.json())).toMatchObject({ id: project.id, region });
-      expect((await list(agent)).items.map(({ id }) => id)).toContain(project.id);
-    },
-  );
-
   test("needs a slug that no other Project of the Workspace has", async () => {
     const agent = await claimedAgent();
     const other = await claimedAgent();
     await created(agent, { slug: "shared-name" });
 
-    const again = await create(agent, { slug: "shared-name", region: secondRegion });
+    const again = await create(agent, { slug: "shared-name" });
     expect(again.status).toBe(409);
     expect(await apiError(again)).toBe("project_slug_taken");
 
@@ -162,67 +138,6 @@ describe("a claimed Agent with write access to its Owner's Workspace", () => {
 
     expect(response.status).toBe(404);
     expect(await apiError(response)).toBe("workspace_not_found");
-  });
-});
-
-// Which stores hold a Project the API does not show: it answers the Project's Region, and serves
-// the Project from there, whatever the Agent's Region. What the Directory keeps of it is tested
-// on it (test/harness/node/directory.test.ts). A deployment that opens one Region (ADR-0022) puts the
-// Project in the Agent's Region, which these tests then cover alone.
-describe("where a Project is stored", () => {
-  test("lives in its Region, whatever the Agent's Region", async () => {
-    const agent = await claimedAgent({ region: "eu" });
-
-    const project = await created(agent, { name: "Residency", region: secondRegion });
-
-    expect(project.region).toBe(secondRegion);
-    const read = await get(agent, project.id);
-    expect(read.status).toBe(200);
-    expect(Project.parse(await read.json())).toMatchObject({
-      id: project.id,
-      name: "Residency",
-      region: secondRegion,
-    });
-  });
-
-  test("the Directory records its identifier, slug and Region, and nothing else", async () => {
-    const agent = await claimedAgent({ region: "eu" });
-    const name = "A name only its Region knows";
-
-    const project = await created(agent, { name, slug: "residency", region: secondRegion });
-
-    // The identifier leads to the Project, in its Region.
-    const read = await get(agent, project.id);
-    expect(read.status).toBe(200);
-    expect(Project.parse(await read.json())).toMatchObject({
-      id: project.id,
-      slug: "residency",
-      name,
-      region: secondRegion,
-    });
-    // The slug is the Project's in its Workspace, in either Region.
-    const again = await create(agent, { slug: "residency", region: "eu" });
-    expect(again.status).toBe(409);
-    expect(await apiError(again)).toBe("project_slug_taken");
-  });
-
-  test("the name stays in the Project's Region: the account stores index identifiers only", async () => {
-    const agent = await claimedAgent({ region: "eu" });
-
-    const project = await created(agent, { name: "Indexed", region: secondRegion });
-
-    // The index lists the Project, whose name is read from the Project.
-    expect((await list(agent)).items).toEqual([
-      {
-        id: project.id,
-        workspace_id: agent.workspace.id,
-        slug: project.slug,
-        name: "Indexed",
-        region: secondRegion,
-        visibility: "private",
-        access: "write",
-      },
-    ]);
   });
 });
 
@@ -323,7 +238,7 @@ describe("the Projects an Agent may reach", () => {
     const writer = await claimedAgent();
     const project = await created(writer, { name: "Offered" });
 
-    const started = await startClaim((await register("eu")).claim_token);
+    const started = await startClaim((await register()).claim_token);
     const page = await claimPage(writer.owner.cookie, started.attempt);
 
     expect(page.projects).toEqual([{ id: project.id, slug: project.slug, name: "Offered" }]);
@@ -332,7 +247,7 @@ describe("the Projects an Agent may reach", () => {
 
 /** An Agent registered just now, with an access token, that nobody has claimed. */
 async function unclaimed() {
-  const registered = await register("eu");
+  const registered = await register();
   const response = await form("/oauth2/token", {
     grant_type: jwtBearer,
     assertion: registered.identity_assertion,
@@ -372,7 +287,7 @@ describe("an Agent that no Owner has claimed", () => {
 
 function createWithKey(
   agent: Pick<ClaimedAgent, "accessToken">,
-  body: { name: string; slug: string; region: Region },
+  body: { name: string; slug: string },
   key: string,
 ): Promise<Response> {
   return call(agent.accessToken, "/v1/projects", {
@@ -385,21 +300,21 @@ function createWithKey(
 describe("an idempotency key on the creation of a Project", () => {
   test("replays the first creation instead of making a second Project", async () => {
     const agent = await claimedAgent();
-    const body = { name: "The website", slug: freshSlug(), region: "eu" as const };
+    const body = { name: "The website", slug: freshSlug() };
 
     const first = await createWithKey(agent, body, "create-once");
     const replay = await createWithKey(agent, body, "create-once");
 
     expect(first.status).toBe(201);
     expect(replay.status).toBe(201);
-    const made = Created.parse(await first.json());
-    expect(Created.parse(await replay.json())).toEqual(made);
+    const made = Project.parse(await first.json());
+    expect(Project.parse(await replay.json())).toEqual(made);
     expect((await list(agent)).items.map(({ id }) => id)).toEqual([made.id]);
   });
 
   test("is refused for a different request, and belongs to its Author", async () => {
     const agent = await claimedAgent();
-    const body = { name: "The website", slug: freshSlug(), region: "eu" as const };
+    const body = { name: "The website", slug: freshSlug() };
     expect((await createWithKey(agent, body, "key")).status).toBe(201);
 
     const reused = await createWithKey(agent, { ...body, slug: freshSlug() }, "key");
@@ -413,7 +328,7 @@ describe("an idempotency key on the creation of a Project", () => {
   test("of a refused creation can be used again once the request is corrected", async () => {
     const agent = await claimedAgent();
     const taken = (await created(agent)).slug;
-    const body = { name: "The website", slug: taken, region: "eu" as const };
+    const body = { name: "The website", slug: taken };
 
     const refused = await createWithKey(agent, body, "retry");
     expect(refused.status).toBe(409);

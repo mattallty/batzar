@@ -4,7 +4,6 @@ import type { ApiEnv } from "../app.ts";
 import { forbiddenOrigin } from "../errors.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { currentOwner } from "../owners/routes.ts";
-import type { Region } from "../regions.ts";
 import type { SessionRecord } from "../sessions/store.ts";
 import { withSession } from "../sessions/sessions.ts";
 import type { SessionVariables } from "../sessions/sessions.ts";
@@ -19,7 +18,7 @@ import type { Env } from "../env.ts";
  */
 export type Reader =
   | { readonly kind: "agent"; readonly caller: Caller; readonly session: SessionRecord }
-  | { readonly kind: "owner"; readonly ownerId: string; readonly region: Region };
+  | { readonly kind: "owner"; readonly ownerId: string };
 
 export type ReaderVariables = ApiEnv["Variables"] & { reader: Reader };
 
@@ -72,7 +71,7 @@ function byOwnerOrAgent(write: boolean) {
     for (const header of owner.setCookies) {
       c.header("Set-Cookie", header, { append: true });
     }
-    c.set("reader", { kind: "owner", ownerId: owner.ownerId, region: owner.region });
+    c.set("reader", { kind: "owner", ownerId: owner.ownerId });
     await next();
     return undefined;
   });

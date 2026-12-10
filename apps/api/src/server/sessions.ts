@@ -2,8 +2,6 @@ import type { Pool, PoolClient } from "pg";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { newId } from "../ids.ts";
-import { isRegion } from "../regions.ts";
-import type { Located } from "../regions.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import type { EndedSession, Keyed, SessionRecord, SessionStore } from "../sessions/store.ts";
 import { inTransaction } from "./sql.ts";
@@ -61,8 +59,8 @@ export function serverSessions(pool: Pool): SessionStore {
       });
     },
 
-    async touch(identityId, id, now, project) {
-      if (project === undefined) {
+    async touch(identityId, id, now, projectId) {
+      if (projectId === undefined) {
         return touched(pool, identityId, id, now, false);
       }
       // The Session and whether it knows the Project, in one statement (#244).
@@ -71,7 +69,7 @@ export function serverSessions(pool: Pool): SessionStore {
            SELECT 1 FROM session_projects WHERE session_id = $1 AND project_id = $3
          ) AS known
          FROM sessions WHERE id = $1 AND identity_id = $2 AND ended_at IS NULL`,
-        [id, identityId, project.id],
+        [id, identityId, projectId],
       );
       const [row] = rows;
       if (row === undefined) {
@@ -92,8 +90,8 @@ export function serverSessions(pool: Pool): SessionStore {
         const session = await touched(client, identityId, id, now, true);
         if (session !== undefined) {
           await client.query(
-            "INSERT INTO session_projects (session_id, project_id, project_region) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-            [id, project.id, project.region],
+            "INSERT INTO session_projects (session_id, project_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            [id, projectId],
           );
         }
         return session;
@@ -225,14 +223,12 @@ async function endedSession(
 }
 
 /** The Projects the Session `id` acted in. */
-async function projectsOf(db: Queryable, id: string): Promise<Array<Located>> {
-  const { rows } = await db.query<{ project_id: string; project_region: string }>(
-    `SELECT project_id, project_region FROM session_projects WHERE session_id = $1 ORDER BY project_id COLLATE "C"`,
+async function projectsOf(db: Queryable, id: string): Promise<Array<string>> {
+  const { rows } = await db.query<{ project_id: string }>(
+    `SELECT project_id FROM session_projects WHERE session_id = $1 ORDER BY project_id COLLATE "C"`,
     [id],
   );
-  return rows.flatMap(({ project_id: projectId, project_region: region }) =>
-    isRegion(region) ? [{ id: projectId, region }] : [],
-  );
+  return rows.map((row) => row.project_id);
 }
 
 /**

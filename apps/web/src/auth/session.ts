@@ -7,7 +7,6 @@ import type { Api } from "../api.ts";
  */
 export const AccountSession = z.object({
   owner: z.object({ id: z.string(), name: z.string(), email: z.string() }),
-  region: z.enum(["eu", "us"]),
   personal_workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }).nullable(),
   signed_in_at: z.string(),
   recent_sign_in: z.boolean(),
@@ -23,8 +22,8 @@ export const AccountSession = z.object({
 
 export type AccountSession = z.infer<typeof AccountSession>;
 
-// The session cookie of either Region, with the `__Secure-` prefix it carries over https.
-const sessionCookie = /(?:^|;\s*)(?:__Secure-)?batzar-(?:eu|us)\.session_token=/;
+// The session cookie, with the `__Secure-` prefix it carries over https.
+const sessionCookie = /(?:^|;\s*)(?:__Secure-)?batzar\.session_token=/;
 
 /**
  * The signed-in Owner of a request to the website, asked of the API, or `undefined` when

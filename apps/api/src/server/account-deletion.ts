@@ -272,7 +272,6 @@ export async function deleteAccount(
     // row takes with it their website sessions, passkeys, memberships, Agents, the invitations
     // they sent and their MCP clients' grants.
     await client.query("DELETE FROM workspace_invitations WHERE email = $1", [owner.email]);
-    await client.query("DELETE FROM sign_up_claims WHERE email = $1", [owner.email]);
     // Only what names this address or this Owner: an address that merely contains it, as
     // `joann@example.com` contains `ann@example.com`, keeps its own rows.
     await client.query("DELETE FROM counters WHERE identifier = $1 OR strpos(identifier, $2) > 0", [
