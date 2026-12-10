@@ -487,9 +487,23 @@ describe("the sign-in area", () => {
     expect(html).toContain("set for the Workspace");
     expect(html).toContain("the platform default");
     expect(html.match(/Tune the brakes of [^<]* Projects/g)?.length).toBe(2);
-    // The island gets no Member: the page shows them itself.
-    expect(html).not.toMatch(/<astro-island[^>]*own_bob/);
-    expect(html).not.toMatch(/<section[^>]*data-workspace="ws_theirs"/);
+  });
+
+  test("lets an owner remove another Member of a team Workspace, and any Member leave one", async () => {
+    const html = await (await get(site, "/workspaces", { headers: signedIn })).text();
+    // Ada, an owner of the team Workspace, may remove Bob, its member, and nobody elsewhere.
+    expect(html).toMatch(/<astro-island[^>]*own_bob/);
+    expect(html).toContain("Remove a Member from Platform team");
+    expect(html.match(/Remove a Member from /g)?.length).toBe(1);
+    // She may leave either team Workspace, the one where she is a member included, never her
+    // personal Workspace.
+    expect(html).toContain("Leave Platform team");
+    expect(html).toContain("Leave Their team");
+    expect(html).not.toContain("Leave Ada&#39;s Workspace");
+    expect(html).not.toContain("Leave Ada's Workspace");
+    // Where she is a member, she may only leave.
+    expect(html).toMatch(/<section[^>]*data-workspace="ws_theirs"/);
+    expect(html.match(/Rename [^<]* or change its slug/g)?.length).toBe(2);
   });
 
   test("shows the owners and admins of a team Workspace its invitations, with an address only while pending", async () => {

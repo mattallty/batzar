@@ -124,17 +124,17 @@ export function serverProjects(pool: Pool): ProjectStore {
 
 /**
  * Sets, due at `now`, the job that re-checks the Tasks in review of each Project of
- * `workspaceIds`, which someone may no longer write in (#156). One statement: the jobs are set
- * together, in the order of the Projects so that two calls take their rows in the same order, and
- * a job already set is only brought forward, unless it failed and waits out its backoff, as
- * `schedule` does.
+ * `workspaceIds`, which someone may no longer write in (#156), in the transaction of `db` when it
+ * is in one. One statement: the jobs are set together, in the order of the Projects so that two
+ * calls take their rows in the same order, and a job already set is only brought forward, unless
+ * it failed and waits out its backoff, as `schedule` does.
  */
-async function recheckReviews(
-  pool: Pool,
+export async function recheckReviews(
+  db: Pick<Pool | PoolClient, "query">,
   workspaceIds: ReadonlyArray<string>,
   now: number,
 ): Promise<void> {
-  await pool.query(
+  await db.query(
     `INSERT INTO jobs (kind, project_id, subject, due_at)
      SELECT 'review', id, '', $2 FROM projects WHERE workspace_id = ANY($1::text[])
      ORDER BY id COLLATE "C"
@@ -198,6 +198,20 @@ async function createProject(
         }
         return { project: replayed.project, replayed: true };
       }
+    }
+    // The Owners it names as Maintainers are still Members of the Workspace: a departure (#95)
+    // locks the Workspace's row for update, so this waits for it, then sees it, or the departure
+    // waits for this creation and finds the Project made.
+    await client.query("SELECT 1 FROM workspaces WHERE id = $1 FOR KEY SHARE", [made.workspaceId]);
+    const { rows: departed } = await client.query(
+      `SELECT 1 FROM owners WHERE id = ANY($2::text[]) AND NOT EXISTS (
+         SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND owner_id = owners.id
+       )`,
+      [made.workspaceId, made.maintainers],
+    );
+    if (departed.length > 0) {
+      await client.query("ROLLBACK TO SAVEPOINT making");
+      return "workspace_not_found";
     }
     await client.query("SELECT set_config('batzar.project_id', $1, true)", [id]);
     await client.query("INSERT INTO identifiers (id, region) VALUES ($1, $2)", [id, made.region]);
@@ -292,7 +306,7 @@ interface StoredProject {
 }
 
 /** The Project as stored, deleted or not, with whether it is deleted. */
-async function stored(
+export async function stored(
   client: PoolClient,
   id: string,
   lock: boolean,

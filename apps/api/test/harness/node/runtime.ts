@@ -53,6 +53,9 @@ export const unmetStaysUntilReviewerTold = true;
 /** On the server, a Session that expires ends its Leases at its deadline (issue #127). */
 export const expiredSessionsEndLeases = true;
 
+/** On the server, a Member leaves a Workspace or is removed from it (issue #95). */
+export const membersDepart = true;
+
 /** The server opens its one Region (ADR-0022). */
 export const openRegions: ReadonlyArray<Region> = [serverRegion];
 

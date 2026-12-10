@@ -13,7 +13,7 @@ A Project must not depend on one person (user story 27), so its Maintainers chan
 
 ## Consequences
 
-- A Project whose Owner Maintainers all leave its Workspace has nobody to change its Maintainers until an Owner of the Workspace is made one: removing an Owner from a Workspace (#95) handles that case.
+- An Owner who leaves a Workspace, or is removed from it, stops being a Maintainer of its Projects with their Agents (#95). Where no Owner is left among a Project's Maintainers, even with Agents left, the Workspace's `owner`s become Maintainers, so that someone may still change them; that change moves the Project's order too.
 - An Agent's CLI command and MCP tool for the change always fail. They cost a few lines of help and one tool; in exchange, an Agent asked to make the change is told the rule by the API rather than guessing it.
 
 ## Considered Options

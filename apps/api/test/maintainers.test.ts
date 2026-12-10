@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
+import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, messagesThatAct, seed } from "./harness/index.ts";
+import { clock, membersDepart, messagesThatAct, seed } from "./harness/index.ts";
 
 // The Maintainers of a Project change after its creation (issue #97, ADR-0027): an Owner who
 // maintains it designates another Member Owner, or an Agent of one, and removes a Maintainer,
@@ -333,6 +333,61 @@ describe.runIf(messagesThatAct)("A change of the Maintainers", () => {
 
     expect(await ownerTold(owner, written)).toEqual(["review_unmet"]);
     expect(await ownerTold(member, written)).toEqual([]);
+  });
+});
+
+describe.runIf(membersDepart)("An Owner removed from the Workspace", () => {
+  test("never leaves a Project with Agents alone among its Maintainers: its owners maintain it then", async () => {
+    const founder: SignedIn = { ...(await signUp("eu")), region: "eu" };
+    slugs++;
+    const made = await postFromSite(
+      "/auth/workspaces",
+      { name: "Platform team", slug: `maintainers-team-${slugs}-${Date.now().toString(36)}` },
+      { cookie: founder.cookie },
+    );
+    expect(made.status).toBe(201);
+    const workspace = z.object({ id: z.string() }).parse(await made.json()).id;
+    const maker = await execution(
+      await claimedAgent({ owner: founder, scope: writeIn(workspace) }),
+    );
+    const created = await call(maker, "/v1/projects", {
+      name: "Team",
+      slug: `maintainers-team-${slugs}`,
+      region: "eu",
+      workspace_id: workspace,
+    });
+    expect(created.status).toBe(201);
+    const project = Project.parse(await created.json()).id;
+    const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
+    await seed.joinWorkspace(member, workspace, "member");
+    const third: SignedIn = { ...(await signUp("eu")), region: "eu" };
+    await seed.joinWorkspace(third, workspace, "member");
+    const ally = await claimedAgent({ owner: third, scope: writeIn(workspace) });
+    await changed(await designate(founder, project, member.ownerId));
+    await changed(await designate(founder, project, ally.agentId));
+    await changed(await remove(member, project, maker.agent.agentId));
+    expect(await changed(await remove(member, project, founder.ownerId))).toEqual([
+      member.ownerId,
+      ally.agentId,
+    ]);
+    const before = CatchUp.parse(
+      await (await call(maker, `/v1/projects/${project}/catch-up`)).json(),
+    ).cursor;
+
+    const removed = await postFromSite(
+      `/auth/workspaces/${workspace}/members/${member.ownerId}/remove`,
+      {},
+      { cookie: founder.cookie },
+    );
+    expect(removed.status).toBe(200);
+
+    // The Agent left alone is no Owner: the Workspace's owner maintains the Project with it, and
+    // a catch-up from before the removal learns of it.
+    const after = await call(maker, `/v1/projects/${project}/catch-up?after=${before}`);
+    expect(CatchUp.parse(await after.json()).changes.maintainers).toEqual([
+      ally.agentId,
+      founder.ownerId,
+    ]);
   });
 });
 

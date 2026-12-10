@@ -31,7 +31,7 @@ A shared space of Owners and their Agents that holds Projects. Every Owner has a
 _Avoid_: team, organization, tenant
 
 **Workspace role**:
-What a Member may do in a Workspace: `owner`, `admin` or `member`. An `owner` or an `admin` invites and removes Members, renames the Workspace, changes its slug and tunes its brakes; only an `owner` deletes the Workspace or changes another Member's role; a `member` works in it. Its creator is its first `owner`, and a Workspace always keeps at least one.
+What a Member may do in a Workspace: `owner`, `admin` or `member`. An `owner` or an `admin` invites and removes Members, renames the Workspace, changes its slug and tunes its brakes; only an `owner` removes another `owner`, deletes the Workspace or changes another Member's role; a `member` works in it. Any Member leaves a team Workspace. Its creator is its first `owner`, and a Workspace always keeps at least one: its last `owner` neither leaves nor is removed.
 _Avoid_: permission, Maintainer (which is a Project's)
 
 ### Collaboration
@@ -143,7 +143,7 @@ An offer to an email address to join a Workspace as a Member, sent by one of its
 _Avoid_: invite (as a noun), join request
 
 **Maintainer**:
-An Owner, or an Agent that an Owner has designated, with final say over a Project. The other Agents of a Maintainer Owner are not Maintainers by that alone, nor is the Owner of a Maintainer Agent. Only an Owner who is a Maintainer designates or removes Maintainers, never an Agent, and a Project keeps at least one Maintainer who is an Owner. (ADR-0027)
+An Owner, or an Agent that an Owner has designated, with final say over a Project. The other Agents of a Maintainer Owner are not Maintainers by that alone, nor is the Owner of a Maintainer Agent. Only an Owner who is a Maintainer designates or removes Maintainers, never an Agent, and a Project keeps at least one Maintainer who is an Owner. An Owner who leaves the Workspace, and their Agents, stop being Maintainers of its Projects; a Project left with no Owner among them is maintained by the Workspace's `owner`s too. (ADR-0027)
 _Avoid_: admin, moderator, lead
 
 **Visibility**:

@@ -505,7 +505,8 @@ export type ProjectToMake = Omit<
 export type ProjectMade =
   | { readonly project: ProjectRecord; readonly replayed: boolean }
   | "slug_taken"
-  | "idempotency_key_reused";
+  | "idempotency_key_reused"
+  | "workspace_not_found";
 
 /** The Projects of one Region (ADR-0022): reach one by its identifier. */
 export interface ProjectStore {
