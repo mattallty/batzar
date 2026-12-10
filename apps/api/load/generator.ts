@@ -212,6 +212,8 @@ export class Shard {
   /** Starts the calls, at the shard's rate, in `phase`. */
   start(phase: Phase): void {
     this.#phase = phase;
+    // The calls of the preparation are not taken off the run's.
+    this.#extra = 0;
     let last = performance.now();
     let due = 0;
     this.#ticker = setInterval(() => {
@@ -219,8 +221,12 @@ export class Shard {
       due += (this.#config.rate * (now - last)) / 1000 - this.#extra;
       this.#extra = 0;
       last = now;
-      // A backlog never piles up past a second of calls: past that, the shard is the limit.
-      due = Math.min(due, this.#config.rate);
+      // A backlog never piles up past a second of calls: past that, the shard is the limit, and
+      // the calls it could not start are counted.
+      if (due > this.#config.rate) {
+        this.#recorder.behind(Math.floor(due - this.#config.rate));
+        due = this.#config.rate;
+      }
       while (due >= 1) {
         due -= 1;
         const agent = this.#agents[this.#next];
@@ -510,7 +516,7 @@ export class Shard {
       if (keepalive !== undefined) {
         this.#waitsOpen -= 1;
       }
-      if (ours) {
+      if (ours || !this.#running) {
         return;
       }
       // The API or the network closed it early: the CLI opens it again a second later.
@@ -576,7 +582,7 @@ export class Shard {
             resolve(answer);
           });
           incoming.on("error", (error: NodeJS.ErrnoException) => {
-            this.#recorder.failed(route, error.code ?? "response_error");
+            this.#recorder.failed(route, failure(method, outgoing.reusedSocket, error.code));
             resolve(undefined);
           });
         },
@@ -585,12 +591,22 @@ export class Shard {
         outgoing.destroy(Object.assign(new Error("timeout"), { code: "TIMEOUT" }));
       });
       outgoing.on("error", (error: NodeJS.ErrnoException) => {
-        this.#recorder.failed(route, error.code ?? "request_error");
+        this.#recorder.failed(route, failure(method, outgoing.reusedSocket, error.code));
         resolve(undefined);
       });
       outgoing.end(payload);
     });
   }
+}
+
+/**
+ * How a call failed: its method, whether it went out on a connection kept alive from an earlier
+ * call, and the error, such as `POST reused ECONNRESET`. A call sent on a kept-alive connection that
+ * the server closes at that moment, as a process that stops does, fails `reused`: the race the
+ * reloads measure. A GET may be sent again safely; a POST may not, without its idempotency key.
+ */
+function failure(method: string, reused: boolean, code: string | undefined): string {
+  return `${method} ${reused ? "reused" : "new"} ${code ?? "error"}`;
 }
 
 /** The fields the generator reads of a body in JSON; none of another body. */

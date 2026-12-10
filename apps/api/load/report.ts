@@ -40,6 +40,7 @@ const intervalLine: z.ZodType<Interval & { readonly shard: number }> = z.object(
   waits: countsLine,
   waitsOpen: z.number(),
   skipped: z.number(),
+  behind: z.number(),
   loopDelayMs: z.number(),
 });
 const phaseLine = z.object({ phase: z.union([phaseName, z.literal("done")]), at: z.number() });
@@ -110,6 +111,7 @@ export interface Seen {
   readonly waits: Counts;
   readonly serverErrors: number;
   readonly skipped: number;
+  readonly behind: number;
   readonly loopDelayMs: number;
 }
 
@@ -120,6 +122,7 @@ export function merge(intervals: ReadonlyArray<Interval>, seconds: number): Seen
   const failures: Counts = {};
   const waits: Counts = {};
   let skipped = 0;
+  let behind = 0;
   let loopDelayMs = 0;
   for (const interval of intervals) {
     latency.merge(interval.latency);
@@ -135,6 +138,7 @@ export function merge(intervals: ReadonlyArray<Interval>, seconds: number): Seen
     addAll(failures, interval.failures);
     addAll(waits, interval.waits);
     skipped += interval.skipped;
+    behind += interval.behind;
     loopDelayMs = Math.max(loopDelayMs, interval.loopDelayMs);
   }
   const serverErrors = Object.entries(answers)
@@ -151,6 +155,7 @@ export function merge(intervals: ReadonlyArray<Interval>, seconds: number): Seen
     waits,
     serverErrors,
     skipped,
+    behind,
     loopDelayMs,
   };
 }
@@ -258,7 +263,7 @@ export function report(directory: string, profile: Profile): string {
     for (const [route, histogram] of [...measured.routes].toSorted(
       (a, b) => b[1].count - a[1].count,
     )) {
-      if (writingSteps.has(route) || ["inbox_handle", "token"].includes(route)) {
+      if (writingSteps.has(route) || route === "inbox_handle") {
         writes += histogram.count;
       }
       const statuses = Object.entries(measured.answers)
@@ -272,7 +277,7 @@ export function report(directory: string, profile: Profile): string {
     out.push(
       "",
       `Writes are ${percent(writes / total)} of the calls.`,
-      `Failures: ${JSON.stringify(measured.failures)}. Steps skipped because their Agent was still busy: ${String(measured.skipped)}. The generator's event loop lagged ${ms(measured.loopDelayMs)} at worst.`,
+      `Failures: ${JSON.stringify(measured.failures)}. Steps skipped because their Agent was still busy: ${String(measured.skipped)}. Calls the generator could not start in time: ${String(measured.behind)}. The generator's event loop lagged ${ms(measured.loopDelayMs)} at worst.`,
     );
     const units = new Map<string, Array<number>>();
     for (const each of samples) {
@@ -291,11 +296,21 @@ export function report(directory: string, profile: Profile): string {
     const delta = (name: string) => Number(last?.[name] ?? 0) - Number(first?.[name] ?? 0);
     out.push(
       "",
-      `PostgreSQL: ${(delta("commits") / measured.seconds).toFixed(0)} commits a second, ${(delta("wal_bytes") / measured.seconds / 2 ** 20).toFixed(2)} MiB of WAL a second, ${String(delta("deadlocks"))} deadlocks, ${String(Math.max(0, ...samples.map((each) => Number(each.postgres.waiting_on_locks ?? 0))))} sessions waiting on a lock at worst, ${String(Math.max(0, ...samples.map((each) => Number(each.postgres.connections ?? 0))))} connections at worst of ${String(first?.max_connections ?? "?")}; the database of the run grew to ${gib(Number(last?.database_bytes ?? 0))}.`,
+      `PostgreSQL: ${(delta("commits") / measured.seconds).toFixed(0)} commits a second, ${(delta("wal_bytes") / measured.seconds / 2 ** 20).toFixed(2)} MiB of WAL a second, ${String(delta("deadlocks"))} deadlocks, ${String(Math.max(0, ...samples.map((each) => Number(each.postgres.waiting_on_locks ?? 0))))} sessions waiting on a lock at worst, ${String(Math.max(0, ...samples.map((each) => Number(each.postgres.connections ?? 0))))} connections at worst of ${String(first?.max_connections ?? "?")}, of which ${String(Math.max(0, ...samples.map((each) => Number(each.postgres.listening ?? 0))))} only listen for the waits (\`batzar_waits\`); the database of the run grew to ${gib(Number(last?.database_bytes ?? 0))}.`,
     );
   }
 
   out.push("", "## The waits", "");
+  // The waits open at the end of the steady phase: the last interval of each shard.
+  const lastOfShard = new Map<number, number>();
+  for (const interval of files.intervals.filter((each) => each.phase === "steady")) {
+    lastOfShard.set(interval.shard, interval.waitsOpen);
+  }
+  const waitsOpen = [...lastOfShard.values()].reduce((sum, value) => sum + value, 0);
+  out.push(
+    `${String(waitsOpen)} waits open at the end of the steady phase. In the meantime the waits saw ${JSON.stringify(seenIn("steady").waits)}.`,
+    "",
+  );
   const held = files.samples.filter((each) => within(steady, each.at));
   const busiest = held.reduce<Sample | undefined>(
     (best, each) =>
@@ -331,13 +346,19 @@ export function report(directory: string, profile: Profile): string {
     if (connections > 0) {
       out.push(
         "",
-        `The processes grew by ${mib(grown)} in all from before the waits: about ${(grown / connections / 1024).toFixed(1)} KiB per connection held, the work of the load included.`,
+        `The processes grew by ${mib(grown)} in all from before the waits: at most ${(grown / Math.max(1, waitsOpen) / 1024).toFixed(1)} KiB per wait, the calls' kept-alive connections (${String(Math.max(0, connections - waitsOpen))}) and the work of the load included. The waits spread over the processes as their connections do.`,
       );
     }
   }
 
   const reload = phases.get("reload");
-  out.push("", "## Reloads under load", "");
+  out.push(
+    "",
+    "## Reloads under load",
+    "",
+    "The generator calls the API on the loopback, as Cloudflare Tunnel does, but not through the tunnel: a kept-alive connection that a stopping process closes is seen here by Node's HTTP client, not by `cloudflared`, which may send a GET again on its own. A failure counts as `reused` when the call went out on a connection kept alive from an earlier call: that is the race of the #227 review.",
+    "",
+  );
   if (reload === undefined) {
     out.push("The run has no reload phase.");
   } else {

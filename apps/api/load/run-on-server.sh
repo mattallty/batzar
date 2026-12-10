@@ -5,7 +5,7 @@
 #
 #   sudo ./run-on-server.sh start    # starts the run as the unit batzar-load, which outlives SSH
 #   sudo ./run-on-server.sh status   # the phase under way, and the units of the run
-#   sudo ./run-on-server.sh stop     # stops the run early; its end cleans up as below
+#   sudo ./run-on-server.sh stop     # stops the run early, with no report; it cleans up as below
 #
 # The run never touches the API's own database or service. It makes a database of its own,
 # `batzar_load`, migrated as a deploy migrates (a copy of the schema), writes generated data to it,
@@ -50,7 +50,8 @@ case "${1:-}" in
     install -d -o postgres -g postgres -m 0700 "$work" "$work/run"
     install -o postgres -g postgres -m 0600 "$here/load.mjs" "$work/load.mjs"
     install -o root -g root -m 0700 "$0" "$work/run-on-server.sh"
-    systemd-run --unit batzar-load --collect --quiet \
+    # The clean-up stops the API of the run, which may take its 40 s: the stop waits for it.
+    systemd-run --unit batzar-load --collect --quiet -p TimeoutStopSec=180s \
       -p Environment="WARMUP=$warmup" -p Environment="STEADY=$steady" \
       -p Environment="RELOAD=$reload" -p Environment="AGENTS=$agents" \
       -p Environment="BATZAR_RELEASE=$release" -p Environment="BATZAR_API_ENV=$api_env" \
@@ -64,7 +65,7 @@ case "${1:-}" in
     ;;
 
   stop)
-    systemctl stop batzar-load-generator || true
+    systemctl stop batzar-load || true
     ;;
 
   run)
@@ -74,6 +75,8 @@ case "${1:-}" in
 
     cleanup() {
       local status=$?
+      # Every step of the clean-up is tried, whatever the one before it met.
+      set +e
       say "cleaning up"
       for unit in "${units[@]}"; do
         systemctl stop "$unit" 2>/dev/null || true
@@ -90,6 +93,8 @@ case "${1:-}" in
       exit "$status"
     }
     trap cleanup EXIT
+    # A stop (SIGTERM) ends the run through the clean-up too.
+    trap 'exit 143' TERM INT
 
     say "copying the release in service"
     install -d -o postgres -g postgres -m 0700 "$work/release"
@@ -165,12 +170,14 @@ case "${1:-}" in
       systemctl is-active --quiet batzar-load-generator || fail "the generator stopped in phase $(phase)"
       sleep 5
     done
-    # Two reloads, as a deploy does them, a minute in and half-way through the phase.
-    for delay in 60 $((reload / 2)); do
+    # Two reloads, as a deploy does them, a minute in and half-way through the phase. A unit of
+    # systemd-run has no ExecReload: SIGHUP goes to its primary, as batzar-api.service's ExecReload
+    # sends it.
+    for delay in 60 $((reload / 2 - 60)); do
       sleep "$delay"
       [ "$(phase)" = reload ] || break
       say "reloading the API of the run"
-      systemctl reload batzar-load-api
+      systemctl kill --kill-whom=main --signal=SIGHUP batzar-load-api
     done
     while systemctl is-active --quiet batzar-load-generator; do sleep 5; done
     # The sampler stops once the generator wrote that it is done; a generator that died never does.

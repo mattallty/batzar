@@ -89,14 +89,16 @@ export interface Interval {
   readonly routes: Record<string, HistogramData>;
   /** Answers by `route status`, such as `take 200`, with the error's code, such as `take 404 no_ready_task`. */
   readonly answers: Counts;
-  /** Calls that got no answer, by `route kind`, such as `task_get ECONNRESET`. */
+  /** Calls that got no answer, by `route how`, such as `task_get GET reused ECONNRESET`. */
   readonly failures: Counts;
-  /** What the waits did: `opened`, `refused`, `closed <code>`, `items`, `pings`, `pongs`. */
+  /** What the waits did: `opened`, `closed <code>`, `error <code>`, `items`, `pings`, `pongs`. */
   readonly waits: Counts;
   /** Waits open at the end of the interval. */
   readonly waitsOpen: number;
   /** Steps that found their Agent still busy with its last call, and were skipped. */
   readonly skipped: number;
+  /** Calls the shard could not start in time, more than a second behind its rate. */
+  readonly behind: number;
   /** The worst delay of the shard's event loop in the interval, in milliseconds. */
   readonly loopDelayMs: number;
 }
@@ -112,6 +114,7 @@ export class Recorder {
   #failures: Counts = {};
   #waits: Counts = {};
   #skipped = 0;
+  #behind = 0;
 
   /** A call answered: an error's code, where the API gave one, is counted with its status. */
   answered(route: string, status: number, ms: number, code?: string): void {
@@ -137,6 +140,10 @@ export class Recorder {
     this.#skipped += 1;
   }
 
+  behind(calls: number): void {
+    this.#behind += calls;
+  }
+
   /** The interval ended now: what it saw, and a fresh one starts. */
   close(phase: Phase, waitsOpen: number, loopDelayMs: number): Interval {
     const interval: Interval = {
@@ -149,6 +156,7 @@ export class Recorder {
       waits: this.#waits,
       waitsOpen,
       skipped: this.#skipped,
+      behind: this.#behind,
       loopDelayMs,
     };
     this.#latency = new Histogram();
@@ -157,6 +165,7 @@ export class Recorder {
     this.#failures = {};
     this.#waits = {};
     this.#skipped = 0;
+    this.#behind = 0;
     return interval;
   }
 }
