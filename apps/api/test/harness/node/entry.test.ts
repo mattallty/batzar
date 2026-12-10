@@ -1,37 +1,60 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, inject, test } from "vite-plus/test";
 import { z } from "zod";
 import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./database.ts";
 import { setting } from "../index.ts";
 
 // The server's entry point (src/server/main.ts), as systemd runs it: `node src/server/main.ts`,
-// configured by its environment, in several processes, logging identifiers only, and stopping
-// cleanly on SIGTERM.
+// configured by its environment, in several processes, logging identifiers only, stopping
+// cleanly on SIGTERM, and replacing its processes one at a time on SIGHUP, as a deploy reloads it.
 
 const main = join(import.meta.dirname, "../../../src/server/main.ts");
 
 let database: string;
+/** Where the tests write the files that ENVIRONMENT_FILE names. */
+let directory: string;
 
 beforeAll(async () => {
   database = databaseName("file");
   await copyDatabase(inject("templateDatabase"), database);
+  directory = await mkdtemp(join(tmpdir(), "batzar-entry-"));
 });
 
 afterAll(async () => {
   await dropDatabase(database);
+  await rm(directory, { recursive: true, force: true });
 });
 
 /** Every line the server may log: identifiers, counts, codes and names, never content. */
 const LogLine = z.discriminatedUnion("event", [
   z.strictObject({
-    event: z.literal("processes_starting"),
+    event: z.enum(["processes_starting", "processes_reloading", "processes_reloaded"]),
     pid: z.number(),
     processes: z.number(),
   }),
+  z.strictObject({
+    event: z.literal("reload_failed"),
+    pid: z.number(),
+    reason: z.enum(["configuration_invalid", "process_exited"]),
+  }),
   z.strictObject({ event: z.literal("server_listening"), pid: z.number(), port: z.number() }),
   z.strictObject({ event: z.literal("server_stopping"), pid: z.number() }),
+  z.strictObject({
+    event: z.enum([
+      "server_start_failed",
+      "database_connection_lost",
+      "waits_listening_lost",
+      "jobs_failed",
+      "purge_failed",
+    ]),
+    pid: z.number(),
+  }),
   z.strictObject({ event: z.literal("server_stopped"), pid: z.number() }),
   z.strictObject({
     event: z.literal("process_exited"),
@@ -126,6 +149,64 @@ function configured() {
   };
 }
 
+/**
+ * Writes `environment` to a file in the form the Deploy workflow writes it, each value quoted, and
+ * returns its path.
+ */
+async function environmentFile(name: string, environment: Record<string, string>) {
+  const file = join(directory, name);
+  const lines = Object.entries(environment).map(([key, value]) => `${key}='${value}'`);
+  await writeFile(file, `${lines.join("\n")}\n`);
+  return file;
+}
+
+/**
+ * Starts the server with its settings in a file that ENVIRONMENT_FILE names, written from
+ * `settings`, but for those of `wrangler.jsonc`'s variables, which stay in its own environment:
+ * the file's values join those.
+ */
+async function startWithFile(name: string, settings: ReturnType<typeof configured>) {
+  const { SITE_ORIGIN, API_ORIGIN, EMAIL_DELIVERY, EMAIL_DAILY_CAP } = settings;
+  const file = await environmentFile(name, inFile(settings));
+  return start({
+    SITE_ORIGIN,
+    API_ORIGIN,
+    EMAIL_DELIVERY,
+    EMAIL_DAILY_CAP,
+    ENVIRONMENT_FILE: file,
+  });
+}
+
+/** The settings that startWithFile writes to the file. */
+function inFile(settings: ReturnType<typeof configured>) {
+  const {
+    SITE_ORIGIN: _site,
+    API_ORIGIN: _api,
+    EMAIL_DELIVERY: _email,
+    EMAIL_DAILY_CAP: _cap,
+    ...rest
+  } = settings;
+  return rest;
+}
+
+/**
+ * The status of `GET /v1/health` on a connection of its own, closed after the answer, as a new
+ * caller would open one: an error, such as a refused connection, is its message.
+ */
+function health(port: number): Promise<number | string> {
+  return new Promise((resolve) => {
+    const call = request(
+      { host: "127.0.0.1", port, path: "/v1/health", agent: false },
+      (answer) => {
+        answer.resume();
+        answer.once("end", () => resolve(answer.statusCode ?? 0));
+      },
+    );
+    call.once("error", (error) => resolve(error.message));
+    call.end();
+  });
+}
+
 describe("the server's entry point", () => {
   test("serves the API from its processes, and stops cleanly on SIGTERM", async () => {
     const server = start(configured());
@@ -178,5 +259,113 @@ describe("the server's entry point", () => {
         variables: ["EMAIL_ACCOUNT_ID", "EMAIL_API_TOKEN"],
       },
     ]);
+  });
+
+  test("replaces its processes one at a time on SIGHUP, with the settings of its file, answering throughout", async () => {
+    const server = await startWithFile("reload.env", configured());
+    const listening = () => server.lines.filter((line) => line.event === "server_listening");
+    await server.until(() => listening().length === 2);
+    const { port } = z.object({ port: z.number() }).parse(listening()[0]);
+    const before = listening().map((line) => line.pid);
+
+    // Callers that never stop while the processes are replaced, each one request after another,
+    // paced so that the limit on calls per address mostly lets them through.
+    const statuses: Array<number | string> = [];
+    let calling = true;
+    const callers = Array.from({ length: 2 }, async () => {
+      while (calling) {
+        statuses.push(await health(port));
+        await sleep(20);
+      }
+    });
+    await environmentFile("reload.env", inFile({ ...configured(), PROCESSES: "3" }));
+    server.child.kill("SIGHUP");
+    await server.until((line) => line.event === "processes_reloaded");
+    calling = false;
+    await Promise.all(callers);
+
+    const after = listening()
+      .slice(2)
+      .map((line) => line.pid);
+    expect(after).toHaveLength(3);
+    expect(after.filter((pid) => before.includes(pid))).toEqual([]);
+    expect(new Set(listening().map((line) => line.port))).toEqual(new Set([port]));
+    // Every call was answered by a process: no connection refused or reset, no error. The limit
+    // on calls per address may answer 429, which is an answer.
+    expect(statuses.filter((status) => status === 200).length).toBeGreaterThan(0);
+    expect(statuses.filter((status) => status !== 200 && status !== 429)).toEqual([]);
+    const exited = server.lines.filter(
+      (line): line is Extract<LogLine, { event: "process_exited" }> =>
+        line.event === "process_exited",
+    );
+    expect(exited.map((line) => line.pid).toSorted((a, b) => a - b)).toEqual(
+      before.toSorted((a, b) => a - b),
+    );
+    expect(exited.every((line) => line.code === 0 && line.signal === null)).toBe(true);
+    expect(server.lines.find((line) => line.event === "processes_reloaded")).toEqual({
+      event: "processes_reloaded",
+      pid: server.child.pid,
+      processes: 3,
+    });
+
+    server.child.kill("SIGTERM");
+    expect(await server.exited).toBe(0);
+    expect(server.stderr.join("")).toBe("");
+  });
+
+  test("keeps its processes serving when a reload finds the settings wrong", async () => {
+    const server = await startWithFile("wrong.env", configured());
+    const listening = () => server.lines.filter((line) => line.event === "server_listening");
+    await server.until(() => listening().length === 2);
+    const { port } = z.object({ port: z.number() }).parse(listening()[0]);
+
+    const { AUTH_SECRET: _secret, ...rest } = inFile(configured());
+    await environmentFile("wrong.env", rest);
+    server.child.kill("SIGHUP");
+    expect(await server.until((line) => line.event === "reload_failed")).toEqual({
+      event: "reload_failed",
+      pid: server.child.pid,
+      reason: "configuration_invalid",
+    });
+
+    expect(await health(port)).toBe(200);
+    expect(listening()).toHaveLength(2);
+    expect(server.lines.filter((line) => line.event === "process_exited")).toEqual([]);
+    expect(server.lines).toContainEqual({
+      event: "configuration_invalid",
+      pid: server.child.pid,
+      variables: ["AUTH_SECRET"],
+    });
+
+    server.child.kill("SIGTERM");
+    expect(await server.exited).toBe(0);
+  });
+
+  test("stops a reload whose new process dies before it listens, the others serving", async () => {
+    const server = await startWithFile("dying.env", configured());
+    const listening = () => server.lines.filter((line) => line.event === "server_listening");
+    await server.until(() => listening().length === 2);
+    const { port } = z.object({ port: z.number() }).parse(listening()[0]);
+
+    // The primary reads the file and finds it right; the new process then finds no database, and
+    // exits before it listens.
+    await environmentFile(
+      "dying.env",
+      inFile({ ...configured(), DATABASE_URL: databaseUrl("batzar_no_such_database") }),
+    );
+    server.child.kill("SIGHUP");
+    expect(await server.until((line) => line.event === "reload_failed")).toEqual({
+      event: "reload_failed",
+      pid: server.child.pid,
+      reason: "process_exited",
+    });
+
+    expect(await health(port)).toBe(200);
+    expect(listening()).toHaveLength(2);
+    expect(server.lines).toContainEqual({ event: "server_start_failed", pid: expect.any(Number) });
+    expect(server.stderr.join("")).toBe("");
+    await environmentFile("dying.env", inFile(configured()));
+    server.child.kill("SIGTERM");
+    expect(await server.exited).toBe(0);
   });
 });

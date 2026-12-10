@@ -103,6 +103,14 @@ export async function startServer(
   pool.on("error", () => {
     logServerEvent({ event: "database_connection_lost", pid: process.pid });
   });
+  // A process that cannot reach its database does not listen, so that a reload that starts it
+  // stops there, with the processes before it still serving (src/server/main.ts).
+  try {
+    await pool.query("SELECT 1");
+  } catch (error) {
+    await pool.end();
+    throw error;
+  }
   const waits = new Waits(pool, config.databaseUrl, config.listenAgainAfterMs);
   await waits.start();
   const api = createApi();

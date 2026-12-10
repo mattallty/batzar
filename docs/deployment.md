@@ -2,7 +2,7 @@
 
 The API and the website run on Cloudflare Workers in two environments, each with its own Workers and its own storage. Only the **Deploy** workflow ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) deploys them.
 
-ADR-0021 moves the API to a fixed-cost server in the EU, with PostgreSQL; this page changes with that move.
+ADR-0021 moves the API to a fixed-cost server in the EU, with PostgreSQL; this page changes with that move. Until the switch ([#175](https://github.com/mattallty/batzar/issues/175)), a merge to `main` also deploys the API to that server, beside the Workers, which stay as they are: see [The API on the server](#the-api-on-the-server).
 
 | Environment | API                             | Website                     | Deployed when                                                      |
 | ----------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------ |
@@ -35,6 +35,45 @@ The website depends on the API: it forwards `/auth/*` to the API of its environm
 On staging, both smoke checks carry the Cloudflare Access service token, and a last step checks that a request without it is stopped by Access (see [Staging behind Cloudflare Access](#staging-behind-cloudflare-access)).
 
 One deployment of an app runs at a time in each environment. A running deployment is never cancelled; of the ones waiting behind it, only the newest runs.
+
+## The API on the server
+
+The job **API on the server** of the Deploy workflow deploys the API on Node.js to the server of ADR-0022 at every merge to `main`, until the switch (#175); from then on, a release of `@batzar/api` will. It runs beside the Workers' jobs and changes nothing of them. The server is provisioned from a private repository (ADR-0004), which also holds the script that receives a release on the server and the API's alerts.
+
+1. `pnpm --filter @batzar/api run build:server` builds the API for Node.js into `apps/api/dist/server`, every dependency bundled, so that the server installs nothing.
+2. `pnpm --filter @batzar/api run bundle:server` packs that build, the SQL migrations of `apps/api/migrations/postgres`, the commit, and the settings into one gzipped tar ([`apps/api/scripts/server-bundle.ts`](../apps/api/scripts/server-bundle.ts)). It checks the settings as the server would, and stops on one that is missing or wrong, naming it without its value. The server names its database itself.
+3. The job reaches the server over SSH through its Cloudflare Tunnel, behind Cloudflare Access, with a service token and an SSH key of its own. The key belongs to a `deploy` account whose only command is the server's deploy script, which reads the bundle on its standard input. That script:
+   1. applies the pending migrations, as a role that may change the schema, which the API's own role may not (ADR-0022). A migration that fails stops the deploy there: no process restarts, and the running version keeps serving;
+   2. points the service at the new release, writes the settings, and reloads the API: its primary replaces the processes one at a time, each new one listening before an old one stops and finishes its requests ([`apps/api`](../apps/api/README.md#run-it-on-nodejs)). The first deploy of a server starts the service instead;
+   3. checks that every process was replaced and that `GET /v1/health` answers `ok` on the server. Otherwise it puts the previous release and settings back and reloads again, and the job fails;
+   4. keeps the last five releases.
+
+The old processes keep serving while the new ones start, so a migration must leave the schema usable by the code before it and after it, as on Workers: add first, remove in a later deployment.
+
+**Settings.** Until the switch, no website reaches the server, so it runs with `EMAIL_DELIVERY=log`: a sign-in code goes to the server's journal, not out by email, and Cloudflare's Turnstile test keys pass, as they do wherever no email goes out. `SITE_ORIGIN` and `API_ORIGIN` are those of production. These are written in the workflow; #175 sets the real ones. The rest comes from the GitHub environment `server`:
+
+| Name                          | Kind     | What it holds                                                                             |
+| ----------------------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `TOKEN_SIGNING_KEY_EU`        | secret   | The private key that signs the EU's tokens, as on Workers                                 |
+| `TOKEN_SIGNING_KEY_US`        | secret   | The US's                                                                                  |
+| `AUTH_SECRET`                 | secret   | The secret that signs the cookies of Owner sign-in                                        |
+| `DEPLOY_SSH_PRIVATE_KEY`      | secret   | The private key of the `deploy` account                                                   |
+| `DEPLOY_ACCESS_CLIENT_ID`     | secret   | The Client ID of the deploy's Cloudflare Access service token                             |
+| `DEPLOY_ACCESS_CLIENT_SECRET` | secret   | Its Client Secret                                                                         |
+| `SERVER_SSH_HOSTNAME`         | variable | The hostname that reaches SSH through the tunnel                                          |
+| `SERVER_SSH_KNOWN_HOSTS`      | variable | The server's SSH host key, as a line of `known_hosts` for that hostname, so SSH checks it |
+
+**Alerts.** Every minute the server checks that the API's service runs every process its settings ask for, and that `GET /v1/health` answers `ok`; each check alerts the owner when it fails, or when its reports stop. Until the switch the health check asks the API on the server itself; #175 gives the API its hostname through the tunnel and points the check at it, so that it goes through Cloudflare as a caller does.
+
+**One-time setup (owner).** In the private repository, its documentation names the server's hostname and makes the `deploy` account's key and Access token. Then, in **GitHub → Settings → Environments**, create the environment `server`, limit its deployments to the branch `main`, and set its secrets and variables, each value going from a pipe to `gh`, never to the screen:
+
+```bash
+node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newSigningKey("eu")))' | gh secret set TOKEN_SIGNING_KEY_EU --env server
+node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newSigningKey("us")))' | gh secret set TOKEN_SIGNING_KEY_US --env server
+node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.write(m.newAuthSecret()))' | gh secret set AUTH_SECRET --env server
+```
+
+A new signing key invalidates its Region's tokens and a new `AUTH_SECRET` signs every Owner out, as on Workers; the data on the server before the switch is erased at the switch anyway (ADR-0021).
 
 ## Storage
 

@@ -56,6 +56,14 @@ const Environment = z
     }
   });
 
+/**
+ * The variables the server reads but DATABASE_URL, which names its database on the machine: those
+ * that a deploy writes to the file of ENVIRONMENT_FILE (scripts/server-bundle.ts).
+ */
+export const deployedSettings: ReadonlyArray<string> = Object.keys(Environment.shape).filter(
+  (name) => name !== "DATABASE_URL",
+);
+
 /** The settings of the API that the server passes on to it, as the Worker's bindings. */
 export type ApiSettings = Pick<
   Cloudflare.Env,
@@ -94,7 +102,9 @@ export class ConfigurationError extends Error {
 }
 
 /** Reads the configuration from `environment`, or throws a ConfigurationError that names what is wrong. */
-export function readConfig(environment: NodeJS.ProcessEnv): ServerConfig {
+export function readConfig(
+  environment: Readonly<Record<string, string | undefined>>,
+): ServerConfig {
   const parsed = Environment.safeParse(environment);
   if (!parsed.success) {
     const names = new Set(parsed.error.issues.map((issue) => String(issue.path[0])));
