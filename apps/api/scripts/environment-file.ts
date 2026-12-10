@@ -1,5 +1,5 @@
 // The file of the server's settings that a deploy writes (scripts/server-bundle.ts), and that the
-// server reads through ENVIRONMENT_FILE (src/server/main.ts). Apart from the bundle, which reads
+// server reads through ENVIRONMENT_FILE (src/server/config.ts). Apart from the bundle, which reads
 // the server's configuration, so that it is tested without the API's types.
 
 /** The settings of the server by name, as `api.env` carries them. */

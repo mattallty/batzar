@@ -5,7 +5,8 @@ import type { Env } from "../env.ts";
 import { logServerEvent } from "../request-log.ts";
 
 /**
- * The configuration of the server, read from its environment once, as it starts. The settings of
+ * The configuration of the server, read from its environment as each process starts, and by the
+ * primary as it reloads. The settings of
  * the API (SITE_ORIGIN, the signing keys, AUTH_SECRET…) reach it as `c.env` (src/env.ts), under
  * the same names; the others say how the server runs.
  */

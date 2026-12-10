@@ -32,13 +32,22 @@ const stopTimeoutMs = 30_000;
  */
 const restartDelayMs = { first: 1000, max: 60_000, healthyAfter: 60_000 };
 
+/**
+ * What a primary hands to the next, with the cluster. Fields may be added, never removed or
+ * changed: a primary of a later release reads what an earlier one gives.
+ */
+export interface Handover {
+  /** How many processes the primary kept: the next keeps as many where its reload fails. */
+  readonly processes: number;
+}
+
 /** What a release's primary module offers the primary of an earlier release. */
 interface PrimaryModule {
   /**
    * Takes over the cluster from the primary that called it, which no longer acts: adopts the
    * processes alive, and reloads them with the settings found now.
    */
-  takeOver(): void;
+  takeOver(handover: Handover): void;
 }
 
 /** The processes alive that no reload is stopping, as `cluster.workers` may still hold one that exited. */
@@ -82,7 +91,7 @@ function isPrimaryModule(value: unknown): value is PrimaryModule {
 /** Starts the primary and its processes, as the server starts. */
 export function startPrimary(config: ServerConfig): void {
   logServerEvent({ event: "processes_starting", pid: process.pid, processes: config.processes });
-  const primary = supervise();
+  const primary = supervise(config.processes);
   for (let index = 0; index < config.processes; index++) {
     primary.fork();
   }
@@ -91,19 +100,20 @@ export function startPrimary(config: ServerConfig): void {
 /**
  * Takes over the cluster from the primary of an earlier release, which called it and no longer
  * acts: adopts the processes alive, and reloads them with the settings found now, read by this
- * release. Kept as it is, without arguments, for the primaries of the releases before.
+ * release. Its signature is the contract with the primaries of the releases before.
  */
-export function takeOver(): void {
-  const primary = supervise();
+export function takeOver(handover: Handover): void {
+  const primary = supervise(handover.processes);
   logServerEvent({ event: "primary_handed_over", pid: process.pid });
   primary.reload();
 }
 
 /**
  * Watches the processes of the cluster, those alive now included, and acts on the signals of
- * systemd, until it stops or hands over.
+ * systemd, until it stops or hands over. It keeps `target` processes: those its last reload
+ * started, or the number it was given.
  */
-function supervise() {
+function supervise(target: number) {
   let stopping = false;
   /** Set once this primary handed over to another, which acts in its place. */
   let handedOver = false;
@@ -127,6 +137,16 @@ function supervise() {
   const replacing = new Set<number>();
   /** The processes to start in place of those that died, which a handover leaves to the next. */
   const restarts = new Set<NodeJS.Timeout>();
+
+  /**
+   * Starts processes up to `target`, after a reload that failed: those that died before it, whose
+   * start a handover cancelled, are started here.
+   */
+  const topUp = () => {
+    for (let count = serving(retiring).length; count < target && !stopping; count++) {
+      fork();
+    }
+  };
 
   const fork = (): Worker => {
     const worker = cluster.fork();
@@ -177,9 +197,6 @@ function supervise() {
     restarts.add(restart);
   };
 
-  cluster.on("listening", listening);
-  cluster.on("exit", exited);
-
   /** Starts a process for a reload, and resolves with whether it came to listen. */
   const start = () =>
     new Promise<boolean>((resolve) => {
@@ -229,6 +246,7 @@ function supervise() {
       // Those a failed reload leaves serving are started again if they die, as before it.
       replacing.clear();
     }
+    target = next.processes;
     logServerEvent({ event: "processes_reloaded", pid: process.pid, processes: next.processes });
   };
 
@@ -252,10 +270,20 @@ function supervise() {
     }, stopTimeoutMs).unref();
   };
 
+  const attach = (on: boolean) => {
+    const method = on ? "on" : "off";
+    cluster[method]("listening", listening);
+    cluster[method]("exit", exited);
+    process[method]("SIGHUP", hangUp);
+    process[method]("SIGTERM", stop);
+    process[method]("SIGINT", stop);
+  };
+
   /**
    * Leaves the cluster to the primary of the release named now, once it is loaded: this one no
    * longer acts on a signal or a process that exits, and starts none. The next one starts those
-   * that died, as its reload replaces every process. False where the release has none.
+   * that died, after its reload. False where the release has none. Where the next one throws as it
+   * takes over, this one acts again.
    */
   const handOver = async (): Promise<boolean> => {
     const next = await nextPrimary();
@@ -267,24 +295,30 @@ function supervise() {
       return true;
     }
     handedOver = true;
-    cluster.off("listening", listening);
-    cluster.off("exit", exited);
-    process.off("SIGHUP", hangUp);
-    process.off("SIGTERM", stop);
-    process.off("SIGINT", stop);
+    attach(false);
     for (const restart of restarts) {
       clearTimeout(restart);
     }
-    next.takeOver();
+    try {
+      next.takeOver({ processes: target });
+    } catch (error) {
+      handedOver = false;
+      attach(true);
+      topUp();
+      throw error;
+    }
     return true;
   };
 
   let reloads = Promise.resolve();
-  /** Runs `task` after the reloads before it. One that throws fails alone: the primary, and the processes that serve, stay up. */
+  /**
+   * Runs `task` after the reloads before it. One that throws fails alone: the primary, and the
+   * processes that serve, stay up.
+   */
   const queue = (task: () => Promise<void>) => {
     reloads = reloads
       .then(async () => {
-        if (!handedOver && !stopping) {
+        if (!stopping) {
           await task();
         }
       })
@@ -292,16 +326,28 @@ function supervise() {
         logServerEvent({ event: "reload_failed", pid: process.pid, reason: "error" });
       });
   };
-  /** Reloads through the next primary, or by itself for a release from before #261. */
+  /**
+   * Reloads through the next primary, or by itself for a release from before #261. A hang-up that
+   * came while it handed over goes on to the next primary, which reloads again.
+   */
   const hangUp = () =>
     queue(async () => {
-      if (!(await handOver())) {
+      if (handedOver) {
+        process.emit("SIGHUP", "SIGHUP");
+      } else if (!(await handOver())) {
         await replace();
       }
     });
-  process.on("SIGHUP", hangUp);
-  process.on("SIGTERM", stop);
-  process.on("SIGINT", stop);
+  attach(true);
 
-  return { fork, reload: () => queue(replace) };
+  return {
+    fork,
+    reload: () =>
+      queue(async () => {
+        if (!handedOver) {
+          await replace();
+          topUp();
+        }
+      }),
+  };
 }

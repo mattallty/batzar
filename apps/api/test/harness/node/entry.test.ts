@@ -192,11 +192,13 @@ const api = join(import.meta.dirname, "../../..");
 /**
  * Lays out a release in `directory/releases/<name>` as the deploy script does on the server: the
  * API's source, with `change` applied to the text of its configuration (src/server/config.ts),
- * beside its package and dependencies.
+ * beside its package and dependencies. Without `primary`, it has no primary module, as a release
+ * from before #261.
  */
 async function release(
   name: string,
   change: (text: string) => string = (text) => text,
+  { primary = true } = {},
 ): Promise<string> {
   const root = join(directory, "releases", name);
   await mkdir(root, { recursive: true });
@@ -205,6 +207,14 @@ async function release(
   await symlink(join(api, "node_modules"), join(root, "node_modules"));
   const config = join(root, "src/server/config.ts");
   await writeFile(config, change(await readFile(config, "utf8")));
+  if (!primary) {
+    // Its entry point runs the primary from another module, which a primary does not look for.
+    await rename(join(root, "src/server/primary.ts"), join(root, "src/server/supervisor.ts"));
+    const main = join(root, "src/server/main.ts");
+    const text = await readFile(main, "utf8");
+    expect(text).toContain('"./primary.ts"');
+    await writeFile(main, text.replace('"./primary.ts"', '"./supervisor.ts"'));
+  }
   return root;
 }
 
@@ -472,6 +482,33 @@ describe("the server's entry point", () => {
       // The primary that took over acts on the next signals: another reload, then a stop.
       server.child.kill("SIGHUP");
       await server.until((line) => line.event === "processes_reloaded" && listening().length === 6);
+      server.child.kill("SIGTERM");
+      expect(await server.exited).toBe(0);
+      expect(server.stderr.join("")).toBe("");
+    },
+    processesTimeoutMs,
+  );
+
+  test(
+    "reloads by itself a release that has no primary module to hand over to",
+    async () => {
+      await point(await release("handing"));
+      const older = await release("older", undefined, { primary: false });
+      const entry = join(directory, "current/src/server/main.ts");
+      const server = await startWithFile("older.env", configured(), entry);
+      const listening = () => server.lines.filter((line) => line.event === "server_listening");
+      await server.until(() => listening().length === 2);
+
+      await point(older);
+      server.child.kill("SIGHUP");
+      expect(
+        await server.until(
+          (line) => line.event === "processes_reloaded" || line.event === "reload_failed",
+        ),
+      ).toMatchObject({ event: "processes_reloaded", pid: server.child.pid });
+      expect(listening()).toHaveLength(4);
+      expect(server.lines.filter((line) => line.event === "primary_handed_over")).toEqual([]);
+
       server.child.kill("SIGTERM");
       expect(await server.exited).toBe(0);
       expect(server.stderr.join("")).toBe("");
