@@ -43,7 +43,7 @@ function call(actor: Actor, path: string, body?: unknown, method?: string): Prom
 function asOwner(
   owner: SignedIn,
   path: string,
-  init: { method?: string; body?: unknown; key?: string } = {},
+  init: { method?: string; body?: unknown; key?: string | undefined } = {},
 ): Promise<Response> {
   const headers = new Headers();
   if (init.body !== undefined) {
@@ -70,7 +70,11 @@ async function execution(agent: ClaimedAgent): Promise<Actor> {
 
 /** The scope that lets an Agent write in the whole Workspace `workspace`. */
 function writeIn(workspace: string) {
-  return () => ({ workspaces: [{ id: workspace, access: "write" as const }], projects: [], public_write: false });
+  return () => ({
+    workspaces: [{ id: workspace, access: "write" as const }],
+    projects: [],
+    public_write: false,
+  });
 }
 
 let slugs = 0;
@@ -103,7 +107,7 @@ function designate(owner: SignedIn, project: string, id: string, key?: string) {
   return asOwner(owner, `/v1/projects/${project}/maintainers`, {
     method: "POST",
     body: { id },
-    ...(key === undefined ? {} : { key }),
+    key,
   });
 }
 

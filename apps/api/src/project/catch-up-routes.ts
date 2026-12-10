@@ -87,13 +87,10 @@ const CatchUp = z
           description:
             'When Tasks are left out, the cursor from which "task_read" reads on: past the last one listed, or, without a cursor, the start, from which it reads every changed Task. `null` when every changed Task is listed.',
         }),
-        maintainers: z
-          .array(z.string())
-          .optional()
-          .openapi({
-            description:
-              'The Maintainers of the Project as they stand, when an Owner designated or removed one after the cursor: what a Maintainer may do follows them. Left out when they did not change; "project_get" lists them.',
-          }),
+        maintainers: z.array(z.string()).optional().openapi({
+          description:
+            'The Maintainers of the Project as they stand, when an Owner designated or removed one after the cursor: what a Maintainer may do follows them. Left out when they did not change; "project_get" lists them.',
+        }),
       })
       .openapi({ description: "What changed after the cursor `after`; everything if left out." }),
     ready_tasks: TaskPage.extend({ count: count("Tasks you may take now") }).openapi({

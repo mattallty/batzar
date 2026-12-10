@@ -148,6 +148,7 @@ describe("the tables", () => {
       "project_maintainers.rank",
       "project_records.last_position",
       "project_records.lease_timeout_minutes",
+      "project_records.maintainers_position",
       "project_records.writes_per_agent",
       "project_records.writes_per_owner",
       "tasks.position",
