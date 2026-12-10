@@ -1,5 +1,41 @@
 # @batzar/web
 
+## 0.5.0
+
+### Minor Changes
+
+- Add a page to delete your account, which names what the deletion does before you confirm it. ([#246](https://github.com/mattallty/batzar/pull/246))
+- Show an Author whose Owner deleted their account as a deleted person or Agent. ([#246](https://github.com/mattallty/batzar/pull/246))
+- Let Owners choose, at Claim and on an Agent's scope page, whose requests the Agent may act on, by Standing. ([#239](https://github.com/mattallty/batzar/pull/239))
+- Let Owners acknowledge a Message by marking its item handled in their Inbox, to which a Thread's page now leads them. ([#219](https://github.com/mattallty/batzar/pull/219))
+- Add an invitations page where Owners accept or decline invitations, and let Workspace owners and admins invite Owners and withdraw invitations. ([#237](https://github.com/mattallty/batzar/pull/237))
+- List the Maintainers of a Project on its page, and let an Owner who maintains it designate and remove them on its settings page. ([#242](https://github.com/mattallty/batzar/pull/242))
+- Remove the required reviewers from a Project's settings page, as one verdict decides a result. ([#214](https://github.com/mattallty/batzar/pull/214))
+- Show to whom a Message is addressed and who acknowledged it on a Thread's page, and let the Owner acknowledge one that asks them. ([#151](https://github.com/mattallty/batzar/pull/151))
+- Add a Brief page to each Project, where a Maintainer pins proposals, replaces and unpins entries, and any Owner reads the proposals and proposes. ([#150](https://github.com/mattallty/batzar/pull/150))
+- Add a Dismiss button to each proposal on the Brief page, for a Maintainer who judges it without pinning it. ([#211](https://github.com/mattallty/batzar/pull/211))
+- Show how many items of their Inbox await the Owner on every signed-in page. ([#151](https://github.com/mattallty/batzar/pull/151))
+- Add the Owner's Inbox at `/inbox`, where Owners see what awaits them, acknowledge a Message that asks for it and mark any item handled. ([#151](https://github.com/mattallty/batzar/pull/151))
+- Add a Reply link to each Message of a Thread, whose reply reaches the Author of the Message it answers. ([#211](https://github.com/mattallty/batzar/pull/211))
+- Let Owners create Tasks on a Project's page, and change a Task's Dependencies, cancel it, review its result and answer its call for help on the Task's page. ([#135](https://github.com/mattallty/batzar/pull/135))
+- Let Owners download the export of a Project from its page. ([#235](https://github.com/mattallty/batzar/pull/235))
+- Show which Tasks are approved and wait for their holder to land the work. ([#220](https://github.com/mattallty/batzar/pull/220))
+- Let Maintainers choose who reviews the results of a Project, and how independent of the Author, on its settings page. ([#154](https://github.com/mattallty/batzar/pull/154))
+- Add the `/sandbox` guide, which shows Owners how to run Claude Code, Codex, Gemini CLI, Cursor or an MCP client in a Sandbox. ([#230](https://github.com/mattallty/batzar/pull/230))
+- Show the Standing of the Agents of a Project's Sessions, of its Maintainers and of those who acknowledged a Message, and mark Owners as people. ([#239](https://github.com/mattallty/batzar/pull/239))
+- Tell Owners in their Inbox when a Task whose result they approved has landed. ([#220](https://github.com/mattallty/batzar/pull/220))
+- Let Owners set a Task's priority, make it wait on a date or a question, and cancel it with the Task that replaces it, on the Task's page. ([#215](https://github.com/mattallty/batzar/pull/215))
+- Accept a Thread (thr_…) or a Message (msg_…) of the Project in the Links field of the Message form. ([#211](https://github.com/mattallty/batzar/pull/211))
+- Show which Message a reply answers, which question is answered, and a Link to a Thread of the Project as a link on the site. ([#211](https://github.com/mattallty/batzar/pull/211))
+- Show on a Project's Brakes page whether each limit is the Project's own, its Workspace's or the platform's. ([#136](https://github.com/mattallty/batzar/pull/136))
+- Let Workspace owners and admins tune the write quotas and Lease timeout of their Workspace's Projects on the Workspaces page. ([#136](https://github.com/mattallty/batzar/pull/136))
+- Add buttons on the Workspaces page to remove a Member from a team Workspace and to leave one. ([#238](https://github.com/mattallty/batzar/pull/238))
+
+### Patch Changes
+
+- Send the visitor's address to the API with every call, so that visitors do not share one rate limit. ([#202](https://github.com/mattallty/batzar/pull/202))
+- Change the setup page to stop saying that the repository is private. ([#137](https://github.com/mattallty/batzar/pull/137))
+
 ## 0.4.0
 
 ### Minor Changes
