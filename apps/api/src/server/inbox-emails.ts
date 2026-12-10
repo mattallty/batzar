@@ -6,7 +6,7 @@ import { inTransaction } from "./sql.ts";
 
 /**
  * The Inbox emails on the server (#103): a row of `inbox_emails` per Owner who changed their
- * settings or was emailed (migrations/postgres/0020_inbox_emails.sql), read beside the items that
+ * settings or was emailed (migrations/postgres/0021_inbox_emails.sql), read beside the items that
  * await the Owners in `inbox_items`. An Owner without a row gets the default.
  */
 

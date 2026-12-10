@@ -181,7 +181,6 @@ describe("the tables", () => {
       "message_id",
       "moved_at",
       "project_id",
-      "project_region",
       "recipient_id",
       "sender_id",
       "session_id",
