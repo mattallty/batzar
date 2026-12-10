@@ -286,7 +286,7 @@ export function rateLimited(): ApiError {
   };
 }
 
-/** An export of a Project asked past its limit, which may be asked again at `retryAt` (ADR-0025). */
+/** An export of a Project asked past its limit, which may be asked again at `retryAt` (ADR-0026). */
 export function exportRateLimited(limit: number, retryAt: number): ApiError {
   return {
     code: "rate_limited",

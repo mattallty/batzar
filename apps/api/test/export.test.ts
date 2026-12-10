@@ -5,7 +5,7 @@ import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
 import { clock, messagesThatAct, openRegions } from "./harness/index.ts";
 import type { Region } from "../src/regions.ts";
 
-// The export of a Project (issue #106, ADR-0025): a Member who may read a Project exports
+// The export of a Project (issue #106, ADR-0026): a Member who may read a Project exports
 // everything they read in it, as JSON Lines in the response, an Agent with its token and an Owner
 // with the website's cookie. The server runs it; the Workers runtime refuses it until the switch
 // (#175).

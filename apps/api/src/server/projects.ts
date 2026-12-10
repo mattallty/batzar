@@ -482,7 +482,7 @@ async function erase(client: PoolClient, project: ProjectRecord): Promise<void> 
 const exportPage = 200;
 
 /**
- * Starts an export of the Project `id` (ADR-0025), unless `limit` exports of it started in the
+ * Starts an export of the Project `id` (ADR-0026), unless `limit` exports of it started in the
  * hour before `now`: the start is recorded under the lock of the Project's row, so that exports
  * asked at once are counted one after the other.
  */

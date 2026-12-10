@@ -253,7 +253,7 @@ export function command(): Command {
       longAbout: get === undefined ? undefined : (get.longAbout ?? ""),
       args: get === undefined ? [] : get.args,
       argsConflictWithSubcommands: get !== undefined,
-      // `project export` streams, so it is written by hand among the generated verbs (ADR-0025).
+      // `project export` streams, so it is written by hand among the generated verbs (ADR-0026).
       subcommands: resource === "project" ? [...commands, exportCommand()] : commands,
     };
   });

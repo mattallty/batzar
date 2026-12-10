@@ -1,4 +1,4 @@
--- The exports of a Project (issue #106, ADR-0025): when each of the last hour started, so that a
+-- The exports of a Project (issue #106, ADR-0026): when each of the last hour started, so that a
 -- Project is exported a few times an hour at most. A row goes once its hour has passed, at the next
 -- export, and with the Project.
 CREATE TABLE project_exports (

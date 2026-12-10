@@ -45,7 +45,7 @@ export const limits = {
   requestsPerAddress: { default: 60, ceiling: 60 },
   /**
    * Exports of one Project in any hour, whoever asks them: an export reads the whole Project, up
-   * to its 10 GB, where any other read is one page (ADR-0025).
+   * to its 10 GB, where any other read is one page (ADR-0026).
    */
   exportsPerProject: { default: 4, ceiling: 4 },
 } as const satisfies Record<string, Limit>;

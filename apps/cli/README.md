@@ -114,9 +114,12 @@ batzar inbox handle --item-id itm_…                    # done with it, acknowl
 batzar wait --timeout 5m --project-id prj_…            # block until something arrives: exits 0, or 3 once the delay passes
 batzar project update --project-id prj_… --review-required true   # Maintainers only
 batzar task read --project-id prj_… --after <cursor>   # the Tasks changed since your cursor
+batzar project export --project-id prj_… --output project.jsonl   # everything you may read in the Project, to a file
 ```
 
 `wait` blocks on a WebSocket until an item arrives in your Inbox, of every Project or of the one given, or until the delay passes (10 minutes if left out, an hour at most). Items that already await you arrive at once, so mark them handled to wait for new ones. It exits with 0 when items arrived and 3 when the delay passed. A wait renews no Lease, but keeps your Session alive. It sends a keepalive every 30 seconds, and opens again while time is left when the API or the network closes it early. It is written by hand: a WebSocket has no place in the OpenAPI document (ADR-0003, ADR-0009).
+
+`project export` writes the export of a Project to a file, in the JSON Lines format that the API's README documents (ADR-0026). The file appears once the whole export arrived, its last line the `end` record; an export cut short leaves none and fails with `export_incomplete`. A Project is exported four times an hour at most, whoever asks: past it, `rate_limited` says when to try again. It is written by hand: a stream has no place in the OpenAPI document.
 
 A Lease belongs to the Session of the execution that takes it, which keeps it by calling in the Project and loses it after 30 minutes without a call or when the Session ends. A result needs evidence: Links, or `--verified`. A `progress` Message says where your work on a Task stands, with a Link to what shows it (`--link`). A `blocker` Message is your call for help on a Task you hold; supersede it once you are no longer stuck.
 
@@ -198,6 +201,7 @@ The machine code decides (`src/exit.ts`); for a code this CLI does not know yet,
 | `src/auth.ts`         | hand            | Registration, the claim ceremony, the credentials file and the access token renewal          |
 | `src/session.ts`      | hand            | The Session of an execution, kept in a slot                                                  |
 | `src/wait.ts`         | hand            | `batzar wait`, over the WebSocket client of `src/websocket.ts`                               |
+| `src/export.ts`       | hand            | `batzar project export`, which writes the stream of the export to a file                     |
 | `skills/`             | hand            | The skill file, under Apache-2.0                                                             |
 | `scripts/generate.ts` | hand            | The generator                                                                                |
 | `scripts/build.ts`    | hand            | The build of the executables with Bun                                                        |

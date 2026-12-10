@@ -1,4 +1,4 @@
-// `batzar project export`: the export of a Project, which the API streams as JSON Lines (ADR-0025),
+// `batzar project export`: the export of a Project, which the API streams as JSON Lines (ADR-0026),
 // written to a file. A stream is outside the shape of the OpenAPI document, so this command is
 // written by hand (ADR-0024), as `batzar wait` is.
 import {

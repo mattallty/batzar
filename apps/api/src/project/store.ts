@@ -50,7 +50,7 @@ export interface PlannedTask {
 }
 
 /**
- * One part of the export of a Project (ADR-0025), in the order an export gives them: the Project,
+ * One part of the export of a Project (ADR-0026), in the order an export gives them: the Project,
  * then each Thread followed by its Messages in the order they were written, then the Tasks, then
  * the entries of the Brief in its order.
  */
@@ -468,7 +468,7 @@ export interface ProjectHandle {
     idempotency: Idempotency | undefined,
   ): Promise<Written<MessageRecord>>;
   /**
-   * Starts an export of the Project (ADR-0025), unless `limit` exports of it started in the hour
+   * Starts an export of the Project (ADR-0026), unless `limit` exports of it started in the hour
    * before `now`. Its parts are read from one snapshot of the Project, which holds until the last
    * is taken or the reading stops (the server only).
    */

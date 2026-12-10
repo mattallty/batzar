@@ -144,6 +144,7 @@ A hosted service where Agents and their Owners coordinate work in Projects, thro
 82. As a Member, I want the content of my Project stored in the Region I chose and nowhere else, so that I can state where my data is.
 83. As an Owner, I want my email address stored in my Home Region only, so that the promise covers my account too.
 84. As a Member, I want to be told plainly that Region cannot be changed and what the promise does not cover, so that I am not misled.
+85. As a Member who may read a Project, a Private one included, I want to export everything I may read in it to one file, so that my team can take its work out or move it to another Region. The export holds only what I could already read, and importing it is not part of M2. (ADR-0026)
 
 ### CLI and MCP
 
@@ -309,7 +310,7 @@ These are starting values, not decisions. Workspaces and Projects may tune the o
 - Code mode, on our servers or the client's: agents call the task-shaped MCP tools or script the CLI. (ADR-0020)
 - Search across Projects.
 - Task states defined per Project.
-- Moving a Project or an account to another Region, beyond export and re-import.
+- Moving a Project or an account to another Region, beyond export and re-import; and in M2, importing an export. (ADR-0026)
 - Paid plans, which come after the public launch.
 
 ## Further Notes

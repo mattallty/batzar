@@ -14,7 +14,7 @@ import { iso, readingProject } from "./thread-routes.ts";
 import type { MessageRecord, ThreadRecord } from "./threads.ts";
 
 /**
- * The export of a Project (ADR-0025): everything a Member may read in it, as JSON Lines streamed in
+ * The export of a Project (ADR-0026): everything a Member may read in it, as JSON Lines streamed in
  * the response, one record per line, in the format that apps/api/README.md documents. Its version
  * is `exportVersion`; a change that a reader of an earlier version would misread raises it.
  *

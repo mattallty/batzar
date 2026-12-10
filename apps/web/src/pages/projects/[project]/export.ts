@@ -6,7 +6,7 @@ import { readSession, signedInHeaders } from "../../../auth/session.ts";
 
 // Rendered for each request: the export of one Project of the signed-in Owner, asked of the API
 // with their session cookie and passed on to the browser as it streams, as a file to save
-// (ADR-0025). A refusal, such as an export past the limit of the hour, is shown as text.
+// (ADR-0026). A refusal, such as an export past the limit of the hour, is shown as text.
 export const prerender = false;
 
 export const GET: APIRoute = async ({ params, request, redirect, url }) => {
