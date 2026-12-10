@@ -2,15 +2,12 @@
   "name": "@batzar/api",
   "version": "0.5.0",
   "private": true,
-  "description": "The API Worker: HTTP API, MCP server and identity service of Batzar.",
+  "description": "The API of Batzar: HTTP API, MCP server and identity service, on Node.js with PostgreSQL.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/signing-key.ts && wrangler dev",
-    "deploy": "node ../../scripts/require-cloudflare-env.ts && wrangler deploy",
-    "migrate": "wrangler d1 migrations apply ACCOUNTS_EU --local && wrangler d1 migrations apply ACCOUNTS_US --local && wrangler d1 migrations apply DIRECTORY --local",
-    "migrate:remote": "node ../../scripts/require-cloudflare-env.ts && wrangler d1 migrations apply ACCOUNTS_EU --remote && wrangler d1 migrations apply ACCOUNTS_US --remote && wrangler d1 migrations apply DIRECTORY --remote",
-    "keys:remote": "node ../../scripts/require-cloudflare-env.ts && node scripts/ensure-secrets.ts",
+    "dev": "node scripts/signing-key.ts && ENVIRONMENT_FILE=.env.local node src/server/main.ts",
+    "migrate": "node scripts/signing-key.ts && node --env-file=.env.local src/server/migrate.ts",
     "keys": "node scripts/signing-key.ts",
     "openapi": "node scripts/emit-openapi.ts",
     "server": "node src/server/main.ts",
@@ -19,8 +16,7 @@
     "server:migrate": "node src/server/migrate.ts",
     "server:delete-owner": "node src/server/delete-owner.ts",
     "test": "vp test",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
-    "types": "wrangler types --include-runtime=false --strict-vars=false"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@better-auth/cimd": "catalog:",
@@ -39,15 +35,12 @@
   },
   "devDependencies": {
     "@batzar/openapi": "workspace:*",
-    "@cloudflare/vitest-plugin": "catalog:",
-    "@cloudflare/workers-types": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
     "@types/node": "catalog:",
     "@types/pg": "catalog:",
     "@types/ws": "catalog:",
     "typescript": "catalog:",
     "vite-plus": "catalog:",
-    "vitest": "catalog:",
-    "wrangler": "catalog:"
+    "vitest": "catalog:"
   }
 }

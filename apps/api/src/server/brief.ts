@@ -14,8 +14,7 @@ import { keyed, mustMessage, readMessage, readMessages } from "./threads.ts";
 import type { ProjectTransaction } from "./threads.ts";
 
 /**
- * The Brief of a Project on the server (ADR-0022), with the rules of `Brief` in the Project object
- * (src/project/brief.ts): any Member proposes a `decision` or `finding`; only a Maintainer pins,
+ * The Brief of a Project on the server (ADR-0022), with the types of src/project/brief.ts: any Member proposes a `decision` or `finding`; only a Maintainer pins,
  * replaces or unpins an entry. Every function runs in a transaction of the Project store
  * (./projects.ts), under the lock of the Project's row for a write.
  */

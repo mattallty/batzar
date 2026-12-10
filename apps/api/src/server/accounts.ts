@@ -27,6 +27,8 @@ import { AgentScope } from "../identity/scope.ts";
 import type { WorkspaceLimits } from "../project/store.ts";
 import { isRegion } from "../regions.ts";
 import type { Region } from "../regions.ts";
+import { accountDeletionPlan, deleteAccount, ownerWithEmail } from "./account-deletion.ts";
+import { removeMember } from "./departures.ts";
 import { inTransaction } from "./sql.ts";
 
 /**
@@ -35,10 +37,10 @@ import { inTransaction } from "./sql.ts";
  * 8601 text for Better Auth's, and are `timestamptz` in the database. The time is the API's,
  * passed in, never PostgreSQL's `now()`, so that the clock of the tests moves it.
  *
- * What D1 makes whole by running one statement at a time, PostgreSQL makes whole with a lock: a
- * ceiling per Owner locks the Owner's row for the length of its transaction. Identifiers sort as
- * bytes (`COLLATE "C"`), as they do in D1, whatever the database's collation, so that a page of a
- * list ends where the next one starts.
+ * A ceiling per Owner locks the Owner's row for the length of its transaction. Identifiers sort as
+ * bytes (`COLLATE "C"`), whatever the database's collation, so that a page of a list ends where the
+ * next one starts. A departure from a Workspace changes its Projects too, in the same transaction
+ * (./departures.ts), and so does the deletion of an account (./account-deletion.ts).
  */
 export function serverAccountStore(pool: Pool, region: Region): AccountStore {
   return {
@@ -511,6 +513,9 @@ function counters(pool: Pool): CounterStore {
 
 function owners(pool: Pool): OwnerStore {
   return {
+    deletion: (ownerId) => accountDeletionPlan(pool, ownerId),
+    delete: (ownerId, now, lastOwner) => deleteAccount(pool, ownerId, now, lastOwner),
+    idOf: (email) => ownerWithEmail(pool, email),
     async hasEmail(email) {
       return one(await pool.query("SELECT 1 FROM owners WHERE email = $1", [email]));
     },
@@ -752,6 +757,8 @@ const limitColumns = {
 
 function workspaces(pool: Pool): WorkspaceStore {
   return {
+    remove: (workspaceId, actorId, memberId, now) =>
+      removeMember(pool, workspaceId, actorId, memberId, now),
     async personal(ownerId) {
       const { rows } = await pool.query<{ id: string; slug: string; name: string }>(
         "SELECT id, slug, name FROM workspaces WHERE personal_owner_id = $1",

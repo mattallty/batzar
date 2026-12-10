@@ -38,7 +38,7 @@ const idleTimeout = `${sessionIdleTimeout} milliseconds`;
 
 /**
  * The Sessions on the server: the rows of `sessions`, `session_projects` and `session_keys`
- * (migrations/postgres/0002_sessions.sql), in place of the Agent object of the Workers runtime.
+ * (migrations/postgres/0002_sessions.sql).
  * Times come from the API's clock, never from the database's.
  */
 export function serverSessions(pool: Pool): SessionStore {

@@ -5,7 +5,7 @@ import { inTransaction } from "./sql.ts";
 /**
  * The Directory on the server: the tables `identifiers` and `published_identifiers` of the one
  * database (ADR-0022), whose checks refuse any shape but opaque identifiers, Regions and published
- * names, as those of the Workers runtime's D1 do.
+ * names.
  */
 export function serverDirectory(pool: Pool): DirectoryStore {
   return {

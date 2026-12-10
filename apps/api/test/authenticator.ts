@@ -81,20 +81,21 @@ function der(raw: Uint8Array): Uint8Array {
   return concat(Uint8Array.of(0x30, body.length), body);
 }
 
-export interface RegistrationOptions {
-  challenge: string;
-  rp: { id: string };
-  user: { id: string };
-}
+/** The options of a passkey's creation, as the website reads them from the API. */
+export const RegistrationOptions = z.object({
+  challenge: z.string(),
+  rp: z.object({ id: z.string() }),
+  user: z.object({ id: z.string() }),
+});
+export type RegistrationOptions = z.infer<typeof RegistrationOptions>;
 
-export interface AuthenticationOptions {
-  challenge: string;
-  rpId: string;
-}
+/** The options of a passkey's assertion, as the website reads them from the API. */
+export const AuthenticationOptions = z.object({ challenge: z.string(), rpId: z.string() });
+export type AuthenticationOptions = z.infer<typeof AuthenticationOptions>;
 
 export class SoftwareAuthenticator {
   readonly credentialId = crypto.getRandomValues(new Uint8Array(16));
-  #keys: CryptoKeyPair | undefined;
+  #keys: { privateKey: CryptoKey; publicKey: CryptoKey } | undefined;
   #userHandle = "";
   #signCount = 0;
 
@@ -108,7 +109,7 @@ export class SoftwareAuthenticator {
     return base64url(this.credentialId);
   }
 
-  async #pair(): Promise<CryptoKeyPair> {
+  async #pair(): Promise<{ privateKey: CryptoKey; publicKey: CryptoKey }> {
     if (this.#keys === undefined) {
       const generated = await crypto.subtle.generateKey(
         { name: "ECDSA", namedCurve: "P-256" },

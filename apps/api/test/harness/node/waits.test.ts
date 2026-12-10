@@ -173,7 +173,7 @@ describe("A wait on the server", () => {
     }
   }, 30_000);
 
-  test("asked without `Connection: upgrade` is refused with 426, as on Workers", async () => {
+  test("asked without `Connection: upgrade` is refused with 426", async () => {
     const { reader } = await setUp();
     const answer = await new Promise<{ status: number; body: string }>((resolve, reject) => {
       const sent = request(

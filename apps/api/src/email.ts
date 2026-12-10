@@ -1,16 +1,15 @@
 /**
  * The one module that sends email (docs/spec.md, "Further Notes"): through Cloudflare Email
- * Service, from the sending domain `mail.batzar.io`: its `send_email` binding on the Workers
- * runtime, its REST API on the server (ADR-0022), which `EMAIL_API_TOKEN` names. Email is the
- * stated exception to the residency promise (ADR-0001): its delivery log keeps recipients.
+ * Service, from the sending domain `mail.batzar.io`, through its REST API (ADR-0022), which
+ * `EMAIL_ACCOUNT_ID` and `EMAIL_API_TOKEN` name. Email is the stated exception to the residency promise (ADR-0001): its delivery log keeps recipients.
  *
  * `EMAIL_DELIVERY` decides what happens to a message:
- * - `send`, in staging and production: it goes out;
+ * - `send`, in production: it goes out;
  * - `capture`, in the tests: it is kept in `captured`, for the test to read;
  * - anything else, in local development: nothing is sent, and the message is printed.
  */
 import { z } from "zod";
-import { storesOf } from "./stores.ts";
+import type { Env } from "./env.ts";
 
 /**
  * A sign-in code, a claim link and code sent to the address an Agent named (`service_auth`), an
@@ -29,7 +28,7 @@ const shares = { code: 0.75, claim: 0.1, invitation: 0.05 } as const;
  * `EMAIL_DAILY_CAP`, the emails a deployment may send in 24 hours, or `undefined` when it is
  * not a positive whole number: then no email goes out, and `/auth/code/options` says so.
  */
-export function emailCap(env: Pick<Cloudflare.Env, "EMAIL_DAILY_CAP">): number | undefined {
+export function emailCap(env: Pick<Env, "EMAIL_DAILY_CAP">): number | undefined {
   const cap = Number(env.EMAIL_DAILY_CAP);
   return Number.isSafeInteger(cap) && cap > 0 ? cap : undefined;
 }
@@ -43,7 +42,7 @@ export function emailCap(env: Pick<Cloudflare.Env, "EMAIL_DAILY_CAP">): number |
  * addresses a Member chose, as claim emails go to addresses an Agent chose, so they have a share
  * of their own rather than the notices', which warn an Owner about their account.
  */
-export async function takeFromBudget(env: Cloudflare.Env, kind: EmailKind): Promise<boolean> {
+export async function takeFromBudget(env: Env, kind: EmailKind): Promise<boolean> {
   const cap = emailCap(env);
   if (cap === undefined) {
     return false;
@@ -58,7 +57,7 @@ export async function takeFromBudget(env: Cloudflare.Env, kind: EmailKind): Prom
     notice: cap - codes - claims - invitations,
   };
   const limit = limits[kind];
-  return storesOf(env).emailBudget.take(kind, limit);
+  return env.STORES.emailBudget.take(kind, limit);
 }
 
 export interface Email {
@@ -72,26 +71,20 @@ export const sender = { email: "noreply@mail.batzar.io", name: "Batzar" } as con
 /** The messages kept in `capture` mode, oldest first. */
 export const captured: Array<Email> = [];
 
-export async function sendEmail(env: Cloudflare.Env, email: Email): Promise<void> {
+export async function sendEmail(env: Env, email: Email): Promise<void> {
   if (env.EMAIL_DELIVERY === "send") {
     const { EMAIL_ACCOUNT_ID: account, EMAIL_API_TOKEN: token } = env;
-    if ((account !== undefined && account !== "") || (token !== undefined && token !== "")) {
-      if (account === undefined || account === "" || token === undefined || token === "") {
-        throw new Error(
-          "Email Service's REST API needs both EMAIL_ACCOUNT_ID and EMAIL_API_TOKEN.",
-        );
-      }
-      await sendThroughRestApi(account, token, email);
-      return;
+    if (account === undefined || account === "" || token === undefined || token === "") {
+      throw new Error("Email Service's REST API needs both EMAIL_ACCOUNT_ID and EMAIL_API_TOKEN.");
     }
-    await env.EMAIL.send({ from: sender, to: email.to, subject: email.subject, text: email.text });
+    await sendThroughRestApi(account, token, email);
     return;
   }
   if (env.EMAIL_DELIVERY === "capture") {
     captured.push(email);
     return;
   }
-  // Local development only: the developer reads the code here. Deployed Workers never log email.
+  // Local development only: the developer reads the code here. A deployment never logs email.
   // oxlint-disable-next-line eslint/no-console
   console.log(`Email not sent (local development) to ${email.to}: ${email.subject}\n${email.text}`);
 }
@@ -120,7 +113,7 @@ const Sent = z.object({
     .optional(),
 });
 
-/** Sends an email through the REST API of Email Service, or throws, as the binding does. */
+/** Sends an email through the REST API of Email Service, or throws. */
 async function sendThroughRestApi(accountId: string, token: string, email: Email): Promise<void> {
   const response = await fetch(emailServiceUrl(accountId), {
     method: "POST",

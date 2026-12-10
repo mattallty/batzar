@@ -8,7 +8,6 @@ import {
   notIndependent,
   notReviewer,
   reviewPolicyUnmet,
-  reviewPolicyUnsupported,
   messagePinned,
   notMaintainer,
   notPinnable,
@@ -45,7 +44,6 @@ import {
   projectNotFound,
   threadNotFound,
   typeNotForOwners,
-  notOnThisDeployment,
   typeByOperation,
   ackWithoutAddressees,
   typeNotInDiscussion,
@@ -91,6 +89,7 @@ import type {
   Writer,
   WriteRefusal,
 } from "./threads.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Discussions and Messages (ADR-0007): an Author opens a Discussion in a Project and writes typed,
@@ -778,8 +777,6 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: notIndependent(refused.independence), status: 403 };
     case "addressee_not_reviewer":
       return { error: addresseeNotReviewer(refused.addressees), status: 422 };
-    case "review_policy_unsupported":
-      return { error: reviewPolicyUnsupported(refused.field, refused.value), status: 422 };
     case "review_policy_unmet":
       return { error: reviewPolicyUnmet(refused.reason), status: 422 };
     case "type_by_operation":
@@ -818,7 +815,7 @@ export interface InProject extends ReadingProject {
   readonly agent: Agent;
 }
 
-function projectObject(env: Cloudflare.Env, reached: ReachedProject): ProjectHandle {
+function projectObject(env: Env, reached: ReachedProject): ProjectHandle {
   return regional(env, reached.project).projects.of(reached.project.id);
 }
 
@@ -828,7 +825,7 @@ function projectObject(env: Cloudflare.Env, reached: ReachedProject): ProjectHan
  * recorded as an activity of its Session in the Project.
  */
 export async function inProject(
-  env: Cloudflare.Env,
+  env: Env,
   caller: Caller,
   session: SessionRecord,
   id: string,
@@ -868,7 +865,7 @@ export async function inProject(
  * and the Authors' Standing is computed towards them.
  */
 export async function readingProject(
-  env: Cloudflare.Env,
+  env: Env,
   reader: Reader,
   id: string,
   now: number,
@@ -904,7 +901,7 @@ export interface WritingProject extends ReadingProject {
  * and in no Session (docs/spec.md, user stories 68 and 69).
  */
 export async function writingProject(
-  env: Cloudflare.Env,
+  env: Env,
   writer: Reader,
   id: string,
   now: number,
@@ -929,31 +926,6 @@ export async function writingProject(
     },
     byOwner: true,
   };
-}
-
-/** Whether the store of the Project runs the share of ADR-0023 in a Project's core. */
-export function messagesThatAct(env: Cloudflare.Env, found: ReadingProject): boolean {
-  return regional(env, found.reached.project).projects.messagesThatAct === true;
-}
-
-/**
- * What a deployment whose store keeps the earlier protocol refuses of a new Message, whichever
- * operation writes it: a reply, or a Link to a Thread (ADR-0023 runs on the server).
- */
-export function protocolNotHere(
-  env: Cloudflare.Env,
-  found: ReadingProject,
-  body: { links: ReadonlyArray<{ type: string }>; replies_to?: string | undefined },
-): ApiError | undefined {
-  if (messagesThatAct(env, found)) {
-    return undefined;
-  }
-  if (body.replies_to !== undefined) {
-    return notOnThisDeployment("A reply that names the Message it answers (replies_to)");
-  }
-  return body.links.some((link) => link.type === "thread")
-    ? notOnThisDeployment("A Link of type thread")
-    : undefined;
 }
 
 /** The types of Message an Owner writes: what a person says, not an Agent's work on a Task. */
@@ -1047,10 +1019,6 @@ export function registerThreads(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const notHere = protocolNotHere(c.env, found, body);
-    if (notHere !== undefined) {
-      return c.json(notHere, 400);
-    }
     const reserved = typeRefused(found, body);
     if (reserved !== undefined) {
       return c.json(reserved, 422);
@@ -1120,9 +1088,6 @@ export function registerThreads(api: Api): void {
       return c.json(found.error, found.status);
     }
     const latestFirst = order === "latest_first";
-    if ((type !== undefined || latestFirst) && !messagesThatAct(c.env, found)) {
-      return c.json(notOnThisDeployment("Reading a Thread by type or from its end"), 400);
-    }
     const record = threadId.safeParse(thread).success
       ? await found.object.thread(thread)
       : undefined;
@@ -1159,10 +1124,6 @@ export function registerThreads(api: Api): void {
     }
     if (!threadId.safeParse(thread).success) {
       return c.json(threadNotFound(), 404);
-    }
-    const notHere = protocolNotHere(c.env, found, body);
-    if (notHere !== undefined) {
-      return c.json(notHere, 400);
     }
     const reserved = typeRefused(found, body);
     if (reserved !== undefined) {

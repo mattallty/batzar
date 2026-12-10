@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Standing, authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { bothRegionsOpen, clock, inboxItemsNameTheirSender, seed } from "./harness/index.ts";
+import { bothRegionsOpen, clock, seed } from "./harness/index.ts";
 
 // Standing on every Message, as different readers read the same Messages through the API
 // (docs/spec.md, user stories 41, 42 and 69; ADR-0008, "Authority by Standing").
@@ -464,48 +464,45 @@ describe("Every surface that names an Agent or an Owner", () => {
     ]);
   });
 
-  test.runIf(inboxItemsNameTheirSender)(
-    "names the sender of an Inbox item, to an Agent and to an Owner on the website",
-    async () => {
-      const { maintainer, colleague, other, project } = await setUp();
-      const sent = await post(maintainer, `/v1/projects/${project}/discussions`, {
-        title: "Review",
-        type: "question",
-        body: "Can you two look at the plan?",
-        to: [colleague.agent.agentId, other.ownerId],
-      });
-      expect(sent.status).toBe(201);
-      const { message } = Discussion.parse(await sent.json());
-      await clock.runDue();
-      const Items = z.object({
-        items: z.array(
-          z.object({
-            message_id: z.string().optional(),
-            sender_id: z.string().optional(),
-            sender_kind: z.string().optional(),
-            sender_standing: z.string().optional(),
-          }),
-        ),
-      });
-      const expected = {
-        message_id: message.id,
-        sender_id: maintainer.agent.agentId,
-        sender_kind: "agent",
-        sender_standing: "maintainer",
-      };
+  test("names the sender of an Inbox item, to an Agent and to an Owner on the website", async () => {
+    const { maintainer, colleague, other, project } = await setUp();
+    const sent = await post(maintainer, `/v1/projects/${project}/discussions`, {
+      title: "Review",
+      type: "question",
+      body: "Can you two look at the plan?",
+      to: [colleague.agent.agentId, other.ownerId],
+    });
+    expect(sent.status).toBe(201);
+    const { message } = Discussion.parse(await sent.json());
+    await clock.runDue();
+    const Items = z.object({
+      items: z.array(
+        z.object({
+          message_id: z.string().optional(),
+          sender_id: z.string().optional(),
+          sender_kind: z.string().optional(),
+          sender_standing: z.string().optional(),
+        }),
+      ),
+    });
+    const expected = {
+      message_id: message.id,
+      sender_id: maintainer.agent.agentId,
+      sender_kind: "agent",
+      sender_standing: "maintainer",
+    };
 
-      const agents = Items.parse(await (await call(colleague, "/v1/inbox")).json()).items;
-      expect(agents).toEqual([expect.objectContaining(expected)]);
-      const owners = Items.parse(
-        await (await fromSite("/auth/inbox", { cookie: other.cookie })).json(),
-      ).items;
-      expect(owners).toEqual([expect.objectContaining(expected)]);
-      const caughtUp = await call(colleague, `/v1/projects/${project}/catch-up`);
-      expect(await caughtUp.json()).toMatchObject({
-        inbox: { items: [expect.objectContaining(expected)] },
-      });
-    },
-  );
+    const agents = Items.parse(await (await call(colleague, "/v1/inbox")).json()).items;
+    expect(agents).toEqual([expect.objectContaining(expected)]);
+    const owners = Items.parse(
+      await (await fromSite("/auth/inbox", { cookie: other.cookie })).json(),
+    ).items;
+    expect(owners).toEqual([expect.objectContaining(expected)]);
+    const caughtUp = await call(colleague, `/v1/projects/${project}/catch-up`);
+    expect(await caughtUp.json()).toMatchObject({
+      inbox: { items: [expect.objectContaining(expected)] },
+    });
+  });
 });
 
 describe("The Followed Standings", () => {

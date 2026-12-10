@@ -35,6 +35,7 @@ import { defaultFollows, inStandingOrder } from "../project/standing-names.ts";
 import type { Standing } from "../project/standing-names.ts";
 import { Follows, Grant } from "./scope.ts";
 import type { AgentScope } from "./scope.ts";
+import type { Env } from "../env.ts";
 
 /**
  * The claim page's operations (ADR-0005): the single place where an Owner grants an Agent its
@@ -115,7 +116,7 @@ export async function workspacesOf(storage: RegionalStorage, ownerId: string) {
  * What the claim page offers the Owner to choose from: their Workspaces and Projects, for the
  * scope, and their Agents that are not revoked, to attach a registration to.
  */
-export async function ownerChoices(env: Cloudflare.Env, owner: Pick<Owner, "region" | "ownerId">) {
+export async function ownerChoices(env: Env, owner: Pick<Owner, "region" | "ownerId">) {
   const storage = regional(env, owner.region);
   return {
     workspaces: await workspacesOf(storage, owner.ownerId),
@@ -318,7 +319,7 @@ export async function checkScope(
       ),
     );
   }
-  // Identifiers only: checking them needs no Project object.
+  // Identifiers only: checking them reads no Project.
   const projects = new Set(await projectIdsOfOwner(home, owner.ownerId));
   const projectIds = body.projects.map(({ id }) => id);
   if (

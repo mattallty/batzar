@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { emailCap } from "../email.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Turnstile, Cloudflare's challenge, in front of every sign-in code: a code costs an email from
@@ -16,7 +17,7 @@ export const turnstileAction = "sign-in-code";
 const testKey = /^[1-3]x0+[A-F]{2}$/;
 
 /** Whether a deployment's keys are Cloudflare's test keys, allowed where no email goes out. */
-function usesTestKeys(env: Cloudflare.Env): boolean {
+function usesTestKeys(env: Env): boolean {
   return testKey.test(env.TURNSTILE_SECRET_KEY ?? "") || testKey.test(env.TURNSTILE_SITE_KEY ?? "");
 }
 
@@ -25,7 +26,7 @@ function usesTestKeys(env: Cloudflare.Env): boolean {
  * a key is missing, the test keys are set where email really goes out, or the email cap is not
  * set.
  */
-export function turnstileSiteKey(env: Cloudflare.Env): string | undefined {
+export function turnstileSiteKey(env: Env): string | undefined {
   const key = env.TURNSTILE_SITE_KEY;
   const secret = env.TURNSTILE_SECRET_KEY;
   if (key === undefined || key === "" || secret === undefined || secret === "") {
@@ -50,7 +51,7 @@ const Verdict = z.object({
  * from the website's hostname and the sign-in action; the test keys answer for any hostname.
  */
 export async function checkTurnstile(
-  env: Cloudflare.Env,
+  env: Env,
   token: string,
 ): Promise<"passed" | "failed" | "unavailable"> {
   const secret = env.TURNSTILE_SECRET_KEY;

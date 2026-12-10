@@ -395,7 +395,3 @@ describe("attaching a new registration to an existing Agent", () => {
     expect(await poll(registered.claim_token).then(oauthError)).toBe("authorization_pending");
   });
 });
-
-// An Agent claimed before attaching existed keeps working with the one registration it had: its
-// row is one an older version wrote, so the test of the store holds it
-// (test/harness/workers/agents.test.ts).

@@ -2,8 +2,6 @@
 // `Date`. It is the real clock until something moves it, and only the test harness does
 // (test/harness/README.md): then `Date` becomes the real `Date` but for the current time, in the
 // process of the server. Nothing in the server moves it, so a deployed server runs on the real
-// clock. In the Workers runtime the harness moves the `Date` of the isolate that the API runs in,
-// through this same module.
 
 const RealDate = Date;
 

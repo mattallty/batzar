@@ -1,7 +1,7 @@
-// Run before every command that touches a deployed environment (docs/deployment.md). Without
-// `CLOUDFLARE_ENV`, Wrangler would act on the top level of wrangler.jsonc, which is the local
-// Worker, and deploy a third Worker with storage of its own.
-const environments = ["staging", "production"];
+// Run before `wrangler deploy` of the website (docs/deployment.md). Without `CLOUDFLARE_ENV`,
+// Wrangler would act on the top level of wrangler.jsonc, which is the local Worker, and deploy a
+// second Worker beside production's.
+const environments = ["production"];
 const chosen = process.env.CLOUDFLARE_ENV ?? "";
 
 if (!environments.includes(chosen)) {

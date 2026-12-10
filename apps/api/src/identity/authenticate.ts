@@ -9,6 +9,7 @@ import { registrationForToken } from "./registrations.ts";
 import type { Registration } from "./registrations.ts";
 import { tokenScope } from "./scope.ts";
 import { verifyAccessToken } from "./tokens.ts";
+import type { Env } from "../env.ts";
 
 /** Who is calling an authenticated operation. */
 export interface Caller {
@@ -52,7 +53,7 @@ export function isVouched(request: Request): boolean {
  * not the one the token was issued with. The call is recorded as the Agent's last activity.
  */
 export const authenticate = createMiddleware<{
-  Bindings: Cloudflare.Env;
+  Bindings: Env;
   Variables: CallerVariables;
 }>(async (c, next) => {
   const known = vouched.get(c.req.raw);

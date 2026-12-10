@@ -25,8 +25,8 @@ export interface RunningServer {
   /** The port it listens on, which the configuration chose, or the system when it asked for 0. */
   readonly port: number;
   /**
-   * Deletes what has expired, as the cron trigger of the Worker does every 15 minutes: the
-   * registrations, sign-in codes, sessions and counts past their time.
+   * Deletes what has expired, every `purgeIntervalMs`: the registrations, sign-in codes, sessions
+   * and counts past their time.
    */
   purge(): Promise<void>;
   /**
@@ -48,7 +48,7 @@ export interface RunningServer {
 /** The bytes read past the head of an upgrade request, as Node.js gives them. */
 type UpgradeHead = Parameters<WebSocketServer["handleUpgrade"]>[2];
 
-/** What a request may leave the server to do after its answer, as the Workers runtime allows. */
+/** What a request may leave the server to do after its answer, as Hono's `executionCtx` names it. */
 class AfterAnswers {
   readonly props = {};
   readonly #pending = new Set<Promise<unknown>>();
@@ -68,7 +68,7 @@ class AfterAnswers {
   }
 }
 
-/** How often each process deletes what has expired, as often as the Worker's cron trigger. */
+/** How often each process deletes what has expired. */
 export const purgeIntervalMs = 15 * 60 * 1000;
 
 /**
@@ -124,7 +124,7 @@ export async function startServer(
     async (request) => {
       const response = await api.fetch(request, env, after);
       // A wait asked without `Connection: upgrade` reaches the request listener, not `upgrade`:
-      // its end is closed, and the client told to open a WebSocket, as on Workers.
+      // its end is closed, and the client told to open a WebSocket.
       if (response.headers.has(localSocketHeader)) {
         socketOf(response)?.close(1002, "websocket_required");
         return Response.json(websocketRequired(), { status: 426 });
@@ -312,7 +312,7 @@ export async function startServer(
 /**
  * The address a request was sent to. Behind Cloudflare Tunnel, the only way to the server, a
  * request arrives over HTTP with the address the caller used in `Host` and its scheme in
- * `X-Forwarded-Proto`: the API sees the address the caller used, as it did on Workers.
+ * `X-Forwarded-Proto`: the API sees the address the caller used.
  */
 function addressOf(incoming: IncomingMessage): string | undefined {
   if (incoming.headers["x-forwarded-proto"] === "https" && incoming.url?.startsWith("/")) {

@@ -545,8 +545,7 @@ describe("the active Sessions of a Project", () => {
   );
 
   // A Session whose end reaches the Project before a call it made earlier is left out too: no
-  // request arranges that order on demand, so test/harness/workers/sessions.test.ts asks the
-  // Project object directly.
+  // request arranges that order on demand, so no test through the API shows it.
 
   test("leave out a Session silent for 30 minutes", async () => {
     const agent = await claimedAgent();

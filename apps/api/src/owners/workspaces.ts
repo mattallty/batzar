@@ -6,8 +6,8 @@ import { limits } from "../limits.ts";
 import { projectsByWorkspace } from "../project/projects.ts";
 import { regional } from "../regions.ts";
 import type { Region, RegionalStorage } from "../regions.ts";
-import { storesOf } from "../stores.ts";
 import { shownLimits } from "./workspace-limits.ts";
+import type { Env } from "../env.ts";
 
 /**
  * The roles of a Workspace, those of Better Auth's organization plugin (ADR-0006, GLOSSARY.md).
@@ -58,7 +58,7 @@ export async function isMemberOf(
  * the unique `personal_owner_id`, and that sign-in goes on with the first one's Workspace.
  */
 export async function ensurePersonalWorkspace(
-  env: Cloudflare.Env,
+  env: Env,
   region: Region,
   ownerId: string,
 ): Promise<void> {
@@ -102,11 +102,7 @@ function newPersonalWorkspace(ownerName: string): PersonalWorkspace {
  * Publishes a Workspace's slug in the Directory, which keeps slugs unique across both Regions.
  * A slug that the other Region already holds is replaced by a new one, here and in the Region.
  */
-async function publishSlug(
-  env: Cloudflare.Env,
-  region: Region,
-  workspace: WorkspaceName,
-): Promise<void> {
+async function publishSlug(env: Env, region: Region, workspace: WorkspaceName): Promise<void> {
   const directory = new Directory(env);
   if (
     (await directory.resolve({ kind: "workspace_slug", value: workspace.slug }))?.id ===
@@ -151,7 +147,7 @@ export interface ListedWorkspace {
  * slice every Workspace of an Owner is in their Home Region, whose storage `home` is.
  */
 export async function workspacesOfOwner(
-  env: Cloudflare.Env,
+  env: Env,
   home: RegionalStorage,
   ownerId: string,
 ): Promise<Array<ListedWorkspace>> {
@@ -178,7 +174,7 @@ export async function workspacesOfOwner(
     projects: projects
       .filter((project) => project.workspace_id === workspace.id)
       .map(({ id, slug, name, region }) => ({ id, slug, name, region })),
-    limits: shownLimits(workspace.limits, storesOf(env)),
+    limits: shownLimits(workspace.limits),
   }));
 }
 
@@ -225,7 +221,7 @@ function slugName(value: string): PublishedName {
  * step that fails withdraws the slug.
  */
 export async function createWorkspace(
-  env: Cloudflare.Env,
+  env: Env,
   region: Region,
   ownerId: string,
   choice: { name: string; slug: string },
@@ -280,7 +276,7 @@ export async function roleIn(
  * that no Workspace bears.
  */
 export async function changeWorkspace(
-  env: Cloudflare.Env,
+  env: Env,
   region: Region,
   ownerId: string,
   workspaceId: string,
@@ -340,19 +336,19 @@ export async function changeWorkspace(
 
 /**
  * Takes `memberId` out of a team Workspace of the actor's Home Region, on behalf of `actorId`, who
- * leaves it when they are the same (#95): see `WorkspaceStore.remove`. `not_on_this_deployment`
- * on the Workers runtime, which removes nobody until the switch to the server (#175).
+ * leaves it when they are the same (#95): see `WorkspaceStore.remove`.
  */
 export async function removeFromWorkspace(
-  env: Cloudflare.Env,
+  env: Env,
   region: Region,
   actorId: string,
   workspaceId: string,
   memberId: string,
-): Promise<Departure | "not_on_this_deployment"> {
-  const { remove } = regional(env, region).accounts.workspaces;
-  if (remove === undefined) {
-    return "not_on_this_deployment";
-  }
-  return remove(workspaceId, actorId, memberId, Date.now());
+): Promise<Departure> {
+  return regional(env, region).accounts.workspaces.remove(
+    workspaceId,
+    actorId,
+    memberId,
+    Date.now(),
+  );
 }

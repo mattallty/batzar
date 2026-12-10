@@ -2,13 +2,12 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { messagesThatAct, seed } from "./harness/index.ts";
+import { seed } from "./harness/index.ts";
 
 // Work taken in order, plans and replacements (ADR-0023, issue #171): the priority of a Task, the
 // next ready Task taken under the Project's lock, a take that gives what to resume from, a plan of
-// Tasks in one write, and a cancellation that names its replacement. The server runs it; the
-// Workers runtime keeps the earlier protocol until the switch (#175), and refuses what it does not
-// run. Catch-up lists the latest changed Tasks first on both.
+// Tasks in one write, and a cancellation that names its replacement. Catch-up lists the latest
+// changed Tasks first.
 
 const TaskState = z.enum(["open", "in_progress", "in_review", "done", "cancelled"]);
 const Excerpt = z.object({
@@ -117,7 +116,7 @@ async function read(agent: ClaimedAgent, project: string, id: string) {
   return json(await call(agent, `/v1/projects/${project}/tasks/${id}`), Task);
 }
 
-describe.runIf(messagesThatAct)("The next ready Task (ADR-0023)", () => {
+describe("The next ready Task (ADR-0023)", () => {
   test("taken by three Sessions at once goes to each a different one, the most urgent first, then the oldest", async () => {
     const { maintainer, colleague, project } = await setUp();
     const third = await claimedAgent({ owner: maintainer.owner });
@@ -199,7 +198,7 @@ describe.runIf(messagesThatAct)("The next ready Task (ADR-0023)", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("The priority of a Task (ADR-0023)", () => {
+describe("The priority of a Task (ADR-0023)", () => {
   test("is normal unless set, and set by those who steer the Task, not by its holder", async () => {
     const { maintainer, helper, project } = await setUp();
     const made = await task(maintainer, project);
@@ -247,7 +246,7 @@ describe.runIf(messagesThatAct)("The priority of a Task (ADR-0023)", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("A plan of Tasks (ADR-0023)", () => {
+describe("A plan of Tasks (ADR-0023)", () => {
   test("is created whole, in its order, with Dependencies by ref, and once under one key", async () => {
     const { maintainer, project } = await setUp();
     const existing = await task(maintainer, project, { title: "Design" });
@@ -330,7 +329,7 @@ describe.runIf(messagesThatAct)("A plan of Tasks (ADR-0023)", () => {
   });
 });
 
-describe.runIf(messagesThatAct)("A cancellation (ADR-0023)", () => {
+describe("A cancellation (ADR-0023)", () => {
   test("with a replacement leaves the Tasks that waited on it waiting on the replacement", async () => {
     const { maintainer, project } = await setUp();
     const duplicate = await task(maintainer, project, { title: "Duplicate" });
@@ -393,39 +392,6 @@ describe.runIf(messagesThatAct)("A cancellation (ADR-0023)", () => {
     );
     expect(cancelled.released).toEqual([waiting.id]);
     expect((await read(maintainer, project, waiting.id)).ready).toBe(true);
-  });
-});
-
-describe.skipIf(messagesThatAct)("A deployment that keeps the earlier protocol", () => {
-  test("refuses the priority, taking the next Task, a plan and a replacement", async () => {
-    const { maintainer, project } = await setUp();
-    const made = await task(maintainer, project);
-
-    for (const refused of [
-      await call(maintainer, `/v1/projects/${project}/tasks`, {
-        title: "Urgent",
-        description: "Now.",
-        priority: "urgent",
-      }),
-      await takeNext(maintainer, project),
-      await call(
-        maintainer,
-        `/v1/projects/${project}/tasks/${made.id}`,
-        { priority: "high" },
-        { method: "PATCH" },
-      ),
-      await call(maintainer, `/v1/projects/${project}/plans`, {
-        tasks: [{ ref: "a", title: "A", description: "A." }],
-      }),
-      await call(maintainer, `/v1/projects/${project}/tasks/${made.id}/cancel`, {
-        reason: "Replaced.",
-        replaced_by: made.id,
-      }),
-    ]) {
-      expect(refused.status).toBe(400);
-      expect(await apiError(refused)).toBe("not_on_this_deployment");
-    }
-    expect((await read(maintainer, project, made.id)).priority).toBe("normal");
   });
 });
 

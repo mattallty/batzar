@@ -74,8 +74,7 @@ jobs:
 
       # vp check, the tsc cross-check of ADR-0010 and every package's tests: all that vp run ready
       # runs. The CLI workflow runs the CLI's tests again on its executables. The API's tests run
-      # in the Workers runtime and on the server; those that wait for their store on the server
-      # are listed in the job's summary.
+      # on the server, against the PostgreSQL of this job.
       - if: needs.changes.outputs.code != 'false'
         run: vp run ready:ci
         env:

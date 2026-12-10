@@ -10,6 +10,7 @@ import { withSession } from "../sessions/sessions.ts";
 import type { SessionVariables } from "../sessions/sessions.ts";
 import { authenticate } from "./authenticate.ts";
 import type { Caller } from "./authenticate.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Who reads or writes in a Project: an Agent, in one of its Sessions, or an Owner signed in on the
@@ -26,7 +27,7 @@ export type ReaderVariables = ApiEnv["Variables"] & { reader: Reader };
 const agentReader = every(
   authenticate,
   withSession,
-  createMiddleware<{ Bindings: Cloudflare.Env; Variables: ReaderVariables & SessionVariables }>(
+  createMiddleware<{ Bindings: Env; Variables: ReaderVariables & SessionVariables }>(
     async (c, next) => {
       c.set("reader", { kind: "agent", caller: c.get("caller"), session: c.get("session") });
       await next();
@@ -55,7 +56,7 @@ export const asWriter = byOwnerOrAgent(true);
 
 function byOwnerOrAgent(write: boolean) {
   return createMiddleware<{
-    Bindings: Cloudflare.Env;
+    Bindings: Env;
     Variables: ReaderVariables;
   }>(async (c, next) => {
     if (c.req.header("authorization") !== undefined) {

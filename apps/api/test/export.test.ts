@@ -2,13 +2,12 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, messagesThatAct, openRegions } from "./harness/index.ts";
+import { clock, openRegions } from "./harness/index.ts";
 import type { Region } from "../src/regions.ts";
 
 // The export of a Project (issue #106, ADR-0026): a Member who may read a Project exports
 // everything they read in it, as JSON Lines in the response, an Agent with its token and an Owner
-// with the website's cookie. The server runs it; the Workers runtime refuses it until the switch
-// (#175).
+// with the website's cookie.
 
 const Line = z.object({ record: z.string() }).loose();
 
@@ -282,7 +281,7 @@ async function written(region: Region) {
   };
 }
 
-describe.runIf(messagesThatAct)("The export of a Project", () => {
+describe("The export of a Project", () => {
   test.each(openRegions)("holds what was written in the %s Region, in order", async (region) => {
     const written_ = await written(region);
     const { agent, other, project, thread, messages, tasks } = written_;
@@ -473,21 +472,5 @@ describe.runIf(messagesThatAct)("The export of a Project", () => {
     // An hour after the first, the Agent's access token has expired: the Owner exports.
     await clock.advance(56 * 60 * 1000);
     expect((await exportAsOwner(agent.owner, project)).status).toBe(200);
-  });
-});
-
-describe.skipIf(messagesThatAct)("The export of a Project on the Workers runtime", () => {
-  test("is refused until the switch to the server", async () => {
-    const agent = await claimedAgent();
-    slugs++;
-    const project = (
-      await made(
-        await call(agent, "/v1/projects", { name: "Kept", slug: `export-${slugs}`, region: "eu" }),
-        Created,
-      )
-    ).id;
-    const refused = await exportOf(agent, project);
-    expect(refused.status).toBe(400);
-    expect(await apiError(refused)).toBe("not_on_this_deployment");
   });
 });

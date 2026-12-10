@@ -1,3 +1,4 @@
+import type { Env } from "./env.ts";
 /**
  * The network address of a call, by which the rate limits count calls that carry no token
  * (ADR-0022, "Rate limits"). Cloudflare gives it in `cf-connecting-ip`, which nothing but
@@ -14,10 +15,7 @@ export const visitorAddressHeader = "x-batzar-visitor-address";
 export const siteSecretHeader = "x-batzar-site-secret";
 
 /** The address that `request` counts under: its visitor's, when the website vouches for it. */
-export function callerAddress(
-  env: Pick<Cloudflare.Env, "SITE_SECRET">,
-  request: Request,
-): string | undefined {
+export function callerAddress(env: Pick<Env, "SITE_SECRET">, request: Request): string | undefined {
   const secret = env.SITE_SECRET;
   const visitor = request.headers.get(visitorAddressHeader);
   const given = request.headers.get(siteSecretHeader);

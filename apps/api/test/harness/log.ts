@@ -1,6 +1,6 @@
 import { vi } from "vite-plus/test";
 
-// The log of the API, which both backends run in the process of the tests: what it writes to the
+// The log of the API, which the server runs in the process of the tests: what it writes to the
 // console, line by line.
 
 const logSpies: Array<{ mockRestore(): void }> = [];

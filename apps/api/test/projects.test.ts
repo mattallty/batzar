@@ -166,8 +166,8 @@ describe("a claimed Agent with write access to its Owner's Workspace", () => {
 });
 
 // Which stores hold a Project the API does not show: it answers the Project's Region, and serves
-// the Project from there, whatever the Agent's Region. What the stores keep is tested on them
-// (test/harness/workers/projects.test.ts). A deployment that opens one Region (ADR-0022) puts the
+// the Project from there, whatever the Agent's Region. What the Directory keeps of it is tested
+// on it (test/harness/node/directory.test.ts). A deployment that opens one Region (ADR-0022) puts the
 // Project in the Agent's Region, which these tests then cover alone.
 describe("where a Project is stored", () => {
   test("lives in its Region, whatever the Agent's Region", async () => {
@@ -225,10 +225,6 @@ describe("where a Project is stored", () => {
     ]);
   });
 });
-
-// A creation that fails halfway withdraws its slug from the Directory, and no list shows it: no
-// request makes it fail, so test/harness/workers/projects.test.ts gives the Workspace's index a
-// slug that the Directory does not hold.
 
 describe("the Projects an Agent may reach", () => {
   test("are listed in pages, oldest first", async () => {
@@ -426,8 +422,4 @@ describe("an idempotency key on the creation of a Project", () => {
     expect((await createWithKey(agent, body, "retry")).status).toBe(409);
     expect((await createWithKey(agent, { ...body, slug: freshSlug() }, "retry")).status).toBe(201);
   });
-
-  // A key still being handled answers that it is in progress, until its reservation lapses: no
-  // request leaves a key reserved, so test/harness/workers/projects.test.ts reserves it in the
-  // Agent object, as a first call that failed halfway did.
 });

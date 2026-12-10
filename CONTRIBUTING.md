@@ -15,7 +15,7 @@ A pnpm workspace driven by [Vite+](https://viteplus.dev) on TypeScript 7 (ADR-00
 
 | Package           | Directory          | What it is                                              |
 | ----------------- | ------------------ | ------------------------------------------------------- |
-| `@batzar/api`     | `apps/api`         | The API Worker: HTTP API, MCP server, identity service  |
+| `@batzar/api`     | `apps/api`         | The API: HTTP API, MCP server, identity service         |
 | `@batzar/web`     | `apps/web`         | The website                                             |
 | `@batzar/cli`     | `apps/cli`         | The `batzar` command line, compiled by Bun              |
 | `@batzar/openapi` | `packages/openapi` | The OpenAPI document the API emits and the CLI consumes |
@@ -67,7 +67,7 @@ Follow [`AGENTS.md`](AGENTS.md#working-on-an-issue), and [`docs/agents/`](docs/a
 
 ## Deployments
 
-A merge to `main` deploys the API and the website to staging, at `api.staging.batzar.io` and `staging.batzar.io`. A release deploys them to production, at `api.batzar.io` and `batzar.io`. See [`docs/deployment.md`](docs/deployment.md).
+A release deploys the API to its server and the website to Workers, in production, at `api.batzar.io` and `batzar.io`. There is no staging environment. See [`docs/deployment.md`](docs/deployment.md).
 
 ## Releases
 

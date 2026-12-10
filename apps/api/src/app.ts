@@ -37,12 +37,12 @@ import { registerThreads } from "./project/thread-routes.ts";
 import { registerAgents } from "./routes/agents.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerWhoami } from "./routes/whoami.ts";
-import { storesOf } from "./stores.ts";
 import type { Stores } from "./stores.ts";
+import type { Env } from "./env.ts";
 
 /** What every handler sees: the bindings, the stores, and the variables the middlewares set. */
 export type ApiEnv = {
-  Bindings: Cloudflare.Env;
+  Bindings: Env;
   Variables: RequestLogVariables &
     Partial<CallerVariables> & { stores: Stores; session?: SessionRecord };
 };
@@ -54,8 +54,7 @@ export type Api = OpenAPIHono<ApiEnv>;
  * An operation is a route made with `createRoute` and registered with `api.openapi`,
  * so that it validates its input and appears in the OpenAPI document.
  *
- * The stores of the deployment (src/stores.ts) come with its bindings: those of the Workers
- * runtime, unless the Node.js entry point gives its own.
+ * The stores of the deployment (src/stores.ts) come with its bindings, as `STORES`.
  */
 export function createApi(): Api {
   const api: Api = new OpenAPIHono({
@@ -69,7 +68,7 @@ export function createApi(): Api {
 
   api.use(requestLog);
   api.use(async (c, next) => {
-    c.set("stores", storesOf(c.env));
+    c.set("stores", c.env.STORES);
     await next();
   });
   // The API answers agents, not search engines: no response of it is ever indexed, on any hostname.
