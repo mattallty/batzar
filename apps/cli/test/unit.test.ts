@@ -825,9 +825,11 @@ describe("the skill file", () => {
   });
 
   test("documents every exit code", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     for (const line of EXIT_CODES.split("\n").slice(1)) {
       const code = line.trim().split(/\s+/)[0];
       expect(SKILL, `exit code ${code}`).toContain(`| ${code} `);
+      expect(readme, `exit code ${code} in the README`).toContain(`| ${code} `);
     }
   });
 });
