@@ -2,4 +2,4 @@
 "@batzar/api": patch
 ---
 
-Remove the Region columns and the table of sign-up claims from the server's database, which no release reads since 0.6.0.
+Remove the last Region data from the server's database, which makes a rollback to a release before 0.6.0 impossible.
