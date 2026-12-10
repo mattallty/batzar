@@ -71,6 +71,8 @@ export async function endSession(
  * to tell it when the Session ends, then the Project lists the Session as active. In that order,
  * and only while the Session is open, so that a Session ended meanwhile is never listed: either
  * the store already knew the Project and the end told it, or the Session is no longer open there.
+ * It writes every time: call it only when `projectForAgent` with the Session says the call is not
+ * `recorded`, or for a Project just made, so that most calls write nothing (#244, #248).
  */
 export async function recordInProject(
   env: Env,

@@ -61,13 +61,11 @@ export interface RegistrationStore {
   }): Promise<void>;
   /** The registration `id`, unless it expired at `now`; given `claimed`, only a claimed one. */
   find(id: string, now: number, only?: "claimed"): Promise<Registration | undefined>;
-  /** The registration `id`, unless it expired at `now` or the token `jti` was revoked. */
-  findForToken(id: string, jti: string, now: number): Promise<Registration | undefined>;
   /**
-   * What authenticates a call, in one statement (#248): the registration as `findForToken` finds
-   * it, the Agent it is claimed for as stored now, revoked or not, and the Session `sessionId` of
-   * the registration's identity (`sessionIdentity()`) unless it has ended. `undefined` when
-   * `findForToken` finds no registration.
+   * What authenticates a call, in one statement (#248): the registration `id`, unless it expired
+   * at `now` or the token `jti` was revoked; the Agent it is claimed for, as stored now, revoked or
+   * not; and the Session `sessionId` of the registration's identity (`sessionIdentity()`), unless
+   * it has ended. `undefined` when there is no such registration.
    */
   authenticating(
     id: string,

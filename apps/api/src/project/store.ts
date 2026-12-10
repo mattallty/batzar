@@ -213,7 +213,11 @@ export interface ProjectHandle {
       | undefined,
     now: number,
   ): Promise<{ readonly project: ProjectRecord; readonly recorded: boolean } | undefined>;
-  /** Records a call that a Session made in the Project, which renews the Leases it holds there. */
+  /**
+   * Records a call that a Session made in the Project, which renews the Leases it holds there. It
+   * always writes: a caller asks `reach` first and calls it only when `recorded` is `false`, so
+   * that a Session is recorded, and its Leases renewed, at most once a minute (#244, #248).
+   */
   recordSession(
     session: { id: string; openedAt: number },
     agent: { id: string; handle: string },

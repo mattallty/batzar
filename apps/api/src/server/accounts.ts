@@ -166,13 +166,6 @@ function registrations(pool: Pool): RegistrationStore {
       );
       return registrationOf(rows[0]);
     },
-    async findForToken(id, jti, now) {
-      const { rows } = await pool.query<RegistrationRow>(
-        `SELECT ${registrationColumns} FROM agent_registrations WHERE id = $1 AND expires_at > $2 AND NOT EXISTS (SELECT 1 FROM revoked_access_tokens WHERE jti = $3)`,
-        [id, at(now), jti],
-      );
-      return registrationOf(rows[0]);
-    },
     async authenticating(id, jti, now, sessionId) {
       const { rows } = await pool.query<AuthenticatingRow>(
         `SELECT ${registrationColumns
@@ -201,7 +194,10 @@ function registrations(pool: Pool): RegistrationStore {
       return {
         registration,
         agent:
-          row.a_id === null
+          row.a_id === null ||
+          row.a_owner_id === null ||
+          row.a_handle === null ||
+          row.a_created_at === null
             ? undefined
             : agentOf({
                 id: row.a_id,
@@ -215,7 +211,9 @@ function registrations(pool: Pool): RegistrationStore {
                 last_active_at: row.a_last_active_at,
               }),
         session:
-          row.session_id === null
+          row.session_id === null ||
+          row.session_opened_at === null ||
+          row.session_last_activity_at === null
             ? undefined
             : {
                 id: row.session_id,
@@ -291,11 +289,11 @@ const agentColumns =
  * when it has none, and the Session's prefixed with `session_`, null when it is not open.
  */
 type AuthenticatingRow = RegistrationRow & {
-  [Column in Exclude<keyof AgentRow, "id"> as `a_${Column}`]: AgentRow[Column];
-} & { a_id: string | null } & {
+  [Column in keyof AgentRow as `a_${Column}`]: AgentRow[Column] | null;
+} & {
   session_id: string | null;
-  session_opened_at: Date;
-  session_last_activity_at: Date;
+  session_opened_at: Date | null;
+  session_last_activity_at: Date | null;
 };
 
 function agentOf(row: AgentRow): Agent {

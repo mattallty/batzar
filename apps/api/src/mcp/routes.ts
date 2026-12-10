@@ -1,10 +1,10 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { Context } from "hono";
 import type { Api, ApiEnv } from "../app.ts";
-import { agentOf, recordActivity } from "../identity/agents.ts";
+import { recordActivity, standingOf } from "../identity/agents.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { mcpResourceMetadata, originOf } from "../identity/issuers.ts";
-import { registrationForToken } from "../identity/registrations.ts";
+import { namesItsAgent } from "../identity/registrations.ts";
 import { tokenScope } from "../identity/scope.ts";
 import { verifyMcpAccessToken } from "../identity/tokens.ts";
 import { Operations } from "./operations.ts";
@@ -97,11 +97,21 @@ async function callerOf(
   if (token === undefined) {
     return { ok: false, refusal: unauthorised(c, invalid) };
   }
-  const registration = await registrationForToken(c.env.STORES, token, now);
+  // The registration and its Agent in one statement, as `authenticate` reads them (#248).
+  const read = await c.env.STORES.accounts.registrations.authenticating(
+    token.registrationId,
+    token.jti,
+    now,
+    undefined,
+  );
+  const registration =
+    read !== undefined && namesItsAgent(read.registration, token.agentId)
+      ? read.registration
+      : undefined;
   if (registration?.agentId === undefined) {
     return { ok: false, refusal: unauthorised(c, invalid) };
   }
-  const standing = await agentOf(c.env, { ...registration, agentId: registration.agentId });
+  const standing = standingOf(registration, read?.agent);
   if (standing.state === "revoked") {
     return {
       ok: false,
