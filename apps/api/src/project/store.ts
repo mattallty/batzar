@@ -49,6 +49,26 @@ export interface PlannedTask {
   readonly dependsOn: ReadonlyArray<string>;
 }
 
+/**
+ * One part of the export of a Project (ADR-0025), in the order an export gives them: the Project,
+ * then each Thread followed by its Messages in the order they were written, then the Tasks, then
+ * the entries of the Brief in its order.
+ */
+export type ExportPart =
+  | { readonly kind: "project"; readonly project: ProjectRecord }
+  | { readonly kind: "thread"; readonly thread: ThreadRecord }
+  | { readonly kind: "message"; readonly message: MessageRecord }
+  | { readonly kind: "task"; readonly task: TaskRecord }
+  | { readonly kind: "brief_entry"; readonly entry: BriefEntryRecord };
+
+/**
+ * An export of a Project that started, whose parts are read from one snapshot as they are taken,
+ * or one refused past the limit of `limits.exportsPerProject`, until `retryAt`.
+ */
+export type ExportStarted =
+  | { readonly parts: AsyncIterable<ExportPart> }
+  | { readonly retryAt: number };
+
 /** A Project as its object holds it. Times are milliseconds since the epoch. */
 export interface ProjectRecord {
   readonly id: string;
@@ -447,6 +467,12 @@ export interface ProjectHandle {
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<MessageRecord>>;
+  /**
+   * Starts an export of the Project (ADR-0025), unless `limit` exports of it started in the hour
+   * before `now`. Its parts are read from one snapshot of the Project, which holds until the last
+   * is taken or the reading stops (the server only).
+   */
+  exportProject?(now: number, limit: number): Promise<ExportStarted>;
   /** Forgets everything: what a creation that failed halfway undoes. */
   destroy(): Promise<void>;
 }

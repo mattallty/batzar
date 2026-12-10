@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { quotaWindowMs } from "../limits.ts";
 import type { LimitSettings } from "../limits.ts";
 import {
   changed,
@@ -12,6 +13,8 @@ import { newId } from "../ids.ts";
 import { isProjectGone, ProjectGone } from "../project/store.ts";
 import type {
   DeletedProject,
+  ExportPart,
+  ExportStarted,
   ProjectHandle,
   ProjectMade,
   ProjectRecord,
@@ -57,6 +60,7 @@ import {
   readMessage,
   readMessagesAfter,
   readThread,
+  readThreadInOrder,
   readThreads,
   replayed,
   threadChanges,
@@ -435,6 +439,115 @@ async function erase(client: PoolClient, project: ProjectRecord): Promise<void> 
   await client.query("DELETE FROM jobs WHERE project_id = $1", [project.id]);
   await client.query("DELETE FROM project_records WHERE id = $1", [project.id]);
   logProjectEvent({ event: "project_erased", project_id: project.id });
+}
+
+/** How many Threads, Messages or Tasks an export reads at once. */
+const exportPage = 200;
+
+/**
+ * Starts an export of the Project `id` (ADR-0025), unless `limit` exports of it started in the
+ * hour before `now`: the start is recorded under the lock of the Project's row, so that exports
+ * asked at once are counted one after the other.
+ */
+async function startExport(
+  pool: Pool,
+  id: string,
+  now: number,
+  limit: number,
+): Promise<ExportStarted> {
+  const retryAt = await writing(pool, id, now, async ({ client }) => {
+    await client.query("DELETE FROM project_exports WHERE project_id = $1 AND started_at <= $2", [
+      id,
+      new Date(now - quotaWindowMs),
+    ]);
+    const { rows } = await client.query<{ started_at: Date }>(
+      "SELECT started_at FROM project_exports WHERE project_id = $1 ORDER BY started_at LIMIT $2",
+      [id, limit],
+    );
+    const [oldest] = rows;
+    if (oldest !== undefined && rows.length >= limit) {
+      return oldest.started_at.getTime() + quotaWindowMs;
+    }
+    await client.query("INSERT INTO project_exports (project_id, started_at) VALUES ($1, $2)", [
+      id,
+      new Date(now),
+    ]);
+    return undefined;
+  });
+  return retryAt === undefined ? { parts: exportParts(pool, id) } : { retryAt };
+}
+
+/**
+ * The parts of the export of the Project `id`, read in pages from one snapshot, in a transaction
+ * that reads only and locks nothing. The transaction ends with the last part, or when the reader
+ * stops taking them, which gives its connection back to the pool.
+ */
+async function* exportParts(pool: Pool, id: string): AsyncGenerator<ExportPart> {
+  const client = await pool.connect();
+  let ended = false;
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query("SELECT set_config('batzar.project_id', $1, true)", [id]);
+    const found = await stored(client, id, false);
+    if (found === undefined || found.deleted) {
+      throw new ProjectGone(id);
+    }
+    yield { kind: "project", project: found.project };
+    let afterThread: string | undefined;
+    for (;;) {
+      const threads = await readThreads(client, id, { after: afterThread, limit: exportPage });
+      for (const thread of threads.items) {
+        yield { kind: "thread", thread };
+        let afterMessage: MessageRecord | undefined;
+        for (;;) {
+          const messages = await readThreadInOrder(client, id, thread.id, {
+            after: afterMessage,
+            limit: exportPage,
+          });
+          for (const message of messages.items) {
+            yield { kind: "message", message };
+          }
+          afterMessage = messages.items.at(-1);
+          if (!messages.more) {
+            break;
+          }
+        }
+      }
+      afterThread = threads.items.at(-1)?.id;
+      if (!threads.more) {
+        break;
+      }
+    }
+    let afterTask: string | undefined;
+    for (;;) {
+      const tasks = await readTasks(client, id, {
+        after: afterTask,
+        limit: exportPage,
+        filter: {},
+      });
+      for (const task of tasks.items) {
+        yield { kind: "task", task };
+      }
+      afterTask = tasks.items.at(-1)?.id;
+      if (!tasks.more) {
+        break;
+      }
+    }
+    for (const entry of await briefEntries(client, id)) {
+      yield { kind: "brief_entry", entry };
+    }
+    await client.query("COMMIT");
+    ended = true;
+    client.release();
+  } finally {
+    if (!ended) {
+      // A connection whose rollback failed is closed rather than given back to the pool.
+      await client.query("ROLLBACK").then(
+        () => client.release(),
+        (error: unknown) => client.release(error instanceof Error ? error : true),
+      );
+    }
+  }
 }
 
 /** The deleted Project as `stored` reads it, with when it was deleted and is erased. */
@@ -862,6 +975,8 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
 
     acknowledge: (messageId, author, now, idempotency) =>
       write(now, (transaction) => acknowledge(transaction, messageId, author, now, idempotency)),
+
+    exportProject: (now, limit) => startExport(pool, id, now, limit),
 
     destroy: () =>
       inProject(pool, id, "write", async (client) => {
