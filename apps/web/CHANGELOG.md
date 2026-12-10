@@ -1,5 +1,11 @@
 # @batzar/web
 
+## 0.6.0
+
+### Minor Changes
+
+- Stop asking for a Region at sign-in and showing one on the Projects, Workspaces and Inbox pages, as everything is stored in the European Union. ([#259](https://github.com/mattallty/batzar/pull/259))
+
 ## 0.5.0
 
 ### Minor Changes
