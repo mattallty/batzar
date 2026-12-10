@@ -272,14 +272,34 @@ export async function startServer(
           });
         });
         // A connection opened that sends nothing would hold it to Node's `headersTimeout`, a
-        // minute: once a caller kept alive has had its time, those still idle close.
-        const lapse = setTimeout(() => server.closeIdleConnections(), server.keepAliveTimeout);
+        // minute. Those still idle close once Node has closed every connection kept alive, each
+        // when its own time ran out after its last answer: counted from the answers under way, so
+        // that none is closed under a request its caller was told it could still send.
+        const answered = Promise.all(
+          [...answering].map(
+            (outgoing) =>
+              new Promise<void>((resolve) => {
+                outgoing.once("close", () => resolve());
+              }),
+          ),
+        );
+        let lapse: NodeJS.Timeout | undefined;
+        void answered.then(() => {
+          lapse = setTimeout(
+            () => server.closeIdleConnections(),
+            server.keepAliveTimeout + server.keepAliveTimeoutBuffer,
+          );
+        });
         // An upgrade under way is refused from here; a wait it opened is closed as it opens. The
         // waits close: each client opens its wait again on another process.
         sockets.close();
         await waits.stop();
         await closed;
+        await answered;
         clearTimeout(lapse);
+        // `close` of the HTTP server, past the end of its connections, now stops only the timer
+        // that Node checks them with, which the listening socket's own close leaves running.
+        server.close(() => undefined);
         await after.drain();
         await pool.end();
         logServerEvent({ event: "server_stopped", pid: process.pid });

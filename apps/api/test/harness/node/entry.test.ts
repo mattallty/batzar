@@ -382,27 +382,33 @@ describe("the server's entry point", () => {
   );
 
   test(
-    "answers on the connections a process held when a reload stops it, then closes them",
+    "answers on the connections a process held when it stops, then closes them",
     async () => {
-      const server = await startWithFile("held.env", { ...configured(), PROCESSES: "1" });
+      const server = start({ ...configured(), PROCESSES: "1" });
       const listening = () => server.lines.filter((line) => line.event === "server_listening");
       await server.until(() => listening().length === 1);
       const { port, pid } = z.object({ port: z.number(), pid: z.number() }).parse(listening()[0]);
 
       // A connection kept alive after an answer, and one opened that has sent nothing yet: the
-      // only process holds both, and a caller may send on either at any time.
+      // only process holds both, and a caller may send on either at any time. A reload stops a
+      // process as SIGTERM does, once its replacement listens: SIGTERM stops it at once, before
+      // the connection kept alive has been idle long enough to lapse.
       const kept = await connect(port);
       expect(await exchange(kept)).toMatchObject({ status: 200 });
       const opened = await connect(port);
+      const closed = [kept, opened].map(
+        (socket) =>
+          new Promise<void>((resolve) => {
+            socket.once("close", () => resolve());
+          }),
+      );
 
-      server.child.kill("SIGHUP");
+      server.child.kill("SIGTERM");
       await server.until((line) => line.event === "server_stopping" && line.pid === pid);
 
       expect(await exchange(kept)).toEqual({ status: 200, connection: "close" });
       expect(await exchange(opened)).toEqual({ status: 200, connection: "close" });
-      await server.until((line) => line.event === "processes_reloaded");
-
-      server.child.kill("SIGTERM");
+      await Promise.all(closed);
       expect(await server.exited).toBe(0);
       expect(server.stderr.join("")).toBe("");
     },
