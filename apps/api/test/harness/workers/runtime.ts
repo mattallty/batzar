@@ -45,6 +45,9 @@ export const messagesThatAct = false;
 /** In the Workers runtime, nothing re-checks the Tasks in review on a loss of access (#156). */
 export const accessLossRechecksReviews = false;
 
+/** In the Workers runtime, an Inbox item does not name its sender: its Inbox lives apart from its Project (#102). */
+export const inboxItemsNameTheirSender = false;
+
 /** In the Workers runtime, the Maintainers' `review_unmet` is settled once someone may review (#231). */
 export const unmetStaysUntilReviewerTold = false;
 
@@ -53,6 +56,9 @@ export const expiredSessionsEndLeases = false;
 
 /** The Workers runtime removes nobody from a Workspace until the switch (#175). */
 export const membersDepart = false;
+
+/** The Workers runtime deletes no account until the switch (#175). */
+export const accountsDeleted = false;
 
 export function setting(name: SettingName): string | undefined {
   return env[name];

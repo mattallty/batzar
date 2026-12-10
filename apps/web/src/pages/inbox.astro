@@ -7,7 +7,7 @@ import {
   kindShown,
   showItems,
 } from "../auth/inbox.ts";
-import { isIdentifier, readAsOwner, regionName, shownTime, standingName } from "../auth/projects.ts";
+import { isIdentifier, readAsOwner, regionName, shownTime, authorKindName, standingName } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { keyOf, newKey, writeAsOwner } from "../auth/writes.ts";
 import type { WriteRefused } from "../auth/writes.ts";
@@ -107,7 +107,7 @@ const threadLink = (item: (typeof shown)[number]["item"], after: string | undefi
                   <>
                     A <strong>{message.type}</strong> from{" "}
                     {message.author_handle !== undefined && `${message.author_handle} `}
-                    <code>{message.author_id}</code> ({message.author_kind},{" "}
+                    <code>{message.author_id}</code> ({authorKindName(message)},{" "}
                     <span class="standing">{standingName(message.author_standing)}</span>),{" "}
                     {shownTime(message.created_at)}.
                   </>

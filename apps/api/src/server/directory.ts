@@ -30,11 +30,21 @@ export function serverDirectory(pool: Pool): DirectoryStore {
       return rows;
     },
     async publish(kind, within, value, id) {
+      // A retired handle is never published again (#109, ADR-0027).
       const result = await pool.query(
-        "INSERT INTO published_identifiers (kind, within, value, id) VALUES ($1, $2, $3, $4) ON CONFLICT (kind, within, value) DO NOTHING",
+        `INSERT INTO published_identifiers (kind, within, value, id)
+         SELECT $1, $2, $3, $4
+         WHERE $1 <> 'agent_handle' OR NOT EXISTS (SELECT 1 FROM retired_handles WHERE handle = $3)
+         ON CONFLICT (kind, within, value) DO NOTHING`,
         [kind, within, value, id],
       );
       return result.rowCount === 1;
+    },
+    async retired(handle) {
+      const { rows } = await pool.query("SELECT 1 FROM retired_handles WHERE handle = $1", [
+        handle,
+      ]);
+      return rows.length > 0;
     },
     async withdraw(kind, within, value, id) {
       await inTransaction(pool, async (client) => {

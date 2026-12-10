@@ -6,7 +6,7 @@ import { withSession } from "../sessions/sessions.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import { matchOf } from "./search.ts";
 import type { SearchHit as SearchHitRecord } from "./search.ts";
-import { AuthorKind, AuthorStanding } from "./standing.ts";
+import { AuthorKind, AuthorStanding, AuthorDeleted, authorDeleted } from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import {
   Thread,
@@ -64,6 +64,7 @@ const SearchHit = z
     }),
     author_kind: AuthorKind,
     author_standing: AuthorStanding,
+    author_deleted: AuthorDeleted,
     created_at: z.string().openapi({
       description: "When the Message was written, or the Thread opened when the title matched.",
       example: "2026-12-07T08:00:00.000Z",
@@ -191,6 +192,7 @@ function renderHit(hit: SearchHitRecord, standings: Standings): z.infer<typeof S
     author_id: by,
     author_kind: author.kind,
     author_standing: author.standing,
+    ...authorDeleted(author),
     created_at: iso(hit.message?.createdAt ?? hit.thread.createdAt),
   };
   if (hit.message !== undefined) {

@@ -20,6 +20,8 @@ import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.
 import { writingProject } from "../project/thread-routes.ts";
 import { regional } from "../regions.ts";
 import { sessionIdentity, withSession } from "../sessions/sessions.ts";
+import { standingsFor } from "../project/standing.ts";
+import type { Reader as StandingReader, Seen, Standings } from "../project/standing.ts";
 import { ShownItem, renderItem } from "./inbox.ts";
 import type { InboxItem as ItemRecord } from "./inbox.ts";
 
@@ -113,12 +115,60 @@ export function agentInbox(env: Cloudflare.Env, caller: Caller, sessionId: strin
   };
 }
 
-export function inboxPageOf(page: { items: ReadonlyArray<ItemRecord>; more: boolean }) {
+/** What the sender of each item is to its reader, where it is known (ADR-0008, issue #102). */
+export type Senders = (item: ItemRecord) => Seen | undefined;
+
+export function inboxPageOf(
+  page: { items: ReadonlyArray<ItemRecord>; more: boolean },
+  senders: Senders,
+) {
   const last = page.items.at(-1);
   return {
-    items: page.items.map(renderItem),
+    items: page.items.map((item) => renderItem(item, senders(item))),
     next_page: page.more && last !== undefined ? pageToken(last.id) : null,
   };
+}
+
+/**
+ * What the senders of `items` are to `reader`, each in the Project of its item: the Project is
+ * read where it lives, and a sender of a Project gone since is left unsaid.
+ */
+export async function sendersSeen(
+  env: Cloudflare.Env,
+  reader: StandingReader,
+  items: ReadonlyArray<ItemRecord>,
+): Promise<Senders> {
+  const byProject = new Map<string, Array<ItemRecord>>();
+  for (const item of items) {
+    if (item.senderId !== undefined) {
+      byProject.set(item.projectId, [...(byProject.get(item.projectId) ?? []), item]);
+    }
+  }
+  const seen = new Map<string, Standings>();
+  await Promise.all(
+    [...byProject.values()].map(async (sent) => {
+      const [first] = sent;
+      if (first === undefined) {
+        return;
+      }
+      const project = await regional(env, first.projectRegion).projects.of(first.projectId).read();
+      if (project !== undefined) {
+        const ids = sent.flatMap((item) => (item.senderId === undefined ? [] : [item.senderId]));
+        seen.set(first.projectId, await standingsFor(env, reader, project, ids));
+      }
+    }),
+  );
+  return (item) =>
+    item.senderId === undefined ? undefined : seen.get(item.projectId)?.(item.senderId);
+}
+
+/** The calling Agent as the reader of Standings: itself and its Owner, once claimed. */
+async function agentReader(env: Cloudflare.Env, caller: Caller): Promise<StandingReader> {
+  const claimed = await claimedCaller(env, caller);
+  const id = sessionIdentity(caller).id;
+  return claimed === undefined
+    ? { id, ownerId: id }
+    : { id: claimed.agent.id, ownerId: claimed.agent.ownerId };
 }
 
 /**
@@ -194,7 +244,8 @@ export function registerInbox(api: Api): void {
       limit,
       projectId: project,
     });
-    return c.json(inboxPageOf(page), 200);
+    const self = await agentReader(c.env, c.get("caller"));
+    return c.json(inboxPageOf(page, await sendersSeen(c.env, self, page.items)), 200);
   });
 
   api.openapi(inboxHandle, async (c) => {
@@ -228,7 +279,8 @@ export function registerInbox(api: Api): void {
         .projects.of(handled.projectId)
         .holderHandled(handled.key, agent.id);
     }
-    return c.json(renderItem(handled), 200);
+    const senders = await sendersSeen(c.env, await agentReader(c.env, c.get("caller")), [handled]);
+    return c.json(renderItem(handled, senders(handled)), 200);
   });
 
   api.get("/auth/inbox", async (c) => {
@@ -266,7 +318,8 @@ export function registerInbox(api: Api): void {
       },
     );
     c.header("Cache-Control", "no-store");
-    return c.json(inboxPageOf(page));
+    const self = { id: owner.ownerId, ownerId: owner.ownerId };
+    return c.json(inboxPageOf(page, await sendersSeen(c.env, self, page.items)));
   });
 
   // How many items await the signed-in Owner: the count every signed-in page of the website shows.
@@ -314,6 +367,8 @@ export function registerInbox(api: Api): void {
       handled,
       now,
     );
-    return c.json(renderItem(handled));
+    const self = { id: owner.ownerId, ownerId: owner.ownerId };
+    const senders = await sendersSeen(c.env, self, [handled]);
+    return c.json(renderItem(handled, senders(handled)));
   });
 }

@@ -31,7 +31,9 @@ import {
 import type { ClaimAttempt } from "./claims.ts";
 import { agentsPerOwner, claimedLifetimeMs, wrongClaimCodesPerHour } from "./policy.ts";
 import { markClaimed, ownerEmailOf } from "./registrations.ts";
-import { Grant } from "./scope.ts";
+import { defaultFollows, inStandingOrder } from "../project/standing-names.ts";
+import type { Standing } from "../project/standing-names.ts";
+import { Follows, Grant } from "./scope.ts";
 import type { AgentScope } from "./scope.ts";
 
 /**
@@ -77,6 +79,8 @@ export const ScopeChoice = z.object({
   workspaces: z.array(Grant).max(100),
   projects: z.array(Grant).max(100),
   public_write: z.boolean(),
+  /** The Followed Standings (ADR-0008); left out, the Agent follows its Owner alone. */
+  follows: Follows.optional(),
 });
 
 /** A Claim names a handle for a new Agent, or the Agent to attach the registration to. */
@@ -291,12 +295,14 @@ async function checkCode(
 
 /**
  * The scope asked for, when it names only Workspaces the Owner belongs to and Projects of those
- * Workspaces, each once.
+ * Workspaces, each once. Without Followed Standings, it keeps `kept`: the Agent's own on a change,
+ * its Owner alone at Claim.
  */
 export async function checkScope(
   c: ClaimContext,
   owner: Owner,
   body: z.infer<typeof ScopeChoice>,
+  kept: ReadonlyArray<Standing> = defaultFollows,
 ): Promise<Checked<AgentScope>> {
   const home = regional(c.env, owner.region);
   const workspaces = new Set((await workspacesOf(home, owner.ownerId)).map(({ id }) => id));
@@ -335,6 +341,7 @@ export async function checkScope(
       workspaces: body.workspaces,
       projects: body.projects,
       public_write: body.public_write,
+      follows: inStandingOrder(body.follows ?? kept),
     },
   };
 }
@@ -532,7 +539,7 @@ export function registerClaimPage(api: Api): void {
       return agentLimitReached(c);
     }
     const directory = new Directory(c.env);
-    if ((await directory.resolve({ kind: "agent_handle", value: handle })) !== undefined) {
+    if (await directory.handleTaken(handle)) {
       return handleTaken(c, handle);
     }
     const checked = await checkCode(c, owner, body.attempt, body.code);

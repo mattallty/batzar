@@ -12,8 +12,10 @@ import {
   leaveWorkspace,
   accessLossRechecksReviews as backendRechecks,
   unmetStaysUntilReviewerTold as backendUnmetStays,
+  inboxItemsNameTheirSender as backendNamesSender,
   expiredSessionsEndLeases as backendEndsLeases,
   membersDepart as backendDeparts,
+  accountsDeleted as backendDeletes,
   messagesThatAct as backendActs,
   openRegions as backendRegions,
   runDue,
@@ -85,6 +87,13 @@ export const accessLossRechecksReviews: boolean = backendRechecks;
 export const unmetStaysUntilReviewerTold: boolean = backendUnmetStays;
 
 /**
+ * Whether an Inbox item names its sender, the Author of the Message it is about, with their kind
+ * and Standing (issue #102): on the server, which reads it beside the item, not in the Workers
+ * runtime, whose Inboxes live apart from their Projects.
+ */
+export const inboxItemsNameTheirSender: boolean = backendNamesSender;
+
+/**
  * Whether a Session that expires ends its Leases, which lets a Lease timeout exceed the Session
  * inactivity timeout (issue #127): on the server, not in the Workers runtime, where the ceiling
  * of the Lease timeout stays 30 minutes.
@@ -96,6 +105,12 @@ export const expiredSessionsEndLeases: boolean = backendEndsLeases;
  * server, not in the Workers runtime, which answers `not_on_this_deployment`.
  */
 export const membersDepart: boolean = backendDeparts;
+
+/**
+ * Whether an Owner deletes their account through the API (issue #109): on the server, not in the
+ * Workers runtime, which answers `not_on_this_deployment`.
+ */
+export const accountsDeleted: boolean = backendDeletes;
 
 /** The ceiling of the Lease timeout, in minutes, on this deployment: see `expiredSessionsEndLeases`. */
 export const leaseTimeoutCeiling: number = expiredSessionsEndLeases ? 240 : 30;

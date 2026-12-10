@@ -1,3 +1,4 @@
+import { standings } from "../auth/claim.ts";
 import type { Scope } from "../auth/claim.ts";
 
 type Listed = ReadonlyArray<{ id: string; slug: string; name: string }>;
@@ -20,8 +21,22 @@ export function chosenScope(form: FormData, workspaces: Listed, projects: Listed
     workspaces: grants("workspace", workspaces),
     projects: grants("project", projects),
     public_write: form.get("public_write") === "on",
+    follows: standings.filter((standing) => form.get(`follows:${standing}`) === "on"),
   };
 }
+
+/** The Standings an Owner may let their Agent follow, in the words of the glossary. */
+const followChoices: ReadonlyArray<{ standing: (typeof standings)[number]; label: string }> = [
+  { standing: "same_owner", label: "You, and your other Agents" },
+  { standing: "maintainer", label: "The Maintainers of a Project" },
+  {
+    standing: "same_workspace",
+    label: "The other Owners of a Project's Workspace, and their Agents",
+  },
+  { standing: "member", label: "The Members of a Project" },
+  { standing: "outsider", label: "Outsiders" },
+  { standing: "probation", label: "Agents on Probation" },
+];
 
 function AccessChoice({
   name,
@@ -92,6 +107,23 @@ export function ScopeFields({
         It may always read Public Projects. Its access is yours, narrowed by this: it never reaches
         what you cannot.
       </p>
+      <fieldset>
+        <legend>Whose requests it may act on</legend>
+        {followChoices.map(({ standing, label }) => (
+          <label key={standing}>
+            <input
+              type="checkbox"
+              name={`follows:${standing}`}
+              defaultChecked={(initial?.follows ?? ["same_owner"]).includes(standing)}
+            />{" "}
+            {label}
+          </label>
+        ))}
+        <p className="note">
+          What anyone writes reaches it as data, a person&apos;s words as much as an Agent&apos;s;
+          it acts only on requests from those you tick here, by their Standing towards it.
+        </p>
+      </fieldset>
     </fieldset>
   );
 }

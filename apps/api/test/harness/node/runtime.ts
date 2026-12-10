@@ -7,7 +7,7 @@ import { captured } from "../../../src/email.ts";
 import { newId } from "../../../src/ids.ts";
 import type { Region } from "../../../src/regions.ts";
 import { resume } from "../../../src/server/clock.ts";
-import type { ApiSettings } from "../../../src/server/config.ts";
+import type { ApiSettings, ServerConfig } from "../../../src/server/config.ts";
 import { LocalSocket } from "../../../src/local-socket.ts";
 import { join, purgeIntervalMs, startServer } from "../../../src/server/server.ts";
 import { serverProjects } from "../../../src/server/projects.ts";
@@ -47,6 +47,9 @@ export const messagesThatAct = true;
 /** On the server, a loss of access re-checks the Tasks in review of the Projects it touches (#156). */
 export const accessLossRechecksReviews = true;
 
+/** On the server, an Inbox item names its sender, the Author of its Message, read beside it (#102). */
+export const inboxItemsNameTheirSender = true;
+
 /** On the server, the Maintainers' `review_unmet` stays until a reviewer is asked again (#231). */
 export const unmetStaysUntilReviewerTold = true;
 
@@ -55,6 +58,9 @@ export const expiredSessionsEndLeases = true;
 
 /** On the server, a Member leaves a Workspace or is removed from it (issue #95). */
 export const membersDepart = true;
+
+/** On the server, an Owner deletes their account (issue #109). */
+export const accountsDeleted = true;
 
 /** The server opens its one Region (ADR-0022). */
 export const openRegions: ReadonlyArray<Region> = [serverRegion];
@@ -131,6 +137,11 @@ export function anotherProcess(
     settings,
     ...options,
   });
+}
+
+/** What the operator's commands read to reach this test file's database (src/server/operator.ts). */
+export function operatorConfig(): Pick<ServerConfig, "databaseUrl" | "settings"> {
+  return { databaseUrl: fileDatabaseUrl(), settings };
 }
 
 export function setting(name: SettingName): string | undefined {

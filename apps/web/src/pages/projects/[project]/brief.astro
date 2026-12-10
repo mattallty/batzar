@@ -8,6 +8,7 @@ import {
   isIdentifier,
   readAsOwner,
   shownTime,
+  kindName, authorKindName,
   standingName,
 } from "../../../auth/projects.ts";
 import { readSession, signedInHeaders } from "../../../auth/session.ts";
@@ -141,9 +142,17 @@ const threadLink = (threadId: string, messageId: string) =>
                 return (
                   <li id={entry.id}>
                     <p class="meta">
-                      {entry.type} by <code>{entry.author_id}</code> ({entry.author_kind},{" "}
+                      {entry.type} by <code>{entry.author_id}</code> ({authorKindName(entry)},{" "}
                       {standingName(entry.author_standing)}), pinned by{" "}
-                      <code>{entry.pinned_by}</code> {shownTime(entry.pinned_at)}
+                      <code>{entry.pinned_by}</code>
+                      {entry.pinned_by_standing !== undefined && (
+                        <>
+                          {" "}
+                          ({kindName(entry.pinned_by_kind ?? "agent")},{" "}
+                          {standingName(entry.pinned_by_standing)})
+                        </>
+                      )}{" "}
+                      {shownTime(entry.pinned_at)}
                     </p>
                     {entry.body === undefined ? (
                       <p class="note">Its content was deleted.</p>
@@ -211,7 +220,7 @@ const threadLink = (threadId: string, messageId: string) =>
                 return (
                   <li id={proposal.id}>
                     <p class="meta">
-                      {proposal.type} by <code>{proposal.author_id}</code> ({proposal.author_kind},{" "}
+                      {proposal.type} by <code>{proposal.author_id}</code> ({authorKindName(proposal)},{" "}
                       {standingName(proposal.author_standing)}), {shownTime(proposal.created_at)}
                     </p>
                     {shown !== undefined && <p class="body">{shown.text}</p>}

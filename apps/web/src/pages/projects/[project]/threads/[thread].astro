@@ -12,6 +12,8 @@ import {
   readAsOwner,
   safeHref,
   shownTime,
+  holderName,
+  kindName, authorKindName,
   standingName,
   stateName,
 } from "../../../../auth/projects.ts";
@@ -271,7 +273,7 @@ const threadLinkHref = (target: string): string | undefined => {
         <h1>{thread.title}</h1>
         <p class="meta">
           A {thread.kind === "task" ? "Task" : "Discussion"} opened by <code>{thread.author_id}</code>{" "}
-          ({thread.author_kind}, {standingName(thread.author_standing)}) {shownTime(thread.created_at)}.
+          ({authorKindName(thread)}, {standingName(thread.author_standing)}) {shownTime(thread.created_at)}.
         </p>
         {task !== undefined && (
           <section id="task">
@@ -282,7 +284,7 @@ const threadLinkHref = (target: string): string | undefined => {
               {task.priority !== undefined && ` Priority: ${task.priority}.`}
               {task.lease === undefined
                 ? " Nobody holds it."
-                : ` Held by ${task.lease.agent_handle} since ${shownTime(task.lease.taken_at)}, until ${shownTime(task.lease.expires_at)} unless renewed.`}
+                : ` Held by ${holderName(task.lease)} since ${shownTime(task.lease.taken_at)}, until ${shownTime(task.lease.expires_at)} unless renewed.`}
             </p>
             {task.approved !== undefined && (
               <p>
@@ -489,7 +491,7 @@ const threadLinkHref = (target: string): string | undefined => {
                 <p class="meta">
                   <strong class="type">{message.type}</strong> by{" "}
                   {message.author_handle !== undefined && `${message.author_handle} `}
-                  <code>{message.author_id}</code> ({message.author_kind},{" "}
+                  <code>{message.author_id}</code> ({authorKindName(message)},{" "}
                   {standingName(message.author_standing)}), {shownTime(message.created_at)}
                   {message.verdict !== undefined && `, ${message.verdict.replaceAll("_", " ")}`}
                 </p>
@@ -527,7 +529,14 @@ const threadLinkHref = (target: string): string | undefined => {
                       <>
                         {" "}
                         <span class="acknowledged">
-                          Acknowledged by {mark.id === ownerId ? "you" : <code>{mark.id}</code>}{" "}
+                          Acknowledged by {mark.id === ownerId ? "you" : <code>{mark.id}</code>}
+                          {mark.id !== ownerId && mark.standing !== undefined && (
+                            <>
+                              {" "}
+                              ({kindName(mark.kind ?? "agent")},{" "}
+                              <span class="standing">{standingName(mark.standing)}</span>)
+                            </>
+                          )}{" "}
                           {shownTime(mark.at)}.
                         </span>
                       </>

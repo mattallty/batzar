@@ -17,6 +17,7 @@
     "build:server": "vp pack",
     "bundle:server": "node scripts/server-bundle.ts",
     "server:migrate": "node src/server/migrate.ts",
+    "server:delete-owner": "node src/server/delete-owner.ts",
     "test": "vp test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
     "types": "wrangler types --include-runtime=false --strict-vars=false"
