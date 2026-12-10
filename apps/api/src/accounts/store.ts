@@ -29,6 +29,7 @@ export interface AccountStore {
   readonly passkeys: PasskeyStore;
   readonly oauth: OAuthStore;
   readonly workspaces: WorkspaceStore;
+  readonly invitations: InvitationStore;
   readonly projects: ProjectIndexStore;
   /** What Better Auth's instance of the Region is given as its `database`. */
   readonly authDatabase: D1Database | Pool;
@@ -36,7 +37,9 @@ export interface AccountStore {
   answers(): Promise<boolean>;
   /**
    * Deletes the sign-in codes and passkey challenges that have expired, the website sessions
-   * past their expiry, and the counts and sign-up claims whose window is over, at `now`.
+   * past their expiry, and the counts and sign-up claims whose window is over, at `now`; marks
+   * the invitations past their expiry `expired`, erasing their address, and deletes those settled
+   * for longer than `settledInvitationDays`.
    */
   purgeExpiredSignIns(now: number): Promise<void>;
 }
@@ -330,6 +333,85 @@ export interface WorkspaceStore {
     ownerId: string,
     changes: ReadonlyArray<readonly [TunableLimit, number | null]>,
   ): Promise<WorkspaceLimits | undefined>;
+}
+
+/** The days a settled invitation stays listed, with no address, before it is deleted. */
+export const settledInvitationDays = 30;
+
+/** Where an invitation to a Workspace stands (#94). */
+export type InvitationStatus = "pending" | "accepted" | "declined" | "withdrawn" | "expired";
+
+/** The roles an invitation gives: a Workspace's `owner`s are made otherwise. */
+export type InvitedRole = "admin" | "member";
+
+/**
+ * An invitation to a Workspace, as the store reads it at a time: one still pending past its
+ * expiry reads as `expired`, without its address, before the purge marks it so.
+ */
+export interface Invitation {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly workspaceSlug: string;
+  readonly role: InvitedRole;
+  readonly status: InvitationStatus;
+  /** The invited address, while the invitation is pending; erased once it is settled. */
+  readonly email: string | undefined;
+  readonly inviterId: string;
+  /** The name of the Owner who invited, which may be empty. */
+  readonly inviterName: string;
+  /** The Owner who accepted it, while they have an account. */
+  readonly memberId: string | undefined;
+  readonly createdAt: number;
+  readonly expiresAt: number;
+  /** When it was accepted, declined or withdrawn, or when it expired. */
+  readonly settledAt: number | undefined;
+}
+
+/**
+ * The invitations to the Workspaces of the Region (#94). An invited address is account data
+ * (ADR-0001): it is stored here only while its invitation is pending, and erased by the step that
+ * settles it.
+ */
+export interface InvitationStore {
+  /**
+   * Stores a pending invitation, unless one is pending for the same address in the Workspace at
+   * `now` (`already_invited`), or an Owner of the Region with that address is a Member of it
+   * (`already_member`). The address is stored as given, in lowercase.
+   */
+  create(
+    invitation: {
+      id: string;
+      workspaceId: string;
+      email: string;
+      role: InvitedRole;
+      inviterId: string;
+      expiresAt: number;
+    },
+    now: number,
+  ): Promise<"created" | "already_invited" | "already_member">;
+  /** An invitation, as it stands at `now`. */
+  find(id: string, now: number): Promise<Invitation | undefined>;
+  /** The invitations of a Workspace, newest first, as they stand at `now`. */
+  ofWorkspace(workspaceId: string, now: number): Promise<Array<Invitation>>;
+  /** The invitations pending at `now` for `email`, oldest first. */
+  pendingFor(email: string, now: number): Promise<Array<Invitation>>;
+  /**
+   * Accepts an invitation pending at `now` for `email`: marks it `accepted`, erases its address
+   * and makes `ownerId` a Member of the Workspace with its role, unless they are one already, in
+   * one step. `false` when it is not pending for that address.
+   */
+  accept(
+    id: string,
+    email: string,
+    ownerId: string,
+    memberId: string,
+    now: number,
+  ): Promise<boolean>;
+  /** Declines an invitation pending at `now` for `email`, erasing its address; `false` if none. */
+  decline(id: string, email: string, now: number): Promise<boolean>;
+  /** Withdraws an invitation pending at `now` in `workspaceId`, erasing its address; `false` if none. */
+  withdraw(id: string, workspaceId: string, now: number): Promise<boolean>;
 }
 
 /** An entry of the index of a Workspace's Projects. */

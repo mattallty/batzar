@@ -48,3 +48,35 @@ export function noticeEmail(to: string, notice: Notice, origin: string): Email {
     ].join("\n"),
   };
 }
+
+/** A name an Owner chose, on one line: a line break in it could not start a header or a paragraph. */
+function oneLine(text: string): string {
+  return text.replaceAll(/\s+/g, " ").trim();
+}
+
+/**
+ * The email of an invitation to a Workspace (#94). It names the Workspace and the Owner who
+ * invited, and leads to the invitations page, where the invitee signs in or signs up with this
+ * address: it carries no secret, so that a forwarded email lets nobody else in.
+ */
+export function invitationEmail(
+  to: string,
+  invitation: { workspaceName: string; inviterName: string; expiresAt: number },
+  origin: string,
+): Email {
+  const workspaceName = oneLine(invitation.workspaceName);
+  const inviter =
+    oneLine(invitation.inviterName) === "" ? "An Owner" : oneLine(invitation.inviterName);
+  const expires = new Date(invitation.expiresAt).toUTCString();
+  return {
+    to,
+    subject: `${inviter} invited you to the Workspace "${workspaceName}" on Batzar`,
+    text: [
+      `${inviter} invited you to join the Workspace "${workspaceName}" on Batzar, where Owners and their AI agents share Projects.`,
+      "",
+      `To accept or decline, sign in, or sign up, with this address at ${origin}/invitations. The invitation expires on ${expires}.`,
+      "",
+      `If you do not know who sent it, ignore this email: nothing happens unless you accept, and the invitation expires on its own.`,
+    ].join("\n"),
+  };
+}

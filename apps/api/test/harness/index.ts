@@ -175,7 +175,11 @@ export async function withinOneLimitWindow<T>(observe: () => Promise<T>): Promis
  * once the API has the operation: until then, a test reaches these states only here.
  */
 export const seed = {
-  /** Makes `owner` a Member of the Workspace with `role`, as an invitation will. */
+  /**
+   * Makes `owner` a Member of the Workspace with `role`, as an accepted invitation does (#94): a
+   * shortcut for the tests that are not about invitations, and the only way to an `admin` or an
+   * `owner` beside the creator until roles can be changed.
+   */
   joinWorkspace,
 
   /**

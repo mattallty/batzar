@@ -5,6 +5,10 @@ import type {
   ClaimStore,
   CounterStore,
   IndexedProject,
+  Invitation,
+  InvitationStatus,
+  InvitationStore,
+  InvitedRole,
   OAuthClientRows,
   OAuthStore,
   OwnerStore,
@@ -15,6 +19,7 @@ import type {
   VerificationStore,
   WorkspaceStore,
 } from "../accounts/store.ts";
+import { settledInvitationDays } from "../accounts/store.ts";
 import type { Agent } from "../identity/agents.ts";
 import type { ClaimAttempt, ClaimStatus } from "../identity/claims.ts";
 import type { Registration, RegistrationType } from "../identity/registrations.ts";
@@ -47,6 +52,7 @@ export function serverAccountStore(pool: Pool, region: Region): AccountStore {
     passkeys: passkeys(pool),
     oauth: oauth(pool),
     workspaces: workspaces(pool),
+    invitations: invitations(pool),
     projects: projects(pool),
     authDatabase: pool,
     async answers() {
@@ -60,6 +66,15 @@ export function serverAccountStore(pool: Pool, region: Region): AccountStore {
         await client.query("DELETE FROM owner_sessions WHERE expires_at < $1", [cutoff]);
         await client.query("DELETE FROM counters WHERE expires_at < $1", [cutoff]);
         await client.query("DELETE FROM sign_up_claims WHERE expires_at < $1", [cutoff]);
+        await client.query(
+          `UPDATE workspace_invitations SET status = 'expired', email = NULL, settled_at = expires_at
+           WHERE status = 'pending' AND expires_at <= $1`,
+          [cutoff],
+        );
+        await client.query(
+          "DELETE FROM workspace_invitations WHERE status <> 'pending' AND settled_at < $1",
+          [new Date(now - settledInvitationDays * 24 * 3600 * 1000)],
+        );
       });
     },
   };
@@ -917,6 +932,162 @@ interface IndexRow {
   workspace_id: string;
   slug: string;
   region: string;
+}
+
+interface InvitationRow {
+  id: string;
+  workspace_id: string;
+  workspace_name: string;
+  workspace_slug: string;
+  role: InvitedRole;
+  status: InvitationStatus;
+  email: string | null;
+  inviter_id: string;
+  inviter_name: string | null;
+  member_id: string | null;
+  created_at: Date;
+  expires_at: Date;
+  settled_at: Date | null;
+}
+
+/** The columns of an invitation, with the names of its Workspace and of its inviter. */
+const invitationColumns = `workspace_invitations.id AS id, workspace_id, workspaces.name AS workspace_name,
+  workspaces.slug AS workspace_slug, role, status, workspace_invitations.email AS email, inviter_id,
+  owners.name AS inviter_name, member_id, workspace_invitations.created_at AS created_at,
+  workspace_invitations.expires_at AS expires_at, settled_at
+  FROM workspace_invitations
+  JOIN workspaces ON workspaces.id = workspace_invitations.workspace_id
+  LEFT JOIN owners ON owners.id = workspace_invitations.inviter_id`;
+
+/** An invitation as it stands at `now`: one pending past its expiry has expired. */
+function invitationOf(row: InvitationRow, now: number): Invitation {
+  const lapsed = row.status === "pending" && ms(row.expires_at) <= now;
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    workspaceName: row.workspace_name,
+    workspaceSlug: row.workspace_slug,
+    role: row.role,
+    status: lapsed ? "expired" : row.status,
+    email: lapsed ? undefined : (row.email ?? undefined),
+    inviterId: row.inviter_id,
+    inviterName: row.inviter_name ?? "",
+    memberId: row.member_id ?? undefined,
+    createdAt: ms(row.created_at),
+    expiresAt: ms(row.expires_at),
+    settledAt: lapsed ? ms(row.expires_at) : msOrUndefined(row.settled_at),
+  };
+}
+
+function invitations(pool: Pool): InvitationStore {
+  return {
+    async create(invitation, now) {
+      return inTransaction(pool, async (client) => {
+        // A pending invitation past its expiry no longer holds the address.
+        await client.query(
+          `UPDATE workspace_invitations SET status = 'expired', email = NULL, settled_at = expires_at
+           WHERE workspace_id = $1 AND email = $2 AND status = 'pending' AND expires_at <= $3`,
+          [invitation.workspaceId, invitation.email, at(now)],
+        );
+        const member = await client.query(
+          `SELECT 1 FROM workspace_members JOIN owners ON owners.id = workspace_members.owner_id
+           WHERE workspace_members.workspace_id = $1 AND owners.email = $2`,
+          [invitation.workspaceId, invitation.email],
+        );
+        if ((member.rowCount ?? 0) > 0) {
+          return "already_member";
+        }
+        const inserted = await client.query(
+          `INSERT INTO workspace_invitations
+             (id, workspace_id, email, role, status, inviter_id, created_at, expires_at)
+           VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7)
+           ON CONFLICT (workspace_id, email) WHERE status = 'pending' DO NOTHING`,
+          [
+            invitation.id,
+            invitation.workspaceId,
+            invitation.email,
+            invitation.role,
+            invitation.inviterId,
+            at(now),
+            at(invitation.expiresAt),
+          ],
+        );
+        return one(inserted) ? "created" : "already_invited";
+      });
+    },
+    async find(id, now) {
+      const { rows } = await pool.query<InvitationRow>(
+        `SELECT ${invitationColumns} WHERE workspace_invitations.id = $1`,
+        [id],
+      );
+      const [row] = rows;
+      return row === undefined ? undefined : invitationOf(row, now);
+    },
+    async ofWorkspace(workspaceId, now) {
+      const { rows } = await pool.query<InvitationRow>(
+        `SELECT ${invitationColumns} WHERE workspace_id = $1
+         ORDER BY workspace_invitations.created_at DESC, workspace_invitations.id COLLATE "C" DESC`,
+        [workspaceId],
+      );
+      return rows.map((row) => invitationOf(row, now));
+    },
+    async pendingFor(email, now) {
+      const { rows } = await pool.query<InvitationRow>(
+        `SELECT ${invitationColumns}
+         WHERE workspace_invitations.email = $1 AND status = 'pending'
+           AND workspace_invitations.expires_at > $2
+         ORDER BY workspace_invitations.created_at, workspace_invitations.id COLLATE "C"`,
+        [email, at(now)],
+      );
+      return rows.map((row) => invitationOf(row, now));
+    },
+    async accept(id, email, ownerId, memberId, now) {
+      return inTransaction(pool, async (client) => {
+        const { rows } = await client.query<{ workspace_id: string; role: string }>(
+          `UPDATE workspace_invitations
+           SET status = 'accepted', email = NULL, settled_at = $4, member_id = $3
+           WHERE id = $1 AND email = $2 AND status = 'pending' AND expires_at > $4
+           RETURNING workspace_id, role`,
+          [id, email, ownerId, at(now)],
+        );
+        const [accepted] = rows;
+        if (accepted === undefined) {
+          return false;
+        }
+        // The Workspace's row is locked, so that two acceptances by one Owner make one Member.
+        await client.query("SELECT 1 FROM workspaces WHERE id = $1 FOR NO KEY UPDATE", [
+          accepted.workspace_id,
+        ]);
+        await client.query(
+          `INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at)
+           SELECT $1, $2, $3, $4, $5
+           WHERE NOT EXISTS (
+             SELECT 1 FROM workspace_members WHERE workspace_id = $2 AND owner_id = $3
+           )`,
+          [memberId, accepted.workspace_id, ownerId, accepted.role, at(now)],
+        );
+        return true;
+      });
+    },
+    async decline(id, email, now) {
+      return one(
+        await pool.query(
+          `UPDATE workspace_invitations SET status = 'declined', email = NULL, settled_at = $3
+           WHERE id = $1 AND email = $2 AND status = 'pending' AND expires_at > $3`,
+          [id, email, at(now)],
+        ),
+      );
+    },
+    async withdraw(id, workspaceId, now) {
+      return one(
+        await pool.query(
+          `UPDATE workspace_invitations SET status = 'withdrawn', email = NULL, settled_at = $3
+           WHERE id = $1 AND workspace_id = $2 AND status = 'pending' AND expires_at > $3`,
+          [id, workspaceId, at(now)],
+        ),
+      );
+    },
+  };
 }
 
 function indexedOf(row: IndexRow): IndexedProject {

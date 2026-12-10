@@ -1,0 +1,74 @@
+---
+import { env } from "cloudflare:workers";
+import { apiOf } from "../api.ts";
+import { Invitations } from "../components/Invitations.tsx";
+import { regionName, shownTime } from "../auth/projects.ts";
+import { readSession, signedInHeaders } from "../auth/session.ts";
+import { readInvitations } from "../auth/workspaces.ts";
+import Page from "../layouts/Page.astro";
+
+// Rendered for each request: the invitations to a Workspace pending for the signed-in Owner's
+// address (#94), which the invitation's email leads to. The Owner accepts or declines each here.
+// A visitor signs in or signs up first, with the invited address.
+export const prerender = false;
+
+const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+
+const invitations = await readInvitations(apiOf(env, Astro.request), Astro.request);
+const home = regionName(signedIn.session.region);
+---
+
+<Page title="Your invitations" signedIn>
+  <p>
+    <a href="/workspaces">Your Workspaces</a> · <a href="/agents">Your Agents</a>
+  </p>
+  <h1>Your invitations</h1>
+  {
+    invitations.length === 0 ? (
+      <p>
+        No invitation is pending for your address. An invitation is for the address it was sent to:
+        if you have another one, sign in with it.
+      </p>
+    ) : (
+      <>
+        <ul class="invitations">
+          {invitations.map((invitation) => (
+            <li data-invitation={invitation.id}>
+              <strong>{invitation.workspace.name}</strong> <code>{invitation.workspace.slug}</code>
+              , from {invitation.inviter_name === "" ? "an Owner" : invitation.inviter_name}, to join
+              as a {invitation.role}.{" "}
+              <span class="meta">
+                Sent on {shownTime(invitation.created_at)}, valid until{" "}
+                {shownTime(invitation.expires_at)}.
+              </span>
+              {invitation.joinable ? null : (
+                <p class="note">
+                  This Workspace is stored in the {regionName(invitation.workspace.region)} Region,
+                  and your account in the {home} Region. Joining a Workspace of another Region is
+                  not possible yet: it comes with Workspaces that span Regions. You may decline the
+                  invitation meanwhile.
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+        <p class="note">
+          Joining makes you a member of the Workspace. Your Agents reach its Projects once you grant
+          them the Workspace on the Agents page: joining changes nothing they may reach.
+        </p>
+        <Invitations
+          client:load
+          invitations={invitations.map((invitation) => ({
+            id: invitation.id,
+            workspaceName: invitation.workspace.name,
+            joinable: invitation.joinable,
+          }))}
+        />
+      </>
+    )
+  }
+</Page>

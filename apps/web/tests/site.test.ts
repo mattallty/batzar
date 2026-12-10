@@ -492,6 +492,49 @@ describe("the sign-in area", () => {
     expect(html).not.toMatch(/<section[^>]*data-workspace="ws_theirs"/);
   });
 
+  test("shows the owners and admins of a team Workspace its invitations, with an address only while pending", async () => {
+    const html = await (await get(site, "/workspaces", { headers: signedIn })).text();
+    expect(html).toContain("<h3>Invitations</h3>");
+    expect(html).toContain("grace@example.com: pending, sent by Ada on 2026-12-05 09:00 UTC");
+    expect(html).toContain("until 2026-12-12 09:00 UTC");
+    expect(html).toContain("Accepted by Bob on 2026-12-03 09:00 UTC");
+    expect(html).toContain("An invitation declined on 2026-12-04 09:00 UTC");
+    // No list of invitations for the personal Workspace, nor where the Owner is a member.
+    expect(html.match(/<h3>Invitations<\/h3>/g)?.length).toBe(1);
+    // The form to invite, and to withdraw the pending invitation, for the team Workspace only.
+    expect(html).toContain("Invite an Owner to Platform team");
+    expect(html.match(/Invite an Owner to /g)?.length).toBe(1);
+    expect(html).toContain("Withdraw");
+  });
+
+  test("sends a visitor without a session from the invitations page to sign-in", async () => {
+    const response = await get(site, "/invitations");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Finvitations");
+  });
+
+  test("shows a signed-in Owner the invitations pending for their address, and says which cannot be joined yet", async () => {
+    const response = await get(site, "/invitations", { headers: signedIn });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toContain("<strong>Data team</strong>");
+    expect(html).toContain("from Eve");
+    expect(html).toContain("valid until 2026-12-13 09:00 UTC");
+    expect(html).toContain("<strong>US team</strong>");
+    expect(html).toContain("from an Owner");
+    expect(html).toContain("stored in the United States Region");
+    expect(html).toContain("not possible yet");
+    expect(html).toContain("joining changes nothing they may reach");
+    expect(html).toMatch(
+      /<astro-island\b[^>]*\bcomponent-export="Invitations"[^>]*\bclient="load"/,
+    );
+    expect(html).toContain("Join Data team");
+    expect(html).not.toContain("Join US team");
+    expect(html).toContain("Decline the invitation to US team");
+  });
+
   test("says when a claim is over, or when its link leads nowhere", async () => {
     const cookie = { cookie: "batzar-eu.session_token=signed-in" };
     const completed = await (
@@ -1415,6 +1458,7 @@ describe("the sign-in area", () => {
       "/account",
       "/agents",
       "/workspaces",
+      "/invitations",
       "/projects",
       `/projects/${projectId}`,
       `/projects/${projectId}/settings`,
