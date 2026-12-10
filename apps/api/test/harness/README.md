@@ -20,9 +20,11 @@ What it gives a test:
   ahead of the next.
 - **`emailsTo`**, the emails the API sent to an address; **`captureLog`**, the lines it writes to
   its log.
-- **`answerFromTheInternet`**, to answer the requests the API sends out, such as a DNS query or
-  the document of a client, in place of the hosts they name. Turnstile is answered by the harness:
-  the token `turnstile.human` passes.
+- **`answerFromTheInternet`**, to answer the requests the API sends out, such as the document of
+  a client, in place of the hosts they name. Turnstile is answered by the harness: the token
+  `turnstile.human` passes. **`answerNames`** answers the names the API resolves before it
+  fetches a client's metadata, and **`metadataConnections`** tells which addresses each of those
+  fetches connected to.
 - **`accept`**, the WebSocket of an answer to an upgrade.
 - **`withinOneLimitWindow`**, to call the API past one of its rate limits inside one window of
   it: the clock stops and moves a minute on, so that no earlier call counts and no window rolls
