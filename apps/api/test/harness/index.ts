@@ -14,6 +14,7 @@ import {
   unmetStaysUntilReviewerTold as backendUnmetStays,
   leasesRenewOncePerMinute as backendLeasesRenewOncePerMinute,
   inboxItemsNameTheirSender as backendNamesSender,
+  itemsForLostAccessReachMaintainers as backendReroutes,
   expiredSessionsEndLeases as backendEndsLeases,
   membersDepart as backendDeparts,
   accountsDeleted as backendDeletes,
@@ -100,6 +101,13 @@ export const leasesRenewOncePerMinute: boolean = backendLeasesRenewOncePerMinute
  * runtime, whose Inboxes live apart from their Projects.
  */
 export const inboxItemsNameTheirSender: boolean = backendNamesSender;
+
+/**
+ * Whether an Inbox item meant for an Agent or an Owner who no longer reaches its Project reaches
+ * the Project's Maintainers instead (issue #241): on the server, which reads the access of its
+ * recipient beside the item, not in the Workers runtime.
+ */
+export const itemsForLostAccessReachMaintainers: boolean = backendReroutes;
 
 /**
  * Whether a Session that expires ends its Leases, which lets a Lease timeout exceed the Session

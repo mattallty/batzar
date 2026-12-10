@@ -48,6 +48,9 @@ export const accessLossRechecksReviews = false;
 /** In the Workers runtime, an Inbox item does not name its sender: its Inbox lives apart from its Project (#102). */
 export const inboxItemsNameTheirSender = false;
 
+/** In the Workers runtime, an item for someone who lost access still reaches them (#241). */
+export const itemsForLostAccessReachMaintainers = false;
+
 /** In the Workers runtime, the Maintainers' `review_unmet` is settled once someone may review (#231). */
 export const unmetStaysUntilReviewerTold = false;
 

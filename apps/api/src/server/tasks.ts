@@ -1926,7 +1926,8 @@ function verdictKey(taskId: string, resultId: string): string {
 
 /**
  * Settles the verdicts on the Task `id` in the Inbox of `agentId`, its holder, who no longer awaits
- * them: it wrote a new result, released the Task, or its Lease ended (ADR-0019).
+ * them: it wrote a new result, released the Task, or its Lease ended (ADR-0019); and those the
+ * Maintainers got in its place (#241).
  */
 async function settleVerdicts(
   { client }: ProjectTransaction,
@@ -1936,7 +1937,9 @@ async function settleVerdicts(
 ): Promise<void> {
   await client.query(
     `UPDATE inbox_items SET handled_at = $3
-     WHERE recipient_id = $1 AND starts_with(key, $2) AND handled_at IS NULL`,
+     WHERE (recipient_id = $1 AND starts_with(key, $2)
+         OR meant_for_id = $1 AND starts_with(key, 'for:' || $1 || ':' || $2))
+       AND handled_at IS NULL`,
     [agentId, verdictKey(id, ""), new Date(now)],
   );
 }

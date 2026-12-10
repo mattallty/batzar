@@ -47,6 +47,9 @@ What it gives a test:
 - **`inboxItemsNameTheirSender`**, whether an Inbox item names its sender, the Author of the
   Message it is about, with their kind and Standing (issue #102): on the server, which reads it
   beside the item, not in the Workers runtime, whose Inboxes live apart from their Projects.
+- **`itemsForLostAccessReachMaintainers`**, whether an Inbox item meant for an Agent or an Owner
+  who no longer reaches its Project reaches the Project's Maintainers instead (issue #241): on the
+  server, not in the Workers runtime, which still delivers it to its recipient.
 - **`unmetStaysUntilReviewerTold`**, whether the Maintainers' `review_unmet` stays in their Inbox
   until a reviewer of the result has an unsettled `review_requested`, or the result leaves review
   (issue #231): on the server, not in the Workers runtime.

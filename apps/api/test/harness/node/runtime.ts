@@ -50,6 +50,9 @@ export const accessLossRechecksReviews = true;
 /** On the server, an Inbox item names its sender, the Author of its Message, read beside it (#102). */
 export const inboxItemsNameTheirSender = true;
 
+/** On the server, an item for someone who lost access reaches the Maintainers instead (#241). */
+export const itemsForLostAccessReachMaintainers = true;
+
 /** On the server, the Maintainers' `review_unmet` stays until a reviewer is asked again (#231). */
 export const unmetStaysUntilReviewerTold = true;
 

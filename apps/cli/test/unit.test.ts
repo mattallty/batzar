@@ -566,6 +566,9 @@ describe("the output", () => {
           sender_id: "own_2",
           sender_kind: "owner",
           sender_standing: "outsider",
+          meant_for_id: "agt_2",
+          meant_for_kind: "agent",
+          meant_for_standing: "same_workspace",
         },
       ],
     };
@@ -575,6 +578,7 @@ describe("the output", () => {
         "- id: itm_1",
         "  kind: addressed",
         "  sender: own_2, Owner, a person, Standing: outsider",
+        "  meant_for: agt_2, agent, Standing: same Workspace",
         "",
       ].join("\n"),
     );
