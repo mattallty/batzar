@@ -353,6 +353,18 @@ describe("the sign-in area", () => {
     expect(html).toContain("Sign out");
   });
 
+  test("shows how often the Owner is emailed about their Inbox, and lets them change it", async () => {
+    const html = await (
+      await get(site, "/account", { headers: { cookie: "batzar.session_token=signed-in" } })
+    ).text();
+    expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="InboxEmail"/);
+    expect(html).toContain("Inbox email");
+    expect(html).toMatch(
+      /<option value="240" selected="">4 hours after the first item that waits<\/option>/,
+    );
+    expect(html).toContain('<option value="off">Never</option>');
+  });
+
   test("names what deleting the account does before the Owner confirms it", async () => {
     const response = await get(site, "/account/delete", {
       headers: { cookie: "batzar.session_token=signed-in" },

@@ -233,11 +233,30 @@ export function send(input: string | URL | Request, init?: RequestInit): Promise
     : overTheTunnel(running().port, request);
 }
 
-export async function sendWith(
+export function sendWith(
   overrides: Settings,
   input: string | URL | Request,
   init?: RequestInit,
 ): Promise<Response> {
+  return withSettings(overrides, async (other) => {
+    try {
+      return await overTheTunnel(other.port, new Request(input, init));
+    } finally {
+      closeIdleTunnels();
+    }
+  });
+}
+
+/** Runs what is due, as a process of the server run with other settings, such as a lower cap. */
+export function runDueWith(overrides: Settings): Promise<void> {
+  return withSettings(overrides, (other) => other.runJobs());
+}
+
+/** Runs `run` with another process of the server, over the same database, with other settings. */
+async function withSettings<T>(
+  overrides: Settings,
+  run: (other: { port: number; runJobs(): Promise<void> }) => Promise<T>,
+): Promise<T> {
   const { emailServiceDown, ...variables } = overrides;
   // Email goes out through the REST API, whose stand-in (../internet.ts) refuses this token.
   const email: Partial<ApiSettings> =
@@ -251,7 +270,6 @@ export async function sendWith(
   if (database === undefined) {
     throw new Error("The database of this test file is not ready.");
   }
-  // Another process of the server, over the same database, with other settings.
   const other = await startServer({
     databaseUrl: databaseUrl(database),
     poolSize: 2,
@@ -261,9 +279,8 @@ export async function sendWith(
     settings: { ...settings, ...variables, ...email },
   });
   try {
-    return await overTheTunnel(other.port, new Request(input, init));
+    return await run(other);
   } finally {
-    closeIdleTunnels();
     await other.stop();
   }
 }

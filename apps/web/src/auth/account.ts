@@ -52,3 +52,28 @@ export async function readDeletionPlan(
 export function counted(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
+
+/**
+ * The signed-in Owner's Inbox email (#103), from the API's `GET /auth/account/inbox-email`:
+ * whether it goes out, how long after the first item that waits, and the delays they may choose.
+ */
+export const InboxEmailSettings = z.object({
+  enabled: z.boolean(),
+  delay_minutes: z.number(),
+  delays: z.array(z.number()),
+});
+
+export type InboxEmailSettings = z.infer<typeof InboxEmailSettings>;
+
+/** The signed-in Owner's Inbox email settings, asked of the API with the Owner's cookies. */
+export async function readInboxEmail(api: Api, request: Request): Promise<InboxEmailSettings> {
+  const response = await api.fetch(
+    new Request(new URL("/auth/account/inbox-email", request.url), {
+      headers: { cookie: request.headers.get("cookie") ?? "" },
+    }),
+  );
+  if (!response.ok) {
+    throw new Error(`The API answered ${response.status} to GET /auth/account/inbox-email.`);
+  }
+  return InboxEmailSettings.parse(await response.json());
+}

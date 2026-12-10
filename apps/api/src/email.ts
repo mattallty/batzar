@@ -13,16 +13,17 @@ import type { Env } from "./env.ts";
 
 /**
  * A sign-in code, a claim link and code sent to the address an Agent named (`service_auth`), an
- * invitation to a Workspace sent to the address a Member named, or a notice about the account.
+ * invitation to a Workspace sent to the address a Member named, the Inbox email that tells an
+ * Owner what awaits them (#103), or a notice about the account.
  */
-export type EmailKind = "code" | "claim" | "invitation" | "notice";
+export type EmailKind = "code" | "claim" | "invitation" | "inbox" | "notice";
 
 /**
  * The share of the cap kept for each kind; notices have the rest. No kind spends another's: an
  * Agent that names addresses by the thousand never pauses sign-in, nor does a Member who invites
  * them by the thousand.
  */
-const shares = { code: 0.75, claim: 0.1, invitation: 0.05 } as const;
+const shares = { code: 0.65, claim: 0.1, invitation: 0.05, inbox: 0.1 } as const;
 
 /**
  * `EMAIL_DAILY_CAP`, the emails a deployment may send in 24 hours, or `undefined` when it is
@@ -35,12 +36,14 @@ export function emailCap(env: Pick<Env, "EMAIL_DAILY_CAP">): number | undefined 
 
 /**
  * Takes one email of a kind from the budget of the last 24 hours, or says no when that kind's
- * share is spent: 75% of `EMAIL_DAILY_CAP` for codes, 10% for claim emails, 5% for invitations,
- * 10% for notices. Notices about passkeys and sign-ins then still go out when someone asks for
+ * share is spent: 65% of `EMAIL_DAILY_CAP` for codes, 10% for claim emails, 5% for invitations,
+ * 10% for Inbox emails, 10% for notices. Notices about passkeys and sign-ins then still go out when someone asks for
  * codes by the thousand, notices, which a signed-in Owner can cause, never stop codes, and claim
  * emails, which an Agent causes with no Turnstile in front, never stop either. Invitations go to
  * addresses a Member chose, as claim emails go to addresses an Agent chose, so they have a share
- * of their own rather than the notices', which warn an Owner about their account.
+ * of their own rather than the notices', which warn an Owner about their account. Inbox emails,
+ * which the Projects' activity causes, have one of their own too, so that a busy Project never
+ * pauses sign-in.
  */
 export async function takeFromBudget(env: Env, kind: EmailKind): Promise<boolean> {
   const cap = emailCap(env);
@@ -50,11 +53,13 @@ export async function takeFromBudget(env: Env, kind: EmailKind): Promise<boolean
   const codes = Math.floor(cap * shares.code);
   const claims = Math.floor(cap * shares.claim);
   const invitations = Math.floor(cap * shares.invitation);
+  const inboxes = Math.floor(cap * shares.inbox);
   const limits = {
     code: codes,
     claim: claims,
     invitation: invitations,
-    notice: cap - codes - claims - invitations,
+    inbox: inboxes,
+    notice: cap - codes - claims - invitations - inboxes,
   };
   const limit = limits[kind];
   return env.STORES.emailBudget.take(kind, limit);
@@ -64,6 +69,11 @@ export interface Email {
   to: string;
   subject: string;
   text: string;
+  /**
+   * Headers beyond those Email Service sets, such as `List-Unsubscribe`: only those its allowlist
+   * accepts, or it refuses the email.
+   */
+  headers?: Record<string, string>;
 }
 
 export const sender = { email: "noreply@mail.batzar.io", name: "Batzar" } as const;
@@ -123,6 +133,8 @@ async function sendThroughRestApi(accountId: string, token: string, email: Email
       to: [email.to],
       subject: email.subject,
       text: email.text,
+      // Left out of the JSON when the email has none.
+      headers: email.headers,
     }),
     // A slow service answers `code_not_sent` in time, rather than holding the request.
     signal: AbortSignal.timeout(emailServiceTimeoutMs),

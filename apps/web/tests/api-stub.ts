@@ -968,6 +968,11 @@ export default {
         ? Response.json(invitationsPage)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
+    if (url.pathname === "/auth/account/inbox-email" && request.method === "GET") {
+      return cookie.includes("batzar.session_token=signed-in")
+        ? Response.json({ enabled: true, delay_minutes: 240, delays: [15, 60, 240, 1440] })
+        : Response.json({ code: "not_signed_in" }, { status: 401 });
+    }
     if (url.pathname === "/auth/account/deletion" && request.method === "GET") {
       return cookie.includes("batzar.session_token=signed-in")
         ? Response.json(deletionPlan)

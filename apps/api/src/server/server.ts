@@ -11,6 +11,7 @@ import type { AcceptedSocket } from "../local-socket.ts";
 import { createApi } from "../app.ts";
 import { websocketRequired } from "../errors.ts";
 import { purgeExpiredRegistrations } from "../identity/purge.ts";
+import { sendInboxEmails } from "../inbox/email.ts";
 import { purgeExpiredSignIns } from "../owners/purge.ts";
 import { logServerEvent } from "../request-log.ts";
 import { serverBindings } from "./bindings.ts";
@@ -221,7 +222,10 @@ export async function startServer(
       waits.keepAlive(now),
       runDueJobs(pool, now, jobs),
     ]);
-    for (const settled of [kept, ran]) {
+    // The Inbox emails go out after the jobs, which may have put items in the Inboxes, and whether
+    // they failed or not (#103).
+    const [emailed] = await Promise.allSettled([sendInboxEmails(env, now)]);
+    for (const settled of [kept, ran, emailed]) {
       if (settled.status === "rejected") {
         throw settled.reason;
       }

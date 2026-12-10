@@ -8,6 +8,7 @@ import {
   joinWorkspace,
   leaveWorkspace,
   runDue,
+  runDueWith,
   send as sendRequest,
   sendWith as sendRequestWith,
   sentEmails,
@@ -15,7 +16,7 @@ import {
   turnstile as turnstileKeys,
 } from "./node/runtime.ts";
 import { answerNames as answerNamesOf, metadataConnections as connectionsOf } from "./internet.ts";
-import type { Email } from "./backend.ts";
+import type { Email, Settings } from "./backend.ts";
 
 // The harness: how the API tests reach the API, move its clock and read what it sent out. It is
 // the only code of those tests that knows where the API runs: the server on Node.js with
@@ -108,6 +109,15 @@ export const clock = {
    * Inboxes to receive.
    */
   runDue,
+
+  /**
+   * Moves the clock `ms` forward, then runs what came due on the way as a process of the API run
+   * with other settings, such as a lower daily cap of emails, in place of the usual one.
+   */
+  async advanceWith(ms: number, overrides: Settings): Promise<void> {
+    shiftBy(ms);
+    await runDueWith(overrides);
+  },
 };
 
 /**

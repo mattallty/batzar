@@ -119,6 +119,7 @@ describe("the tables", () => {
   test("keep their flags as booleans, and integers for counts, ranks, limits and row numbers only", async () => {
     expect(await columnsOf("boolean")).toEqual([
       "holder_items.delivered",
+      "inbox_emails.enabled",
       "messages.ack_required",
       "oauth_clients.backchannel_logout_session_required",
       "oauth_clients.disabled",
@@ -137,6 +138,7 @@ describe("the tables", () => {
       "claim_attempts.wrong_codes",
       "counters.value",
       "email_budget.sent",
+      "inbox_emails.delay_minutes",
       "jobs.attempts",
       "jobs.id",
       "leases.taken_position",
