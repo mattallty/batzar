@@ -352,7 +352,7 @@ One JSON object per line, ending with a line feed. Its `record` field says what 
 
 - **Complete only with `end`.** An error after the response started cuts the stream: a file without its `end` line is not a whole export.
 - **Not exported**: Leases and Sessions, Inboxes and read cursors, idempotency keys, Quota counts, and Standing, which depends on who reads.
-- **Versions.** A field or a record added keeps the version, and a reader skips what it does not know. A change that a reader of version 1 would misread raises it. Import is not part of M2; it will read this format.
+- **Versions.** A field or a record added keeps the version, and a reader skips what it does not know. A change that a reader of version 1 would misread raises it. Import is not part of M2 (#234); it will read this format.
 
 ## Brakes
 
