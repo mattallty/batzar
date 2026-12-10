@@ -82,6 +82,12 @@ function runPrimary(config: ServerConfig): void {
   const retiring = new Set<number>();
   /** The processes a reload started that do not listen yet, with what to tell the reload. */
   const trying = new Map<number, (listening: boolean) => void>();
+  /**
+   * The processes a reload is replacing: one of them that dies meanwhile is not started again,
+   * since the reload starts its replacement, and a process started in its place would be one too
+   * many, running the release before.
+   */
+  const replacing = new Set<number>();
 
   const fork = (): Worker => {
     const worker = cluster.fork();
@@ -109,7 +115,7 @@ function runPrimary(config: ServerConfig): void {
     startedAt.delete(worker.id);
     // A process that a reload stopped, or that it started and that died before listening, is not
     // started again: the reload goes on, or fails, with those still serving.
-    if (retiring.delete(worker.id)) {
+    if (retiring.delete(worker.id) || replacing.delete(worker.id)) {
       return;
     }
     const trial = trying.get(worker.id);
@@ -158,24 +164,35 @@ function runPrimary(config: ServerConfig): void {
     }
     logServerEvent({ event: "processes_reloading", pid: process.pid, processes: next.processes });
     const old = serving(retiring);
-    for (let index = 0; index < Math.max(next.processes, old.length); index++) {
-      if (stopping) {
-        return;
+    for (const worker of old) {
+      replacing.add(worker.id);
+    }
+    try {
+      for (let index = 0; index < Math.max(next.processes, old.length); index++) {
+        if (stopping) {
+          return;
+        }
+        if (index < next.processes && !(await start())) {
+          logServerEvent({ event: "reload_failed", pid: process.pid, reason: "process_exited" });
+          return;
+        }
+        const previous = old[index];
+        if (previous !== undefined && !previous.isDead()) {
+          await retire(previous);
+        }
       }
-      if (index < next.processes && !(await start())) {
-        logServerEvent({ event: "reload_failed", pid: process.pid, reason: "process_exited" });
-        return;
-      }
-      const previous = old[index];
-      if (previous !== undefined && !previous.isDead()) {
-        await retire(previous);
-      }
+    } finally {
+      // Those a failed reload leaves serving are started again if they die, as before it.
+      replacing.clear();
     }
     logServerEvent({ event: "processes_reloaded", pid: process.pid, processes: next.processes });
   };
   let reloads = Promise.resolve();
   process.on("SIGHUP", () => {
-    reloads = reloads.then(reload);
+    // A reload that throws fails alone: the primary, and the processes that serve, stay up.
+    reloads = reloads.then(reload).catch(() => {
+      logServerEvent({ event: "reload_failed", pid: process.pid, reason: "error" });
+    });
   });
 
   const stop = () => {

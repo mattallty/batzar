@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, inject, test } from "vite-plus/t
 import { z } from "zod";
 import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./database.ts";
 import { setting } from "../index.ts";
+import { environmentFile as settingsFile } from "../../../scripts/environment-file.ts";
 
 // The server's entry point (src/server/main.ts), as systemd runs it: `node src/server/main.ts`,
 // configured by its environment, in several processes, logging identifiers only, stopping
@@ -41,7 +42,7 @@ const LogLine = z.discriminatedUnion("event", [
   z.strictObject({
     event: z.literal("reload_failed"),
     pid: z.number(),
-    reason: z.enum(["configuration_invalid", "process_exited"]),
+    reason: z.enum(["configuration_invalid", "process_exited", "error"]),
   }),
   z.strictObject({ event: z.literal("server_listening"), pid: z.number(), port: z.number() }),
   z.strictObject({ event: z.literal("server_stopping"), pid: z.number() }),
@@ -145,18 +146,14 @@ function configured() {
     TURNSTILE_SECRET_KEY: setting("TURNSTILE_SECRET_KEY") ?? "",
     TOKEN_SIGNING_KEY_EU: setting("TOKEN_SIGNING_KEY_EU") ?? "",
     TOKEN_SIGNING_KEY_US: setting("TOKEN_SIGNING_KEY_US") ?? "",
-    AUTH_SECRET: "an AUTH_SECRET of the entry point's test, long enough",
+    AUTH_SECRET: "an AUTH_SECRET of the test of the entry point, long enough",
   };
 }
 
-/**
- * Writes `environment` to a file in the form the Deploy workflow writes it, each value quoted, and
- * returns its path.
- */
+/** Writes `environment` to a file as the Deploy workflow writes it, and returns its path. */
 async function environmentFile(name: string, environment: Record<string, string>) {
   const file = join(directory, name);
-  const lines = Object.entries(environment).map(([key, value]) => `${key}='${value}'`);
-  await writeFile(file, `${lines.join("\n")}\n`);
+  await writeFile(file, settingsFile(environment));
   return file;
 }
 
@@ -365,6 +362,26 @@ describe("the server's entry point", () => {
     expect(server.lines).toContainEqual({ event: "server_start_failed", pid: expect.any(Number) });
     expect(server.stderr.join("")).toBe("");
     await environmentFile("dying.env", inFile(configured()));
+    server.child.kill("SIGTERM");
+    expect(await server.exited).toBe(0);
+  });
+
+  test("starts no extra process when an old one dies while a reload replaces it", async () => {
+    const server = await startWithFile("crash.env", configured());
+    const listening = () => server.lines.filter((line) => line.event === "server_listening");
+    await server.until(() => listening().length === 2);
+    const before = listening().map((line) => line.pid);
+
+    server.child.kill("SIGHUP");
+    // The second old process dies before the reload reaches it: its replacement is the reload's.
+    process.kill(before[1] ?? 0, "SIGKILL");
+    await server.until((line) => line.event === "processes_reloaded");
+    // Past the delay after which the primary would have started a process in its place.
+    await sleep(2500);
+
+    expect(listening().slice(2)).toHaveLength(2);
+    expect(server.lines.filter((line) => line.event === "process_exited")).toHaveLength(2);
+
     server.child.kill("SIGTERM");
     expect(await server.exited).toBe(0);
   });

@@ -103,7 +103,11 @@ export type ServerEvent =
       pid: number;
       processes: number;
     }
-  | { event: "reload_failed"; pid: number; reason: "configuration_invalid" | "process_exited" }
+  | {
+      event: "reload_failed";
+      pid: number;
+      reason: "configuration_invalid" | "process_exited" | "error";
+    }
   | { event: "configuration_invalid"; pid: number; variables: ReadonlyArray<string> }
   | { event: "migrations_applied"; pid: number; migrations: ReadonlyArray<string> }
   | {
