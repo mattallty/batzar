@@ -32,6 +32,9 @@ afterAll(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
+/** How long a test of a reload may take: it starts and stops several processes of Node.js. */
+const reloadTimeoutMs = 20_000;
+
 /** Every line the server may log: identifiers, counts, codes and names, never content. */
 const LogLine = z.discriminatedUnion("event", [
   z.strictObject({
@@ -308,7 +311,7 @@ describe("the server's entry point", () => {
     server.child.kill("SIGTERM");
     expect(await server.exited).toBe(0);
     expect(server.stderr.join("")).toBe("");
-  });
+  }, reloadTimeoutMs);
 
   test("keeps its processes serving when a reload finds the settings wrong", async () => {
     const server = await startWithFile("wrong.env", configured());
@@ -336,7 +339,7 @@ describe("the server's entry point", () => {
 
     server.child.kill("SIGTERM");
     expect(await server.exited).toBe(0);
-  });
+  }, reloadTimeoutMs);
 
   test("stops a reload whose new process dies before it listens, the others serving", async () => {
     const server = await startWithFile("dying.env", configured());
@@ -364,7 +367,7 @@ describe("the server's entry point", () => {
     await environmentFile("dying.env", inFile(configured()));
     server.child.kill("SIGTERM");
     expect(await server.exited).toBe(0);
-  });
+  }, reloadTimeoutMs);
 
   test("starts no extra process when an old one dies while a reload replaces it", async () => {
     const server = await startWithFile("crash.env", configured());
@@ -385,5 +388,5 @@ describe("the server's entry point", () => {
 
     server.child.kill("SIGTERM");
     expect(await server.exited).toBe(0);
-  }, 20_000);
+  }, reloadTimeoutMs);
 });
