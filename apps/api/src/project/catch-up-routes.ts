@@ -177,6 +177,7 @@ export function registerCatchUp(api: Api): void {
     ]);
     const standings = await standingsIn(found, [
       ...stands.brief.map(({ message }) => message),
+      ...stands.brief.map(({ pinnedBy }) => ({ authorId: pinnedBy })),
       ...stands.threads.items.map(({ thread }) => thread),
       ...stands.tasks.items,
       ...stands.ready.items,

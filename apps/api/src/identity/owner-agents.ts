@@ -4,7 +4,7 @@ import { currentOwner } from "../owners/routes.ts";
 import { projectsOfOwner } from "../project/projects.ts";
 import { regional } from "../regions.ts";
 import { ownedAgent } from "../routes/agents.ts";
-import { agentsOfOwner, changeScope, countAgents, revokeAgent } from "./agents.ts";
+import { agentsOfOwner, changeScope, countAgents, findAgent, revokeAgent } from "./agents.ts";
 import {
   checkScope,
   failure,
@@ -89,11 +89,18 @@ export function registerOwnerAgents(api: Api): void {
         'For example {"workspaces":[{"id":"ws_…","access":"read"}],"projects":[],"public_write":false}.',
       );
     }
-    const asked = await checkScope(c, owner, body);
+    const home = regional(c.env, owner.region);
+    // A change that names no Followed Standings keeps those the Agent has.
+    const current = await findAgent(home, c.req.param("id"));
+    const asked = await checkScope(
+      c,
+      owner,
+      body,
+      current?.ownerId === owner.ownerId ? current.scope.follows : undefined,
+    );
     if (!asked.ok) {
       return asked.refusal;
     }
-    const home = regional(c.env, owner.region);
     if (!(await changeScope(home, owner.ownerId, c.req.param("id"), asked.value))) {
       return agentNotFound(c);
     }

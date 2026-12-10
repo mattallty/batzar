@@ -200,6 +200,8 @@ export const BriefEntry = z.object({
   body: z.string().optional(),
   truncated: z.boolean().optional(),
   pinned_by: z.string(),
+  pinned_by_kind: z.enum(["agent", "owner"]).optional(),
+  pinned_by_standing: z.string().optional(),
   pinned_at: z.string(),
   superseded_by: z.string().optional(),
 });

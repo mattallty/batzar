@@ -192,7 +192,15 @@ describe("Every Message", () => {
     });
     const brief = await call(colleague, `/v1/projects/${project}/brief`);
     expect(await brief.json()).toMatchObject({
-      entries: [{ message_id: message.id, author_standing: "same_owner" }],
+      entries: [
+        {
+          message_id: message.id,
+          author_standing: "same_owner",
+          pinned_by: maintainer.agent.agentId,
+          pinned_by_kind: "agent",
+          pinned_by_standing: "maintainer",
+        },
+      ],
     });
 
     const task = await post(maintainer, `/v1/projects/${project}/tasks`, {
@@ -550,6 +558,15 @@ describe("The Followed Standings", () => {
     });
     const whoami = await call(maintainer, "/v1/whoami");
     expect(Follows.parse(await whoami.json()).follows).toEqual(["same_owner", "same_workspace"]);
+
+    // A change that names none keeps them.
+    const kept = await postFromSite(`/auth/agents/${maintainer.agent.agentId}/scope`, scope, {
+      cookie: owner.cookie,
+    });
+    expect(kept.status).toBe(200);
+    expect(await kept.json()).toMatchObject({
+      scope: { follows: ["same_owner", "same_workspace"] },
+    });
 
     const refused = await postFromSite(
       `/auth/agents/${maintainer.agent.agentId}/scope`,

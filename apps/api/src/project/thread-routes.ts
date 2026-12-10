@@ -721,9 +721,8 @@ export function refusal(refused: WriteRefusal): Refused {
     case "lease_not_held":
       return { error: leaseNotHeld(), status: 409 };
     case "lease_held":
-      // Only a Lease taken refuses so, and its route answers through `refusalTo`, which names the
-      // holder with what it is to the reader.
-      throw new Error("A refused Lease is answered with refusalTo.");
+      // Without a reader the holder is named without its Standing: `refusalTo` adds it.
+      return { error: leaseHeld(refused.holder), status: 409 };
     case "task_waiting":
       return { error: taskWaiting(refused.on), status: 409 };
     case "no_ready_task":

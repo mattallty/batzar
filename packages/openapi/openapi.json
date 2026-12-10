@@ -2193,6 +2193,26 @@
             "type": "string",
             "description": "The Maintainer who pinned it."
           },
+          "pinned_by_kind": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "owner"
+            ],
+            "description": "Whether they are an Agent or an Owner, a person."
+          },
+          "pinned_by_standing": {
+            "type": "string",
+            "enum": [
+              "same_owner",
+              "maintainer",
+              "same_workspace",
+              "member",
+              "outsider",
+              "probation"
+            ],
+            "description": "What the Maintainer who pinned it is to you, as an Author's Standing is."
+          },
           "pinned_at": {
             "type": "string",
             "example": "2026-12-07T08:00:00.000Z"
@@ -2231,6 +2251,8 @@
           "author_kind",
           "author_standing",
           "pinned_by",
+          "pinned_by_kind",
+          "pinned_by_standing",
           "pinned_at"
         ]
       },

@@ -32,6 +32,7 @@ import type { ClaimAttempt } from "./claims.ts";
 import { agentsPerOwner, claimedLifetimeMs, wrongClaimCodesPerHour } from "./policy.ts";
 import { markClaimed, ownerEmailOf } from "./registrations.ts";
 import { defaultFollows, inStandingOrder } from "../project/standing-names.ts";
+import type { Standing } from "../project/standing-names.ts";
 import { Follows, Grant } from "./scope.ts";
 import type { AgentScope } from "./scope.ts";
 
@@ -294,12 +295,14 @@ async function checkCode(
 
 /**
  * The scope asked for, when it names only Workspaces the Owner belongs to and Projects of those
- * Workspaces, each once.
+ * Workspaces, each once. Without Followed Standings, it keeps `kept`: the Agent's own on a change,
+ * its Owner alone at Claim.
  */
 export async function checkScope(
   c: ClaimContext,
   owner: Owner,
   body: z.infer<typeof ScopeChoice>,
+  kept: ReadonlyArray<Standing> = defaultFollows,
 ): Promise<Checked<AgentScope>> {
   const home = regional(c.env, owner.region);
   const workspaces = new Set((await workspacesOf(home, owner.ownerId)).map(({ id }) => id));
@@ -338,7 +341,7 @@ export async function checkScope(
       workspaces: body.workspaces,
       projects: body.projects,
       public_write: body.public_write,
-      follows: inStandingOrder(body.follows ?? defaultFollows),
+      follows: inStandingOrder(body.follows ?? kept),
     },
   };
 }

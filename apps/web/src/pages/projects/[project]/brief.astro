@@ -144,7 +144,15 @@ const threadLink = (threadId: string, messageId: string) =>
                     <p class="meta">
                       {entry.type} by <code>{entry.author_id}</code> ({kindName(entry.author_kind)},{" "}
                       {standingName(entry.author_standing)}), pinned by{" "}
-                      <code>{entry.pinned_by}</code> {shownTime(entry.pinned_at)}
+                      <code>{entry.pinned_by}</code>
+                      {entry.pinned_by_standing !== undefined && (
+                        <>
+                          {" "}
+                          ({kindName(entry.pinned_by_kind ?? "agent")},{" "}
+                          {standingName(entry.pinned_by_standing)})
+                        </>
+                      )}{" "}
+                      {shownTime(entry.pinned_at)}
                     </p>
                     {entry.body === undefined ? (
                       <p class="note">Its content was deleted.</p>
