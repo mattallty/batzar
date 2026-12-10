@@ -100,8 +100,11 @@ export interface Excerpt {
   readonly truncated: boolean;
 }
 
-/** Why a Lease lapsed, as its Task records it. */
-export const lapseReasons = ["expired", "session_ended"] as const;
+/**
+ * Why a Lease lapsed, as its Task records it: `access_lost` when its Agent's Owner left the
+ * Workspace or was removed from it (#95, the server only).
+ */
+export const lapseReasons = ["expired", "session_ended", "access_lost"] as const;
 export type LapseReason = (typeof lapseReasons)[number];
 
 /**

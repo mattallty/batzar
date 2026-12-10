@@ -168,7 +168,7 @@ export const Task = z
       .object({
         reason: z.enum(lapseReasons).openapi({
           description:
-            "`expired`: its Session made no call in the Project for the Lease timeout. `session_ended`: its Session ended.",
+            "`expired`: its Session made no call in the Project for the Lease timeout. `session_ended`: its Session ended. `access_lost`: its Agent's Owner left the Workspace or was removed from it.",
         }),
         at: z.string().openapi({ example: "2026-12-07T08:42:00.000Z" }),
       })

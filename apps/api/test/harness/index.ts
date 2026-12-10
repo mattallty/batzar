@@ -14,6 +14,7 @@ import {
   unmetStaysUntilReviewerTold as backendUnmetStays,
   inboxItemsNameTheirSender as backendNamesSender,
   expiredSessionsEndLeases as backendEndsLeases,
+  membersDepart as backendDeparts,
   messagesThatAct as backendActs,
   openRegions as backendRegions,
   runDue,
@@ -97,6 +98,12 @@ export const inboxItemsNameTheirSender: boolean = backendNamesSender;
  * of the Lease timeout stays 30 minutes.
  */
 export const expiredSessionsEndLeases: boolean = backendEndsLeases;
+
+/**
+ * Whether a Member leaves a Workspace, or is removed from it, through the API (issue #95): on the
+ * server, not in the Workers runtime, which answers `not_on_this_deployment`.
+ */
+export const membersDepart: boolean = backendDeparts;
 
 /** The ceiling of the Lease timeout, in minutes, on this deployment: see `expiredSessionsEndLeases`. */
 export const leaseTimeoutCeiling: number = expiredSessionsEndLeases ? 240 : 30;
@@ -191,8 +198,8 @@ export const seed = {
   joinWorkspace,
 
   /**
-   * Takes `owner` out of the Workspace, as leaving it will: on the server, the Workspace's Projects
-   * then check their Tasks in review again (#156), as removal and leaving must (#95).
+   * Takes `owner` out of the Workspace in the Workers runtime, which has no operation for it until
+   * the switch (#175). On the server, a test leaves through the API (#95), where `membersDepart`.
    */
   leaveWorkspace,
 

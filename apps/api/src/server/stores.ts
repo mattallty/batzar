@@ -5,6 +5,7 @@ import type { Region } from "../regions.ts";
 import type { HealthStore, Stores } from "../stores.ts";
 import { serverProjects } from "./projects.ts";
 import { serverAccountStore } from "./accounts.ts";
+import { removeMember } from "./departures.ts";
 import { serverDirectory } from "./directory.ts";
 import { serverEmailBudget } from "./email-budget.ts";
 import { serverInboxes } from "./inboxes.ts";
@@ -19,7 +20,16 @@ export const serverRegion: Region = "eu";
  * Projects and the Inboxes of its one open Region, and the Directory, in one database.
  */
 export function serverStores(pool: Pool, waits: Waits): Stores {
-  const accounts = serverAccountStore(pool, serverRegion);
+  const store = serverAccountStore(pool, serverRegion);
+  // A departure from a Workspace changes its Projects too, in the same transaction (./departures.ts).
+  const accounts = {
+    ...store,
+    workspaces: {
+      ...store.workspaces,
+      remove: (workspaceId: string, actorId: string, memberId: string, now: number) =>
+        removeMember(pool, workspaceId, actorId, memberId, now),
+    },
+  };
   const sessions = serverSessions(pool);
   const projects = serverProjects(pool);
   const inboxes = serverInboxes(pool, waits);
