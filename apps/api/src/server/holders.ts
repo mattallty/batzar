@@ -169,9 +169,10 @@ export async function followLease(
          WHERE recipient_id = $1 AND key = $2 AND handled_at IS NULL AND moved_at IS NULL`,
         [row.agent_id, key, newId("itm", now), holder.sessionId ?? null, new Date(now)],
       );
-      if (changed.rowCount === 0) {
+      if (changed.rowCount === 0 && (await reaches(transaction, row.agent_id))) {
         // The Maintainers got it while the Agent could not reach the Project (#241); it reaches it
-        // again, and holds the Task: the item comes back to it.
+        // again, and holds the Task: the item comes back to it. While it cannot, the Maintainers
+        // keep theirs as they are.
         await movedAway(client, row.agent_id, key, now);
         await deliverTo(transaction, item, holder, now);
       }
@@ -185,6 +186,15 @@ export async function followLease(
       [project.id, row.message_id, row.task_id, holder.agentId, holder.sessionId ?? null],
     );
   }
+}
+
+/** Whether the Agent `agentId` reaches the Project of `transaction` (#241). */
+async function reaches({ client, project }: ProjectTransaction, agentId: string): Promise<boolean> {
+  const { rows } = await client.query<{ reaches: boolean }>(
+    "SELECT reaches_project($1, $2, $3) AS reaches",
+    [agentId, project.workspaceId, project.id],
+  );
+  return rows[0]?.reaches === true;
 }
 
 /**

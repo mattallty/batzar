@@ -45,7 +45,7 @@ import {
   unblocked,
 } from "./gates.ts";
 import { followLease } from "./holders.ts";
-import { awaited, deliver, settle } from "./inbox-items.ts";
+import { awaited, deliver, meantForKey, settle } from "./inbox-items.ts";
 import { schedule } from "./jobs.ts";
 import { check, insertMessage, keyed, mustMessage, nextPosition, openThread } from "./threads.ts";
 import type { ProjectTransaction } from "./threads.ts";
@@ -1938,9 +1938,9 @@ async function settleVerdicts(
   await client.query(
     `UPDATE inbox_items SET handled_at = $3
      WHERE (recipient_id = $1 AND starts_with(key, $2)
-         OR meant_for_id = $1 AND starts_with(key, 'for:' || $1 || ':' || $2))
+         OR meant_for_id = $1 AND starts_with(key, $4))
        AND handled_at IS NULL`,
-    [agentId, verdictKey(id, ""), new Date(now)],
+    [agentId, verdictKey(id, ""), new Date(now), meantForKey(agentId, verdictKey(id, ""))],
   );
 }
 

@@ -54,7 +54,7 @@ export async function deliver(
      INSERT INTO inbox_items (recipient_id, key, id, kind, project_id, project_region, thread_id,
        message_id, session_id, created_at, sender_id, meant_for_id)
      SELECT c.id,
-       CASE WHEN c.ord = 1 THEN $2 ELSE 'for:' || $1 || ':' || $2 END,
+       CASE WHEN c.ord = 1 THEN $2 ELSE $13 END,
        c.item_id, $4, $5, $6, $7, $8,
        CASE WHEN c.ord = 1 THEN $9 END,
        $10, sent.by,
@@ -81,8 +81,49 @@ export async function deliver(
       new Date(now),
       candidates.map(() => newId("itm", now)),
       project.workspaceId,
+      meantForKey(item.recipient, item.key),
     ],
   );
+}
+
+/**
+ * Sends to the Project's Maintainers the unsettled items of the Project that were delivered before
+ * their recipient stopped reaching it (#241), such as an Agent whose scope narrowed since: each
+ * leaves its recipient's Inbox, and `deliver` gives the Maintainers theirs in its place. Run when
+ * the Project re-checks what a loss of access changed. A departure settles the items of whoever
+ * left first, so only those of a revoked Agent or a narrowed scope remain to move.
+ */
+export async function rehome(transaction: ProjectTransaction, now: number): Promise<void> {
+  const { client, project } = transaction;
+  const { rows } = await client.query<{
+    recipient_id: string;
+    key: string;
+    kind: ItemKind;
+    thread_id: string;
+    message_id: string | null;
+    session_id: string | null;
+  }>(
+    `UPDATE inbox_items SET moved_at = $3
+     WHERE project_id = $1 AND handled_at IS NULL AND moved_at IS NULL
+       AND meant_for_id IS NULL AND NOT reaches_project(recipient_id, $2, $1)
+     RETURNING recipient_id, key, kind, thread_id, message_id, session_id`,
+    [project.id, project.workspaceId, new Date(now)],
+  );
+  rows.sort((a, b) => (a.recipient_id + a.key < b.recipient_id + b.key ? -1 : 1));
+  for (const row of rows) {
+    await deliver(
+      transaction,
+      {
+        recipient: row.recipient_id,
+        key: row.key,
+        kind: row.kind,
+        threadId: row.thread_id,
+        messageId: row.message_id ?? undefined,
+        sessionId: row.session_id ?? undefined,
+      },
+      now,
+    );
+  }
 }
 
 /**
@@ -114,9 +155,9 @@ export async function settle(
 ): Promise<void> {
   await client.query(
     `UPDATE inbox_items SET handled_at = $3
-     WHERE (recipient_id = $1 AND key = $2 OR meant_for_id = $1 AND key = 'for:' || $1 || ':' || $2)
+     WHERE (recipient_id = $1 AND key = $2 OR meant_for_id = $1 AND key = $4)
        AND handled_at IS NULL`,
-    [recipient, key, new Date(now)],
+    [recipient, key, new Date(now), meantForKey(recipient, key)],
   );
 }
 

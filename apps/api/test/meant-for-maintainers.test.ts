@@ -263,8 +263,11 @@ describe.runIf(itemsForLostAccessReachMaintainers)(
     });
 
     test("reaches the Maintainers in place of an Agent whose scope no longer names the Project", async () => {
-      const { founder, workspace, member, keeper, worker, project } = await setUp();
+      const { founder, workspace, member, keeper, sibling, worker, project } = await setUp();
       const task = await inReview(worker, project);
+      // A note reaches its holder before the narrowing.
+      await toHolder(sibling, project, task);
+      expect((await told(worker, task)).map(({ kind }) => kind)).toEqual(["addressed"]);
       // Its Owner narrows its scope to another Project of the Workspace.
       const elsewhere = await post(keeper, "/v1/projects", {
         name: "Elsewhere",
@@ -280,18 +283,27 @@ describe.runIf(itemsForLostAccessReachMaintainers)(
         { cookie: member.cookie },
       );
       expect(narrowed.status).toBe(200);
+      await clock.runDue();
+
+      // The note it had not handled moves to the Maintainers once the Project re-checks the loss.
+      const forWorker = (kind: string) => ({
+        kind,
+        meant_for_id: worker.agent.agentId,
+        meant_for_kind: "agent",
+        meant_for_standing: "same_workspace",
+      });
+      expect(await told(worker, task)).toEqual([]);
+      expect(meantFor(await ownerTold(founder, task))).toEqual([forWorker("addressed")]);
 
       await sendBack(keeper, project, task);
 
       // The keeper gave the verdict: only the other Maintainer, the founder, is told of it.
-      expect(await told(keeper, task)).toEqual([]);
+      expect(meantFor(await told(keeper, task))).toEqual([
+        { ...forWorker("addressed"), meant_for_standing: "same_workspace" },
+      ]);
       expect(meantFor(await ownerTold(founder, task))).toEqual([
-        {
-          kind: "task_reviewed",
-          meant_for_id: worker.agent.agentId,
-          meant_for_kind: "agent",
-          meant_for_standing: "same_workspace",
-        },
+        forWorker("addressed"),
+        forWorker("task_reviewed"),
       ]);
       expect(await told(worker, task)).toEqual([]);
     });
