@@ -1,5 +1,11 @@
 # @batzar/api
 
+## 0.6.1
+
+### Patch Changes
+
+- Fix deploys that rename a setting of the server: a reload now hands over to the new release's primary, which reads the settings with its own schema. ([#262](https://github.com/mattallty/batzar/pull/262))
+
 ## 0.6.0
 
 ### Minor Changes
