@@ -5,14 +5,14 @@ import { Workspaces } from "../components/Workspaces.tsx";
 import { regionName, shownTime } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { limitFields } from "../auth/settings.ts";
-import { mayInvite, readWorkspaces } from "../auth/workspaces.ts";
+import { mayInvite, readWorkspaces, removableMembers } from "../auth/workspaces.ts";
 import type { ListedWorkspace, SentInvitation } from "../auth/workspaces.ts";
 import Page from "../layouts/Page.astro";
 
 // Rendered for each request: the Workspaces the signed-in Owner belongs to, with their Members and
 // Projects, the brakes its Projects start from and, for its owners and admins, its invitations.
-// The Owner creates one here, renames one or changes its slug, tunes its brakes, invites Owners
-// and withdraws invitations.
+// The Owner creates one here, renames one or changes its slug, tunes its brakes, invites Owners,
+// withdraws invitations, removes Members and leaves a team Workspace (#95).
 export const prerender = false;
 
 /** The name of a Member, or what stands for an empty one. */
@@ -126,7 +126,7 @@ const region = regionName(signedIn.session.region);
       ))
     }
   </ul>
-  <h2>Change a Workspace, invite Owners or create one</h2>
+  <h2>Change a Workspace, invite Owners, leave one or create one</h2>
   <Workspaces
     client:load
     page={{
@@ -142,6 +142,8 @@ const region = regionName(signedIn.session.region);
         pending: workspace.invitations
           .filter((invitation) => invitation.status === "pending")
           .map(({ id, email }) => ({ id, email: email ?? "" })),
+        removable: removableMembers(workspace, signedIn.session.owner.id),
+        leavable: !workspace.personal,
       })),
     }}
   />

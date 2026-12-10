@@ -47,6 +47,8 @@ What it gives a test:
 - **`unmetStaysUntilReviewerTold`**, whether the Maintainers' `review_unmet` stays in their Inbox
   until a reviewer of the result has an unsettled `review_requested`, or the result leaves review
   (issue #231): on the server, not in the Workers runtime.
+- **`membersDepart`**, whether a Member leaves a Workspace or is removed from it through the API
+  (issue #95): on the server, not in the Workers runtime, which answers `not_on_this_deployment`.
 - **`openRegions`**, the Regions the API opens: both in the Workers runtime, the EU alone on the
   server, which refuses the other with `region_not_open`. **`secondRegion`** is the last of them,
   the US where both are open: a test names it where it puts something in another Region than the

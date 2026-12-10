@@ -51,6 +51,9 @@ export const unmetStaysUntilReviewerTold = false;
 /** In the Workers runtime, a Session that expires leaves its Leases to lapse on their own. */
 export const expiredSessionsEndLeases = false;
 
+/** The Workers runtime removes nobody from a Workspace until the switch (#175). */
+export const membersDepart = false;
+
 export function setting(name: SettingName): string | undefined {
   return env[name];
 }
