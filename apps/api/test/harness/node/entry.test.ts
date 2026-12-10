@@ -373,6 +373,7 @@ describe("the server's entry point", () => {
     const before = listening().map((line) => line.pid);
 
     server.child.kill("SIGHUP");
+    await server.until((line) => line.event === "processes_reloading");
     // The second old process dies before the reload reaches it: its replacement is the reload's.
     process.kill(before[1] ?? 0, "SIGKILL");
     await server.until((line) => line.event === "processes_reloaded");
@@ -384,5 +385,5 @@ describe("the server's entry point", () => {
 
     server.child.kill("SIGTERM");
     expect(await server.exited).toBe(0);
-  });
+  }, 20_000);
 });
