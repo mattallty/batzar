@@ -304,22 +304,54 @@ interface StoredProject {
   readonly eraseAt: number | undefined;
 }
 
+/**
+ * The read of `stored` for the Project `project`, a parameter or a quoted literal. The Maintainers
+ * come in the same statement: one round trip per Project read (#244).
+ */
+function storedRead(project: string): string {
+  return `SELECT ${projectColumns},
+       ARRAY(SELECT m.id FROM project_maintainers m WHERE m.project_id = p.id ORDER BY m.rank)
+         AS maintainers
+     FROM project_records p LEFT JOIN workspaces w ON w.id = p.workspace_id
+     WHERE p.id = ${project}`;
+}
+
+/** A row of `stored`'s read: the Project's columns and its Maintainers. */
+type StoredRow = ProjectRow & { maintainers: Array<string> };
+
+/**
+ * The rows of `storedRead` for the Project `id`, read under the lock of its row. Under READ
+ * COMMITTED a statement reads from the snapshot it took when it began: one that waited for the
+ * lock would read the Maintainers as they stood before the write it waited for, so that two
+ * removals that each leave an Owner could together leave none (#255). The lock is taken first, in
+ * a statement of its own, and the Project read in the next one, whose snapshot follows it: one
+ * round trip still, a simple query of two statements with quoted literals.
+ */
+async function lockedRows(client: PoolClient, id: string): Promise<Array<StoredRow>> {
+  const project = pg.escapeLiteral(id);
+  const answered: unknown = await client.query(
+    `SELECT 1 FROM project_records WHERE id = ${project} FOR NO KEY UPDATE;
+     ${storedRead(project)}`,
+  );
+  const [, result] = lockedAnswer.parse(answered);
+  return result.rows;
+}
+
+/**
+ * What `lockedRows` reads: the lock's result, then the Project's rows, typed as the parameterised
+ * read types them, PostgreSQL giving the columns.
+ */
+const lockedAnswer = z.tuple([z.unknown(), z.object({ rows: z.array(z.custom<StoredRow>()) })]);
+
 /** The Project as stored, deleted or not, with whether it is deleted. */
 export async function stored(
   client: PoolClient,
   id: string,
   lock: boolean,
 ): Promise<StoredProject | undefined> {
-  // The Maintainers come in the same statement: one round trip per Project read (#244).
-  const { rows } = await client.query<ProjectRow & { maintainers: Array<string> }>(
-    `SELECT ${projectColumns},
-       ARRAY(SELECT m.id FROM project_maintainers m WHERE m.project_id = p.id ORDER BY m.rank)
-         AS maintainers
-     FROM project_records p LEFT JOIN workspaces w ON w.id = p.workspace_id
-     WHERE p.id = $1${lock ? " FOR NO KEY UPDATE OF p" : ""}`,
-    [id],
-  );
-  const [row] = rows;
+  const [row] = lock
+    ? await lockedRows(client, id)
+    : (await client.query<StoredRow>(storedRead("$1"), [id])).rows;
   if (row === undefined) {
     return undefined;
   }
