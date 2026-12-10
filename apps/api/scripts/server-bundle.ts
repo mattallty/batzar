@@ -53,7 +53,11 @@ function revision(): string {
 function assemble(output: string): void {
   const settings = settingsOf(process.env);
   const build = join(api, "dist/server");
-  if (!existsSync(join(build, "server.mjs")) || !existsSync(join(build, "migrate.mjs"))) {
+  if (
+    !["server.mjs", "migrate.mjs", "delete-owner.mjs"].every((name) =>
+      existsSync(join(build, name)),
+    )
+  ) {
     throw new Error(
       "dist/server holds no build: run `pnpm --filter @batzar/api run build:server`.",
     );

@@ -14,7 +14,14 @@ import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { maxBriefEntries, maxEntryBody, pinnableTypes } from "./brief.ts";
 import type { BriefEntryRecord } from "./brief.ts";
-import { AuthorKind, AuthorStanding, PartyKind, PartyStanding } from "./standing.ts";
+import {
+  AuthorKind,
+  AuthorStanding,
+  PartyKind,
+  PartyStanding,
+  AuthorDeleted,
+  authorDeleted,
+} from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import { afterOf, pageToken } from "./routes.ts";
 import {
@@ -59,6 +66,7 @@ export const BriefEntry = z
     author_id: z.string().openapi({ description: "Who wrote the Message." }),
     author_kind: AuthorKind,
     author_standing: AuthorStanding,
+    author_deleted: AuthorDeleted,
     body: z
       .string()
       .optional()
@@ -303,6 +311,7 @@ export function renderEntry(
     author_id: message.authorId,
     author_kind: author.kind,
     author_standing: author.standing,
+    ...authorDeleted(author),
     pinned_by: record.pinnedBy,
     pinned_by_kind: pinner.kind,
     pinned_by_standing: pinner.standing,

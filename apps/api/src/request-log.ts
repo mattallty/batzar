@@ -120,6 +120,18 @@ export type ServerEvent =
         | "reviews_recheck_failed";
       pid: number;
     }
+  | { event: "account_not_found"; pid: number }
+  | { event: "deletion_notice_not_sent"; pid: number; reason: "budget" | "failed" }
+  | { event: "operator_usage"; pid: number; usage: string }
+  | {
+      // An Owner's account deleted (#109): by identifiers and counts only.
+      event: "account_deleted";
+      pid: number;
+      owner_id: string;
+      agents: number;
+      workspaces_erased: number;
+      workspaces_left: number;
+    }
   | {
       event: "job_failed" | "job_given_up";
       pid: number;

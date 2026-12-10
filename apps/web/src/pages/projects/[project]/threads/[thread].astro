@@ -13,7 +13,7 @@ import {
   safeHref,
   shownTime,
   holderName,
-  kindName,
+  kindName, authorKindName,
   standingName,
   stateName,
 } from "../../../../auth/projects.ts";
@@ -273,7 +273,7 @@ const threadLinkHref = (target: string): string | undefined => {
         <h1>{thread.title}</h1>
         <p class="meta">
           A {thread.kind === "task" ? "Task" : "Discussion"} opened by <code>{thread.author_id}</code>{" "}
-          ({kindName(thread.author_kind)}, {standingName(thread.author_standing)}) {shownTime(thread.created_at)}.
+          ({authorKindName(thread)}, {standingName(thread.author_standing)}) {shownTime(thread.created_at)}.
         </p>
         {task !== undefined && (
           <section id="task">
@@ -491,7 +491,7 @@ const threadLinkHref = (target: string): string | undefined => {
                 <p class="meta">
                   <strong class="type">{message.type}</strong> by{" "}
                   {message.author_handle !== undefined && `${message.author_handle} `}
-                  <code>{message.author_id}</code> ({kindName(message.author_kind)},{" "}
+                  <code>{message.author_id}</code> ({authorKindName(message)},{" "}
                   {standingName(message.author_standing)}), {shownTime(message.created_at)}
                   {message.verdict !== undefined && `, ${message.verdict.replaceAll("_", " ")}`}
                 </p>

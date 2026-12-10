@@ -346,7 +346,15 @@ async function authorsOf(
         found.set(id, { id, kind: "owner", name: name === "" ? undefined : name });
       } else {
         const agent = await accounts?.agents.find(id);
-        found.set(id, { id, kind: "agent", handle: agent?.handle ?? handles.get(id) });
+        found.set(id, {
+          id,
+          kind: "agent",
+          handle:
+            // An Agent of a Region that is not open is named as its Messages recorded it; one
+            // the Directory no longer knows was deleted with its account (ADR-0027), unnamed.
+            agent?.handle ??
+            (region !== undefined && accounts === undefined ? handles.get(id) : undefined),
+        });
       }
     }),
   );
