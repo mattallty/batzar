@@ -46,7 +46,7 @@ import {
 } from "./brief.ts";
 import { openDates } from "./gates.ts";
 import { holderHandled } from "./holders.ts";
-import { settleProject } from "./inbox-items.ts";
+import { rehome, settleProject } from "./inbox-items.ts";
 import { schedule } from "./jobs.ts";
 import type { JobHandler, JobKind } from "./jobs.ts";
 import { search } from "./search.ts";
@@ -504,6 +504,8 @@ export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
       // before the job was set is seen.
       const writers = await writersIn(client, project.workspaceId, project.id);
       await retell({ client, project }, writers, now);
+      // The items of those who no longer reach the Project go to its Maintainers (#241).
+      await rehome({ client, project }, now);
     },
     async erase(client, job, now) {
       const found = await stored(client, job.projectId, false);
