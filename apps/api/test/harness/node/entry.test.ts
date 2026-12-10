@@ -2,6 +2,8 @@ import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
+import { createConnection } from "node:net";
+import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -32,8 +34,12 @@ afterAll(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-/** How long a test of a reload may take: it starts and stops several processes of Node.js. */
-const reloadTimeoutMs = 20_000;
+/**
+ * How long a test that starts the server may take. Each process it starts loads the API from its
+ * source, which takes a second, and three on a machine under load; a reload starts them one after
+ * another: the test of SIGHUP starts five, three in a row, which took 14 s under load (issue #236).
+ */
+const processesTimeoutMs = 60_000;
 
 /** Every line the server may log: identifiers, counts, codes and names, never content. */
 const LogLine = z.discriminatedUnion("event", [
@@ -207,31 +213,89 @@ function health(port: number): Promise<number | string> {
   });
 }
 
-describe("the server's entry point", () => {
-  test("serves the API from its processes, and stops cleanly on SIGTERM", async () => {
-    const server = start(configured());
-
-    const listening = () => server.lines.filter((line) => line.event === "server_listening");
-    await server.until(() => listening().length === 2);
-    const { port } = z.object({ port: z.number() }).parse(listening()[0]);
-    const response = await fetch(`http://127.0.0.1:${port}/v1/health`);
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ status: "ok" });
-    await server.until((line) => line.event === "request");
-
-    server.child.kill("SIGTERM");
-
-    expect(await server.exited).toBe(0);
-    expect(server.stderr.join("")).toBe("");
-    const events = server.lines.map((line) => line.event);
-    expect(events.filter((event) => event === "server_listening")).toHaveLength(2);
-    expect(events.filter((event) => event === "server_stopped")).toHaveLength(3);
-    expect(server.lines.filter((line) => line.event === "process_exited")).toEqual([
-      expect.objectContaining({ code: 0, signal: null }),
-      expect.objectContaining({ code: 0, signal: null }),
-    ]);
-    expect(server.lines.at(-1)).toMatchObject({ event: "server_stopped", pid: server.child.pid });
+/** A connection to the server's port, open. */
+function connect(port: number): Promise<Socket> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host: "127.0.0.1", port }, () => {
+      socket.off("error", reject);
+      resolve(socket);
+    });
+    socket.once("error", reject);
   });
+}
+
+/**
+ * Sends `GET /v1/health` on `socket`, asking to keep it alive, and resolves with the status and
+ * the `Connection` of the answer once it is read whole; an error, such as a connection closed or
+ * reset before the answer, is its message.
+ */
+function exchange(
+  socket: Socket,
+): Promise<{ status: number; connection: string | undefined } | string> {
+  return new Promise((resolve) => {
+    let text = "";
+    const done = (result: { status: number; connection: string | undefined } | string) => {
+      socket.off("data", read);
+      socket.off("error", failed);
+      socket.off("end", ended);
+      resolve(result);
+    };
+    const read = (chunk: Buffer) => {
+      text += chunk.toString("latin1");
+      const end = text.indexOf("\r\n\r\n");
+      if (end === -1) {
+        return;
+      }
+      const [first = "", ...fields] = text.slice(0, end).split("\r\n");
+      const header = (name: string) =>
+        fields
+          .find((field) => field.toLowerCase().startsWith(`${name}:`))
+          ?.slice(name.length + 1)
+          .trim();
+      const length = Number(header("content-length") ?? "0");
+      // Read as latin1, each character of the body is one of its bytes.
+      if (text.length - (end + 4) < length) {
+        return;
+      }
+      done({ status: Number(first.split(" ")[1]), connection: header("connection") });
+    };
+    const failed = (error: Error) => done(error.message);
+    const ended = () => done("closed before the answer");
+    socket.on("data", read);
+    socket.once("error", failed);
+    socket.once("end", ended);
+    socket.write(`GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n`);
+  });
+}
+
+describe("the server's entry point", () => {
+  test(
+    "serves the API from its processes, and stops cleanly on SIGTERM",
+    async () => {
+      const server = start(configured());
+
+      const listening = () => server.lines.filter((line) => line.event === "server_listening");
+      await server.until(() => listening().length === 2);
+      const { port } = z.object({ port: z.number() }).parse(listening()[0]);
+      // On a connection closed after the answer: one kept alive would hold the stop until it lapses.
+      expect(await health(port)).toBe(200);
+      await server.until((line) => line.event === "request");
+
+      server.child.kill("SIGTERM");
+
+      expect(await server.exited).toBe(0);
+      expect(server.stderr.join("")).toBe("");
+      const events = server.lines.map((line) => line.event);
+      expect(events.filter((event) => event === "server_listening")).toHaveLength(2);
+      expect(events.filter((event) => event === "server_stopped")).toHaveLength(3);
+      expect(server.lines.filter((line) => line.event === "process_exited")).toEqual([
+        expect.objectContaining({ code: 0, signal: null }),
+        expect.objectContaining({ code: 0, signal: null }),
+      ]);
+      expect(server.lines.at(-1)).toMatchObject({ event: "server_stopped", pid: server.child.pid });
+    },
+    processesTimeoutMs,
+  );
 
   test("refuses to start without its configuration, naming what is missing and nothing else", async () => {
     const { AUTH_SECRET: _secret, DATABASE_URL: _database, ...rest } = configured();
@@ -314,7 +378,41 @@ describe("the server's entry point", () => {
       expect(await server.exited).toBe(0);
       expect(server.stderr.join("")).toBe("");
     },
-    reloadTimeoutMs,
+    processesTimeoutMs,
+  );
+
+  test(
+    "answers on the connections a process held when it stops, then closes them",
+    async () => {
+      const server = start({ ...configured(), PROCESSES: "1" });
+      const listening = () => server.lines.filter((line) => line.event === "server_listening");
+      await server.until(() => listening().length === 1);
+      const { port, pid } = z.object({ port: z.number(), pid: z.number() }).parse(listening()[0]);
+
+      // A connection kept alive after an answer, and one opened that has sent nothing yet: the
+      // only process holds both, and a caller may send on either at any time. A reload stops a
+      // process as SIGTERM does, once its replacement listens: SIGTERM stops it at once, before
+      // the connection kept alive has been idle long enough to lapse.
+      const kept = await connect(port);
+      expect(await exchange(kept)).toMatchObject({ status: 200 });
+      const opened = await connect(port);
+      const closed = [kept, opened].map(
+        (socket) =>
+          new Promise<void>((resolve) => {
+            socket.once("close", () => resolve());
+          }),
+      );
+
+      server.child.kill("SIGTERM");
+      await server.until((line) => line.event === "server_stopping" && line.pid === pid);
+
+      expect(await exchange(kept)).toEqual({ status: 200, connection: "close" });
+      expect(await exchange(opened)).toEqual({ status: 200, connection: "close" });
+      await Promise.all(closed);
+      expect(await server.exited).toBe(0);
+      expect(server.stderr.join("")).toBe("");
+    },
+    processesTimeoutMs,
   );
 
   test(
@@ -346,7 +444,7 @@ describe("the server's entry point", () => {
       server.child.kill("SIGTERM");
       expect(await server.exited).toBe(0);
     },
-    reloadTimeoutMs,
+    processesTimeoutMs,
   );
 
   test(
@@ -381,7 +479,7 @@ describe("the server's entry point", () => {
       server.child.kill("SIGTERM");
       expect(await server.exited).toBe(0);
     },
-    reloadTimeoutMs,
+    processesTimeoutMs,
   );
 
   test(
@@ -406,6 +504,6 @@ describe("the server's entry point", () => {
       server.child.kill("SIGTERM");
       expect(await server.exited).toBe(0);
     },
-    reloadTimeoutMs,
+    processesTimeoutMs,
   );
 });

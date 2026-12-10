@@ -1,4 +1,4 @@
-import { request as httpRequest } from "node:http";
+import { Agent, request as httpRequest } from "node:http";
 import { randomBytes } from "node:crypto";
 import pg from "pg";
 import WebSocket from "ws";
@@ -166,6 +166,22 @@ function locate(headers: Headers, network: Network | undefined): Headers {
 }
 
 /**
+ * The connections of the tunnel to the server, kept alive between requests as Cloudflare Tunnel
+ * keeps them. A server that stops waits for the idle ones to close (src/server/server.ts): the
+ * tunnel closes them first, as a test has no use for the seconds that would take.
+ */
+const tunnel = new Agent({ keepAlive: true });
+
+/** Closes the connections of the tunnel that carry no request. */
+function closeIdleTunnels(): void {
+  for (const sockets of Object.values(tunnel.freeSockets)) {
+    for (const socket of sockets ?? []) {
+      socket.destroy();
+    }
+  }
+}
+
+/**
  * Sends `request` to the server listening on `port` as Cloudflare Tunnel does: over HTTP on the
  * loopback, with the address the caller used in `Host` and its scheme in `X-Forwarded-Proto`.
  */
@@ -186,6 +202,7 @@ async function overTheTunnel(port: number, request: Request, network?: Network):
         method: request.method,
         path: `${url.pathname}${url.search}`,
         headers: Object.fromEntries(headers),
+        agent: tunnel,
       },
       (incoming) => {
         const chunks: Array<Uint8Array<ArrayBuffer>> = [];
@@ -237,8 +254,11 @@ function upgradeOverTheTunnel(
   for (const name of ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version"]) {
     headers.delete(name);
   }
+  // Through the tunnel: an upgrade refused leaves its connection kept alive there, not in Node's
+  // own Agent, where it would hold the server's stop until it lapses.
   const socket = new WebSocket(`ws://127.0.0.1:${String(port)}${url.pathname}${url.search}`, {
     headers: Object.fromEntries(headers),
+    agent: tunnel,
   });
   const [near, far] = LocalSocket.pair();
   join(socket, near);
@@ -312,6 +332,7 @@ export async function sendWith(
   try {
     return await overTheTunnel(other.port, new Request(input, init));
   } finally {
+    closeIdleTunnels();
     await other.stop();
   }
 }
@@ -423,6 +444,7 @@ export function end(): void {
 
 /** Stops the server of this test file and drops its database. */
 export async function finish(): Promise<void> {
+  closeIdleTunnels();
   await server?.stop();
   server = undefined;
   await seeds?.end();
