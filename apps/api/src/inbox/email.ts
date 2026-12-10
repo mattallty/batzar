@@ -24,7 +24,11 @@ export const defaultInboxEmailDelay = 60;
 /** The least time between two Inbox emails to one Owner: 24 hours. */
 export const inboxEmailEveryMs = 24 * 60 * 60 * 1000;
 
-/** How long an email that the budget refused, or that did not go out, waits before another try. */
+/**
+ * How long an email that the budget refused waits before another try: it spent nothing. One that
+ * Email Service did not send spent its share, and waits `inboxEmailEveryMs`, so that an address
+ * that bounces for ever costs one email a day, as any Owner does.
+ */
 export const inboxEmailRetryMs = 60 * 60 * 1000;
 
 /** How many Owners a run of the jobs emails at most: the next run takes the rest. */
@@ -203,8 +207,8 @@ export function inboxEmail(digest: InboxDigest, origin: string, unsubscribe: str
 }
 
 /**
- * Sends the Inbox emails due at `now`, as each process does at each run of its jobs. An email the
- * budget refuses, or that does not go out, is given back, and tried again an hour later.
+ * Sends the Inbox emails due at `now`, as each process does beside its jobs. An email the budget
+ * refuses is given back and tried again an hour later; one that does not go out, a day later.
  */
 export async function sendInboxEmails(env: Env, now: number): Promise<void> {
   const store = env.STORES.inboxEmails;
@@ -227,7 +231,7 @@ export async function sendInboxEmails(env: Env, now: number): Promise<void> {
     try {
       await sendEmail(env, inboxEmail(digest, env.SITE_ORIGIN, await unsubscribeUrl(env, ownerId)));
     } catch {
-      await store.giveBack(ownerId, digest.previousSentAt, now + inboxEmailRetryMs);
+      await store.giveBack(ownerId, digest.previousSentAt, now + inboxEmailEveryMs);
       logServerEvent({
         event: "inbox_email_not_sent",
         pid: process.pid,

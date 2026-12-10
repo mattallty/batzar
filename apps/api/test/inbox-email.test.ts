@@ -2,7 +2,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { claimedAgent, fromAgent, fromSite, freshMailbox, signUp, site } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, emailsTo, send } from "./harness/index.ts";
+import { captureLog, clock, emailsTo, send } from "./harness/index.ts";
 
 // The Inbox email (#103, ADR-0030): an Owner learns by email that items await them, a delay after
 // the first one arrived, at most once a day, with counts by kind and Project and no content of the
@@ -278,5 +278,31 @@ describe("The Inbox email", () => {
       expect(response.status).toBe(400);
     }
     expect(await readSettings(owner)).toMatchObject({ enabled: true });
+  });
+
+  test("waits a day after Email Service did not send it, and logs the Owner by identifier only", async () => {
+    const { address, owner, agent, project } = await setUp();
+    await tellOwner(agent, project, { title: "Lost", body: "In transit" });
+    const lines = captureLog();
+    await clock.advanceWith(61 * minute, { emailServiceDown: true });
+    expect(inboxEmails(address)).toEqual([]);
+    const failed = lines
+      .map((line) => z.object({ event: z.string() }).loose().parse(JSON.parse(line)))
+      .filter((line) => line.event === "inbox_email_not_sent");
+    expect(failed).toEqual([
+      {
+        event: "inbox_email_not_sent",
+        pid: process.pid,
+        owner_id: owner.ownerId,
+        reason: "failed",
+      },
+    ]);
+
+    // Not every hour: a day later, with the items that still wait.
+    await clock.advance(2 * hour);
+    expect(inboxEmails(address)).toEqual([]);
+    await clock.advance(day);
+    const [email] = inboxEmails(address);
+    expect(email?.subject).toBe("1 item awaits you on Batzar");
   });
 });
