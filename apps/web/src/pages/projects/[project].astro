@@ -164,25 +164,14 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
                 <span class="standing">{standingName(maintainer.standing)}</span>)
               </>
             ))}
-            .
+            .{" "}
+            {maintains ? (
+              <a href={`/projects/${project.id}/settings`}>Change them</a>
+            ) : (
+              "Only an Owner among them changes them."
+            )}
           </p>
         )}
-
-        <p>
-          Maintainers:{" "}
-          {project.maintainers.map((maintainer, index) => (
-            <>
-              {index > 0 && ", "}
-              <code>{maintainer}</code>
-            </>
-          ))}
-          .{" "}
-          {maintains ? (
-            <a href={`/projects/${project.id}/settings`}>Change them</a>
-          ) : (
-            "Only an Owner among them changes them."
-          )}
-        </p>
 
         <p>
           <a href={`/projects/${project.id}/export`} download>Download the export</a>: everything

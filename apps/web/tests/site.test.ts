@@ -771,7 +771,7 @@ describe("the sign-in area", () => {
   test("lists the Maintainers of a Project, and lets a Maintainer Owner designate and remove them", async () => {
     const settings = `/projects/${projectId}/settings`;
     const project = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
-    expect(project).toContain("<code>own_stub</code>");
+    expect(project).toContain("<code>agt_stub</code>");
     expect(project).toContain(`<a href="${settings}">Change them</a>`);
     const html = await (await get(site, settings, { headers: signedIn })).text();
     expect(html).toContain("<h2>Maintainers</h2>");
