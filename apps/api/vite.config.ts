@@ -59,6 +59,9 @@ function server() {
         include: ["test/*.test.ts", "test/harness/node/**/*.test.ts"],
         globalSetup: ["./test/harness/node/global-setup.ts"],
         setupFiles,
+        // A test that makes a hundred calls or more, such as filling the Brief or spending a write
+        // quota, takes 3 to 4 s, and past 5 s on a machine that runs other tests (issue #236).
+        testTimeout: 20_000,
       },
     },
     {

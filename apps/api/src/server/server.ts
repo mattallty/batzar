@@ -1,5 +1,6 @@
 import { STATUS_CODES, createServer } from "node:http";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { Server } from "node:net";
 import type { Duplex } from "node:stream";
 import { getRequestListener } from "@hono/node-server";
 import { Pool } from "pg";
@@ -36,7 +37,10 @@ export interface RunningServer {
   runJobs(): Promise<void>;
   /**
    * Stops it: it takes no new connection, finishes the requests under way and what they left to
-   * do after answering, then closes its connections to PostgreSQL.
+   * do after answering, then closes its connections to PostgreSQL. A connection it holds is never
+   * closed under a request a caller may be sending: it answers the requests that still arrive,
+   * each with `Connection: close`, and a connection left idle closes as any does, once the time
+   * that the server announced for it in `Keep-Alive` has passed, or sooner if its caller closes it.
    */
   stop(): Promise<void>;
 }
@@ -129,8 +133,18 @@ export async function startServer(
     },
     { overrideGlobalObjects: false },
   );
+  /** Whether it stops, from when it no longer takes connections. */
+  let stopping = false;
+  /** The answers under way, which close their connection if it stops before they are sent. */
+  const answering = new Set<ServerResponse>();
   const server = createServer((incoming, outgoing) => {
     incoming.url = addressOf(incoming);
+    if (stopping) {
+      outgoing.setHeader("connection", "close");
+    } else {
+      answering.add(outgoing);
+      outgoing.once("close", () => answering.delete(outgoing));
+    }
     void listener(incoming, outgoing);
   });
   // The upgrade of a wait to a WebSocket (ADR-0009): the API answers it as any request, and an
@@ -242,18 +256,30 @@ export async function startServer(
         logServerEvent({ event: "server_stopping", pid: process.pid });
         clearInterval(purges);
         clearInterval(jobRuns);
+        stopping = true;
+        for (const outgoing of answering) {
+          if (!outgoing.headersSent) {
+            outgoing.setHeader("connection", "close");
+          }
+        }
+        // Only the listening socket closes here, not the connections it took, as Node's own
+        // `server.close()` would close those that carry no request yet (issue #236): one just
+        // taken whose request has not arrived, or one kept alive on which a caller is sending its
+        // next. Each was then reset under a request sent to the API, during every reload.
         const closed = new Promise<void>((resolve) => {
-          server.close(() => {
+          Server.prototype.close.call(server, () => {
             resolve();
           });
         });
-        // Connections kept alive but idle would hold `close` open: they carry no request. The
-        // waits close too: each client opens its wait again on another process.
-        server.closeIdleConnections();
-        // An upgrade under way is refused from here; a wait it opened is closed as it opens.
+        // A connection opened that sends nothing would hold it to Node's `headersTimeout`, a
+        // minute: once a caller kept alive has had its time, those still idle close.
+        const lapse = setTimeout(() => server.closeIdleConnections(), server.keepAliveTimeout);
+        // An upgrade under way is refused from here; a wait it opened is closed as it opens. The
+        // waits close: each client opens its wait again on another process.
         sockets.close();
         await waits.stop();
         await closed;
+        clearTimeout(lapse);
         await after.drain();
         await pool.end();
         logServerEvent({ event: "server_stopped", pid: process.pid });
