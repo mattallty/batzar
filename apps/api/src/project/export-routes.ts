@@ -4,6 +4,7 @@ import { exportRateLimited, notOnThisDeployment, retryAfterSeconds } from "../er
 import { asReader } from "../identity/reader.ts";
 import { limits } from "../limits.ts";
 import { openRegions, regional } from "../regions.ts";
+import type { Region } from "../regions.ts";
 import type { BriefEntryRecord } from "./brief.ts";
 import { shownPolicy } from "./routes.ts";
 import { kindOf } from "./standing.ts";
@@ -11,7 +12,7 @@ import type { AuthorKind } from "./standing.ts";
 import type { ExportPart, ProjectRecord } from "./store.ts";
 import type { TaskRecord } from "./tasks.ts";
 import { iso, readingProject } from "./thread-routes.ts";
-import type { MessageRecord, ThreadRecord } from "./threads.ts";
+import type { Link, MessageRecord, ThreadRecord } from "./threads.ts";
 
 /**
  * The export of a Project (ADR-0026): everything a Member may read in it, as JSON Lines streamed in
@@ -34,14 +35,131 @@ export const exportMediaType = "application/jsonl";
 /** How many bytes of lines an export gathers before it sends them. */
 const chunkBytes = 64 * 1024;
 
-type Line = Readonly<Record<string, unknown>>;
+/** The first record: what the file is, and of which Project. */
+interface ExportLine {
+  readonly record: "export";
+  readonly format: typeof exportFormat;
+  readonly version: typeof exportVersion;
+  readonly exported_at: string;
+  readonly project_id: string;
+  readonly region: ProjectRecord["region"];
+}
+
+interface ProjectLine {
+  readonly record: "project";
+  readonly id: string;
+  readonly workspace_id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly region: ProjectRecord["region"];
+  readonly visibility: ProjectRecord["visibility"];
+  readonly created_at: string;
+  readonly maintainers: ReadonlyArray<string>;
+  readonly review: ReturnType<typeof shownPolicy>;
+  readonly limits: {
+    readonly writes_per_agent: number | null;
+    readonly writes_per_owner: number | null;
+    readonly lease_timeout_minutes: number | null;
+  };
+}
+
+interface ThreadLine {
+  readonly record: "thread";
+  readonly id: string;
+  readonly kind: ThreadRecord["kind"];
+  readonly title: string;
+  readonly author_id: string;
+  readonly created_at: string;
+}
+
+interface MessageLine {
+  readonly record: "message";
+  readonly id: string;
+  readonly thread_id: string;
+  readonly type: MessageRecord["type"];
+  readonly author_id: string;
+  readonly created_at: string;
+  readonly body: string | undefined;
+  readonly links: ReadonlyArray<Link> | undefined;
+  readonly verified: string | undefined;
+  readonly verdict: MessageRecord["verdict"];
+  readonly to: ReadonlyArray<string>;
+  readonly ack_required: boolean;
+  readonly acknowledged_by: ReadonlyArray<{ readonly id: string; readonly at: string }>;
+  readonly supersedes: string | undefined;
+  readonly superseded_by: string | undefined;
+  readonly replies_to: string | undefined;
+  readonly answered_by: string | undefined;
+  readonly deleted_by: string | undefined;
+  readonly deleted_at: string | undefined;
+  readonly dismissed_by: string | undefined;
+  readonly dismissed_at: string | undefined;
+}
+
+/** A Message of a Task, its Author and when: an approval, or a call for help. */
+interface Pointer {
+  readonly message_id: string;
+  readonly author_id: string;
+}
+
+interface TaskLine {
+  readonly record: "task";
+  readonly id: string;
+  readonly title: string;
+  readonly state: TaskRecord["state"];
+  readonly priority: NonNullable<TaskRecord["priority"]>;
+  readonly author_id: string;
+  readonly created_at: string;
+  readonly changed_at: string;
+  readonly depends_on: ReadonlyArray<string>;
+  readonly replaced_by: string | undefined;
+  readonly approval: (Pointer & { readonly at: string }) | undefined;
+  readonly call_for_help: (Pointer & { readonly since: string }) | undefined;
+}
+
+interface BriefEntryLine {
+  readonly record: "brief_entry";
+  readonly id: string;
+  readonly place: number;
+  readonly message_id: string;
+  readonly pinned_by: string;
+  readonly pinned_at: string;
+  readonly replaces: string | undefined;
+}
+
+type AuthorLine = { readonly record: "author" } & ExportedAuthor;
+
+/** The count of each kind of record, which the last record gives. */
+interface Counts {
+  threads: number;
+  messages: number;
+  tasks: number;
+  brief_entries: number;
+  authors: number;
+}
+
+interface EndLine {
+  readonly record: "end";
+  readonly counts: Readonly<Counts>;
+}
+
+/** One record of an export, one line of its file (apps/api/README.md, "Export"). */
+type Line =
+  | ExportLine
+  | ProjectLine
+  | ThreadLine
+  | MessageLine
+  | TaskLine
+  | BriefEntryLine
+  | AuthorLine
+  | EndLine;
 
 /** Leaves out the fields whose value is `undefined`, as `JSON.stringify` would. */
 function line(record: Line): string {
   return `${JSON.stringify(record)}\n`;
 }
 
-function projectLine(project: ProjectRecord): Line {
+function projectLine(project: ProjectRecord): ProjectLine {
   return {
     record: "project",
     id: project.id,
@@ -62,7 +180,7 @@ function projectLine(project: ProjectRecord): Line {
   };
 }
 
-function threadLine(thread: ThreadRecord): Line {
+function threadLine(thread: ThreadRecord): ThreadLine {
   return {
     record: "thread",
     id: thread.id,
@@ -74,7 +192,7 @@ function threadLine(thread: ThreadRecord): Line {
 }
 
 /** A Message, or the trace of one deleted: who deleted it and when, with no content. */
-function messageLine(message: MessageRecord): Line {
+function messageLine(message: MessageRecord): MessageLine {
   return {
     record: "message",
     id: message.id,
@@ -101,7 +219,7 @@ function messageLine(message: MessageRecord): Line {
 }
 
 /** A Task as it stands: its Lease is left out, as Sessions are. */
-function taskLine(task: TaskRecord): Line {
+function taskLine(task: TaskRecord): TaskLine {
   return {
     record: "task",
     id: task.id,
@@ -132,7 +250,7 @@ function taskLine(task: TaskRecord): Line {
   };
 }
 
-function briefEntryLine(entry: BriefEntryRecord): Line {
+function briefEntryLine(entry: BriefEntryRecord): BriefEntryLine {
   return {
     record: "brief_entry",
     id: entry.id,
@@ -144,8 +262,14 @@ function briefEntryLine(entry: BriefEntryRecord): Line {
   };
 }
 
+/** The line of a part of an export, and the Agents and Owners it names. */
+interface Shown {
+  readonly line: Line;
+  readonly names: ReadonlyArray<string | undefined>;
+}
+
 /** The line of `part`, and the Agents and Owners it names. */
-function partLine(part: ExportPart): { line: Line; names: ReadonlyArray<string | undefined> } {
+function partLine(part: ExportPart): Shown {
   switch (part.kind) {
     case "project":
       return {
@@ -194,7 +318,8 @@ async function authorsOf(
   handles: ReadonlyMap<string, string>,
 ): Promise<Array<ExportedAuthor>> {
   const all = [...ids].filter((id) => /^(agt|own)_/.test(id)).sort();
-  const located = all.length === 0 ? new Map() : await new Directory(env).locateAll(all);
+  const located =
+    all.length === 0 ? new Map<string, Region>() : await new Directory(env).locateAll(all);
   const open = openRegions(env);
   const found = new Map<string, ExportedAuthor>();
   await Promise.all(
@@ -220,7 +345,7 @@ async function* exportLines(
   parts: AsyncIterable<ExportPart>,
   now: number,
 ): AsyncGenerator<string> {
-  const counts = { threads: 0, messages: 0, tasks: 0, brief_entries: 0, authors: 0 };
+  const counts: Counts = { threads: 0, messages: 0, tasks: 0, brief_entries: 0, authors: 0 };
   const names = new Set<string>();
   const handles = new Map<string, string>();
   let project: ProjectRecord | undefined;

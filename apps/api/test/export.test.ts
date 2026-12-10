@@ -129,6 +129,15 @@ function exportAsOwner(owner: SignedIn, project: string) {
   return fromSite(`/v1/projects/${project}/export`, { cookie: owner.cookie });
 }
 
+/** The fields of a Message that a test writes, besides its type and body. */
+interface MessageFields {
+  readonly body?: string;
+  readonly supersedes?: string;
+  readonly to?: ReadonlyArray<string>;
+  readonly ack_required?: boolean;
+  readonly links?: ReadonlyArray<{ readonly type: string; readonly url: string }>;
+}
+
 let slugs = 0;
 
 /**
@@ -165,7 +174,7 @@ async function written(region: Region) {
     WithMessage,
   );
   const thread = discussion.id;
-  const write = async (fields: Record<string, unknown>) =>
+  const write = async (fields: MessageFields) =>
     made(
       await call(agent, `/v1/projects/${project}/threads/${thread}/messages`, {
         type: "note",

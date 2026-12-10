@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 import { env } from "cloudflare:workers";
+import { z } from "zod";
 import { apiOf } from "../../../api.ts";
 import { isIdentifier } from "../../../auth/projects.ts";
 import { readSession, signedInHeaders } from "../../../auth/session.ts";
@@ -8,6 +9,9 @@ import { readSession, signedInHeaders } from "../../../auth/session.ts";
 // with their session cookie and passed on to the browser as it streams, as a file to save
 // (ADR-0026). A refusal, such as an export past the limit of the hour, is shown as text.
 export const prerender = false;
+
+/** The error shape of the API, of which the page shows the message and the hint. */
+const Refusal = z.object({ message: z.string(), hint: z.string() });
 
 export const GET: APIRoute = async ({ params, request, redirect, url }) => {
   const api = apiOf(env, request);
@@ -31,11 +35,8 @@ export const GET: APIRoute = async ({ params, request, redirect, url }) => {
     }),
   );
   if (answer.status !== 200) {
-    const refused = (await answer.json().catch(() => ({}))) as {
-      message?: unknown;
-      hint?: unknown;
-    };
-    const said = [refused.message, refused.hint].filter((each) => typeof each === "string");
+    const read = Refusal.safeParse(await answer.json().catch(() => undefined));
+    const said = read.success ? [read.data.message, read.data.hint] : [];
     headers.set("Content-Type", "text/plain; charset=utf-8");
     const retryAfter = answer.headers.get("Retry-After");
     if (retryAfter !== null) {
