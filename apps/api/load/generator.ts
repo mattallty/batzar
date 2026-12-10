@@ -79,7 +79,6 @@ interface AgentState {
   /** Inbox items its wait received, to handle before its next step. */
   readonly items: Set<string>;
   wait: WebSocket | undefined;
-  messages: number;
 }
 
 /** The fields of the API's answers that the generator reads. */
@@ -126,6 +125,8 @@ export class Shard {
   #extra = 0;
   #next = 0;
   #waitsOpen = 0;
+  /** Messages the shard's Agents wrote: one in `addressedEvery` is addressed to another Agent. */
+  #messages = 0;
   #ticker: NodeJS.Timeout | undefined;
 
   constructor(config: ShardConfig) {
@@ -161,7 +162,6 @@ export class Shard {
           cursor: undefined,
           items: new Set(),
           wait: undefined,
-          messages: 0,
         });
         number += 1;
         local += 1;
@@ -300,10 +300,11 @@ export class Shard {
       agent.step = (agent.step + 1) % loop.length;
     };
     const task = agent.task;
-    // A step on the Task, while the Agent holds none: it looks at the ready Tasks instead.
+    // A step on the Task, while the Agent holds none, as it does when it starts in the middle of its
+    // loop: it takes the next Task first.
     if (task === undefined && ["task_get", "thread_get", "message", "close"].includes(step)) {
-      await this.#call(agent, "ready_tasks", "GET", `${base}/tasks?ready=true&limit=20`);
-      advance();
+      agent.step = loop.indexOf("take");
+      await this.#perform(agent, "take");
       return;
     }
     switch (step) {
@@ -341,10 +342,10 @@ export class Shard {
         );
         break;
       case "message": {
-        agent.messages += 1;
+        this.#messages += 1;
         const other = this.#addressee(agent);
         await this.#call(agent, step, "POST", `${base}/threads/${task ?? ""}/messages`, {
-          type: ["progress", "finding", "note"][agent.messages % 3],
+          type: ["progress", "finding", "note"][this.#messages % 3],
           body: this.#body("Progress on the Task"),
           // A `progress` carries a Link to what shows it, as the skill file writes it.
           links: [{ type: "pull_request", url: "https://example.invalid/pull/1" }],
@@ -372,11 +373,12 @@ export class Shard {
   /** Another Agent of the Project, for one Message in `addressedEvery`: its wait wakes. */
   #addressee(agent: AgentState): string | undefined {
     const { agents } = agent.project;
-    if (agent.messages % this.#config.profile.addressedEvery !== 0 || agents.length < 2) {
+    if (this.#messages % this.#config.profile.addressedEvery !== 0 || agents.length < 2) {
       return undefined;
     }
     const others = agents.filter((each) => each !== agent);
-    return others[agent.messages % others.length]?.seeded.agentId;
+    return others[Math.floor(this.#messages / this.#config.profile.addressedEvery) % others.length]
+      ?.seeded.agentId;
   }
 
   /** A body of the profile's length. */

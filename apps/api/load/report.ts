@@ -321,34 +321,25 @@ export function report(directory: string, profile: Profile): string {
         : best,
     undefined,
   );
-  const before = files.samples.find((each) => each.processes.length > 0);
   if (busiest === undefined) {
     out.push("No sample during the steady phase.");
   } else {
     const minAvailable = Math.min(...files.samples.map((each) => each.memoryAvailable));
+    const connections = busiest.processes.reduce((sum, p) => sum + p.connections, 0);
+    const resident = busiest.processes.reduce((sum, p) => sum + p.rss, 0);
     out.push(
-      `At most ${String(busiest.processes.reduce((sum, p) => sum + p.connections, 0))} connections held at once by the API's processes, waits and kept-alive connections together. Memory available on the machine: ${gib(minAvailable)} at least, of ${gib(busiest.memoryTotal)}.`,
+      `At most ${String(connections)} connections held at once by the API's processes, waits and the calls' kept-alive connections together. Memory available on the machine: ${gib(minAvailable)} at least, of ${gib(busiest.memoryTotal)}.`,
       "",
-      "| Process | Connections | Resident memory | Before the waits |",
-      "| --- | --- | --- | --- |",
+      "| Process | Connections | Resident memory |",
+      "| --- | --- | --- |",
     );
     for (const process of busiest.processes) {
-      const was = before?.processes.find((each) => each.pid === process.pid);
-      out.push(
-        `| ${String(process.pid)} | ${String(process.connections)} | ${mib(process.rss)} | ${was === undefined ? "?" : mib(was.rss)} |`,
-      );
+      out.push(`| ${String(process.pid)} | ${String(process.connections)} | ${mib(process.rss)} |`);
     }
-    const grown = busiest.processes.reduce((sum, p) => {
-      const was = before?.processes.find((each) => each.pid === p.pid);
-      return was === undefined ? sum : sum + (p.rss - was.rss);
-    }, 0);
-    const connections = busiest.processes.reduce((sum, p) => sum + p.connections, 0);
-    if (connections > 0) {
-      out.push(
-        "",
-        `The processes grew by ${mib(grown)} in all from before the waits: at most ${(grown / Math.max(1, waitsOpen) / 1024).toFixed(1)} KiB per wait, the calls' kept-alive connections (${String(Math.max(0, connections - waitsOpen))}) and the work of the load included. The waits spread over the processes as their connections do.`,
-      );
-    }
+    out.push(
+      "",
+      `The processes hold ${mib(resident)} in all: at most ${(resident / Math.max(1, waitsOpen) / 1024).toFixed(1)} KiB per wait, an upper bound that counts the whole process, the calls' kept-alive connections (${String(Math.max(0, connections - waitsOpen))}) and the work of the load included. The waits spread over the processes as their connections do.`,
+    );
   }
 
   const reload = phases.get("reload");
