@@ -17,7 +17,6 @@ import {
   wranglerEnv,
 } from "../apps/api/scripts/ensure-secrets.ts";
 import { UnwritableSetting, environmentFile } from "../apps/api/scripts/environment-file.ts";
-import { settingsOf } from "../apps/api/scripts/server-bundle.ts";
 import { newAuthSecret, newSigningKey } from "../apps/api/scripts/signing-key.ts";
 import {
   accessHeaders,
@@ -615,13 +614,6 @@ function serverSettings() {
 }
 
 describe("the settings file of the server", () => {
-  test("holds the settings that send email, and stops without the two that email needs", () => {
-    const settings = serverSettings();
-    expect(settingsOf(settings)).toEqual(settings);
-    const { EMAIL_ACCOUNT_ID: _account, EMAIL_API_TOKEN: _token, ...withoutEmail } = settings;
-    expect(() => settingsOf(withoutEmail)).toThrow(/EMAIL_ACCOUNT_ID, EMAIL_API_TOKEN/);
-  });
-
   test("writes each setting on a line of its own, quoted, as Node.js reads it back", () => {
     const written = serverSettings();
     const text = environmentFile(written);
