@@ -364,7 +364,7 @@ describe("POST /agent/identity", () => {
   );
 
   test("an anonymous registration holds no personal data, and keeps only the hash of the claim token", async () => {
-    // What the store keeps is tested with the store (test/harness/workers/identity.test.ts); what
+    // What the store keeps is tested with the store (test/harness/node/identity.test.ts); what
     // the API shows of it is here.
     const body = await registered("eu");
     const who = await whoami(await accessToken(body.identity_assertion));
@@ -723,7 +723,7 @@ describe("POST /oauth2/revoke", () => {
 
 describe("the purge of expired registrations", () => {
   test("the scheduled run deletes expired registrations and their revoked tokens, and keeps live ones", async () => {
-    // What the store keeps is tested with the store (test/harness/workers/identity.test.ts); what
+    // What the store keeps is tested with the store (test/harness/node/identity.test.ts); what
     // the API shows of it is here.
     const expired = await registered("eu");
     await clock.advance(day - hour);

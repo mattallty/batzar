@@ -7,8 +7,7 @@ import { accept, bothRegionsOpen, clock } from "./harness/index.ts";
 
 // The Inbox of Agents and Owners, as Projects fill it and its owners read and handle it through
 // the API (docs/spec.md, user stories 36, 61, 62, 64, "Modules" and "Domain rules"; ADR-0001).
-// What the Projects keep to send, and what an Inbox stores, is checked in
-// test/harness/workers/inbox.test.ts.
+// That an Inbox item stores pointers only is checked in test/harness/node/migrations.test.ts.
 
 const Item = z
   .object({

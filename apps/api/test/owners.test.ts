@@ -21,9 +21,8 @@ import {
 } from "./harness/index.ts";
 import type { Settings } from "./harness/index.ts";
 
-// Owner sign-in, as the website calls it: through the HTTP API only. What the account stores and
-// the email budget keep of it, and what no request reaches, is tested with the stores
-// (test/harness/workers/owners.test.ts).
+// Owner sign-in, as the website calls it: through the HTTP API only. What the account store keeps
+// of it is tested with the store (test/harness/node/sign-in.test.ts).
 
 // The website's origin in the tests (vite.config.ts): the relying party of passkeys.
 const site = "https://batzar.test";
@@ -1104,7 +1103,7 @@ describe("passkeys", () => {
 
 describe("the purge of expired sign-ins", () => {
   test("deletes expired codes and sessions, and keeps live ones", async () => {
-    // What the purge deletes is tested with the stores (test/harness/workers/owners.test.ts);
+    // What the purge deletes is tested with the store (test/harness/node/sign-in.test.ts);
     // what the API shows of it is here.
     const { cookie } = await signIn(freshEmail(), "eu");
     const pending = freshEmail();

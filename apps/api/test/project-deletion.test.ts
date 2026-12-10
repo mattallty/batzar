@@ -354,7 +354,7 @@ describe("Erasing a deleted Project", () => {
     await clock.advance(30 * day + minute);
 
     // No Agent reaches it, nor lists it. What the stores keep of it is tested on them
-    // (test/harness/workers/project-deletion.test.ts).
+    // (test/harness/node/tasks.test.ts).
     const later = await renewed(actor);
     const read = await call(later, `/v1/projects/${project}`);
     expect(read.status).toBe(404);
