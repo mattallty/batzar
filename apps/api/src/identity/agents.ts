@@ -1,4 +1,5 @@
 import { regional } from "../regions.ts";
+import { logServerEvent } from "../request-log.ts";
 import type { Located, RegionalStorage } from "../regions.ts";
 import { agentsPerOwner } from "./policy.ts";
 import type { Registration } from "./registrations.ts";
@@ -221,9 +222,15 @@ async function accessChanged(
   if (recheckReviews === undefined) {
     return;
   }
-  const workspaces = await storage.accounts.workspaces.ofOwner(ownerId);
-  await recheckReviews(
-    workspaces.map((workspace) => workspace.id),
-    now,
-  );
+  // The change of access is made: a failure here must not answer as if it were not, nor stop a
+  // Claim from undoing its attachment. It is logged, and the next change re-checks them all.
+  try {
+    const workspaces = await storage.accounts.workspaces.ofOwner(ownerId);
+    await recheckReviews(
+      workspaces.map((workspace) => workspace.id),
+      now,
+    );
+  } catch {
+    logServerEvent({ event: "reviews_recheck_failed", pid: process.pid });
+  }
 }

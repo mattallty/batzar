@@ -118,7 +118,9 @@ export function serverProjects(pool: Pool): ProjectStore {
 /**
  * Sets, due at `now`, the job that re-checks the Tasks in review of each Project of
  * `workspaceIds`, which someone may no longer write in (#156). One statement: the jobs are set
- * together, and a job already set is only brought forward.
+ * together, in the order of the Projects so that two calls take their rows in the same order, and
+ * a job already set is only brought forward, unless it failed and waits out its backoff, as
+ * `schedule` does.
  */
 async function recheckReviews(
   pool: Pool,
@@ -128,7 +130,10 @@ async function recheckReviews(
   await pool.query(
     `INSERT INTO jobs (kind, project_id, subject, due_at)
      SELECT 'review', id, '', $2 FROM projects WHERE workspace_id = ANY($1::text[])
-     ON CONFLICT (kind, project_id, subject) DO UPDATE SET due_at = least(jobs.due_at, excluded.due_at)`,
+     ORDER BY id COLLATE "C"
+     ON CONFLICT (kind, project_id, subject) DO UPDATE SET due_at = CASE
+       WHEN jobs.attempts = 0 THEN least(jobs.due_at, excluded.due_at)
+       ELSE jobs.due_at END`,
     [workspaceIds, new Date(now)],
   );
 }
