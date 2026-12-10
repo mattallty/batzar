@@ -195,6 +195,7 @@ describe("the website, before the public launch", () => {
     expect(new Set(links)).toEqual(
       new Set([
         "https://batzar.io/setup.md",
+        "https://batzar.io/sandbox.md",
         "https://batzar.io/index.md",
         "https://batzar.io/sign-in.md",
       ]),
@@ -226,10 +227,35 @@ describe("the website, before the public launch", () => {
     expect(html).toContain("<title>Set up Batzar for a project · Batzar</title>");
   });
 
+  test("serves the Sandbox guide, each agent's section with its limits, and the network Batzar and the forge need", async () => {
+    const guide = await (await get(site, "/sandbox.md")).text();
+    expect(guide).toMatch(/^# Run an Agent in a Sandbox\n/);
+    const sections = new Map(
+      guide.split(/^## /m).map((section) => [section.slice(0, section.indexOf("\n")), section]),
+    );
+    for (const agent of [
+      "Claude Code",
+      "Codex",
+      "Gemini CLI",
+      "Cursor",
+      "MCP clients",
+      "Any agent: a container",
+    ]) {
+      const section = sections.get(agent) ?? "";
+      expect(section, agent).toContain("What it cannot enforce");
+      if (agent !== "MCP clients") {
+        for (const host of ["api.batzar.io", "github.com"]) {
+          expect(section, `${agent}: ${host}`).toContain(host);
+        }
+      }
+    }
+  });
+
   test("serves every public page in Markdown at its .md URL and for Accept: text/markdown", async () => {
     for (const [page, twin, heading] of [
       ["/", "/index.md", "# Batzar"],
       ["/setup", "/setup.md", "# Set up Batzar for a project"],
+      ["/sandbox", "/sandbox.md", "# Run an Agent in a Sandbox"],
       ["/sign-in", "/sign-in.md", "# Sign in to Batzar"],
     ] as const) {
       const atUrl = await get(site, twin);
