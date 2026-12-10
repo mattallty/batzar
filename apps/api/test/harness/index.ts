@@ -11,7 +11,7 @@ import {
   joinWorkspaceAcrossRegions,
   leaveWorkspace,
   accessLossRechecksReviews as backendRechecks,
-  unmetStaysUntilReviewerTold as backendKeepsUnmet,
+  unmetStaysUntilReviewerTold as backendUnmetStays,
   expiredSessionsEndLeases as backendEndsLeases,
   messagesThatAct as backendActs,
   openRegions as backendRegions,
@@ -81,7 +81,7 @@ export const accessLossRechecksReviews: boolean = backendRechecks;
  * an unsettled `review_requested`, or the result leaves review (issue #231): on the server, not in
  * the Workers runtime.
  */
-export const unmetStaysUntilReviewerTold: boolean = backendKeepsUnmet;
+export const unmetStaysUntilReviewerTold: boolean = backendUnmetStays;
 
 /**
  * Whether a Session that expires ends its Leases, which lets a Lease timeout exceed the Session
