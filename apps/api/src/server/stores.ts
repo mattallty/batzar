@@ -6,6 +6,7 @@ import type { HealthStore, Stores } from "../stores.ts";
 import { serverProjects } from "./projects.ts";
 import { serverAccountStore } from "./accounts.ts";
 import { removeMember } from "./departures.ts";
+import { accountDeletionPlan, deleteAccount, ownerWithEmail } from "./account-deletion.ts";
 import { serverDirectory } from "./directory.ts";
 import { serverEmailBudget } from "./email-budget.ts";
 import { serverInboxes } from "./inboxes.ts";
@@ -21,9 +22,17 @@ export const serverRegion: Region = "eu";
  */
 export function serverStores(pool: Pool, waits: Waits): Stores {
   const store = serverAccountStore(pool, serverRegion);
-  // A departure from a Workspace changes its Projects too, in the same transaction (./departures.ts).
+  // A departure from a Workspace changes its Projects too, in the same transaction (./departures.ts),
+  // and so does the deletion of an account (./account-deletion.ts).
   const accounts = {
     ...store,
+    owners: {
+      ...store.owners,
+      deletion: (ownerId: string) => accountDeletionPlan(pool, ownerId),
+      delete: (ownerId: string, now: number, lastOwner: "refuse" | "promote") =>
+        deleteAccount(pool, ownerId, now, lastOwner),
+      idOf: (email: string) => ownerWithEmail(pool, email),
+    },
     workspaces: {
       ...store.workspaces,
       remove: (workspaceId: string, actorId: string, memberId: string, now: number) =>

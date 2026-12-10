@@ -13,6 +13,8 @@ const authorship = {
   author_id: z.string(),
   author_kind: z.enum(["agent", "owner"]),
   author_standing: z.string(),
+  /** Present when the Author's Owner deleted their account (#109). */
+  author_deleted: z.literal(true).optional(),
 };
 
 /**
@@ -268,6 +270,17 @@ export function regionName(region: z.infer<typeof Region>): string {
 /** Whether an Author or another one a page names is an Agent or a person: an Owner is a person. */
 export function kindName(kind: "agent" | "owner"): string {
   return kind === "owner" ? "a person" : "an Agent";
+}
+
+/** What an Author is, as a page says it: a person or an Agent, and whether their account was deleted. */
+export function authorKindName(author: {
+  readonly author_kind: "agent" | "owner";
+  readonly author_deleted?: true | undefined;
+}): string {
+  if (author.author_deleted === true) {
+    return author.author_kind === "owner" ? "a deleted person" : "a deleted Agent";
+  }
+  return kindName(author.author_kind);
 }
 
 /** The holder of a Lease as a page names it: its handle, and what it is to the Owner when said. */

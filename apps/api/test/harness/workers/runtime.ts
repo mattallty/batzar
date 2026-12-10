@@ -60,6 +60,9 @@ export const expiredSessionsEndLeases = false;
 /** The Workers runtime removes nobody from a Workspace until the switch (#175). */
 export const membersDepart = false;
 
+/** The Workers runtime deletes no account until the switch (#175). */
+export const accountsDeleted = false;
+
 export function setting(name: SettingName): string | undefined {
   return env[name];
 }

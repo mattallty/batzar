@@ -31,7 +31,14 @@ import { verdicts } from "./threads.ts";
 import type { MessageRecord } from "./threads.ts";
 import type { Actor, Excerpt as TaskExcerpt, Gates, TaskRecord, Waiting } from "./tasks.ts";
 import type { PlannedTask as PlannedTaskRecord, TakenTask as TakenTaskRecord } from "./store.ts";
-import { AuthorKind, AuthorStanding, PartyKind, PartyStanding } from "./standing.ts";
+import {
+  AuthorKind,
+  AuthorStanding,
+  PartyKind,
+  PartyStanding,
+  AuthorDeleted,
+  authorDeleted,
+} from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import {
   Message,
@@ -114,6 +121,7 @@ export const Task = z
     author_id: z.string().openapi({ description: "Who created it." }),
     author_kind: AuthorKind,
     author_standing: AuthorStanding,
+    author_deleted: AuthorDeleted,
     created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
     changed_at: z.string().openapi({
       description: "When its state, its Lease or its Dependencies last changed.",
@@ -791,6 +799,7 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
     author_id: record.authorId,
     author_kind: author.kind,
     author_standing: author.standing,
+    ...authorDeleted(author),
     created_at: iso(record.createdAt),
     changed_at: iso(record.changedAt),
     message_count: record.messageCount,
