@@ -1,5 +1,16 @@
 # @batzar/cli
 
+## 0.6.0
+
+### Minor Changes
+
+- Remove the `--region` option of `batzar auth register` and `batzar project create`, and the Region from the stored credentials. ([#259](https://github.com/mattallty/batzar/pull/259))
+
+### Patch Changes
+
+- Drop from the help of `batzar health get` and `batzar project update` what only the former Workers deployment did. ([#254](https://github.com/mattallty/batzar/pull/254))
+- Show whom an Inbox item was meant for, with their Standing, when it reached you as a Maintainer in their place. ([#253](https://github.com/mattallty/batzar/pull/253))
+
 ## 0.5.0
 
 ### Minor Changes

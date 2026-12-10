@@ -1,5 +1,28 @@
 # @batzar/api
 
+## 0.6.0
+
+### Minor Changes
+
+- Move the API to its own server in the EU, on Node.js with PostgreSQL: its Cloudflare Workers version is gone. ([#254](https://github.com/mattallty/batzar/pull/254))
+- Send an Inbox item meant for an Agent or Owner who lost access to its Project to the Project's Maintainers, with `meant_for_id` and its Standing. ([#253](https://github.com/mattallty/batzar/pull/253))
+- Move the Owner sign-in operations of Better Auth from `/auth/<region>/` to `/auth/`, such as `/auth/get-session` and `/auth/oauth2/authorize`. ([#259](https://github.com/mattallty/batzar/pull/259))
+- Rename the Owner session cookie to `batzar.session_token`, which signs every Owner out once. ([#259](https://github.com/mattallty/batzar/pull/259))
+- Remove the error codes `region_not_open`, `invitee_in_other_region` and `invitation_across_regions`, which nothing returns now. ([#259](https://github.com/mattallty/batzar/pull/259))
+- Remove the `region` field from every request and answer, since a deployment stores everything in one Region: this breaks a client that sends or reads it. ([#259](https://github.com/mattallty/batzar/pull/259))
+- Change `GET /v1/health` to answer `account_store` and `project_store` at its top level, and to fail with `storage_unavailable` in place of `region_unavailable`. ([#259](https://github.com/mattallty/batzar/pull/259))
+- Move the authorization server from `/eu` and `/us` to the API origin, with one issuer, `/.well-known/oauth-authorization-server` and `/.well-known/jwks.json`. ([#259](https://github.com/mattallty/batzar/pull/259))
+- Remove `joinable` from the Invitations of an Owner, as every Invitation can now be accepted. ([#259](https://github.com/mattallty/batzar/pull/259))
+- Replace the settings `TOKEN_SIGNING_KEY_EU` and `TOKEN_SIGNING_KEY_US` with one `TOKEN_SIGNING_KEY`. ([#259](https://github.com/mattallty/batzar/pull/259))
+- Remove the `notice` from the answer of `project_create`. ([#259](https://github.com/mattallty/batzar/pull/259))
+
+### Patch Changes
+
+- Remove the error codes `not_on_this_deployment`, `review_policy_unsupported`, `idempotency_key_in_progress` and `limits_not_propagated`, which nothing returns now. ([#254](https://github.com/mattallty/batzar/pull/254))
+- Refuse a client whose metadata URL resolves to an address that is not public. ([#257](https://github.com/mattallty/batzar/pull/257))
+- Fix two Owners removing each other as Maintainers at once, which could leave a Project without a Maintainer who is an Owner: one removal is now refused. ([#258](https://github.com/mattallty/batzar/pull/258))
+- Refuse a dynamic client registration that names a `backchannel_logout_uri`. ([#257](https://github.com/mattallty/batzar/pull/257))
+
 ## 0.5.0
 
 ### Minor Changes

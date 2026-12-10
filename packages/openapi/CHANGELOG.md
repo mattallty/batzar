@@ -1,5 +1,15 @@
 # @batzar/openapi
 
+## 0.4.0
+
+### Minor Changes
+
+- Remove the `region` fields and the `/eu` and `/us` paths from the document, and describe `GET /v1/health` with its stores. ([#259](https://github.com/mattallty/batzar/pull/259))
+
+### Patch Changes
+
+- Describe `health_get` and the `after_approval` and `lease_timeout_minutes` settings of a Project as the API on its server answers them. ([#254](https://github.com/mattallty/batzar/pull/254))
+
 ## 0.3.0
 
 ### Minor Changes
