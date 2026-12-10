@@ -26,8 +26,7 @@ const hashed = createHash("sha256").update(email).digest("hex");
 /** Every value of the Directory's tables, as text. */
 async function directoryValues(): Promise<ReadonlyArray<string>> {
   const { rows } = await pool.query<{ value: string }>(
-    `SELECT id AS value FROM identifiers UNION ALL SELECT region FROM identifiers
-     UNION ALL SELECT kind FROM published_identifiers UNION ALL SELECT within FROM published_identifiers
+    `SELECT id AS value FROM identifiers UNION ALL SELECT kind FROM published_identifiers UNION ALL SELECT within FROM published_identifiers
      UNION ALL SELECT value FROM published_identifiers UNION ALL SELECT id FROM published_identifiers`,
   );
   return rows.map((row) => row.value);
@@ -62,8 +61,6 @@ describe("the Directory on the server refuses email addresses", () => {
     // A new column here must hold no email address, hashed or not, and no content (ADR-0001).
     expect(rows.map((row) => row.name)).toEqual([
       "identifiers.id",
-      // Left for the processes of the deployment before ADR-0029, until a later one drops it.
-      "identifiers.region",
       "published_identifiers.id",
       "published_identifiers.kind",
       "published_identifiers.value",
@@ -107,8 +104,7 @@ describe("a Project on the server", () => {
     const { id } = z.object({ id: z.string() }).parse(await response.json());
 
     const recorded = await pool.query("SELECT * FROM identifiers WHERE id = $1", [id]);
-    // The Region column stays until a later deployment drops it (0019_one_region.sql).
-    expect(recorded.rows).toEqual([{ id, region: "eu" }]);
+    expect(recorded.rows).toEqual([{ id }]);
     const published = await pool.query("SELECT * FROM published_identifiers WHERE id = $1", [id]);
     expect(published.rows).toEqual([
       { kind: "project_slug", within: agent.workspace.id, value: "residency", id },
