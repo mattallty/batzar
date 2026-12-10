@@ -45,6 +45,9 @@ export const messagesThatAct = false;
 /** In the Workers runtime, nothing re-checks the Tasks in review on a loss of access (#156). */
 export const accessLossRechecksReviews = false;
 
+/** In the Workers runtime, the Maintainers' `review_unmet` is settled once someone may review (#231). */
+export const unmetStaysUntilReviewerTold = false;
+
 /** In the Workers runtime, a Session that expires leaves its Leases to lapse on their own. */
 export const expiredSessionsEndLeases = false;
 

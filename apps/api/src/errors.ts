@@ -286,6 +286,15 @@ export function rateLimited(): ApiError {
   };
 }
 
+/** An export of a Project asked past its limit, which may be asked again at `retryAt` (ADR-0026). */
+export function exportRateLimited(limit: number, retryAt: number): ApiError {
+  return {
+    code: "rate_limited",
+    message: `This Project was exported ${limit} times in the last hour, the most an hour allows, whoever asked.`,
+    hint: `Export it again after ${new Date(retryAt).toISOString()}, as the Retry-After header says.`,
+  };
+}
+
 /** A write that holds a secret; the value itself is never repeated, here or anywhere. */
 export function secretDetected(kind: string, field: string): ApiError {
   return {

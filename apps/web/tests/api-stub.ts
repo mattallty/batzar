@@ -879,6 +879,13 @@ async function projectDeletion(request: Request, url: URL, cookie: string): Prom
   });
 }
 
+/** The export of the signed-in Owner's Project, as the API streams it: JSON Lines. */
+const exported =
+  [
+    `{"record":"export","format":"batzar.project-export","version":1,"project_id":"${projectId}"}`,
+    `{"record":"end","counts":{"threads":0,"messages":0,"tasks":0,"brief_entries":0,"authors":0}}`,
+  ].join("\n") + "\n";
+
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -963,6 +970,19 @@ export default {
       }
       if (url.pathname === `/v1/projects/${projectId}/threads/${longId}`) {
         return Response.json(longThread(url.searchParams.get("after")));
+      }
+      if (url.pathname === `/v1/projects/${projectId}/export`) {
+        return new Response(exported, {
+          headers: {
+            "content-type": "application/jsonl; charset=utf-8",
+            "content-disposition": 'attachment; filename="website.batzar-export.jsonl"',
+          },
+        });
+      }
+      if (url.pathname === `/v1/projects/${otherId}/export`) {
+        return error(429, "rate_limited", "This Project was exported 4 times in the last hour.", {
+          "retry-after": "600",
+        });
       }
       const page = projectPages.get(url.pathname);
       return page === undefined

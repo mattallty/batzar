@@ -27,6 +27,7 @@ import { registerWorkspaces } from "./owners/workspace-routes.ts";
 import { registerBrief } from "./project/brief-routes.ts";
 import { registerCatchUp } from "./project/catch-up-routes.ts";
 import { registerProjectDeletion } from "./project/deletion-routes.ts";
+import { registerExport } from "./project/export-routes.ts";
 import { registerProjects } from "./project/routes.ts";
 import { registerSearch } from "./project/search-routes.ts";
 import { registerTasks } from "./project/task-routes.ts";
@@ -127,6 +128,7 @@ export function createApi(): Api {
   registerWorkspaces(api);
   registerInvitations(api);
   registerProjectDeletion(api);
+  registerExport(api);
 
   return api;
 }

@@ -31,6 +31,7 @@ import {
   operationOf,
 } from "./commands.ts";
 import { exitCodeOf, FAILED, TIMED_OUT, USAGE } from "./exit.ts";
+import { exportProject, readable as readableExport } from "./export.ts";
 import { schemas } from "./generated/operations.ts";
 import { freshIdempotencyKey, IDEMPOTENCY_HEADER, send, statusText } from "./http.ts";
 import type { Operation } from "./operation.ts";
@@ -592,6 +593,61 @@ async function runWait(
   return TIMED_OUT;
 }
 
+/** Writes the export of a Project to a file, as the Session of `slot`, renewing a refused access token
+ * once and replacing a refused Session once, as every command does, then says what it wrote. */
+async function runExport(
+  run: Run,
+  store: Store,
+  api: string,
+  slot: string,
+  matches: Matches,
+): Promise<number> {
+  const project = matches.string("project-id") ?? "";
+  const file = matches.string("output") ?? "";
+  const token = await accessToken(store, api);
+  if (token === undefined) {
+    throw new RefusedError(
+      failure(
+        "not_registered",
+        "This CLI holds no identity for this API, so it reaches no Project to export.",
+        "Run `batzar auth register`, then have your Owner claim you.",
+      ),
+    );
+  }
+  const state = { token, renewed: false };
+  let sessionId = store.session(api, slot) ?? (await currentSession(store, api, token, slot));
+  let replaced = false;
+  for (;;) {
+    const exported = await exportProject(api, state.token, sessionId, project, file);
+    if ("refused" in exported) {
+      const code = typeof exported.refused.code === "string" ? exported.refused.code : "";
+      if (code === "invalid_token" && !state.renewed) {
+        state.renewed = true;
+        const fresh = await renewAccessToken(store, api);
+        if (fresh !== undefined) {
+          state.token = fresh;
+          continue;
+        }
+      }
+      if (isSessionRefusal(code) && !replaced) {
+        replaced = true;
+        store.forgetSession(api, slot, sessionId);
+        const opened = await openSession(store, api, state.token, slot);
+        sessionId = typeof opened.id === "string" ? opened.id : "";
+        continue;
+      }
+      run.lastStatus = exported.status;
+      return run.fail(exported.refused);
+    }
+    if (run.output.json) {
+      out(`${compact({ file: exported.file, counts: exported.counts })}\n`);
+    } else {
+      out(readableExport(exported));
+    }
+    return 0;
+  }
+}
+
 /** Calls the operation as the Session of `slot`, renewing a refused access token once and replacing a
  * refused Session once, as every command does, then prints the answer. */
 async function runApi(
@@ -839,6 +895,9 @@ export async function main(argv: ReadonlyArray<string>): Promise<number> {
     }
     if (sub.name === "api") {
       return await runApi(run, store, api, slot, sub.matches);
+    }
+    if (sub.name === "project" && sub.matches.subcommand?.name === "export") {
+      return await runExport(run, store, api, slot, sub.matches.subcommand.matches);
     }
     const found = findOperation(matches);
     if (found === undefined) {

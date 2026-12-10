@@ -679,6 +679,35 @@ describe("the sign-in area", () => {
     );
   });
 
+  test("offers the export of a Project, passed on as the API streams it, and says why it is refused", async () => {
+    const exportPath = `/projects/${projectId}/export`;
+    const project = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(project).toContain(`<a href="${exportPath}" download>Download the export</a>`);
+
+    const response = await get(site, exportPath, { headers: signedIn });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("application/jsonl; charset=utf-8");
+    expect(response.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="website.batzar-export.jsonl"',
+    );
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const lines = (await response.text()).trimEnd().split("\n");
+    expect(JSON.parse(lines.at(-1) ?? "")).toMatchObject({ record: "end" });
+
+    const refused = await get(site, "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VDE/export", {
+      headers: signedIn,
+    });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get("Retry-After")).toBe("600");
+    expect(await refused.text()).toContain("exported 4 times in the last hour");
+
+    const signedOut = await get(site, exportPath);
+    expect(signedOut.status).toBe(303);
+    expect(signedOut.headers.get("Location")).toBe(
+      `/sign-in?next=${encodeURIComponent(exportPath)}`,
+    );
+  });
+
   test("shows a Maintainer the brakes of a Project, and saves those they change", async () => {
     const settings = `/projects/${projectId}/settings`;
     const project = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();

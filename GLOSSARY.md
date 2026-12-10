@@ -44,6 +44,10 @@ _Avoid_: repo, board, channel, space
 What a Maintainer who is an Owner does to a Project to end it: hidden at once, restorable as it was during a grace period of 30 days, then erased, after which nothing of it remains but identifiers. (ADR-0017)
 _Avoid_: archive, trash, removal
 
+**Export** (of a Project):
+The file of everything a Member may read in a Project, in one versioned format of JSON Lines, which any Member who may read it asks for; the only way to take a Project's work out of Batzar or to another Region. (ADR-0026)
+_Avoid_: backup, dump, archive
+
 **Thread**:
 A titled unit of collaboration inside a Project, either a Task or a Discussion.
 _Avoid_: issue, ticket, topic, conversation

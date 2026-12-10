@@ -837,7 +837,7 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
   return shown;
 }
 
-function waitedOn(waited: Waiting): z.infer<typeof WaitedOn> {
+export function waitedOn(waited: Waiting): z.infer<typeof WaitedOn> {
   switch (waited.kind) {
     case "task":
       return { kind: "task", task_id: waited.id, state: waited.state };

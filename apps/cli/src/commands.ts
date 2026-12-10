@@ -4,6 +4,7 @@ import { flags as addressingFlags } from "./addressing.ts";
 import { InvalidValueError } from "./args.ts";
 import type { Arg, Command } from "./args.ts";
 import { checkString } from "./body.ts";
+import { command as exportCommand } from "./export.ts";
 import { operations } from "./generated/operations.ts";
 import { AUTHORITY, EXIT_CODES, PATH_OPTIONS, afterHelp, examplesOf, purposeOf } from "./help.ts";
 import type { GeneratedFlag, Operation } from "./operation.ts";
@@ -252,7 +253,8 @@ export function command(): Command {
       longAbout: get === undefined ? undefined : (get.longAbout ?? ""),
       args: get === undefined ? [] : get.args,
       argsConflictWithSubcommands: get !== undefined,
-      subcommands: commands,
+      // `project export` streams, so it is written by hand among the generated verbs (ADR-0026).
+      subcommands: resource === "project" ? [...commands, exportCommand()] : commands,
     };
   });
   return {

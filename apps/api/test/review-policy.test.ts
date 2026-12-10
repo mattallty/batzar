@@ -2,7 +2,13 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { accessLossRechecksReviews, clock, messagesThatAct, seed } from "./harness/index.ts";
+import {
+  accessLossRechecksReviews,
+  clock,
+  messagesThatAct,
+  seed,
+  unmetStaysUntilReviewerTold,
+} from "./harness/index.ts";
 
 // The review policy of a Project (ADR-0019, issue #148): who reviews the results of its Tasks, who
 // is told of one, and who is refused, through the HTTP API. What passing does, `after_approval`,
@@ -408,41 +414,48 @@ describe.runIf(accessLossRechecksReviews)("A Task in review whose reviewers lose
     expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
   });
 
-  test("tells the Maintainers when the scope of its only designated reviewer narrows, and settles their item when it widens again", async () => {
-    const { maker, owner, first, second, project } = await setUp();
-    const workspace = second.agent.workspace.id;
-    await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
-    const { task } = await result(first, project);
-    await deliver();
-    expect(await told(second, task)).toEqual(["review_requested"]);
+  test.runIf(unmetStaysUntilReviewerTold)(
+    "tells the Maintainers when the scope of its only designated reviewer narrows, and keeps their item once it widens again until a verdict",
+    async () => {
+      const { maker, owner, first, second, project } = await setUp();
+      const workspace = second.agent.workspace.id;
+      await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
+      const { task } = await result(first, project);
+      await deliver();
+      expect(await told(second, task)).toEqual(["review_requested"]);
 
-    const narrowed = await postFromSite(
-      `/auth/agents/${second.agent.agentId}/scope`,
-      scopeIn(workspace, "read"),
-      { cookie: owner.cookie },
-    );
-    expect(narrowed.status).toBe(200);
-    await deliver();
+      const narrowed = await postFromSite(
+        `/auth/agents/${second.agent.agentId}/scope`,
+        scopeIn(workspace, "read"),
+        { cookie: owner.cookie },
+      );
+      expect(narrowed.status).toBe(200);
+      await deliver();
 
-    expect(await told(maker, task)).toEqual(["review_unmet"]);
-    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
-    // The reviewer who may no longer write no longer awaits the result.
-    expect(await told(second, task)).toEqual([]);
+      expect(await told(maker, task)).toEqual(["review_unmet"]);
+      expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+      // The reviewer who may no longer write no longer awaits the result.
+      expect(await told(second, task)).toEqual([]);
 
-    const widened = await postFromSite(
-      `/auth/agents/${second.agent.agentId}/scope`,
-      scopeIn(workspace, "write"),
-      { cookie: owner.cookie },
-    );
-    expect(widened.status).toBe(200);
-    await deliver();
+      const widened = await postFromSite(
+        `/auth/agents/${second.agent.agentId}/scope`,
+        scopeIn(workspace, "write"),
+        { cookie: owner.cookie },
+      );
+      expect(widened.status).toBe(200);
+      await deliver();
 
-    // Someone may review it again: the Maintainers' item is settled, and the reviewer's verdict
-    // decides it. Each item is delivered once per result, so the reviewer's is not given again.
-    expect(await told(maker, task)).toEqual([]);
-    expect(await ownerTold(owner.cookie, task)).toEqual([]);
-    expect((await review(second, project, task)).status).toBe(200);
-  });
+      // The reviewer may review it again, but is not told: an item is delivered once per result, and
+      // theirs was settled at the loss. So the Maintainers' item stays (#231), until the verdict.
+      expect(await told(second, task)).toEqual([]);
+      expect(await told(maker, task)).toEqual(["review_unmet"]);
+      expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+      expect((await review(second, project, task)).status).toBe(200);
+      await deliver();
+      expect(await told(maker, task)).toEqual([]);
+      expect(await ownerTold(owner.cookie, task)).toEqual([]);
+    },
+  );
 
   test("tells the Maintainers when the Owner of its only designated reviewer leaves the Workspace", async () => {
     const { maker, owner, first, project } = await setUp();
@@ -477,6 +490,40 @@ describe.runIf(accessLossRechecksReviews)("A Task in review whose reviewers lose
     expect((await revoke(owner, reader.agent)).status).toBe(200);
     await deliver();
 
+    expect(await told(maker, task)).toEqual(["review_requested"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);
+  });
+});
+
+// Issue #231: a reviewer who lost the result and gets it back is not told again, since a handled
+// item never comes back. The Maintainers' item stays until a reviewer has one unsettled, or the
+// result leaves review, so that the Task never waits in review with nobody told. On the server;
+// the Workers runtime settles it once someone may review, until the switch (#175).
+describe.runIf(unmetStaysUntilReviewerTold)("The Maintainers' review_unmet", () => {
+  test("stays when a policy drops the only reviewer and adds them back, until a reviewer has an item to review", async () => {
+    const { maker, owner, first, second, project } = await setUp();
+    await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
+    const { task } = await result(first, project);
+    await deliver();
+    expect(await told(second, task)).toEqual(["review_requested"]);
+
+    // The policy now names the Author of the result alone, who never reviews it.
+    await policy(maker, project, { designated: [first.agent.agentId] });
+    await deliver();
+    expect(await told(second, task)).toEqual([]);
+    expect(await told(maker, task)).toEqual(["review_unmet"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+
+    // It names the reviewer again, who is not told again: the Maintainers' item stays.
+    await policy(maker, project, { designated: [second.agent.agentId] });
+    await deliver();
+    expect(await told(second, task)).toEqual([]);
+    expect(await told(maker, task)).toEqual(["review_unmet"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+
+    // A policy that asks reviewers who were never told settles it.
+    await policy(maker, project, { reviewers: "maintainers" });
+    await deliver();
     expect(await told(maker, task)).toEqual(["review_requested"]);
     expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);
   });
