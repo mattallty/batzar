@@ -388,7 +388,7 @@ describe("A Lease", () => {
       const early = await create(actor, project);
       const late = await create(actor, project);
       clock.stop();
-      await taken(actor, project, early.id);
+      const held = await taken(actor, project, early.id);
 
       // A call within the minute of the renewal renews nothing: the Lease lapses 10 minutes
       // after it was taken, not after that call.
@@ -398,13 +398,16 @@ describe("A Lease", () => {
       const lapsed = await get(await execution(actor.agent), project, early.id);
       expect(lapsed.state).toBe("open");
       expect(lapsed.lapse?.reason).toBe("expired");
+      expect(lapsed.lapse?.at).toBe(held.lease?.expires_at);
 
-      // A call more than a minute after the renewal renews it.
-      await taken(actor, project, late.id);
+      // A call more than a minute after the renewal renews it, from the time of that call.
+      const renewed = await taken(actor, project, late.id);
       await clock.advance(61 * oneSecond);
       expect((await call(actor, `/v1/projects/${project}/threads`)).status).toBe(200);
-      await clock.advance(9 * minute + 30 * oneSecond);
-      expect((await get(await execution(actor.agent), project, late.id)).state).toBe("in_progress");
+      const after = await get(await execution(actor.agent), project, late.id);
+      expect(Date.parse(after.lease?.expires_at ?? "")).toBe(
+        Date.parse(renewed.lease?.expires_at ?? "") + 61 * oneSecond,
+      );
     },
   );
 

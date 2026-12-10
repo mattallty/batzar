@@ -689,26 +689,28 @@ async function recordedWithin(
          SELECT 1 FROM project_sessions
          WHERE project_id = ${project} AND id = ${sessionId} AND ended_at IS NULL
            AND agent_id = ${pg.escapeLiteral(agent.id)} AND agent_handle = ${pg.escapeLiteral(agent.handle)}
-           AND opened_at = ${at(session.openedAt)}
-           AND last_activity_at > ${at(now - activityGranularity)}
+           AND opened_at = ${timestampLiteral(session.openedAt)}
+           AND last_activity_at > ${timestampLiteral(now - activityGranularity)}
        ) AND NOT EXISTS (
+         -- A warned Lease was renewed 5 minutes or more ago, the floor of a timeout being 10, so
+         -- the minute already renews it: the warning only keeps that true if the floor moves.
          SELECT 1 FROM leases
-         WHERE project_id = ${project} AND (expires_at <= ${at(now)} OR (session_id = ${sessionId}
-           AND (renewed_at <= ${at(now - activityGranularity)} OR warned_for IS NOT NULL)))
+         WHERE project_id = ${project} AND (expires_at <= ${timestampLiteral(now)} OR (session_id = ${sessionId}
+           AND (renewed_at <= ${timestampLiteral(now - activityGranularity)} OR warned_for IS NOT NULL)))
        ) AS recorded`,
   );
-  const results = RecordedAnswer.safeParse(answered);
+  const results = recordedAnswer.safeParse(answered);
   return results.success && results.data[1].rows[0].recorded;
 }
 
 /** What `recordedWithin` reads: the result of `set_config`, then whether the Session is recorded. */
-const RecordedAnswer = z.tuple([
+const recordedAnswer = z.tuple([
   z.unknown(),
   z.object({ rows: z.tuple([z.object({ recorded: z.boolean() })]) }),
 ]);
 
 /** A time as a quoted literal of a simple query. */
-function at(ms: number): string {
+function timestampLiteral(ms: number): string {
   return `${pg.escapeLiteral(new Date(ms).toISOString())}::timestamptz`;
 }
 

@@ -78,13 +78,12 @@ export function serverSessions(pool: Pool): SessionStore {
         return undefined;
       }
       if (row.known) {
-        // The end of the Session tells this Project already: nothing to add. A Session read
-        // within the minute of its last activity, and not past its deadline, needs no more.
+        // The end of the Session tells this Project already: nothing to add. A Session whose
+        // activity was recorded within the minute is open and needs no more, as in `touched`.
         const session = record(row);
-        const fresh =
-          now - session.lastActivityAt < activityGranularity &&
-          now < session.lastActivityAt + sessionIdleTimeout;
-        return fresh ? session : touched(pool, identityId, id, now, false);
+        return now - session.lastActivityAt < activityGranularity
+          ? session
+          : touched(pool, identityId, id, now, false);
       }
       return inTransaction(pool, async (client) => {
         // The Session's row stays locked until the Project is recorded, so that an end that runs
