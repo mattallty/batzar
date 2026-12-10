@@ -251,8 +251,11 @@ function upgradeOverTheTunnel(
   for (const name of ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version"]) {
     headers.delete(name);
   }
+  // Through the tunnel: an upgrade refused leaves its connection kept alive there, not in Node's
+  // own Agent, where it would hold the server's stop until it lapses.
   const socket = new WebSocket(`ws://127.0.0.1:${String(port)}${url.pathname}${url.search}`, {
     headers: Object.fromEntries(headers),
+    agent: tunnel,
   });
   const [near, far] = LocalSocket.pair();
   join(socket, near);
