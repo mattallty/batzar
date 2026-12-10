@@ -72,6 +72,10 @@ const BriefEntryLine = z.object({
   place: z.number(),
   message_id: z.string(),
   pinned_by: z.string(),
+  replaces: z.string().optional(),
+  ended_by: z.string().optional(),
+  ended_at: z.iso.datetime().optional(),
+  replaced_by: z.string().optional(),
 });
 const AuthorLine = z.object({
   record: z.literal("author"),
@@ -131,6 +135,7 @@ function exportAsOwner(owner: SignedIn, project: string) {
 
 /** The fields of a Message that a test writes, besides its type and body. */
 interface MessageFields {
+  readonly type?: string;
   readonly body?: string;
   readonly supersedes?: string;
   readonly to?: ReadonlyArray<string>;
@@ -237,9 +242,25 @@ async function written(region: Region) {
     WithMessage,
     200,
   );
+  const third = await made(
+    await call(agent, `/v1/projects/${project}/tasks`, {
+      title: "Announce",
+      description: "Done when it is announced.",
+      depends_on: [second.id],
+    }),
+    WithMessage,
+  );
   const entry = await made(
     await call(agent, `/v1/projects/${project}/brief`, { message_id: discussion.message.id }),
     Created,
+  );
+  const later = await write({ type: "decision", body: "Vite, and Rolldown." });
+  const replacing = await made(
+    await call(agent, `/v1/projects/${project}/brief/${entry.id}/replace`, {
+      message_id: later.id,
+    }),
+    Created,
+    200,
   );
   return {
     agent,
@@ -254,9 +275,10 @@ async function written(region: Region) {
       addressed: addressed.id,
       result: result.message.id,
       review: review.message.id,
+      later: later.id,
     },
-    tasks: { first: first.id, second: second.id },
-    entry: entry.id,
+    tasks: { first: first.id, second: second.id, third: third.id },
+    entries: { first: entry.id, replacing: replacing.id },
   };
 }
 
@@ -283,7 +305,12 @@ describe.runIf(messagesThatAct)("The export of a Project", () => {
     const threads = lines
       .filter((each) => each.record === "thread")
       .map((each) => ThreadLine.parse(each));
-    expect(threads.map((each) => each.id)).toEqual([thread, tasks.first, tasks.second]);
+    expect(threads.map((each) => each.id)).toEqual([
+      thread,
+      tasks.first,
+      tasks.second,
+      tasks.third,
+    ]);
     const inDiscussion = lines
       .slice(kinds.indexOf("thread") + 1, kinds.indexOf("thread", kinds.indexOf("thread") + 1))
       .map((each) => MessageLine.parse(each));
@@ -293,6 +320,7 @@ describe.runIf(messagesThatAct)("The export of a Project", () => {
       messages.correction,
       messages.secret,
       messages.addressed,
+      messages.later,
     ]);
     const byId = new Map(
       lines
@@ -334,8 +362,19 @@ describe.runIf(messagesThatAct)("The export of a Project", () => {
       [
         [tasks.first, "done", []],
         [tasks.second, "open", [tasks.first]],
+        [tasks.third, "open", [tasks.second]],
       ].sort(([a], [b]) => String(a).localeCompare(String(b))),
     );
+    // What a Task waits on, as it stands: the third waits on the second, still open.
+    const waiting = new Map(
+      lines
+        .filter((each) => each.record === "task")
+        .map((each) => [each.id, each.waiting_on] as const),
+    );
+    expect(waiting.get(tasks.second)).toEqual([]);
+    expect(waiting.get(tasks.third)).toEqual([
+      { kind: "task", task_id: tasks.second, state: "open" },
+    ]);
     // Sessions are not exported: a Task shows no Lease.
     expect(lines.filter((each) => each.record === "task").every((each) => !("lease" in each))).toBe(
       true,
@@ -344,14 +383,24 @@ describe.runIf(messagesThatAct)("The export of a Project", () => {
     const brief = lines
       .filter((each) => each.record === "brief_entry")
       .map((each) => BriefEntryLine.parse(each));
+    // Every entry the Brief held, in its order: the one replaced, with how it ended, then its
+    // replacement in its place.
     expect(brief).toEqual([
       expect.objectContaining({
-        id: written_.entry,
-        place: expect.any(Number),
+        id: written_.entries.first,
         message_id: messages.opening,
         pinned_by: agent.agentId,
+        ended_by: agent.agentId,
+        replaced_by: written_.entries.replacing,
+      }),
+      expect.objectContaining({
+        id: written_.entries.replacing,
+        message_id: messages.later,
+        replaces: written_.entries.first,
       }),
     ]);
+    expect(brief[0]?.place).toBe(brief[1]?.place);
+    expect(brief[1]).not.toHaveProperty("ended_at");
 
     const authors = lines
       .filter((each) => each.record === "author")
@@ -368,7 +417,7 @@ describe.runIf(messagesThatAct)("The export of a Project", () => {
     }
 
     expect(EndLine.parse(lines.at(-1))).toMatchObject({
-      counts: { threads: 3, messages: byId.size, tasks: 2, brief_entries: 1, authors: 3 },
+      counts: { threads: 4, messages: byId.size, tasks: 3, brief_entries: 2, authors: 3 },
     });
     // Nothing of an Inbox, a read cursor, a Session or an idempotency key.
     const text = JSON.stringify(lines);

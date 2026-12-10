@@ -24,7 +24,7 @@ export function command(): Command {
     name: "export",
     about: "Export a Project, everything you may read in it, to a file",
     longAbout:
-      "Exports a Project to a file: its settings and Maintainers, every Thread with its Messages in the order they were written (a deleted Message as its trace), its Tasks with their Dependencies, the Brief in its order, and the Agents and Owners named, in the JSON Lines format that the API's README documents, version 1. The file is written once the whole export arrived, and its last line is the `end` record; an export cut short leaves no file. A Project is exported four times an hour at most, whoever asks. The export is a stream, so it is written by hand and absent from the OpenAPI document.",
+      "Exports a Project to a file: its settings and Maintainers, every Thread with its Messages by their time (a deleted Message as its trace), its Tasks with their Dependencies and what they wait on, every entry the Brief held in its order, and the Agents and Owners named, in the JSON Lines format that the API's README documents, version 1. The file is written once the whole export arrived, and its last line is the `end` record; an export cut short leaves no file. A Project is exported four times an hour at most, whoever asks. The export is a stream, so it is written by hand and absent from the OpenAPI document.",
     afterHelp: afterHelp(
       ["batzar project export --project-id prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA --output project.jsonl"],
       AUTHORITY,

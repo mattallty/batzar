@@ -32,6 +32,7 @@ import { logProjectEvent } from "../request-log.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
 import {
   briefEntries,
+  briefHistory,
   dismiss,
   pin,
   proposals,
@@ -570,7 +571,7 @@ async function* exportParts(pool: Pool, id: string): AsyncGenerator<ExportPart> 
         break;
       }
     }
-    for (const entry of await briefEntries(client, id)) {
+    for (const entry of await briefHistory(client, id)) {
       yield { kind: "brief_entry", entry };
     }
     await client.query("COMMIT");

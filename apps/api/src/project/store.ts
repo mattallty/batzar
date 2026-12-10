@@ -51,8 +51,8 @@ export interface PlannedTask {
 
 /**
  * One part of the export of a Project (ADR-0026), in the order an export gives them: the Project,
- * then each Thread followed by its Messages in the order they were written, then the Tasks, then
- * the entries of the Brief in its order.
+ * then each Thread followed by its Messages by their time, then the Tasks, then every entry the
+ * Brief held, in its order.
  */
 export type ExportPart =
   | { readonly kind: "project"; readonly project: ProjectRecord }

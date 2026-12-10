@@ -239,8 +239,9 @@ export async function readMessagesAfter(
 }
 
 /**
- * One page of the Messages of the Thread `threadId` in the order they were written, which a
- * deletion leaves as it was, unlike `position`: those written after the Message `after`, if given.
+ * One page of the Messages of the Thread `threadId` by the time the API gave each, then by
+ * identifier, an order that a deletion leaves as it was, unlike `position`: those after the
+ * Message `after`, if given. Two Messages written at once may come in either order.
  */
 export async function readThreadInOrder(
   client: PoolClient,

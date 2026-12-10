@@ -7,6 +7,7 @@ import { openRegions, regional } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import type { BriefEntryRecord } from "./brief.ts";
 import { shownPolicy } from "./routes.ts";
+import { waitedOn } from "./task-routes.ts";
 import { kindOf } from "./standing.ts";
 import type { AuthorKind } from "./standing.ts";
 import type { ExportPart, ProjectRecord } from "./store.ts";
@@ -115,6 +116,8 @@ interface TaskLine {
   readonly replaced_by: string | undefined;
   readonly approval: (Pointer & { readonly at: string }) | undefined;
   readonly call_for_help: (Pointer & { readonly since: string }) | undefined;
+  /** What it waits on as it stands: Dependencies not done, questions unanswered, a date to come. */
+  readonly waiting_on: ReadonlyArray<ReturnType<typeof waitedOn>>;
 }
 
 interface BriefEntryLine {
@@ -125,6 +128,10 @@ interface BriefEntryLine {
   readonly pinned_by: string;
   readonly pinned_at: string;
   readonly replaces: string | undefined;
+  /** How it left the Brief, if it did: replaced by the entry `replaced_by`, or unpinned. */
+  readonly ended_by: string | undefined;
+  readonly ended_at: string | undefined;
+  readonly replaced_by: string | undefined;
 }
 
 type AuthorLine = { readonly record: "author" } & ExportedAuthor;
@@ -230,6 +237,7 @@ function taskLine(task: TaskRecord): TaskLine {
     created_at: iso(task.createdAt),
     changed_at: iso(task.changedAt),
     depends_on: task.dependsOn.map(({ id }) => id),
+    waiting_on: (task.waitingOn ?? []).map(waitedOn),
     replaced_by: task.replacedBy,
     approval:
       task.approval === undefined
@@ -259,6 +267,9 @@ function briefEntryLine(entry: BriefEntryRecord): BriefEntryLine {
     pinned_by: entry.pinnedBy,
     pinned_at: iso(entry.pinnedAt),
     replaces: entry.replaces,
+    ended_by: entry.ended?.by,
+    ended_at: entry.ended === undefined ? undefined : iso(entry.ended.at),
+    replaced_by: entry.ended?.replacedBy,
   };
 }
 
@@ -295,7 +306,10 @@ function partLine(part: ExportPart): Shown {
         names: [part.task.authorId, part.task.approval?.authorId, part.task.callForHelp?.authorId],
       };
     case "brief_entry":
-      return { line: briefEntryLine(part.entry), names: [part.entry.pinnedBy] };
+      return {
+        line: briefEntryLine(part.entry),
+        names: [part.entry.pinnedBy, part.entry.ended?.by],
+      };
   }
 }
 
