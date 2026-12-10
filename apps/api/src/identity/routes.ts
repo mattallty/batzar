@@ -694,7 +694,12 @@ export function registerIdentity(api: Api): void {
       await revokeAccessToken(c.env.STORES, verified);
       return c.body(null, 200);
     }
-    // Any other token may be the refresh token of an MCP client, which Better Auth revokes.
+    // Any other token may be the refresh token of an MCP client, which Better Auth revokes once
+    // the client names itself. Without a client, nothing is revoked, and the answer stays 200.
+    const names = form?.get("client_id") ?? c.req.header("authorization");
+    if (names === undefined || names === null || names === "") {
+      return c.body(null, 200);
+    }
     return revokeRefreshToken(c, form ?? new URLSearchParams());
   });
 }
