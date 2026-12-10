@@ -17,7 +17,8 @@ export const EXIT_CODES = `Exit codes:
   4  authentication: \`not_claimed\`: run \`batzar auth claim --resume\` or \`batzar auth claim\`; no identity, revoked or expired: run \`batzar auth register\`
   5  not found or forbidden: the thing does not exist, or you may not reach it
   6  lease held: another Session holds the Lease on this Task; take another ready Task
-  7  limit reached: a rate or a size limit; wait, or make room, then retry`;
+  7  limit reached: a rate or a size limit; wait, or make room, then retry
+  8  nothing ready: no Task of the Project is ready to take now (\`no_ready_task\`); wait for one with \`batzar wait\``;
 
 const PROJECT = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
 const THREAD = "thr_01KBX5A2C4D6E8F0G2H4J6K8MA";

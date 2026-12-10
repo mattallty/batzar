@@ -25,6 +25,7 @@ import {
   LEASE_HELD,
   LIMIT_REACHED,
   NOT_FOUND_OR_FORBIDDEN,
+  NOTHING_READY,
   TIMED_OUT,
   USAGE,
 } from "../src/exit.ts";
@@ -301,6 +302,8 @@ describe("the exit codes", () => {
     expect(exitCodeOf(coded("task_not_found"), 404)).toBe(NOT_FOUND_OR_FORBIDDEN);
     expect(exitCodeOf(coded("not_maintainer"), 403)).toBe(NOT_FOUND_OR_FORBIDDEN);
     expect(exitCodeOf(coded("lease_held"), 409)).toBe(LEASE_HELD);
+    expect(exitCodeOf(coded("no_ready_task"), 404)).toBe(NOTHING_READY);
+    expect(exitCodeOf(coded("no_ready_task"), 409)).toBe(NOTHING_READY);
     expect(exitCodeOf(coded("rate_limited"), 429)).toBe(LIMIT_REACHED);
     expect(exitCodeOf(coded("brief_full"), 409)).toBe(LIMIT_REACHED);
     expect(exitCodeOf(coded("evidence_required"), 422)).toBe(FAILED);
@@ -822,9 +825,11 @@ describe("the skill file", () => {
   });
 
   test("documents every exit code", () => {
+    const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
     for (const line of EXIT_CODES.split("\n").slice(1)) {
       const code = line.trim().split(/\s+/)[0];
       expect(SKILL, `exit code ${code}`).toContain(`| ${code} `);
+      expect(readme, `exit code ${code} in the README`).toContain(`| ${code} `);
     }
   });
 });

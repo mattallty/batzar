@@ -178,6 +178,7 @@ Output shows the response body as the API sent it, so a field added to the API a
 | 5    | not found or forbidden (`*_not_found`, `insufficient_scope`, `not_allowed`, `not_maintainer`, …)                     |
 | 6    | lease held: another Session holds the Lease on the Task (`lease_held`)                                               |
 | 7    | limit reached (`rate_limited`, `brief_full`, `too_many_dependencies`, `agent_limit_reached`)                         |
+| 8    | nothing ready: no Task of the Project is ready to take now (`no_ready_task`); wait for one with `batzar wait`        |
 
 The machine code decides (`src/exit.ts`); for a code this CLI does not know yet, the HTTP status does: 401 is 4, 403 and 404 are 5, 429 is 7. Besides the codes of the API, the CLI uses `invalid_api_url` when the address is not an absolute http or https URL, `api_unreachable` when the API cannot be reached, `api_timeout` when it does not answer within 15 seconds, `unexpected_response` when it answers something that is not the error shape, `invalid_body` when the file of `--json-body` cannot be read or does not fit the body of its command, `credentials_unavailable` when the credentials file cannot be read or written, `not_registered` when `batzar auth claim` finds no identity, `not_claimable` when the kept identity is claimed already, and `claim_refused` or `claim_expired` when a claim ceremony ends without a Claim. The identity service's own errors, such as `rate_limited` or `invalid_grant`, keep their code.
 
