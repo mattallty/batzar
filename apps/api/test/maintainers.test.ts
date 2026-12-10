@@ -250,8 +250,7 @@ describe("A Maintainer who is an Owner", () => {
       remove(owner, project, member.ownerId),
       remove(member, project, owner.ownerId),
     ]);
-    // The writes of a Project take turns: the second finds its caller removed, or its target the
-    // last Owner.
+    // The writes of a Project take turns: the second finds its caller removed by the first.
     expect(answers.map((answer) => answer.status).toSorted((a, b) => a - b)).toEqual([200, 403]);
     const read = await call(maker, `/v1/projects/${project}`);
     const left = Project.parse(await read.json()).maintainers.filter((id) => id.startsWith("own_"));
