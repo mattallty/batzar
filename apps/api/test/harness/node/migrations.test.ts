@@ -175,6 +175,7 @@ describe("the tables", () => {
       "id",
       "key",
       "kind",
+      "meant_for_id",
       "message_id",
       "moved_at",
       "project_id",
