@@ -1,6 +1,7 @@
 import type { AccountDeletion, AccountDeletionPlan } from "../accounts/store.ts";
 import { sendEmail, takeFromBudget } from "../email.ts";
 import { regional } from "../regions.ts";
+import { logServerEvent } from "../request-log.ts";
 import type { Region } from "../regions.ts";
 import { deletionEmail } from "./messages.ts";
 
@@ -49,14 +50,18 @@ export async function deleteOwnerAccount(
 /**
  * The notice of the deletion, while the deployment's budget of notices allows: the address is
  * held in memory only, the account being gone. A notice that cannot go out does not undo the
- * deletion.
+ * deletion, and is logged without the address.
  */
 async function sendDeletionNotice(env: Cloudflare.Env, to: string): Promise<void> {
   try {
-    if (await takeFromBudget(env, "notice")) {
-      await sendEmail(env, deletionEmail(to, env.SITE_ORIGIN));
+    if (!(await takeFromBudget(env, "notice"))) {
+      logServerEvent({ event: "deletion_notice_not_sent", pid: process.pid, reason: "budget" });
+      return;
     }
+    await sendEmail(env, deletionEmail(to, env.SITE_ORIGIN));
   } catch {
-    // The account is deleted; failing the request would only hide that.
+    // The account is deleted; failing the request would only hide that. The log says so, without
+    // the address.
+    logServerEvent({ event: "deletion_notice_not_sent", pid: process.pid, reason: "failed" });
   }
 }

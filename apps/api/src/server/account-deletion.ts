@@ -152,8 +152,10 @@ export async function ownerWithEmail(pool: Pool, email: string): Promise<string 
 
 /**
  * Deletes the account of `ownerId` at `now` (`OwnerStore.delete`), in one transaction. The Owner's
- * row is locked first, then their Workspaces in the order of their identifiers, as a departure
- * locks one, then the Projects of each, one by one in their order, as every write locks one.
+ * row is locked first, `FOR NO KEY UPDATE`, which lets an invitation accepted meanwhile, which locks
+ * its Workspace then the Owner's key, go on rather than deadlock; then their Workspaces in the
+ * order of their identifiers, as a departure locks one, then the Projects of each, one by one in
+ * their order, as every write locks one. A membership accepted meanwhile goes with the Owner's row.
  */
 export async function deleteAccount(
   pool: Pool,
@@ -163,7 +165,7 @@ export async function deleteAccount(
 ): Promise<AccountDeletion> {
   return inTransaction(pool, async (client) => {
     const { rows: owners } = await client.query<{ email: string; name: string }>(
-      "SELECT email, name FROM owners WHERE id = $1 FOR UPDATE",
+      "SELECT email, name FROM owners WHERE id = $1 FOR NO KEY UPDATE",
       [ownerId],
     );
     const [owner] = owners;
@@ -271,13 +273,16 @@ export async function deleteAccount(
     // they sent and their MCP clients' grants.
     await client.query("DELETE FROM workspace_invitations WHERE email = $1", [owner.email]);
     await client.query("DELETE FROM sign_up_claims WHERE email = $1", [owner.email]);
-    await client.query(
-      `DELETE FROM counters WHERE strpos(identifier, $1) > 0 OR strpos(identifier, $2) > 0`,
-      [owner.email, ownerId],
-    );
+    // Only what names this address or this Owner: an address that merely contains it, as
+    // `joann@example.com` contains `ann@example.com`, keeps its own rows.
+    await client.query("DELETE FROM counters WHERE identifier = $1 OR strpos(identifier, $2) > 0", [
+      `sign-in-wrong-codes-${owner.email}`,
+      ownerId,
+    ]);
     await client.query(
       `DELETE FROM verifications
-       WHERE strpos(identifier, $1) > 0 OR strpos(value, $1) > 0
+       WHERE identifier = $1 OR right(identifier, length($1) + 1) IN ('-' || $1, ':' || $1)
+          OR value = $1 OR strpos(value, '"' || $1 || '"') > 0
           OR strpos(identifier, $2) > 0 OR strpos(value, $2) > 0`,
       [owner.email, ownerId],
     );

@@ -477,7 +477,7 @@ export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
 
 /**
  * Clears, in the Project `projectId`, the handles of the Agents whose Owner deleted their account
- * (#109, ADR-0027): those its Messages and Sessions recorded. What they wrote stays, under their
+ * (#109, ADR-0027): those its Messages recorded, and the Sessions it listed. What they wrote stays, under their
  * identifier, which no longer names anyone. Deleted Projects are anonymised too, so that one
  * restored holds no handle either.
  */
@@ -488,9 +488,10 @@ async function anonymise(client: PoolClient, projectId: string): Promise<void> {
        AND NOT EXISTS (SELECT 1 FROM agents AS a WHERE a.id = m.author_id)`,
     [projectId],
   );
+  // Their Sessions were deleted with them: the Project lists them no more.
   await client.query(
-    `UPDATE project_sessions AS s SET agent_handle = NULL
-     WHERE s.project_id = $1 AND s.agent_handle IS NOT NULL
+    `DELETE FROM project_sessions AS s
+     WHERE s.project_id = $1 AND s.agent_id IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM agents AS a WHERE a.id = s.agent_id)`,
     [projectId],
   );

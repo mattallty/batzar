@@ -635,7 +635,8 @@ export function renderMessage(
       return { id, kind: seen.kind, standing: seen.standing, at: iso(at) };
     });
   }
-  if (fields.has("author_handle") && record.authorHandle !== undefined) {
+  // A deleted Author has no handle any more, even before the job clears it from storage.
+  if (fields.has("author_handle") && record.authorHandle !== undefined && author.deleted !== true) {
     shown.author_handle = record.authorHandle;
   }
   if (record.repliesTo !== undefined) {

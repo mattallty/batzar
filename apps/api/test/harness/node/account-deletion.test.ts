@@ -9,6 +9,7 @@ import {
   claimedAgent,
   freshMailbox,
   fromAgent,
+  human,
   fromSite,
   postFromSite,
   signUp,
@@ -34,8 +35,9 @@ afterAll(async () => {
 });
 
 /**
- * Every column of every table, as `table.column`, where `needle` appears in its text: each table
- * is searched whole, as the text of its rows, then each column of a table that holds it. The tests
+ * Every column of every table, as `table.column`, where `needle` appears in its text as a word of
+ * its own, so that `ann@example.com` is not found in `joann@example.com`: each table is searched
+ * whole, as the text of its rows, then each column of a table that holds it. The tests
  * connect as a superuser, whom row-level security does not hold back: every Project's rows are
  * read.
  */
@@ -48,20 +50,20 @@ async function holding(needle: string): Promise<Array<string>> {
      ORDER BY c.table_name, c.column_name`,
   );
   const tables = [...new Set(columns.map((column) => column.table_name))];
+  const pattern = `(^|[^a-z0-9._%+-])${needle.replaceAll(/[.*+?^${}()|[\]\\-]/g, String.raw`\$&`)}($|[^a-z0-9.-])`;
   const found: Array<string> = [];
   for (const table of tables) {
     const name = pg.escapeIdentifier(table);
-    const whole = await pool.query(
-      `SELECT 1 FROM ${name} AS r WHERE strpos(r::text, $1) > 0 LIMIT 1`,
-      [needle],
-    );
+    const whole = await pool.query(`SELECT 1 FROM ${name} AS r WHERE r::text ~* $1 LIMIT 1`, [
+      pattern,
+    ]);
     if (whole.rows.length === 0) {
       continue;
     }
     for (const { column_name: column } of columns.filter((each) => each.table_name === table)) {
       const { rows } = await pool.query(
-        `SELECT 1 FROM ${name} WHERE strpos(${pg.escapeIdentifier(column)}::text, $1) > 0 LIMIT 1`,
-        [needle],
+        `SELECT 1 FROM ${name} WHERE ${pg.escapeIdentifier(column)}::text ~* $1 LIMIT 1`,
+        [pattern],
       );
       if (rows.length > 0) {
         found.push(`${table}.${column}`);
@@ -132,8 +134,19 @@ describe("a deleted account on the server", () => {
     ).toBe(200);
     const passkeyName = unique("Laptop");
     const authenticator = await addPasskey(owner, passkeyName);
-    // A wrong code counts against the address.
+    // A wrong code counts against the address, and a code waits to be typed. So does a code of an
+    // address that contains this one, which the deletion leaves alone.
     await postFromSite("/auth/code/verify", { email, code: "000000" });
+    const neighbour = `jo${email}`;
+    for (const address of [email, neighbour]) {
+      const sent = await postFromSite("/auth/code", {
+        email: address,
+        region: "eu",
+        turnstile_token: human,
+      });
+      expect(sent.status).toBe(200);
+    }
+    await postFromSite("/auth/code/verify", { email: neighbour, code: "000000" });
 
     // A Workspace of another Owner, which the Owner joins and their Agent writes in, and another
     // that invites their address.
@@ -207,6 +220,11 @@ describe("a deleted account on the server", () => {
     await clock.advance(61 * 1000);
 
     expect(await holding(email)).toEqual([]);
+    // The neighbour's code still signs them up.
+    const neighbourCode = /\b(\d{6})\b/.exec(emailsTo(neighbour).at(-1)?.subject ?? "")?.[1];
+    expect(
+      (await postFromSite("/auth/code/verify", { email: neighbour, code: neighbourCode })).status,
+    ).toBe(200);
     expect(await holding(name)).toEqual([]);
     expect(await holding(passkeyName)).toEqual([]);
     expect(await holding(authenticator.id)).toEqual([]);

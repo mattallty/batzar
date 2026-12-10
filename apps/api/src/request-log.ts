@@ -121,6 +121,7 @@ export type ServerEvent =
       pid: number;
     }
   | { event: "account_not_found"; pid: number }
+  | { event: "deletion_notice_not_sent"; pid: number; reason: "budget" | "failed" }
   | { event: "operator_usage"; pid: number; usage: string }
   | {
       // An Owner's account deleted (#109): by identifiers and counts only.
