@@ -2,10 +2,13 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { decodeJwt } from "jose";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
+import { Socket as NetSocket, createServer } from "node:net";
+import { IncomingMessage } from "node:http";
 import {
-  clientMetadataFetch,
-  dnsResolver,
+  answerOf,
   isPublicAddress,
+  maxBodyBytes,
+  pinnedConnect,
   refusalOf,
 } from "../src/identity/oauth/client-metadata.ts";
 import {
@@ -22,7 +25,7 @@ import {
   site,
 } from "./ceremony.ts";
 import type { SignedIn } from "./ceremony.ts";
-import { answerFromTheInternet, send } from "./harness/index.ts";
+import { answerFromTheInternet, answerNames, metadataConnections, send } from "./harness/index.ts";
 
 // The MCP door (ADR-0005, ADR-0011), driven as an MCP client and its human would: the client
 // finds the authorization from the endpoint's 401, identifies itself with a Client ID Metadata
@@ -51,26 +54,17 @@ const documents = new Map<string, ClientDocument>([
     },
   ],
 ]);
-const addresses = new Map<string, string>([
-  ["client.example.com", "93.184.215.14"],
-  ["intranet.example.com", "10.0.0.7"],
+const addresses = new Map<string, ReadonlyArray<string>>([
+  ["client.example.com", ["93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"]],
+  ["intranet.example.com", ["10.0.0.7"]],
 ]);
 const fetched: Array<string> = [];
 
-// The network answers DNS queries for those hosts, and the hosts serve those documents; every
-// other request the API sends out goes on.
+// DNS answers for those hosts, and the hosts serve those documents; every other request the API
+// sends out goes on.
 beforeEach(() => {
+  answerNames((host) => addresses.get(host));
   answerFromTheInternet((request) => {
-    const url = new URL(request.url);
-    if (`${url.origin}${url.pathname}` === dnsResolver) {
-      const address = addresses.get(url.searchParams.get("name") ?? "");
-      const type = url.searchParams.get("type") === "AAAA" ? 28 : 1;
-      return Response.json(
-        address === undefined
-          ? { Status: 3 }
-          : { Status: 0, Answer: type === 1 ? [{ type: 1, data: address }] : [] },
-      );
-    }
     const document = documents.get(request.url);
     if (document !== undefined) {
       fetched.push(request.url);
@@ -629,28 +623,109 @@ describe("the Agent's lifecycle", () => {
   });
 });
 
+/** Asks the authorization endpoint to authorise the client `id`, as `signedIn`. */
+async function authoriseClient(signedIn: SignedIn, id: string): Promise<Response> {
+  const { challenge } = await pkce();
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: id,
+    redirect_uri: redirectUri,
+    state: "s",
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    resource,
+  });
+  return fromSite(`/auth/oauth2/authorize?${query.toString()}`, {
+    cookie: signedIn.cookie,
+    origin: null,
+    redirect: "manual",
+  });
+}
+
+/** Whether the authorization endpoint led to the claim page, which it does for a known client. */
+function ledToClaim(answer: Response): boolean {
+  return new URL(answer.headers.get("location") ?? site, site).pathname === "/claim";
+}
+
 describe("clients", () => {
   it("never fetches client metadata from an address that is not public", async () => {
     const signedIn = await signUp();
-    const internal = "https://intranet.example.com/client.json";
-    documents.set(internal, { ...documents.get(clientId), client_id: internal });
-    const { challenge } = await pkce();
-    const query = new URLSearchParams({
-      response_type: "code",
-      client_id: internal,
-      redirect_uri: redirectUri,
-      state: "s",
-      code_challenge: challenge,
-      code_challenge_method: "S256",
-      resource,
+    const hosts: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
+      ["intranet.example.com", ["10.0.0.7"]],
+      ["loopback.example.com", ["127.0.0.1"]],
+      ["loopback6.example.com", ["::1"]],
+      ["mapped.example.com", ["::ffff:127.0.0.1"]],
+      ["link-local.example.com", ["169.254.169.254"]],
+      ["shared.example.com", ["100.64.0.1"]],
+      ["unspecified.example.com", ["0.0.0.0"]],
+      ["multicast.example.com", ["224.0.0.1"]],
+      ["unique-local.example.com", ["fd00::1"]],
+      // One public address does not make up for a private one.
+      ["mixed.example.com", ["93.184.215.14", "192.168.1.10"]],
+    ];
+    answerNames((host) => hosts.find(([name]) => name === host)?.[1]);
+    for (const [host] of hosts) {
+      const internal = `https://${host}/client.json`;
+      documents.set(internal, { ...documents.get(clientId), client_id: internal });
+      const answer = await authoriseClient(signedIn, internal);
+      expect(ledToClaim(answer), host).toBe(false);
+      expect(fetched, host).not.toContain(internal);
+    }
+    expect(metadataConnections()).toEqual([]);
+  });
+
+  it("connects to the addresses it checked, and to no other", async () => {
+    const signedIn = await signUp();
+    const host = "rebinding.example.com";
+    const document = `https://${host}/client.json`;
+    documents.set(document, { ...documents.get(clientId), client_id: document });
+    // The name answers with a public address once, then with the loopback.
+    let asked = 0;
+    answerNames((name) => {
+      if (name !== host) {
+        return undefined;
+      }
+      asked += 1;
+      return asked === 1 ? ["93.184.215.14"] : ["127.0.0.1"];
     });
-    const answer = await fromSite(`/auth/oauth2/authorize?${query.toString()}`, {
-      cookie: signedIn.cookie,
-      origin: null,
-      redirect: "manual",
+    const answer = await authoriseClient(signedIn, document);
+    expect(ledToClaim(answer)).toBe(true);
+    expect(asked).toBe(1);
+    expect(metadataConnections()).toEqual([{ url: document, addresses: ["93.184.215.14"] }]);
+  });
+
+  it("follows no redirect of a client's host", async () => {
+    const signedIn = await signUp();
+    const host = "moved.example.com";
+    const document = `https://${host}/client.json`;
+    answerNames((name) => (name === host ? ["93.184.215.14"] : undefined));
+    const redirected: Array<string> = [];
+    answerFromTheInternet((request) => {
+      if (request.url === document) {
+        return new Response(null, { status: 302, headers: { location: "https://10.0.0.7/" } });
+      }
+      redirected.push(request.url);
+      return undefined;
     });
-    expect(fetched).not.toContain(internal);
-    expect(new URL(answer.headers.get("location") ?? site, site).pathname).not.toBe("/claim");
+    const answer = await authoriseClient(signedIn, document);
+    expect(ledToClaim(answer)).toBe(false);
+    expect(metadataConnections().map(({ url }) => url)).toEqual([document]);
+    expect(redirected).not.toContain("https://10.0.0.7/");
+  });
+
+  it("refuses a dynamic registration that names a back-channel logout URI", async () => {
+    const answer = await send(`${api}/oauth2/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
+      body: JSON.stringify({
+        client_name: "Logout Client",
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "none",
+        backchannel_logout_uri: "https://logout.example.com/logout",
+      }),
+    });
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toMatchObject({ error: "invalid_client_metadata" });
   });
 
   it("registers a client dynamically, which an Owner then authorises", async () => {
@@ -689,6 +764,18 @@ describe("clients", () => {
     expect(statuses).toContain(429);
   });
 });
+
+/** A host's answer as Node gives it, with `status` and `chunks` for a body. */
+function incoming(status: number, chunks: Array<Uint8Array>): IncomingMessage {
+  const message = new IncomingMessage(new NetSocket());
+  message.statusCode = status;
+  message.headers = { "content-type": "application/json" };
+  for (const chunk of chunks) {
+    message.push(chunk);
+  }
+  message.push(null);
+  return message;
+}
 
 describe("client metadata fetch", () => {
   it("refuses URLs that could reach the service or a private network", () => {
@@ -732,30 +819,50 @@ describe("client metadata fetch", () => {
       "::ffff:10.0.0.1",
       "64:ff9b::a00:1",
       "2001:db8::1",
+      "::7f00:1",
+      "::127.0.0.1",
+      "64:ff9b:1::a00:1",
+      "64:ff9b:1::5db8:d70e",
+      "3fff::1",
+      "ff02::1",
     ]) {
       expect(isPublicAddress(address), address).toBe(false);
     }
   });
 
-  it("follows no redirect, and refuses a host that resolves to a private address", async () => {
-    const calls: Array<{ url: string; redirect: RequestInit["redirect"] }> = [];
-    const fetcher = clientMetadataFetch(["api.batzar.test"], async (input, init) => {
-      const url = new Request(input).url;
-      calls.push({ url, redirect: init?.redirect });
-      if (url.startsWith(dnsResolver)) {
-        const name = new URL(url).searchParams.get("name") ?? "";
-        const type = new URL(url).searchParams.get("type");
-        const address = addresses.get(name);
-        return Response.json({
-          Status: 0,
-          Answer: address !== undefined && type === "A" ? [{ type: 1, data: address }] : [],
-        });
-      }
-      return new Response(null, { status: 302, headers: { location: "http://10.0.0.1/" } });
+  it("turns a host's answer into a response, or refuses it", async () => {
+    const ok = answerOf(incoming(200, [new TextEncoder().encode('{"a":1}')]), "GET");
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ a: 1 });
+    expect(() => answerOf(incoming(999, []), "GET")).toThrow(/status 999/);
+    expect(() => answerOf(incoming(101, []), "GET")).toThrow(/status 101/);
+    const large = answerOf(incoming(200, [new Uint8Array(maxBodyBytes + 1)]), "GET");
+    await expect(large.arrayBuffer()).rejects.toThrow(/larger than/);
+  });
+
+  it("connects to the pinned address without resolving the name again", async () => {
+    // A name that no resolver knows: the request reaches the server only through the address it
+    // was given. The server takes the connection and closes it, before any TLS.
+    const sockets: Array<NetSocket> = [];
+    const server = createServer((socket) => {
+      sockets.push(socket);
+      socket.destroy();
     });
-    const answer = await fetcher("https://client.example.com/c.json");
-    expect(answer.status).toBe(302);
-    expect(calls.at(-1)).toEqual({ url: "https://client.example.com/c.json", redirect: "manual" });
-    await expect(fetcher("https://intranet.example.com/c.json")).rejects.toThrow(/not public/);
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    try {
+      const address = server.address();
+      const port = typeof address === "object" && address !== null ? address.port : 0;
+      const attempt = pinnedConnect(
+        new URL(`https://pinned.invalid:${port}/c.json`),
+        [{ address: "127.0.0.1", family: 4 }],
+        { method: "GET", headers: new Headers(), signal: AbortSignal.timeout(5000) },
+      );
+      await expect(attempt).rejects.toThrow();
+      expect(sockets).toHaveLength(1);
+    } finally {
+      server.close();
+    }
   });
 });

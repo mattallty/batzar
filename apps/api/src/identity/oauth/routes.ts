@@ -476,6 +476,18 @@ export function registerOAuth(api: Api): void {
         400,
       );
     }
+    // Better Auth would post to a back-channel logout URI with a plain `fetch`, which checks the
+    // name but not the addresses it resolves to (client-metadata.ts). No MCP client needs one.
+    if ("backchannel_logout_uri" in body || "backchannel_logout_session_required" in body) {
+      c.header("Cache-Control", "no-store");
+      return c.json(
+        {
+          error: "invalid_client_metadata",
+          error_description: "This server does not support back-channel logout.",
+        },
+        400,
+      );
+    }
     return noStore(await toInstance(c, "oauth2/register", { method: "POST", json: body }));
   });
 }

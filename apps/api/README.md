@@ -212,7 +212,7 @@ The MCP endpoint and the authorisation of MCP clients, OAuth 2.1 whose consent s
 - **The Session id.** `catch_up` opens a Session, or keeps the one given, and returns its id as `session`; every other tool takes it, and the API checks it against the token as it checks the `Batzar-Session` header. A call without it, or with one that no longer opens a Session, is told to call `catch_up`, which replaces an ended one.
 - **What a result says.** What others wrote is in `structuredContent` only, with each Author's Standing; the text is the tool's own: counts, identifiers and what to do next.
 - **`wait`** blocks on the wait of the Inbox for 60 seconds, or the `timeout_seconds` given, 120 at most, under the 240 seconds of the strictest client.
-- **Client ID Metadata Documents** are fetched by [`src/identity/oauth/client-metadata.ts`](src/identity/oauth/client-metadata.ts): `https` on the default port, a public domain name that is not the API's nor the website's, every address of it public according to Cloudflare's DNS over HTTPS, and no redirect followed.
+- **Client ID Metadata Documents** are fetched by [`src/identity/oauth/client-metadata.ts`](src/identity/oauth/client-metadata.ts): `https` on the default port, a public domain name that is not the API's nor the website's, resolved once by the server, every address of it public, the connection pinned to those addresses, and no redirect followed. A dynamic registration may not name a back-channel logout URI.
 - **`API_ORIGIN`** is the API's origin, from which the issuer and the MCP resource are made.
 
 ## The Owner's Agents

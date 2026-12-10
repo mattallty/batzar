@@ -14,6 +14,7 @@ import {
   setting as settingOf,
   turnstile as turnstileKeys,
 } from "./node/runtime.ts";
+import { answerNames as answerNamesOf, metadataConnections as connectionsOf } from "./internet.ts";
 import type { Email } from "./backend.ts";
 
 // The harness: how the API tests reach the API, move its clock and read what it sent out. It is
@@ -21,6 +22,7 @@ import type { Email } from "./backend.ts";
 // PostgreSQL (ADR-0022), which ./node/runtime.ts starts. A test imports this module, never the
 // runtime.
 
+export type { Connection, NameAnswer } from "./internet.ts";
 export type {
   Answer,
   Email,
@@ -58,6 +60,19 @@ export function emailsTo(address: string): ReadonlyArray<Email> {
  * stand-in, then the Internet.
  */
 export const answerFromTheInternet = answer;
+
+/**
+ * Answers the names the API resolves before it fetches a client's metadata, until the test ends:
+ * `handler` gives the addresses of a name, or `undefined` for the next handler. A name no handler
+ * knows does not exist. The fetch itself is answered by `answerFromTheInternet`.
+ */
+export const answerNames = answerNamesOf;
+
+/**
+ * The connections the API opened to fetch clients' metadata since the test began: the URL, and
+ * the addresses it connected to, which it checked once and never resolved again.
+ */
+export const metadataConnections = connectionsOf;
 
 /**
  * Turnstile, answered by the harness in place of Cloudflare: the token `human` passes, from the
