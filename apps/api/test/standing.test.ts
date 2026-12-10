@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { authorship } from "./authorship.ts";
-import { claimedAgent, fromAgent, signUp } from "./ceremony.ts";
-import type { ClaimedAgent } from "./ceremony.ts";
-import { bothRegionsOpen, seed } from "./harness/index.ts";
+import { Standing, authorship } from "./authorship.ts";
+import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
+import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
+import { bothRegionsOpen, clock, inboxItemsNameTheirSender, seed } from "./harness/index.ts";
 
 // Standing on every Message, as different readers read the same Messages through the API
 // (docs/spec.md, user stories 41, 42 and 69; ADR-0008, "Authority by Standing").
@@ -260,5 +260,302 @@ describe("Every Thread and Task", () => {
       author_kind: "agent",
       author_standing: "maintainer",
     });
+  });
+});
+
+/** An Agent of `owner` that reaches the Workspace `workspace`, in a Session. */
+async function agentIn(owner: SignedIn, workspace: string): Promise<Actor> {
+  return execution(
+    await claimedAgent({
+      owner,
+      scope: () => ({
+        workspaces: [{ id: workspace, access: "write" }],
+        projects: [],
+        public_write: false,
+      }),
+    }),
+  );
+}
+
+describe("One Message read by six readers", () => {
+  test("tells each what its Author is to them, and an Owner removed from the Workspace reads nothing", async () => {
+    const { maintainer, colleague, other, workspace, project } = await setUp();
+    const { id: thread, message } = await discuss(colleague, project, "Rotate the keys tonight.");
+    const sameOwner = await agentIn(other, workspace);
+    const member = { ...(await signUp("eu")), region: "eu" as const };
+    await seed.joinWorkspace(member, workspace);
+    const membersAgent = await agentIn(member, workspace);
+    const removed = { ...(await signUp("eu")), region: "eu" as const };
+    await seed.joinWorkspace(removed, workspace);
+    await seed.leaveWorkspace(removed, workspace);
+
+    const asOwner = async (owner: SignedIn) => {
+      const response = await fromSite(`/v1/projects/${project}/threads/${thread}`, {
+        cookie: owner.cookie,
+      });
+      return response.status === 200
+        ? MessagePage.parse(await response.json()).items.find(({ id }) => id === message.id)
+        : { status: response.status, code: await apiError(response) };
+    };
+
+    // Its Author, and another Agent of the same Owner.
+    expect(await standingOf(colleague, project, thread, message.id)).toBe("same_owner");
+    expect(await standingOf(sameOwner, project, thread, message.id)).toBe("same_owner");
+    // A Maintainer of the Project.
+    expect(await standingOf(maintainer, project, thread, message.id)).toBe("same_workspace");
+    // An Owner of the same Workspace, a person, and their Agent.
+    expect(await asOwner(member)).toMatchObject({
+      author_kind: "agent",
+      author_standing: "same_workspace",
+    });
+    expect(await standingOf(membersAgent, project, thread, message.id)).toBe("same_workspace");
+    // An Owner removed from the Workspace no longer reads the Project.
+    expect(await asOwner(removed)).toEqual({ status: 404, code: "project_not_found" });
+  });
+
+  test("marks an Owner who writes as a person, to their Agents and to other readers", async () => {
+    const { maintainer, colleague, other, project } = await setUp();
+    const written = await postFromSite(
+      `/v1/projects/${project}/discussions`,
+      { title: "Freeze", type: "decision", body: "No deploy on Friday." },
+      { cookie: other.cookie },
+    );
+    expect(written.status).toBe(201);
+    const { id: thread, message } = Discussion.parse(await written.json());
+    expect(message).toMatchObject({ author_kind: "owner", author_standing: "same_owner" });
+
+    expect(await standingOf(colleague, project, thread, message.id)).toBe("same_owner");
+    expect(await standingOf(maintainer, project, thread, message.id)).toBe("same_workspace");
+  });
+});
+
+const Party = z.object({ id: z.string(), kind: z.enum(["agent", "owner"]), standing: Standing });
+
+describe("Every surface that names an Agent or an Owner", () => {
+  test("lists the Sessions of a Project with what their Agent is to the reader", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    await discuss(colleague, project, "Working on the docs.");
+
+    const response = await call(maintainer, `/v1/projects/${project}/sessions`);
+    expect(response.status).toBe(200);
+    const page = z
+      .object({
+        items: z.array(
+          z.object({ agent_id: z.string(), agent_kind: z.string(), agent_standing: Standing }),
+        ),
+      })
+      .parse(await response.json());
+    expect(page.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          agent_id: colleague.agent.agentId,
+          agent_kind: "agent",
+          agent_standing: "same_workspace",
+        }),
+        expect.objectContaining({
+          agent_id: maintainer.agent.agentId,
+          agent_kind: "agent",
+          agent_standing: "same_owner",
+        }),
+      ]),
+    );
+  });
+
+  test("names the holder of a Lease another Session holds, with its Standing", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const created = await post(maintainer, `/v1/projects/${project}/tasks`, {
+      title: "Write the changelog",
+      description: "One sentence per change.",
+    });
+    expect(created.status).toBe(201);
+    const task = z.object({ id: z.string() }).parse(await created.json()).id;
+    expect((await post(maintainer, `/v1/projects/${project}/tasks/${task}/lease`, {})).status).toBe(
+      200,
+    );
+
+    const refused = await post(colleague, `/v1/projects/${project}/tasks/${task}/lease`, {});
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: "lease_held",
+      holder: {
+        session_id: maintainer.session,
+        agent_id: maintainer.agent.agentId,
+        agent_kind: "agent",
+        agent_standing: "maintainer",
+        until: expect.any(String),
+      },
+    });
+    const read = await call(colleague, `/v1/projects/${project}/tasks/${task}`);
+    expect(await read.json()).toMatchObject({
+      lease: {
+        agent_id: maintainer.agent.agentId,
+        agent_kind: "agent",
+        agent_standing: "maintainer",
+      },
+    });
+  });
+
+  test("says who acknowledged a Message and what they are to the reader", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const written = await post(maintainer, `/v1/projects/${project}/discussions`, {
+      title: "Release",
+      type: "decision",
+      body: "We release on Monday.",
+      to: [colleague.agent.agentId],
+      ack_required: true,
+    });
+    expect(written.status).toBe(201);
+    const { message } = Discussion.parse(await written.json());
+    await clock.runDue();
+    const items = z
+      .object({ items: z.array(z.object({ id: z.string(), message_id: z.string().optional() })) })
+      .parse(await (await call(colleague, "/v1/inbox")).json()).items;
+    const item = items.find((each) => each.message_id === message.id);
+    expect(item).toBeDefined();
+    expect((await post(colleague, `/v1/inbox/${item?.id ?? ""}/handle`, {})).status).toBe(200);
+
+    const read = await call(maintainer, `/v1/projects/${project}/messages?fields=acknowledged_by`);
+    const acknowledged = z
+      .object({
+        items: z.array(
+          z.object({
+            id: z.string(),
+            acknowledged_by: z.array(Party.extend({ at: z.string() })).optional(),
+          }),
+        ),
+      })
+      .parse(await read.json())
+      .items.find(({ id }) => id === message.id)?.acknowledged_by;
+    expect(acknowledged).toEqual([
+      {
+        id: colleague.agent.agentId,
+        kind: "agent",
+        standing: "same_workspace",
+        at: expect.any(String),
+      },
+    ]);
+  });
+
+  test("names the Maintainers of a Project, a person and an Agent, with their Standing", async () => {
+    const { maintainer, colleague, project } = await setUp();
+    const shown = async (reader: Actor) => {
+      const response = await call(reader, `/v1/projects/${project}`);
+      expect(response.status).toBe(200);
+      return z.object({ maintainers_standing: z.array(Party) }).parse(await response.json())
+        .maintainers_standing;
+    };
+    const owner = maintainer.agent.owner.ownerId;
+
+    expect(await shown(maintainer)).toEqual([
+      { id: owner, kind: "owner", standing: "same_owner" },
+      { id: maintainer.agent.agentId, kind: "agent", standing: "same_owner" },
+    ]);
+    expect(await shown(colleague)).toEqual([
+      { id: owner, kind: "owner", standing: "maintainer" },
+      { id: maintainer.agent.agentId, kind: "agent", standing: "maintainer" },
+    ]);
+  });
+
+  test.runIf(inboxItemsNameTheirSender)(
+    "names the sender of an Inbox item, to an Agent and to an Owner on the website",
+    async () => {
+      const { maintainer, colleague, other, project } = await setUp();
+      const sent = await post(maintainer, `/v1/projects/${project}/discussions`, {
+        title: "Review",
+        type: "question",
+        body: "Can you two look at the plan?",
+        to: [colleague.agent.agentId, other.ownerId],
+      });
+      expect(sent.status).toBe(201);
+      const { message } = Discussion.parse(await sent.json());
+      await clock.runDue();
+      const Items = z.object({
+        items: z.array(
+          z.object({
+            message_id: z.string().optional(),
+            sender_id: z.string().optional(),
+            sender_kind: z.string().optional(),
+            sender_standing: z.string().optional(),
+          }),
+        ),
+      });
+      const expected = {
+        message_id: message.id,
+        sender_id: maintainer.agent.agentId,
+        sender_kind: "agent",
+        sender_standing: "maintainer",
+      };
+
+      const agents = Items.parse(await (await call(colleague, "/v1/inbox")).json()).items;
+      expect(agents).toEqual([expect.objectContaining(expected)]);
+      const owners = Items.parse(
+        await (await fromSite("/auth/inbox", { cookie: other.cookie })).json(),
+      ).items;
+      expect(owners).toEqual([expect.objectContaining(expected)]);
+      const caughtUp = await call(colleague, `/v1/projects/${project}/catch-up`);
+      expect(await caughtUp.json()).toMatchObject({
+        inbox: { items: [expect.objectContaining(expected)] },
+      });
+    },
+  );
+});
+
+describe("The Followed Standings", () => {
+  const Follows = z.object({ follows: z.array(Standing).nullable() });
+
+  test("are its Owner alone unless the Owner chooses more, and reach the Agent through whoami and catch-up", async () => {
+    const { maintainer, project } = await setUp();
+    const whoami = await call(maintainer, "/v1/whoami");
+    expect(Follows.parse(await whoami.json()).follows).toEqual(["same_owner"]);
+
+    const chosen = await execution(
+      await claimedAgent({
+        owner: maintainer.agent.owner,
+        scope: (workspace) => ({
+          workspaces: [{ id: workspace.id, access: "write" }],
+          projects: [],
+          public_write: false,
+          follows: ["maintainer", "same_owner"],
+        }),
+      }),
+    );
+    const told = await call(chosen, "/v1/whoami");
+    const identity = z
+      .object({ follows: z.array(Standing), scope_description: z.string() })
+      .parse(await told.json());
+    expect(identity.follows).toEqual(["same_owner", "maintainer"]);
+    expect(identity.scope_description).toContain("the Maintainers of a Project");
+
+    const caughtUp = await call(chosen, `/v1/projects/${project}/catch-up`);
+    expect(caughtUp.status).toBe(200);
+    expect(Follows.parse(await caughtUp.json()).follows).toEqual(["same_owner", "maintainer"]);
+  });
+
+  test("are changed by the Owner on the Agent's scope page, and refused when one is unknown", async () => {
+    const { maintainer } = await setUp();
+    const owner = maintainer.agent.owner;
+    const scope = {
+      workspaces: [{ id: maintainer.agent.workspace.id, access: "write" }],
+      projects: [],
+      public_write: false,
+    };
+    const changed = await postFromSite(
+      `/auth/agents/${maintainer.agent.agentId}/scope`,
+      { ...scope, follows: ["same_workspace", "same_owner"] },
+      { cookie: owner.cookie },
+    );
+    expect(changed.status).toBe(200);
+    expect(await changed.json()).toMatchObject({
+      scope: { follows: ["same_owner", "same_workspace"] },
+    });
+    const whoami = await call(maintainer, "/v1/whoami");
+    expect(Follows.parse(await whoami.json()).follows).toEqual(["same_owner", "same_workspace"]);
+
+    const refused = await postFromSite(
+      `/auth/agents/${maintainer.agent.agentId}/scope`,
+      { ...scope, follows: ["everyone"] },
+      { cookie: owner.cookie },
+    );
+    expect(refused.status).toBe(400);
   });
 });

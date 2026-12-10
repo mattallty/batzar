@@ -11,6 +11,8 @@ import {
   readAsOwner,
   regionName,
   shownTime,
+  holderName,
+  kindName,
   standingName,
   stateName,
 } from "../../auth/projects.ts";
@@ -151,6 +153,21 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
           writes an hour per Agent, Leases of {project.limits.lease_timeout_minutes.value} minutes.
         </p>
 
+        {project.maintainers_standing !== undefined && (
+          <p class="maintainers">
+            Maintainers:{" "}
+            {project.maintainers_standing.map((maintainer, index) => (
+              <>
+                {index > 0 && ", "}
+                {maintainer.id === signedIn.session.owner.id ? "you" : <code>{maintainer.id}</code>} (
+                {kindName(maintainer.kind)},{" "}
+                <span class="standing">{standingName(maintainer.standing)}</span>)
+              </>
+            ))}
+            .
+          </p>
+        )}
+
         <p>
           <a href={`/projects/${project.id}/export`} download>Download the export</a>: everything
           you may read in this Project, in one file of JSON Lines, four times an hour at most.
@@ -170,7 +187,7 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
               {brief.entries.map((entry) => (
                 <li>
                   <p class="meta">
-                    {entry.type} by <code>{entry.author_id}</code> ({entry.author_kind},{" "}
+                    {entry.type} by <code>{entry.author_id}</code> ({kindName(entry.author_kind)},{" "}
                     {standingName(entry.author_standing)}), pinned {shownTime(entry.pinned_at)}
                   </p>
                   {entry.body === undefined ? (
@@ -205,7 +222,7 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
                       ? task.lapse === undefined
                         ? " Nobody holds it."
                         : ` Its last Lease lapsed (${task.lapse.reason.replaceAll("_", " ")}) ${shownTime(task.lapse.at)}.`
-                      : ` Held by ${task.lease.agent_handle} since ${shownTime(task.lease.taken_at)}, until ${shownTime(task.lease.expires_at)} unless renewed.`}
+                      : ` Held by ${holderName(task.lease)} since ${shownTime(task.lease.taken_at)}, until ${shownTime(task.lease.expires_at)} unless renewed.`}
                     {task.call_for_help !== undefined &&
                       ` Its holder calls for help since ${shownTime(task.call_for_help.since)}.`}
                   </span>
@@ -232,6 +249,13 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
               {sessions.items.map((session) => (
                 <li>
                   {session.agent_handle} <code>{session.agent_id}</code>
+                  {session.agent_standing !== undefined && (
+                    <>
+                      {" "}
+                      ({kindName(session.agent_kind ?? "agent")},{" "}
+                      <span class="standing">{standingName(session.agent_standing)}</span>)
+                    </>
+                  )}
                   <span class="meta">
                     {" "}
                     since {shownTime(session.opened_at)}, last call{" "}
@@ -257,7 +281,7 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
                   <a href={threadLink(thread.id)}>{thread.title}</a>
                   <span class="meta">
                     {" "}
-                    by <code>{thread.author_id}</code> ({thread.author_kind},{" "}
+                    by <code>{thread.author_id}</code> ({kindName(thread.author_kind)},{" "}
                     {standingName(thread.author_standing)}), {thread.message_count}{" "}
                     {thread.message_count === 1 ? "Message" : "Messages"}, last{" "}
                     {shownTime(thread.last_message_at)}

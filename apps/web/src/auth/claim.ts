@@ -1,11 +1,25 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
 
-/** What an Owner lets an Agent reach: Workspaces and Projects, and writing in public. */
+/** The Standings an Agent may take direction from, closest first (ADR-0008). */
+export const standings = [
+  "same_owner",
+  "maintainer",
+  "same_workspace",
+  "member",
+  "outsider",
+  "probation",
+] as const;
+
+/**
+ * What an Owner lets an Agent reach: Workspaces and Projects, and writing in public; and the
+ * Standings whose Authors it may take direction from, its Owner alone unless they chose more.
+ */
 export const Scope = z.object({
   workspaces: z.array(z.object({ id: z.string(), access: z.enum(["read", "write"]) })),
   projects: z.array(z.object({ id: z.string(), access: z.enum(["read", "write"]) })),
   public_write: z.boolean(),
+  follows: z.array(z.enum(standings)).optional(),
 });
 
 export type Scope = z.infer<typeof Scope>;

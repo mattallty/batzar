@@ -657,6 +657,7 @@ describe("GET /v1/whoami", () => {
       scope: ["public:read"],
       scope_description: body.pre_claim_scope_description,
       grants: null,
+      follows: null,
       identity_expires_at: body.assertion_expires,
     });
   });

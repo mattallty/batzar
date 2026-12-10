@@ -16,7 +16,8 @@ waits of an item's recipient on commit; `0010_return_to_holder.sql` the mark of 
 returned to its holder; `0011_lapsed_leases.sql` the Session whose Lease on a Task lapsed, which
 its next write on the Task is told of; `0012_project_exports.sql` when the exports of a Project's
 last hour started, which limit how often it is exported; `0013_workspace_invitations.sql` the invitations to a
-Workspace, each holding the invited address while it is pending (#94). A time is a `timestamptz` and a flag a `boolean`,
+Workspace, each holding the invited address while it is pending (#94); `0014_inbox_senders.sql`
+the sender of an Inbox item, the Author of its Message (#102). A time is a `timestamptz` and a flag a `boolean`,
 where D1 kept integers and text.
 
 Every table of a Project's content carries `project_id` and forces a row-level security policy

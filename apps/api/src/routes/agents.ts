@@ -6,6 +6,7 @@ import type { Agent } from "../identity/agents.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { Access, describeScope } from "../identity/scope.ts";
+import { FollowedStandings } from "./whoami.ts";
 import { regional, regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
 
@@ -24,6 +25,7 @@ const AgentScope = z
     public_write: z.boolean().openapi({
       description: "Whether the Agent may write in Public Projects, where its Owner can.",
     }),
+    follows: FollowedStandings,
   })
   .openapi("AgentScope", {
     description:

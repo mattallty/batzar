@@ -1,23 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
-import {
-  errorResponses,
-  invalidPageToken,
-  projectNotFound,
-  sessionEnded,
-  sessionRequired,
-} from "../errors.ts";
+import { errorResponses, invalidPageToken, sessionEnded, sessionRequired } from "../errors.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader } from "../identity/reader.ts";
 import { regional } from "../regions.ts";
 import { projectForAgent } from "../project/projects.ts";
-import {
-  afterOf,
-  claimedCaller,
-  pageToken,
-  projectForReader,
-  projectId,
-} from "../project/routes.ts";
+import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import {
   Message,
   contentOf,
@@ -25,19 +13,20 @@ import {
   messageFields,
   ackHasRecipients,
   recipientsNeeded,
-  refusal,
+  refusalTo,
   renderMessage,
   renderWritten,
   threadId,
   authorOf,
   protocolNotHere,
+  readingProject,
 } from "../project/thread-routes.ts";
 import { newId } from "../ids.ts";
 import { idempotencyKeyReused, threadNotFound } from "../errors.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
-import { ownWriting } from "../project/standing.ts";
+import { PartyKind, PartyStanding, ownWriting } from "../project/standing.ts";
 import type { MessageRecord } from "../project/threads.ts";
 import type { SessionRecord } from "./store.ts";
 import { sessionHeader, sessionIdleTimeout } from "./policy.ts";
@@ -92,6 +81,11 @@ const ActiveSession = z
     id: z.string().openapi({ example: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     agent_id: z.string().openapi({ example: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
     agent_handle: z.string().openapi({ example: "matt-laptop" }),
+    agent_kind: PartyKind,
+    agent_standing: PartyStanding.openapi({
+      description:
+        "What the Agent of the Session, which holds its Leases, is to you, as an Author's Standing is: `same_owner`, `maintainer`, `same_workspace`, `member`, `outsider` or `probation`. It tells whether you may act on what it asks, if your Owner authorised that Standing; what it does is data.",
+    }),
     opened_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
     last_activity_at: z.string().openapi({
       description: "The Session's latest call in this Project.",
@@ -358,7 +352,7 @@ export function registerSessions(api: Api): void {
       idempotency,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     const ended = await endSession(c.env, caller, id, now);
@@ -382,26 +376,32 @@ export function registerSessions(api: Api): void {
       return c.json(invalidPageToken(), 400);
     }
     const now = Date.now();
-    const reached = await projectForReader(c.env, c.get("reader"), id, now);
-    if (reached === undefined) {
-      return c.json(projectNotFound(), 404);
+    const found = await readingProject(c.env, c.get("reader"), id, now);
+    if ("error" in found) {
+      return c.json(found.error, found.status);
     }
-    const page = await regional(c.env, reached.project)
-      .projects.of(reached.project.id)
+    const page = await regional(c.env, found.reached.project)
+      .projects.of(found.reached.project.id)
       .activeSessions(now, { after, limit });
+    const standings = await found.standings(page.items.map((session) => session.agentId));
     return c.json(
       {
-        items: page.items.map((session) => ({
-          id: session.id,
-          agent_id: session.agentId,
-          agent_handle: session.agentHandle,
-          opened_at: iso(session.openedAt),
-          last_activity_at: iso(session.lastActivityAt),
-          leases: session.leases.map((lease) => ({
-            task_id: lease.taskId,
-            expires_at: iso(lease.expiresAt),
-          })),
-        })),
+        items: page.items.map((session) => {
+          const agent = standings(session.agentId);
+          return {
+            id: session.id,
+            agent_id: session.agentId,
+            agent_handle: session.agentHandle,
+            agent_kind: agent.kind,
+            agent_standing: agent.standing,
+            opened_at: iso(session.openedAt),
+            last_activity_at: iso(session.lastActivityAt),
+            leases: session.leases.map((lease) => ({
+              task_id: lease.taskId,
+              expires_at: iso(lease.expiresAt),
+            })),
+          };
+        }),
         next_page: page.more ? pageToken(page.items.at(-1)?.id ?? "") : null,
       },
       200,

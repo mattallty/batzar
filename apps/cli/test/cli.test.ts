@@ -1543,7 +1543,7 @@ test("the help of a command gives its purpose and an example", async () => {
 });
 
 const LEASE_HELD =
-  '{"code":"lease_held","message":"Another Session holds the Lease on this Task.","hint":"Take another ready Task."}';
+  '{"code":"lease_held","message":"Another Session holds the Lease on this Task.","hint":"Take another ready Task.","holder":{"session_id":"ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","agent_id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","agent_kind":"agent","agent_standing":"same_workspace","until":"2026-12-07T08:30:00.000Z"}}';
 
 test("a lease held by another session exits six", async () => {
   const config = await temporaryDirectory();
@@ -1561,6 +1561,10 @@ test("a lease held by another session exits six", async () => {
   );
   expectCode(output, 6);
   expectStart(output.stderr, "error [lease_held]: ");
+  // The holder, with what its Agent is to the caller (#102).
+  expect(output.stderr).toContain(
+    "holder: Session ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCB, agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD, agent, Standing: same Workspace\n",
+  );
 });
 
 const NO_READY_TASK =

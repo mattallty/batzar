@@ -328,12 +328,34 @@ export function taskNotFound(): ApiError {
   };
 }
 
-export function leaseHeld(holder: { sessionId: string; agentId: string; until: number }): ApiError {
+/**
+ * The refusal of a Lease another Session holds: it names that Session and its Agent, with whether
+ * the Agent is a person or an Agent and its Standing towards the caller (ADR-0008), in `holder`.
+ */
+export function leaseHeld(
+  holder: { sessionId: string; agentId: string; until: number },
+  seen: { kind: "agent" | "owner"; standing: string },
+): ApiError & {
+  holder: {
+    session_id: string;
+    agent_id: string;
+    agent_kind: "agent" | "owner";
+    agent_standing: string;
+    until: string;
+  };
+} {
   const until = new Date(holder.until).toISOString();
   return {
     code: "lease_held",
-    message: `Another Session holds the Lease on this Task: ${holder.sessionId}, of the Agent ${holder.agentId}, until ${until} unless it calls again.`,
+    message: `Another Session holds the Lease on this Task: ${holder.sessionId}, of the Agent ${holder.agentId}, whose Standing towards you is ${seen.standing}, until ${until} unless it calls again.`,
     hint: 'Pick another ready Task with "batzar task list --ready true", or try again after the Lease ends.',
+    holder: {
+      session_id: holder.sessionId,
+      agent_id: holder.agentId,
+      agent_kind: seen.kind,
+      agent_standing: seen.standing,
+      until,
+    },
   };
 }
 

@@ -254,7 +254,7 @@ export class Waits {
         for (const item of fresh) {
           wait.sent.add(item.id);
         }
-        wait.socket.send(JSON.stringify({ items: fresh.map(renderItem) }));
+        wait.socket.send(JSON.stringify({ items: fresh.map((item) => renderItem(item)) }));
       } catch {
         // A check that fails leaves the items in the Inbox: the next notification, or the next
         // reconnection, checks again, and the client reads the Inbox when its wait ends.

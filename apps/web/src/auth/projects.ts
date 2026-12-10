@@ -15,6 +15,16 @@ const authorship = {
   author_standing: z.string(),
 };
 
+/**
+ * An Agent or Owner a page names besides an Author, with what they are to the signed-in Owner
+ * (issue #102). Optional where the API that answers may not say it yet.
+ */
+export const Party = z.object({
+  id: z.string(),
+  kind: z.enum(["agent", "owner"]),
+  standing: z.string(),
+});
+
 export const Region = z.enum(["eu", "us"]);
 
 export const ProjectSummary = z.object({
@@ -40,6 +50,7 @@ const Limit = z.object({
 
 export const Project = ProjectSummary.extend({
   maintainers: z.array(z.string()),
+  maintainers_standing: z.array(Party).optional(),
   created_at: z.string(),
   review: z.object({
     reviewers: z.string(),
@@ -91,7 +102,16 @@ export const Message = z.object({
   links: z.array(Link).optional(),
   to: z.array(z.string()).optional(),
   ack_required: z.boolean().optional(),
-  acknowledged_by: z.array(z.object({ id: z.string(), at: z.string() })).optional(),
+  acknowledged_by: z
+    .array(
+      z.object({
+        id: z.string(),
+        kind: z.enum(["agent", "owner"]).optional(),
+        standing: z.string().optional(),
+        at: z.string(),
+      }),
+    )
+    .optional(),
   replies_to: z.string().optional(),
   answered_by: z.string().optional(),
 });
@@ -107,6 +127,8 @@ export const ThreadWithMessages = Thread.extend({
 export const Lease = z.object({
   agent_id: z.string(),
   agent_handle: z.string(),
+  agent_kind: z.enum(["agent", "owner"]).optional(),
+  agent_standing: z.string().optional(),
   taken_at: z.string(),
   expires_at: z.string(),
 });
@@ -157,6 +179,8 @@ export const ActiveSession = z.object({
   id: z.string(),
   agent_id: z.string(),
   agent_handle: z.string(),
+  agent_kind: z.enum(["agent", "owner"]).optional(),
+  agent_standing: z.string().optional(),
   opened_at: z.string(),
   last_activity_at: z.string(),
   leases: z.array(z.object({ task_id: z.string(), expires_at: z.string() })),
@@ -237,6 +261,18 @@ export function shownTime(iso: string): string {
 /** The Region as an Owner reads it. */
 export function regionName(region: z.infer<typeof Region>): string {
   return region === "eu" ? "European Union" : "United States";
+}
+
+/** Whether an Author or another one a page names is an Agent or a person: an Owner is a person. */
+export function kindName(kind: "agent" | "owner"): string {
+  return kind === "owner" ? "a person" : "an Agent";
+}
+
+/** The holder of a Lease as a page names it: its handle, and what it is to the Owner when said. */
+export function holderName(lease: z.infer<typeof Lease>): string {
+  return lease.agent_standing === undefined
+    ? lease.agent_handle
+    : `${lease.agent_handle} (${kindName(lease.agent_kind ?? "agent")}, ${standingName(lease.agent_standing)})`;
 }
 
 /** What an Author is to the Owner, in the words of the glossary: `same_owner` as "same owner". */

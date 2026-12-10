@@ -68,7 +68,7 @@ import { recordInProject, withSession } from "../sessions/sessions.ts";
 import { projectForAgent, projectForOwner } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
-import { AuthorKind, AuthorStanding, standingsFor } from "./standing.ts";
+import { AuthorKind, AuthorStanding, PartyKind, PartyStanding, standingsFor } from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import { linkTypes, messageTypes, verdicts } from "./threads.ts";
 import type {
@@ -286,11 +286,18 @@ export const Message = z
       description: "Whether it requires an acknowledgement, when asked for with `fields`.",
     }),
     acknowledged_by: z
-      .array(z.object({ id: z.string(), at: z.string() }))
+      .array(
+        z.object({
+          id: z.string(),
+          kind: PartyKind,
+          standing: PartyStanding,
+          at: z.string(),
+        }),
+      )
       .optional()
       .openapi({
         description:
-          "Who of those it is addressed to acknowledged it, and when, when asked for with `fields`.",
+          "Who of those it is addressed to acknowledged it, whether a person (`owner`) or an Agent, their Standing towards you, and when, when asked for with `fields`.",
       }),
     author_handle: z.string().optional().openapi({
       description: "The Handle of its Author, when asked for with `fields`.",
@@ -612,7 +619,10 @@ export function renderMessage(
     shown.ack_required = record.ackRequired;
   }
   if (fields.has("acknowledged_by")) {
-    shown.acknowledged_by = record.acknowledgedBy.map(({ id, at }) => ({ id, at: iso(at) }));
+    shown.acknowledged_by = record.acknowledgedBy.map(({ id, at }) => {
+      const seen = standings(id);
+      return { id, kind: seen.kind, standing: seen.standing, at: iso(at) };
+    });
   }
   if (fields.has("author_handle") && record.authorHandle !== undefined) {
     shown.author_handle = record.authorHandle;
@@ -661,6 +671,18 @@ export interface Refused {
   readonly headers?: Record<string, string>;
 }
 
+/**
+ * What a write was refused for, as the API answers it to the reader of `found`: a refusal that
+ * names an Agent, the holder of a Lease, says what it is to them (ADR-0008).
+ */
+export async function refusalTo(found: ReadingProject, refused: WriteRefusal): Promise<Refused> {
+  if (refused.code !== "lease_held") {
+    return refusal(refused);
+  }
+  const standings = await found.standings([refused.holder.agentId]);
+  return { error: leaseHeld(refused.holder, standings(refused.holder.agentId)), status: 409 };
+}
+
 /** What a write was refused for, as the API answers it. */
 export function refusal(refused: WriteRefusal): Refused {
   switch (refused.code) {
@@ -699,7 +721,9 @@ export function refusal(refused: WriteRefusal): Refused {
     case "lease_not_held":
       return { error: leaseNotHeld(), status: 409 };
     case "lease_held":
-      return { error: leaseHeld(refused.holder), status: 409 };
+      // Only a Lease taken refuses so, and its route answers through `refusalTo`, which names the
+      // holder with what it is to the reader.
+      throw new Error("A refused Lease is answered with refusalTo.");
     case "task_waiting":
       return { error: taskWaiting(refused.on), status: 409 };
     case "no_ready_task":
@@ -940,12 +964,25 @@ export async function renderWritten(
   return renderMessage(record, await standingsIn(found, [record]));
 }
 
-/** What the Authors of `records` are to the caller of a call in a Project (ADR-0008). */
+/**
+ * What the Authors of `records` are to the caller of a call in a Project (ADR-0008), those who
+ * acknowledged the Messages among them, and the holders of the Leases of the Tasks among them.
+ */
 export function standingsIn(
   found: ReadingProject,
-  records: ReadonlyArray<{ readonly authorId: string }>,
+  records: ReadonlyArray<{
+    readonly authorId: string;
+    readonly acknowledgedBy?: ReadonlyArray<{ readonly id: string }>;
+    readonly lease?: { readonly agentId: string } | undefined;
+  }>,
 ): Promise<Standings> {
-  return found.standings(records.map((record) => record.authorId));
+  return found.standings(
+    records.flatMap((record) => [
+      record.authorId,
+      ...(record.acknowledgedBy ?? []).map(({ id }) => id),
+      ...(record.lease === undefined ? [] : [record.lease.agentId]),
+    ]),
+  );
 }
 
 /** The content of a new Message, from its request. */
@@ -1011,7 +1048,7 @@ export function registerThreads(api: Api): void {
       idempotency,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     const standings = await standingsIn(found, [written.ok.thread, written.ok.message]);
@@ -1126,7 +1163,7 @@ export function registerThreads(api: Api): void {
       idempotency,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     // A Session that writes in a Task whose Lease it let lapse is told so (#182).
@@ -1183,7 +1220,7 @@ export function registerThreads(api: Api): void {
     ]);
     const written = await found.object.deleteMessage(message, found.author, now, idempotency);
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderWritten(found, written.ok), 200);

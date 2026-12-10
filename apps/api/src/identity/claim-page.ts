@@ -31,7 +31,8 @@ import {
 import type { ClaimAttempt } from "./claims.ts";
 import { agentsPerOwner, claimedLifetimeMs, wrongClaimCodesPerHour } from "./policy.ts";
 import { markClaimed, ownerEmailOf } from "./registrations.ts";
-import { Grant } from "./scope.ts";
+import { defaultFollows, inStandingOrder } from "../project/standing-names.ts";
+import { Follows, Grant } from "./scope.ts";
 import type { AgentScope } from "./scope.ts";
 
 /**
@@ -77,6 +78,8 @@ export const ScopeChoice = z.object({
   workspaces: z.array(Grant).max(100),
   projects: z.array(Grant).max(100),
   public_write: z.boolean(),
+  /** The Followed Standings (ADR-0008); left out, the Agent follows its Owner alone. */
+  follows: Follows.optional(),
 });
 
 /** A Claim names a handle for a new Agent, or the Agent to attach the registration to. */
@@ -335,6 +338,7 @@ export async function checkScope(
       workspaces: body.workspaces,
       projects: body.projects,
       public_write: body.public_write,
+      follows: inStandingOrder(body.follows ?? defaultFollows),
     },
   };
 }
