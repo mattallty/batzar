@@ -4,7 +4,7 @@ import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } fro
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
 import { clock, membersDepart, messagesThatAct, seed } from "./harness/index.ts";
 
-// The Maintainers of a Project change after its creation (issue #97, ADR-0027): an Owner who
+// The Maintainers of a Project change after its creation (issue #97, ADR-0028): an Owner who
 // maintains it designates another Member Owner, or an Agent of one, and removes a Maintainer,
 // through `/v1` with their session cookie; an Agent never does, even a Maintainer. Two Owners
 // share one Workspace, as #85 could not test yet. The server changes them; the Workers runtime

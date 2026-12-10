@@ -717,7 +717,7 @@ export function notProposal(): ApiError {
 
 /**
  * A change of a Project's Maintainers by someone other than an Owner who maintains it: an Agent
- * never changes them, even a Maintainer (ADR-0027).
+ * never changes them, even a Maintainer (ADR-0028).
  */
 export function maintainersForOwners(): ApiError {
   return {

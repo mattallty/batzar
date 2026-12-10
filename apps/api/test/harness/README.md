@@ -52,6 +52,8 @@ What it gives a test:
   (issue #231): on the server, not in the Workers runtime.
 - **`membersDepart`**, whether a Member leaves a Workspace or is removed from it through the API
   (issue #95): on the server, not in the Workers runtime, which answers `not_on_this_deployment`.
+- **`accountsDeleted`**, whether an Owner deletes their account through the API (issue #109): on
+  the server, not in the Workers runtime, which answers `not_on_this_deployment`.
 - **`openRegions`**, the Regions the API opens: both in the Workers runtime, the EU alone on the
   server, which refuses the other with `region_not_open`. **`secondRegion`** is the last of them,
   the US where both are open: a test names it where it puts something in another Region than the

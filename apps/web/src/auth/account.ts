@@ -1,0 +1,54 @@
+import { z } from "zod";
+import type { Api } from "../api.ts";
+
+/** A Workspace as the deletion of an account names it (#109). */
+const WorkspaceOfDeletion = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  personal: z.boolean(),
+  projects: z.number(),
+});
+
+export type WorkspaceOfDeletion = z.infer<typeof WorkspaceOfDeletion>;
+
+/**
+ * What deleting the signed-in Owner's account would do, from the API's
+ * `GET /auth/account/deletion` (#109): the Agents it revokes, the Workspaces it erases with their
+ * Projects, those the Owner leaves, and those of which they are the last owner, which stop it.
+ */
+export const DeletionPlan = z.object({
+  agents: z.number(),
+  erased_workspaces: z.array(WorkspaceOfDeletion),
+  left_workspaces: z.array(WorkspaceOfDeletion),
+  last_owner_of: z.array(WorkspaceOfDeletion),
+});
+
+export type DeletionPlan = z.infer<typeof DeletionPlan>;
+
+/**
+ * What deleting the signed-in Owner's account would do, asked of the API with the Owner's cookies,
+ * or `undefined` where the API deletes no account yet.
+ */
+export async function readDeletionPlan(
+  api: Api,
+  request: Request,
+): Promise<DeletionPlan | undefined> {
+  const response = await api.fetch(
+    new Request(new URL("/auth/account/deletion", request.url), {
+      headers: { cookie: request.headers.get("cookie") ?? "" },
+    }),
+  );
+  if (response.status === 400) {
+    return undefined;
+  }
+  if (!response.ok) {
+    throw new Error(`The API answered ${response.status} to GET /auth/account/deletion.`);
+  }
+  return DeletionPlan.parse(await response.json());
+}
+
+/** A count with its noun, in the singular for one. */
+export function counted(count: number, one: string, many: string): string {
+  return `${String(count)} ${count === 1 ? one : many}`;
+}

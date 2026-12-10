@@ -78,6 +78,18 @@ const invitationsPage = {
   ],
 };
 
+/** What deleting the signed-in Owner's account would do (#109). */
+const deletionPlan = {
+  agents: 2,
+  erased_workspaces: [
+    { id: "ws_personal", slug: "w-abcd2345", name: "Ada's Workspace", personal: true, projects: 3 },
+  ],
+  left_workspaces: [
+    { id: "ws_team", slug: "platform", name: "Platform team", personal: false, projects: 1 },
+  ],
+  last_owner_of: [],
+};
+
 const workspacesPage = {
   workspaces: [
     {
@@ -964,6 +976,11 @@ export default {
     if (url.pathname === "/auth/invitations" && request.method === "GET") {
       return cookie.includes("batzar-eu.session_token=signed-in")
         ? Response.json(invitationsPage)
+        : Response.json({ code: "not_signed_in" }, { status: 401 });
+    }
+    if (url.pathname === "/auth/account/deletion" && request.method === "GET") {
+      return cookie.includes("batzar-eu.session_token=signed-in")
+        ? Response.json(deletionPlan)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/workspaces" && request.method === "GET") {

@@ -59,6 +59,12 @@ export interface DirectoryStore {
     within: string,
     value: string,
   ): Promise<{ id: string; region: string } | undefined>;
+  /**
+   * Whether `handle` was the handle of an Agent whose Owner deleted their account, which nobody
+   * takes again (#109, ADR-0027): `publish` refuses it. `undefined` on the Workers runtime, which
+   * deletes no account.
+   */
+  readonly retired?: (handle: string) => Promise<boolean>;
 }
 
 export class Directory {
@@ -124,6 +130,17 @@ export class Directory {
    */
   async withdraw(name: PublishedName, id: string): Promise<void> {
     await this.#store.withdraw(name.kind, withinOf(name), name.value, id);
+  }
+
+  /**
+   * Whether an Agent's handle is taken: published for an Agent, or retired with the account of a
+   * deleted Owner (ADR-0027).
+   */
+  async handleTaken(handle: string): Promise<boolean> {
+    return (
+      (await this.resolve({ kind: "agent_handle", value: handle })) !== undefined ||
+      ((await this.#store.retired?.(handle)) ?? false)
+    );
   }
 
   /** Finds the identifier a published name points at, with its Region. */

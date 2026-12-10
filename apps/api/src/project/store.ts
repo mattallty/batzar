@@ -211,7 +211,7 @@ export interface ProjectHandle {
   ): Promise<Written<ProjectRecord>>;
   /**
    * Designates a Maintainer or removes one, for `writer`, an Owner who maintains the Project, given
-   * who may write in it (ADR-0027). The change moves the Project's order, and the Tasks in review
+   * who may write in it (ADR-0028). The change moves the Project's order, and the Tasks in review
    * are checked again against the new Maintainers (the server only; #97).
    */
   changeMaintainers?(

@@ -171,7 +171,66 @@ export interface OwnerStore {
   /** Whether an Owner has this address, or a sign-up claims it at `now`. */
   holdsSignUp(email: string, now: number): Promise<boolean>;
   releaseSignUp(email: string): Promise<void>;
+  /**
+   * What deleting the account of `ownerId` would do (#109, ADR-0027), read now; `undefined` when
+   * there is no such Owner. `undefined` itself on the Workers runtime, which deletes no account
+   * until the switch (#175).
+   */
+  readonly deletion?: (ownerId: string) => Promise<AccountDeletionPlan | undefined>;
+  /**
+   * Deletes the account of `ownerId` at `now`, in one step (#109, ADR-0027): their Agents are
+   * revoked, their registrations, Sessions and Inboxes deleted and their handles retired; their
+   * personal Workspace, and each Workspace of which they are the last Member, is erased with its
+   * Projects; they leave every other Workspace as a departure does (#95); then their account,
+   * passkeys, website sessions and every row that holds their address go, and their identifiers
+   * leave the Directory. A Workspace of which they are the last `owner`, with other Members,
+   * refuses the deletion with `refuse`, and makes its first `admin`, else its first `member`, an
+   * `owner` with `promote`. `undefined` on the Workers runtime.
+   */
+  readonly delete?: (
+    ownerId: string,
+    now: number,
+    lastOwner: "refuse" | "promote",
+  ) => Promise<AccountDeletion>;
+  /** The Owner who holds the address `email`, for the operator's command (#109). */
+  readonly idOf?: (email: string) => Promise<string | undefined>;
 }
+
+/** A Workspace as the deletion of an account names it (#109). */
+export interface WorkspaceOfDeletion {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly personal: boolean;
+  /** How many Projects it holds, deleted ones included. */
+  readonly projects: number;
+}
+
+/**
+ * What deleting an Owner's account does (#109): the Agents it revokes, the Workspaces it erases
+ * with their Projects (the personal one, and those of which the Owner is the last Member), those
+ * the Owner leaves, and among those the ones of which they are the last `owner`.
+ */
+export interface AccountDeletionPlan {
+  readonly agents: number;
+  readonly erased: ReadonlyArray<WorkspaceOfDeletion>;
+  readonly left: ReadonlyArray<WorkspaceOfDeletion>;
+  readonly lastOwner: ReadonlyArray<WorkspaceOfDeletion>;
+}
+
+/**
+ * What deleting an account came to: `deleted`, with the address and name it had, which nothing
+ * keeps after the answer, and what it did; or why not.
+ */
+export type AccountDeletion =
+  | {
+      readonly status: "deleted";
+      readonly email: string;
+      readonly name: string;
+      readonly plan: AccountDeletionPlan;
+    }
+  | { readonly status: "owner_not_found" }
+  | { readonly status: "last_owner"; readonly workspaces: ReadonlyArray<WorkspaceOfDeletion> };
 
 /** A row of Better Auth's `verifications`, its times as ISO 8601 text. */
 export interface Verification {

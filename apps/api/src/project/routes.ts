@@ -942,7 +942,7 @@ export function registerProjects(api: Api): void {
 
 /**
  * Designates or removes a Maintainer of the Project `id` for `reader`, and answers the Project as
- * it stands then, or why the change is refused (ADR-0027).
+ * it stands then, or why the change is refused (ADR-0028).
  */
 async function changeMaintainers(
   env: Cloudflare.Env,

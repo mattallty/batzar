@@ -24,6 +24,7 @@ import { registerMcp } from "./mcp/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
 import { registerInvitations } from "./owners/invitation-routes.ts";
 import { registerWorkspaces } from "./owners/workspace-routes.ts";
+import { registerAccount } from "./owners/account-routes.ts";
 import { registerBrief } from "./project/brief-routes.ts";
 import { registerCatchUp } from "./project/catch-up-routes.ts";
 import { registerProjectDeletion } from "./project/deletion-routes.ts";
@@ -128,6 +129,7 @@ export function createApi(): Api {
   registerWorkspaces(api);
   registerInvitations(api);
   registerProjectDeletion(api);
+  registerAccount(api);
   registerExport(api);
 
   return api;

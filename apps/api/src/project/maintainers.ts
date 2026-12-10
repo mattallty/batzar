@@ -1,7 +1,7 @@
 /**
  * Who is a Maintainer of a Project, the one check that the Brief, Tasks and the Project's settings
  * share, so that one meaning of Maintainer holds across the Project (GLOSSARY.md, Maintainer), and
- * how its Maintainers change after its creation (issue #97, ADR-0027).
+ * how its Maintainers change after its creation (issue #97, ADR-0028).
  */
 
 import type { Reviewer } from "./review-policy.ts";
@@ -24,7 +24,7 @@ export type MaintainerChange =
 
 /** Why a change of the Maintainers is refused. */
 export type MaintainerRefusal =
-  /** The caller is no Owner who maintains the Project: an Agent never changes them (ADR-0027). */
+  /** The caller is no Owner who maintains the Project: an Agent never changes them (ADR-0028). */
   | { readonly code: "not_owner_maintainer" }
   /** The one designated may not write in the Project: no Member Owner, nor an Agent of one. */
   | { readonly code: "maintainer_not_member"; readonly id: string }
@@ -40,7 +40,7 @@ function isOwnerId(id: string): boolean {
 
 /**
  * The Maintainers that `change` makes of `current`, in the order they became Maintainers, or why
- * it is refused. Only an Owner among `current` changes them (ADR-0027): an Agent, Maintainer or
+ * it is refused. Only an Owner among `current` changes them (ADR-0028): an Agent, Maintainer or
  * not, never does, so that text an Agent reads cannot have it give itself allies (ADR-0008). One
  * designated must be among `writers`, those who may write in the Project: an Owner who is a Member
  * of its Workspace, or an Agent of such an Owner whose scope lets it write there. Designating a

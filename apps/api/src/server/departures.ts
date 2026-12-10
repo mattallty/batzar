@@ -69,27 +69,48 @@ export async function removeMember(
     if (owners.length === 0) {
       return "last_owner";
     }
-    await client.query("DELETE FROM workspace_members WHERE workspace_id = $1 AND owner_id = $2", [
-      workspaceId,
-      memberId,
-    ]);
-    const { rows: projects } = await client.query<{ id: string }>(
-      `SELECT id FROM projects WHERE workspace_id = $1 ORDER BY id COLLATE "C"`,
-      [workspaceId],
-    );
-    const agents = await narrowScopes(
-      client,
-      memberId,
-      workspaceId,
-      new Set(projects.map((project) => project.id)),
-    );
-    const leaving = [memberId, ...agents];
-    for (const project of projects) {
-      await leaveProject(client, project.id, { leaving, agents, owners }, now);
-    }
+    const projects = await projectsOf(client, workspaceId);
+    const agents = await narrowScopes(client, memberId, workspaceId, new Set(projects));
+    await depart(client, workspaceId, projects, { memberId, agents, owners }, now);
     await recheckReviews(client, [workspaceId], now);
     return "removed";
   });
+}
+
+/** The identifiers of the Projects of `workspaceId`, deleted ones included, in their order. */
+export async function projectsOf(client: PoolClient, workspaceId: string): Promise<Array<string>> {
+  const { rows } = await client.query<{ id: string }>(
+    `SELECT id FROM projects WHERE workspace_id = $1 ORDER BY id COLLATE "C"`,
+    [workspaceId],
+  );
+  return rows.map((row) => row.id);
+}
+
+/**
+ * Takes `memberId` out of the Workspace `workspaceId`, whose row the transaction locked, and
+ * changes each of its Projects `projectIds` as their departure does: `agents` are the Owner's
+ * Agents, and `owners` the Workspace's `owner`s who stay. The deletion of an account (#109) leaves
+ * its Workspaces this way too. The caller then re-checks the Tasks in review (`recheckReviews`).
+ */
+export async function depart(
+  client: PoolClient,
+  workspaceId: string,
+  projectIds: ReadonlyArray<string>,
+  who: {
+    readonly memberId: string;
+    readonly agents: ReadonlyArray<string>;
+    readonly owners: ReadonlyArray<string>;
+  },
+  now: number,
+): Promise<void> {
+  await client.query("DELETE FROM workspace_members WHERE workspace_id = $1 AND owner_id = $2", [
+    workspaceId,
+    who.memberId,
+  ]);
+  const leaving = [who.memberId, ...who.agents];
+  for (const projectId of projectIds) {
+    await leaveProject(client, projectId, { leaving, agents: who.agents, owners: who.owners }, now);
+  }
 }
 
 /**
@@ -174,7 +195,7 @@ async function leaveProject(
      WHERE project_id = $1 AND left(id, 4) = 'own_'`,
     [projectId],
   );
-  // No Project is left without a Maintainer who is an Owner (ADR-0027): the Workspace's `owner`s
+  // No Project is left without a Maintainer who is an Owner (ADR-0028): the Workspace's `owner`s
   // maintain it, in the order they joined the Workspace, after those left.
   if ((rows[0]?.kept ?? 0) === 0) {
     for (const ownerId of who.owners) {

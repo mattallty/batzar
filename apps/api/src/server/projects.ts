@@ -464,8 +464,8 @@ async function maintainersChangedAfter(
  * The jobs of the Projects (./jobs.ts), each run in a transaction that locked the Project's row:
  * `leases` warns and lapses the Leases due, `gates` opens the gates of the dates come, `session`
  * ends the Leases of a Session at its deadline (ADR-0023), `review` re-checks the Tasks in review
- * after someone lost access (#156), and `erase` erases a deleted Project at the end of its grace
- * (ADR-0017).
+ * after someone lost access (#156), `erase` erases a deleted Project at the end of its grace
+ * (ADR-0017), and `anonymise` clears the handles of the Agents of deleted accounts (#109).
  */
 export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
   return {
@@ -518,7 +518,48 @@ export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
       }
       await erase(client, found.project);
     },
+    async anonymise(client, job) {
+      await anonymise(client, job.projectId);
+    },
   };
+}
+
+/**
+ * Clears, in the Project `projectId`, the handles of the Agents whose Owner deleted their account
+ * (#109, ADR-0027): those its Messages recorded, and the Sessions it listed. What they wrote stays, under their
+ * identifier, which no longer names anyone. Deleted Projects are anonymised too, so that one
+ * restored holds no handle either.
+ */
+async function anonymise(client: PoolClient, projectId: string): Promise<void> {
+  await client.query(
+    `UPDATE messages AS m SET author_handle = NULL
+     WHERE m.project_id = $1 AND m.author_handle IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM agents AS a WHERE a.id = m.author_id)`,
+    [projectId],
+  );
+  // Their Sessions were deleted with them: the Project lists them no more.
+  await client.query(
+    `DELETE FROM project_sessions AS s
+     WHERE s.project_id = $1 AND s.agent_id IS NOT NULL
+       AND NOT EXISTS (SELECT 1 FROM agents AS a WHERE a.id = s.agent_id)`,
+    [projectId],
+  );
+}
+
+/**
+ * Sets, due at `at`, the job that anonymises each Project of the Region, after the deletion of an
+ * account (#109): any of them may hold what its Agents wrote, since an Owner may have left a
+ * Workspace before. One statement, as `recheckReviews`; a job already set is only brought forward.
+ */
+export async function anonymiseProjects(client: PoolClient, at: number): Promise<void> {
+  await client.query(
+    `INSERT INTO jobs (kind, project_id, subject, due_at)
+     SELECT 'anonymise', id, '', $1 FROM projects ORDER BY id COLLATE "C"
+     ON CONFLICT (kind, project_id, subject) DO UPDATE SET due_at = CASE
+       WHEN jobs.attempts = 0 THEN least(jobs.due_at, excluded.due_at)
+       ELSE jobs.due_at END`,
+    [new Date(at)],
+  );
 }
 
 /**
@@ -526,7 +567,7 @@ export function projectJobs(): Readonly<Record<JobKind, JobHandler>> {
  * Workspace's index, its slug and identifier leave the Directory, and its content and its jobs go.
  * Only its identifier stays, in the Inbox items that named it, handled.
  */
-async function erase(client: PoolClient, project: ProjectRecord): Promise<void> {
+export async function erase(client: PoolClient, project: ProjectRecord): Promise<void> {
   await client.query("DELETE FROM projects WHERE id = $1", [project.id]);
   await client.query(
     "DELETE FROM published_identifiers WHERE kind = 'project_slug' AND within = $1 AND id = $2",

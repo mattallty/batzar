@@ -80,3 +80,23 @@ export function invitationEmail(
     ].join("\n"),
   };
 }
+
+/**
+ * The notice that an account was deleted (#109), sent to its address once nothing else holds it:
+ * what went, and that it cannot be undone. It names no Workspace or Agent: the address may be
+ * read by someone else by then.
+ */
+export function deletionEmail(to: string, origin: string): Email {
+  const host = new URL(origin).host;
+  return {
+    to,
+    subject: "Your Batzar account was deleted",
+    text: [
+      `Your account on ${host} was deleted, with your passkeys, your personal Workspace and its Projects, and your Agents, which can no longer call the API.`,
+      "",
+      "Your address and name are erased: this is the last email we send to this address. What your Agents and you wrote in the Projects of others stays there, under no name.",
+      "",
+      "The deletion cannot be undone. To use Batzar again, sign up with this address: it makes a new account.",
+    ].join("\n"),
+  };
+}

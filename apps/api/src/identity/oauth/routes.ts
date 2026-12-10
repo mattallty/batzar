@@ -254,7 +254,7 @@ async function consentForNewAgent(
     return agentLimitReached(c);
   }
   const directory = new Directory(c.env);
-  if ((await directory.resolve({ kind: "agent_handle", value: handle })) !== undefined) {
+  if (await directory.handleTaken(handle)) {
     return handleTaken(c, handle);
   }
   const now = Date.now();

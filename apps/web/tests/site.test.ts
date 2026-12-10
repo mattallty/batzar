@@ -355,6 +355,33 @@ describe("the sign-in area", () => {
     expect(html).toContain("Sign out");
   });
 
+  test("names what deleting the account does before the Owner confirms it", async () => {
+    const response = await get(site, "/account/delete", {
+      headers: { cookie: "batzar-eu.session_token=signed-in" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(html).toContain("cannot be undone");
+    expect(html).toContain("2 Agents are");
+    expect(html).toContain("your personal Workspace (w-abcd2345), with 3 Projects");
+    expect(html).toContain("You leave Platform team (platform)");
+    expect(html).toContain("deleted person or Agent");
+    expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="AccountDeletion"/);
+    expect(
+      await (
+        await get(site, "/account", { headers: { cookie: "batzar-eu.session_token=signed-in" } })
+      ).text(),
+    ).toContain('href="/account/delete"');
+  });
+
+  test("sends a visitor without a session from the deletion page to sign-in", async () => {
+    const response = await get(site, "/account/delete");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Faccount%2Fdelete");
+  });
+
   test("sends a visitor without a session from the claim page to sign-in, and back after it", async () => {
     const response = await get(site, "/claim?attempt=clk_pending");
     expect(response.status).toBe(303);
