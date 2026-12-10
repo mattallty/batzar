@@ -1,8 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import { sessionEnded, sessionRequired } from "../errors.ts";
 import type { CallerVariables, Caller } from "../identity/authenticate.ts";
-import { regional } from "../regions.ts";
-import type { Located } from "../regions.ts";
 import type { Idempotency } from "../idempotency.ts";
 import type { EndedSession, Keyed, SessionRecord } from "./store.ts";
 import { sessionHeader } from "./policy.ts";
@@ -12,25 +10,24 @@ import type { Env } from "../env.ts";
 export const sessionIdPattern = /^ssn_[0-9A-HJKMNP-TV-Z]{26}$/;
 
 /**
- * Whose Sessions a caller has: its Agent once claimed, in the Agent's Region; before that, its
- * registration, in the Region of its token. A Claim therefore starts the Agent's Sessions afresh,
- * as it stops the tokens issued before it.
+ * Whose Sessions a caller has: its Agent once claimed; before that, its registration. A Claim
+ * therefore starts the Agent's Sessions afresh, as it stops the tokens issued before it.
  */
-export function sessionIdentity(caller: Caller): Located {
-  return caller.registration.agent ?? { id: caller.registration.id, region: caller.region };
+export function sessionIdentity(caller: Caller): string {
+  return caller.registration.agentId ?? caller.registration.id;
 }
 
-/** The Sessions of the caller, in the store of its identity's Region. */
+/** The Sessions of the caller. */
 export function sessionsOf(env: Env, caller: Caller) {
   const identity = sessionIdentity(caller);
-  const store = regional(env, identity).sessions;
+  const store = env.STORES.sessions;
   return {
-    open: (now: number, idempotency?: Idempotency) => store.open(identity.id, now, idempotency),
-    touch: (id: string, now: number, project?: Located) =>
-      store.touch(identity.id, id, now, project),
+    open: (now: number, idempotency?: Idempotency) => store.open(identity, now, idempotency),
+    touch: (id: string, now: number, projectId?: string) =>
+      store.touch(identity, id, now, projectId),
     end: (id: string, now: number, idempotency?: Idempotency) =>
-      store.end(identity.id, id, now, idempotency),
-    ended: (id: string) => store.ended(identity.id, id),
+      store.end(identity, id, now, idempotency),
+    ended: (id: string) => store.ended(identity, id),
   };
 }
 
@@ -62,15 +59,15 @@ export async function endSession(
     return ended;
   }
   await Promise.all(
-    ended.projects.map((project) =>
-      regional(env, project).projects.of(project.id).endSession(ended.id, ended.endedAt),
+    ended.projects.map((projectId) =>
+      env.STORES.projects.of(projectId).endSession(ended.id, ended.endedAt),
     ),
   );
   return ended;
 }
 
 /**
- * Records that the caller's Session acted in `project`: its store remembers the Project,
+ * Records that the caller's Session acted in `projectId`: its store remembers the Project,
  * to tell it when the Session ends, then the Project lists the Session as active. In that order,
  * and only while the Session is open, so that a Session ended meanwhile is never listed: either
  * the store already knew the Project and the end told it, or the Session is no longer open there.
@@ -80,14 +77,14 @@ export async function recordInProject(
   caller: Caller,
   session: SessionRecord,
   agent: { id: string; handle: string },
-  project: Located,
+  projectId: string,
   now: number,
 ): Promise<void> {
-  const open = await sessionsOf(env, caller).touch(session.id, now, project);
+  const open = await sessionsOf(env, caller).touch(session.id, now, projectId);
   if (open === undefined) {
     return;
   }
-  await regional(env, project).projects.of(project.id).recordSession(session, agent, now);
+  await env.STORES.projects.of(projectId).recordSession(session, agent, now);
 }
 
 export type SessionVariables = CallerVariables & { session: SessionRecord };

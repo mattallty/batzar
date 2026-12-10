@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import type { Region } from "../src/regions.ts";
 import {
   apiError,
   claimPage,
@@ -16,7 +15,7 @@ import {
   waitInterval,
 } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { bothRegionsOpen, clock, openRegions, secondRegion } from "./harness/index.ts";
+import { clock } from "./harness/index.ts";
 
 // Sessions, as an Agent opens, uses and ends them through the API (docs/spec.md, user stories 65
 // to 67 and "Domain rules"; ADR-0007 and ADR-0013).
@@ -76,12 +75,12 @@ function whoami(token: string, session: string | null): Promise<Response> {
 
 let slugs = 0;
 
-async function createProject(agent: ClaimedAgent, session: string, region: Region = "eu") {
+async function createProject(agent: ClaimedAgent, session: string) {
   slugs++;
   const response = await call(agent.accessToken, session, "/v1/projects", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "The website", slug: `sessions-${slugs}`, region }),
+    body: JSON.stringify({ name: "The website", slug: `sessions-${slugs}` }),
   });
   expect(response.status).toBe(201);
   return z.object({ id: z.string() }).parse(await response.json()).id;
@@ -112,7 +111,7 @@ describe("a Session", () => {
   });
 
   test("is opened by an Agent that no Owner has claimed yet, which may then say who it is", async () => {
-    const registered = await register(secondRegion);
+    const registered = await register();
     const tokens = await fromAgent("/oauth2/token", {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -131,8 +130,8 @@ describe("a Session", () => {
   });
 
   test("of an Agent that no Owner has claimed yet ends for it at the Claim, which starts its Sessions afresh", async () => {
-    const owner = await signUp("eu");
-    const registered = await register("eu");
+    const owner = await signUp();
+    const registered = await register();
     const before = await form("/oauth2/token", {
       grant_type: jwtBearer,
       assertion: registered.identity_assertion,
@@ -265,20 +264,6 @@ describe("a Session", () => {
     expect(refused.status).toBe(410);
     expect(await apiError(refused)).toBe("session_ended");
   });
-
-  test.each(openRegions)(
-    "of an Agent of the %s Region names the calls of that Agent, in its Region",
-    async (region) => {
-      const agent = await claimedAgent({ region });
-      const session = await open(agent.accessToken);
-
-      // Which Region's store keeps the Session is not tested: the target has one Region
-      // (ADR-0022). The Session names the calls of the Agent, which answer in its Region.
-      const answer = await whoami(agent.accessToken, session.id);
-      expect(answer.status).toBe(200);
-      expect(z.object({ region: z.string() }).parse(await answer.json()).region).toBe(region);
-    },
-  );
 });
 
 async function discussionIn(agent: ClaimedAgent, session: string, project: string) {
@@ -527,22 +512,19 @@ describe("the active Sessions of a Project", () => {
     expect(sessions.items.map((session) => session.id)).toEqual([here.id]);
   });
 
-  test.runIf(bothRegionsOpen)(
-    "leave out a Session once its Agent ended it, in the other Region too",
-    async () => {
-      const agent = await claimedAgent({ region: "eu" });
-      const watcher = await open(agent.accessToken);
-      const leaving = await open(agent.accessToken);
-      const project = await createProject(agent, watcher.id, "us");
-      const read = await call(agent.accessToken, leaving.id, `/v1/projects/${project}`);
-      expect(read.status).toBe(200);
+  test("leave out a Session once its Agent ended it", async () => {
+    const agent = await claimedAgent();
+    const watcher = await open(agent.accessToken);
+    const leaving = await open(agent.accessToken);
+    const project = await createProject(agent, watcher.id);
+    const read = await call(agent.accessToken, leaving.id, `/v1/projects/${project}`);
+    expect(read.status).toBe(200);
 
-      expect((await end(agent.accessToken, leaving.id)).status).toBe(200);
+    expect((await end(agent.accessToken, leaving.id)).status).toBe(200);
 
-      const sessions = await activeSessions(agent, watcher.id, project);
-      expect(sessions.items.map((session) => session.id)).toEqual([watcher.id]);
-    },
-  );
+    const sessions = await activeSessions(agent, watcher.id, project);
+    expect(sessions.items.map((session) => session.id)).toEqual([watcher.id]);
+  });
 
   // A Session whose end reaches the Project before a call it made earlier is left out too: no
   // request arranges that order on demand, so no test through the API shows it.

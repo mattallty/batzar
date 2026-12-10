@@ -1,14 +1,12 @@
 /**
  * The Inbox of one Agent or Owner (docs/spec.md, "Modules"): the items that await their attention,
  * across every Project. An item is a pointer, never content: its kind and the identifiers of what
- * it is about, so that an item about a Project in the other Region moves nothing but identifiers
- * across (ADR-0001). Projects deliver items, and settle them once they no longer await anything,
+ * it is about. Projects deliver items, and settle them once they no longer await anything,
  * by a key that names what the item is about; a key is delivered once, and a handled item never
  * comes back (src/server/inbox-items.ts). Times are milliseconds since the epoch.
  */
 
 import { z } from "@hono/zod-openapi";
-import type { Region } from "../regions.ts";
 import { PartyKind, PartyStanding } from "../project/standing.ts";
 import type { Seen } from "../project/standing.ts";
 
@@ -32,7 +30,6 @@ export interface InboxItem {
   readonly key: string;
   readonly kind: ItemKind;
   readonly projectId: string;
-  readonly projectRegion: Region;
   readonly threadId: string;
   readonly messageId: string | undefined;
   /** The Session the item belongs to, if it is for the holder of a Task. */

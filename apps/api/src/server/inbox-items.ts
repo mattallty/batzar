@@ -49,21 +49,21 @@ export async function deliver(
     ...project.maintainers.filter((maintainer) => maintainer !== item.recipient),
   ];
   await client.query(
-    `WITH reach AS (SELECT reaches_project($1, $12, $5) AS recipient),
-       sent AS (SELECT (SELECT author_id FROM messages WHERE project_id = $5 AND id = $8) AS by)
-     INSERT INTO inbox_items (recipient_id, key, id, kind, project_id, project_region, thread_id,
+    `WITH reach AS (SELECT reaches_project($1, $11, $5) AS recipient),
+       sent AS (SELECT (SELECT author_id FROM messages WHERE project_id = $5 AND id = $7) AS by)
+     INSERT INTO inbox_items (recipient_id, key, id, kind, project_id, thread_id,
        message_id, session_id, created_at, sender_id, meant_for_id)
      SELECT c.id,
-       CASE WHEN c.ord = 1 THEN $2 ELSE $13 END,
-       c.item_id, $4, $5, $6, $7, $8,
-       CASE WHEN c.ord = 1 THEN $9 END,
-       $10, sent.by,
+       CASE WHEN c.ord = 1 THEN $2 ELSE $12 END,
+       c.item_id, $4, $5, $6, $7,
+       CASE WHEN c.ord = 1 THEN $8 END,
+       $9, sent.by,
        CASE WHEN c.ord > 1 THEN $1 END
-     FROM unnest($3::text[], $11::text[]) WITH ORDINALITY AS c(id, item_id, ord), reach, sent
+     FROM unnest($3::text[], $10::text[]) WITH ORDINALITY AS c(id, item_id, ord), reach, sent
      WHERE EXISTS (SELECT 1 FROM identifiers WHERE identifiers.id = c.id)
        AND CASE WHEN c.ord = 1 THEN reach.recipient
          ELSE NOT reach.recipient AND c.id IS DISTINCT FROM sent.by
-           AND reaches_project(c.id, $12, $5) END
+           AND reaches_project(c.id, $11, $5) END
      ON CONFLICT (recipient_id, key) DO UPDATE SET id = excluded.id,
        session_id = excluded.session_id, created_at = excluded.created_at, handled_at = NULL,
        moved_at = NULL
@@ -74,7 +74,6 @@ export async function deliver(
       candidates,
       item.kind,
       project.id,
-      project.region,
       item.threadId,
       item.messageId ?? null,
       item.sessionId ?? null,

@@ -5,20 +5,18 @@ import type { Registration, RegistrationType } from "../identity/registrations.t
 import type { AgentScope } from "../identity/scope.ts";
 import type { TunableLimit } from "../limits.ts";
 import type { WorkspaceLimits } from "../project/store.ts";
-import type { Located, Region } from "../regions.ts";
 
 /**
- * The account store of one Region (docs/spec.md, "Modules"): its registrations, Agents, claim
+ * The account store (docs/spec.md, "Modules"): its registrations, Agents, claim
  * ceremonies and counts, and the tables of Better Auth that hold its Owners, their sign-in, their
  * Workspaces and the index of their Projects, in the tables of the server's PostgreSQL database
- * (ADR-0022). `regional()` reaches it, and nothing else.
+ * (ADR-0022).
  *
  * Each method is one step that the store makes whole: what two requests made at once must not
  * both pass, such as a ceiling, is checked in the same statement as the write. Times are
  * milliseconds since the epoch, except those that Better Auth writes, which are ISO 8601 text.
  */
 export interface AccountStore {
-  readonly region: Region;
   readonly registrations: RegistrationStore;
   readonly agents: AgentStore;
   readonly claims: ClaimStore;
@@ -30,13 +28,13 @@ export interface AccountStore {
   readonly workspaces: WorkspaceStore;
   readonly invitations: InvitationStore;
   readonly projects: ProjectIndexStore;
-  /** What Better Auth's instance of the Region is given as its `database`. */
+  /** What Better Auth's instance is given as its `database`. */
   readonly authDatabase: Pool;
   /** Whether the store answers a trivial query, for `GET /v1/health`. */
   answers(): Promise<boolean>;
   /**
    * Deletes the sign-in codes and passkey challenges that have expired, the website sessions
-   * past their expiry, and the counts and sign-up claims whose window is over, at `now`; marks
+   * past their expiry, and the counts whose window is over, at `now`; marks
    * the invitations past their expiry `expired`, erasing their address, and deletes those settled
    * for longer than `settledInvitationDays`.
    */
@@ -56,7 +54,7 @@ export interface RegistrationStore {
   /** Stores a registration claimed at once for `agent`, with no claim token: an MCP client's. */
   createClaimed(registration: {
     id: string;
-    agent: Located;
+    agentId: string;
     createdAt: number;
     expiresAt: number;
   }): Promise<void>;
@@ -72,12 +70,12 @@ export interface RegistrationStore {
   /** The address an unclaimed `service_auth` registration named. */
   ownerEmailOf(id: string): Promise<string | undefined>;
   /** Claims an unclaimed registration and erases its address; `false` when claimed already. */
-  markClaimed(id: string, agent: Located, claimedAt: number, expiresAt: number): Promise<boolean>;
+  markClaimed(id: string, agentId: string, claimedAt: number, expiresAt: number): Promise<boolean>;
   /** Deletes the registrations expired at `now` and the revoked tokens past their expiry or theirs. */
   purgeExpired(now: number): Promise<number>;
 }
 
-/** The Agents claimed by the Owners whose Home Region it is. */
+/** The Agents claimed by Owners. */
 export interface AgentStore {
   find(id: string): Promise<Agent | undefined>;
   /** Writes the last activity of an Agent, unless a later one is written. */
@@ -165,11 +163,6 @@ export interface OwnerStore {
   hasEmail(email: string): Promise<boolean>;
   /** The name of an Owner, which may be empty; `undefined` when there is no such Owner. */
   nameOf(ownerId: string): Promise<string | undefined>;
-  /** Claims an address for a sign-up until `until`, or extends the claim. */
-  claimSignUp(email: string, until: number): Promise<void>;
-  /** Whether an Owner has this address, or a sign-up claims it at `now`. */
-  holdsSignUp(email: string, now: number): Promise<boolean>;
-  releaseSignUp(email: string): Promise<void>;
   /**
    * What deleting the account of `ownerId` would do (#109, ADR-0027), read now; `undefined` when
    * there is no such Owner.
@@ -281,26 +274,6 @@ export interface PasskeyStore {
   markUsed(credentialId: string, at: number): Promise<void>;
 }
 
-/** A value of a column, as a store reads it. */
-export type StoredValue =
-  | string
-  | number
-  | boolean
-  | Date
-  | null
-  | ReadonlyArray<StoredValue>
-  | { readonly [key: string]: StoredValue };
-
-/** A row of a table, by column. */
-export type StoredRow = Readonly<Record<string, StoredValue>>;
-
-/** The rows of a client registered dynamically, as one store hands them to another. */
-export interface OAuthClientRows {
-  readonly resources: ReadonlyArray<StoredRow>;
-  readonly clients: ReadonlyArray<StoredRow>;
-  readonly links: ReadonlyArray<StoredRow>;
-}
-
 /** The tables of Better Auth's OAuth provider. */
 export interface OAuthStore {
   /** A client that is not disabled, as the consent page names it. */
@@ -309,10 +282,6 @@ export interface OAuthStore {
   ): Promise<
     { clientId: string; name: string | null; uri: string | null; icon: string | null } | undefined
   >;
-  /** The rows of a client and of the resources it is linked to. */
-  exportClient(clientId: string): Promise<OAuthClientRows>;
-  /** Writes the rows of a client, keeping those already here. */
-  importClient(rows: OAuthClientRows): Promise<void>;
 }
 
 /** A Workspace's identifier, slug and name. */
@@ -341,7 +310,7 @@ export interface WorkspaceMember {
   readonly joinedAt: string;
 }
 
-/** The Workspaces of the Region, the tables of Better Auth's organization plugin. */
+/** The Workspaces, the tables of Better Auth's organization plugin. */
 export interface WorkspaceStore {
   personal(ownerId: string): Promise<WorkspaceName | undefined>;
   /** Stores a personal Workspace with its Owner as `owner`; throws when the Owner has one. */
@@ -361,7 +330,7 @@ export interface WorkspaceStore {
   countCreated(ownerId: string): Promise<number>;
   /**
    * Stores a team Workspace with its creator as `owner`, unless the creator created `ceiling`:
-   * `limit_reached` then; `slug_taken` when a Workspace of the Region bears the slug.
+   * `limit_reached` then; `slug_taken` when a Workspace bears the slug.
    */
   create(
     workspace: WorkspaceName,
@@ -373,7 +342,7 @@ export interface WorkspaceStore {
   roleOf(ownerId: string, workspaceId: string): Promise<string | undefined>;
   /**
    * Renames a Workspace, while its slug is `currentSlug` and `ownerId` an `owner` or an `admin` of
-   * it: `changed_meanwhile` otherwise; `slug_taken` when a Workspace of the Region bears the slug.
+   * it: `changed_meanwhile` otherwise; `slug_taken` when a Workspace bears the slug.
    */
   rename(
     changed: WorkspaceName,
@@ -457,14 +426,14 @@ export interface Invitation {
 }
 
 /**
- * The invitations to the Workspaces of the Region (#94). An invited address is account data
+ * The invitations to the Workspaces (#94). An invited address is account data
  * (ADR-0001): it is stored here only while its invitation is pending, and erased by the step that
  * settles it.
  */
 export interface InvitationStore {
   /**
    * Stores a pending invitation, unless one is pending for the same address in the Workspace at
-   * `now` (`already_invited`), or an Owner of the Region with that address is a Member of it
+   * `now` (`already_invited`), or an Owner with that address is a Member of it
    * (`already_member`). The address is stored as given, in lowercase.
    */
   create(
@@ -503,12 +472,13 @@ export interface InvitationStore {
 }
 
 /** An entry of the index of a Workspace's Projects. */
-export interface IndexedProject extends Located {
+export interface IndexedProject {
+  readonly id: string;
   readonly workspaceId: string;
   readonly slug: string;
 }
 
-/** The index of the Projects of the Region's Workspaces, wherever each Project is stored. */
+/** The index of the Projects of each Workspace. */
 export interface ProjectIndexStore {
   /**
    * The Projects of the Workspaces `ownerId` belongs to, by identifier: after `after`, the one
@@ -529,5 +499,5 @@ export interface ProjectIndexStore {
   /** Adds an entry, unless the Workspace has a Project with its slug: `false` then. */
   add(entry: IndexedProject): Promise<boolean>;
   remove(id: string): Promise<void>;
-  ofWorkspace(workspaceId: string): Promise<Array<Located>>;
+  ofWorkspace(workspaceId: string): Promise<Array<string>>;
 }

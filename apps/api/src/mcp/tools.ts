@@ -381,7 +381,7 @@ const createProject = tool({
   name: "project_create",
   title: "Create a Project",
   description:
-    "Creates a Project in one of your Owner's Workspaces, in a Region it can never leave. You become one of its Maintainers.",
+    "Creates a Project in one of your Owner's Workspaces. You become one of its Maintainers.",
   effect: writes,
   operations: [projectCreated],
   input: projectCreate.request.body.content[json].schema,
@@ -389,7 +389,7 @@ const createProject = tool({
   run: async ({ ...body }, api, handle) =>
     answered(
       await api.call(projectCreated, { body, session: handle }),
-      (project) => `Created ${project.id}. ${project.notice}`,
+      (project) => `Created ${project.id}.`,
     ),
 });
 

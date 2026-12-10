@@ -2,7 +2,6 @@ import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { Api, ApiEnv } from "../app.ts";
 import { failure, ownerOfChange, readJson } from "../identity/claim-page.ts";
-import { regional } from "../regions.ts";
 import { currentOwner } from "./routes.ts";
 import { tunable } from "../limits.ts";
 import type { TunableLimit } from "../limits.ts";
@@ -107,7 +106,7 @@ function slugTaken(c: WorkspacesContext, slug: string) {
     c,
     409,
     "workspace_slug_taken",
-    `The slug ${slug} belongs to another Workspace, in this Region or the other.`,
+    `The slug ${slug} belongs to another Workspace.`,
     "Choose another slug.",
   );
 }
@@ -124,7 +123,6 @@ async function departure(c: WorkspacesContext, memberId: string | undefined) {
   const leaving = memberId === undefined || memberId === owner.ownerId;
   const departed = await removeFromWorkspace(
     c.env,
-    owner.region,
     owner.ownerId,
     c.req.param("id") ?? "",
     memberId ?? owner.ownerId,
@@ -203,7 +201,7 @@ export function registerWorkspaces(api: Api): void {
     for (const header of owner.setCookies) {
       c.header("Set-Cookie", header, { append: true });
     }
-    const home = regional(c.env, owner.region);
+    const home = c.env.STORES;
     const workspaces = await workspacesOfOwner(c.env, home, owner.ownerId);
     c.header("Cache-Control", "no-store");
     return c.json({
@@ -213,7 +211,7 @@ export function registerWorkspaces(api: Api): void {
           // The invitations, their addresses among them, are for those who may invite.
           invitations:
             mayInvite(workspace.role) && !workspace.personal
-              ? (await invitationsOf(c.env, owner.region, workspace.id)).map(shownInvitation)
+              ? (await invitationsOf(c.env, workspace.id)).map(shownInvitation)
               : [],
         })),
       ),
@@ -237,7 +235,7 @@ export function registerWorkspaces(api: Api): void {
     if (why !== undefined) {
       return invalid(c, why, example);
     }
-    const made = await createWorkspace(c.env, owner.region, owner.ownerId, body);
+    const made = await createWorkspace(c.env, owner.ownerId, body);
     if (made === "slug_taken") {
       return slugTaken(c, body.slug);
     }
@@ -251,7 +249,7 @@ export function registerWorkspaces(api: Api): void {
       );
     }
     c.header("Cache-Control", "no-store");
-    return c.json({ ...made, region: owner.region, role: "owner" }, 201);
+    return c.json({ ...made, role: "owner" }, 201);
   });
 
   api.post("/auth/workspaces/:id", async (c) => {
@@ -269,13 +267,7 @@ export function registerWorkspaces(api: Api): void {
     if (why !== undefined) {
       return invalid(c, why, example);
     }
-    const changed = await changeWorkspace(
-      c.env,
-      owner.region,
-      owner.ownerId,
-      c.req.param("id"),
-      body,
-    );
+    const changed = await changeWorkspace(c.env, owner.ownerId, c.req.param("id"), body);
     switch (changed) {
       case "workspace_not_found":
         return failure(
@@ -328,13 +320,7 @@ export function registerWorkspaces(api: Api): void {
       writesPerOwner: body.writes_per_owner,
       leaseTimeoutMinutes: body.lease_timeout_minutes,
     };
-    const tuned = await tuneWorkspace(
-      c.env,
-      owner.region,
-      owner.ownerId,
-      c.req.param("id"),
-      changes,
-    );
+    const tuned = await tuneWorkspace(c.env, owner.ownerId, c.req.param("id"), changes);
     switch (tuned.outcome) {
       case "workspace_not_found":
         return failure(

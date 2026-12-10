@@ -1,6 +1,5 @@
+import type { Stores } from "../stores.ts";
 import { Directory } from "../directory.ts";
-import { regional } from "../regions.ts";
-import type { RegionalStorage } from "../regions.ts";
 import type { DeletedProject, DeletionRefusal, ProjectRecord } from "./store.ts";
 import { indexed } from "./projects.ts";
 import type { Env } from "../env.ts";
@@ -23,18 +22,15 @@ export const deletionGrace = 30 * 24 * 60 * 60 * 1000;
  */
 export async function eraseOutside(env: Env, project: ProjectRecord): Promise<void> {
   const directory = new Directory(env);
-  const workspace = await directory.locate(project.workspaceId);
-  if (workspace !== undefined) {
-    await regional(env, workspace).accounts.projects.remove(project.id);
-  }
+  await env.STORES.accounts.projects.remove(project.id);
   await directory.withdraw(
     { kind: "project_slug", workspaceId: project.workspaceId, value: project.slug },
     project.id,
   );
 }
 
-/** The Project `id` of an Owner's Workspaces, with its Region, as the index knows it. */
-async function entryOf(home: RegionalStorage, ownerId: string, id: string) {
+/** The Project `id` of an Owner's Workspaces, as the index knows it. */
+async function entryOf(home: Stores, ownerId: string, id: string) {
   const [entry] = await indexed(home, ownerId, { id, limit: 1 });
   return entry;
 }
@@ -45,7 +41,7 @@ async function entryOf(home: RegionalStorage, ownerId: string, id: string) {
  */
 export async function deleteProject(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
   id: string,
   confirmation: string,
@@ -58,15 +54,13 @@ export async function deleteProject(
   if (entry.slug !== confirmation) {
     return "slug_mismatch";
   }
-  return regional(env, entry)
-    .projects.of(entry.id)
-    .delete(ownerId, now, now + deletionGrace);
+  return env.STORES.projects.of(entry.id).delete(ownerId, now, now + deletionGrace);
 }
 
 /** Restores the deleted Project `id`, of a Workspace of the Owner, if they are one of its Maintainers. */
 export async function restoreProject(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
   id: string,
   now: number,
@@ -75,18 +69,18 @@ export async function restoreProject(
   if (entry === undefined) {
     return "project_not_found";
   }
-  return regional(env, entry).projects.of(entry.id).restore(ownerId, now);
+  return env.STORES.projects.of(entry.id).restore(ownerId, now);
 }
 
 /** The deleted Projects of the Workspaces an Owner belongs to, not erased yet, oldest first. */
 export async function deletedProjectsOfOwner(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
 ): Promise<Array<DeletedProject>> {
   const entries = await indexed(home, ownerId);
   const deleted = await Promise.all(
-    entries.map((entry) => regional(env, entry).projects.of(entry.id).deletion()),
+    entries.map((entry) => env.STORES.projects.of(entry.id).deletion()),
   );
   return deleted.filter((project) => project !== undefined);
 }

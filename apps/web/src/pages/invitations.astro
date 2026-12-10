@@ -2,7 +2,7 @@
 import { env } from "cloudflare:workers";
 import { apiOf } from "../api.ts";
 import { Invitations } from "../components/Invitations.tsx";
-import { regionName, shownTime } from "../auth/projects.ts";
+import { shownTime } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { readInvitations } from "../auth/workspaces.ts";
 import Page from "../layouts/Page.astro";
@@ -19,7 +19,6 @@ if (signedIn === undefined) {
 signedInHeaders(Astro.response.headers, signedIn.setCookies);
 
 const invitations = await readInvitations(apiOf(env, Astro.request), Astro.request);
-const home = regionName(signedIn.session.region);
 ---
 
 <Page title="Your invitations" signedIn>
@@ -45,14 +44,6 @@ const home = regionName(signedIn.session.region);
                 Sent on {shownTime(invitation.created_at)}, valid until{" "}
                 {shownTime(invitation.expires_at)}.
               </span>
-              {invitation.joinable ? null : (
-                <p class="note">
-                  This Workspace is stored in the {regionName(invitation.workspace.region)} Region,
-                  and your account in the {home} Region. Joining a Workspace of another Region is
-                  not possible yet: it comes with Workspaces that span Regions. You may decline the
-                  invitation meanwhile.
-                </p>
-              )}
             </li>
           ))}
         </ul>
@@ -65,7 +56,6 @@ const home = regionName(signedIn.session.region);
           invitations={invitations.map((invitation) => ({
             id: invitation.id,
             workspaceName: invitation.workspace.name,
-            joinable: invitation.joinable,
           }))}
         />
       </>

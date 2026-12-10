@@ -39,7 +39,7 @@ export interface McpAgent {
 
 /** Registers a client, has a new Owner (or `owner`) consent for a new Agent, and returns it. */
 export async function mcpAgent(owner?: SignedIn): Promise<McpAgent> {
-  const signedIn = owner ?? { ...(await signUp("eu")), region: "eu" as const };
+  const signedIn = owner ?? (await signUp());
   const registered = await send(`${api}/oauth2/register`, {
     method: "POST",
     headers: { "content-type": "application/json", "cf-connecting-ip": freshAddress() },
@@ -70,7 +70,7 @@ export async function mcpAgent(owner?: SignedIn): Promise<McpAgent> {
     code_challenge_method: "S256",
     resource,
   });
-  const authorised = await fromSite(`/auth/eu/oauth2/authorize?${query.toString()}`, {
+  const authorised = await fromSite(`/auth/oauth2/authorize?${query.toString()}`, {
     cookie: signedIn.cookie,
     origin: null,
     redirect: "manual",

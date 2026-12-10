@@ -17,9 +17,8 @@ export interface Env {
   /** The keys of the Turnstile widget that guards Owner sign-in. */
   readonly TURNSTILE_SITE_KEY?: string;
   readonly TURNSTILE_SECRET_KEY?: string;
-  /** The private keys that sign the identity service's tokens, one per Region (ADR-0005). */
-  readonly TOKEN_SIGNING_KEY_EU?: string;
-  readonly TOKEN_SIGNING_KEY_US?: string;
+  /** The private key that signs the identity service's tokens (ADR-0005, ADR-0029). */
+  readonly TOKEN_SIGNING_KEY?: string;
   /** The secret that signs the cookies of Owner sign-in (ADR-0012). */
   readonly AUTH_SECRET?: string;
   /**
@@ -48,3 +47,6 @@ export interface Env {
 export interface RateLimit {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
+
+/** The bindings a module needs to reach the stores, and nothing else. */
+export type StoreBindings = Pick<Env, "STORES">;

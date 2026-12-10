@@ -2,12 +2,10 @@ import { cimd } from "@better-auth/cimd";
 import { mcp } from "@better-auth/mcp";
 import { APIError } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
-import { SignJWT, errors } from "jose";
-import { regional } from "../../regions.ts";
-import type { Region } from "../../regions.ts";
+import { SignJWT } from "jose";
 import { agentOf } from "../agents.ts";
 import { issuer, jwksUri, mcpResource } from "../issuers.ts";
-import { regionKey, signingAlgorithm } from "../keys.ts";
+import { signingKey, signingAlgorithm } from "../keys.ts";
 import { accessTokenLifetimeMs, mcpRefreshTokenLifetimeSeconds, mcpScopes } from "../policy.ts";
 import { claimedRegistration } from "../registrations.ts";
 import { clientMetadataFetch } from "./client-metadata.ts";
@@ -17,19 +15,17 @@ import type { Env } from "../../env.ts";
 
 /**
  * The authorisation of MCP clients (ADR-0005, ADR-0011): Better Auth's OAuth provider, configured
- * for MCP, with Client ID Metadata Documents, added to the Better Auth instance of each Region
- * (`src/owners/auth.ts`). A grant is made in the Home Region of the Owner who consents, by that
- * Region's instance; `routes.ts` brings every client there, whichever Region's metadata it read.
+ * for MCP, with Client ID Metadata Documents, added to the Better Auth instance
+ * (`src/owners/auth.ts`).
  *
  * - The consent page is the claim page. There the Owner creates an Agent or attaches the client to
  *   one of their Agents, which makes a registration of the type `oauth`, claimed for that Agent;
  *   the grant is tied to it as Better Auth's `referenceId`.
- * - Access tokens are JWTs signed with the Region's key, with the Region's issuer (ADR-0005), and
+ * - Access tokens are JWTs signed with the API's key, with its issuer (ADR-0005, ADR-0029), and
  *   bound to the MCP endpoint (RFC 8707). They name the Owner (`sub`), the client (`client_id`),
  *   the Agent (`agent_id`) and the registration (`registration_id`).
- * - Refresh tokens rotate at each use and carry their Region as a prefix, so that the shared
- *   token endpoint knows where to send them. A refresh is refused once the Agent is revoked or
- *   another registration is attached to it.
+ * - Refresh tokens rotate at each use. A refresh is refused once the Agent is revoked or another
+ *   registration is attached to it.
  */
 
 /** The configuration that tells where the API answers, for the issuer and the MCP resource. */
@@ -45,30 +41,24 @@ function ownHosts(env: OAuthBindings): Array<string> {
   return [new URL(env.API_ORIGIN).hostname, new URL(env.SITE_ORIGIN).hostname];
 }
 
-/** The Region of an authorization code or a refresh token, which clients see prefixed by the Region that holds its grant. */
-export function regionOfGrantToken(token: string): Region | undefined {
-  const prefix = token.slice(0, token.indexOf("."));
-  return prefix === "eu" || prefix === "us" ? prefix : undefined;
-}
-
 function refused(description: string): APIError {
   return new APIError("BAD_REQUEST", { error: "invalid_grant", error_description: description });
 }
 
-export function mcpAuthorisationPlugins(env: OAuthBindings, region: Region) {
+export function mcpAuthorisationPlugins(env: OAuthBindings) {
   const api = apiOrigin(env);
-  const storage = regional(env, region);
+  const storage = env.STORES;
   return [
     jwt({
       schema: jwksModel,
       // The session endpoint would otherwise sign a token at every call.
       disableSettingJwtHeader: true,
-      // The Region's key set, published by `routes.ts`, and not Better Auth's own.
-      jwks: { remoteUrl: jwksUri(api, region), keyPairConfig: { alg: signingAlgorithm } },
+      // The API's key set, published by `routes.ts`, and not Better Auth's own.
+      jwks: { remoteUrl: jwksUri(api), keyPairConfig: { alg: signingAlgorithm } },
       jwt: {
-        issuer: issuer(api, region),
+        issuer: issuer(api),
         sign: async (payload, header) => {
-          const key = await regionKey(env, region);
+          const key = await signingKey(env);
           return new SignJWT(payload)
             .setProtectedHeader({ alg: signingAlgorithm, kid: key.kid, typ: header?.typ ?? "JWT" })
             .sign(key.privateKey);
@@ -103,10 +93,10 @@ export function mcpAuthorisationPlugins(env: OAuthBindings, region: Region) {
             ? undefined
             : await claimedRegistration(storage, referenceId, Date.now());
         const ownerId = user?.id;
-        if (registration?.agent === undefined || ownerId === undefined) {
+        if (registration?.agentId === undefined || ownerId === undefined) {
           throw refused("This authorisation no longer exists. Connect the client again.");
         }
-        const standing = await agentOf(env, { ...registration, agent: registration.agent });
+        const standing = await agentOf(env, { ...registration, agentId: registration.agentId });
         if (standing.state === "revoked") {
           throw refused("The Owner of this Agent revoked it, for good.");
         }
@@ -116,15 +106,6 @@ export function mcpAuthorisationPlugins(env: OAuthBindings, region: Region) {
           );
         }
         return { agent_id: standing.agent.id, registration_id: registration.id };
-      },
-      formatRefreshToken: {
-        encrypt: (token) => `${region}.${token}`,
-        decrypt: (value) => {
-          if (!value.startsWith(`${region}.`)) {
-            throw new errors.JWEInvalid("Not a refresh token of this Region.");
-          }
-          return { token: value.slice(region.length + 1) };
-        },
       },
     }),
     cimd({

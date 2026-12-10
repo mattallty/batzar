@@ -93,7 +93,7 @@ describe("a Session on the server", () => {
   test("ended while a call records a Project lists that Project, or the call finds it ended", async () => {
     const agent = identity();
     const session = await opened(agent);
-    const project = { id: newId("prj", start), region: "eu" } as const;
+    const project = newId("prj", start);
     // An end holds the Session's row when the call comes.
     const ending = await pool.connect();
     try {
@@ -127,7 +127,7 @@ describe("a Session on the server", () => {
   test("ended after a call recorded a Project tells that Project", async () => {
     const agent = identity();
     const session = await opened(agent);
-    const project = { id: newId("prj", start), region: "eu" } as const;
+    const project = newId("prj", start);
 
     await store.touch(agent, session.id, start + second, project);
     const ended = await store.end(agent, session.id, start + 2 * second);

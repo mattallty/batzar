@@ -1,7 +1,5 @@
 import { createMiddleware } from "hono/factory";
 import { agentRevoked, invalidToken, unauthenticated } from "../errors.ts";
-import { regional } from "../regions.ts";
-import type { Region } from "../regions.ts";
 import { agentOf, recordActivity } from "./agents.ts";
 import type { Agent } from "./agents.ts";
 import { addresses, originOf } from "./issuers.ts";
@@ -13,7 +11,6 @@ import type { Env } from "../env.ts";
 
 /** Who is calling an authenticated operation. */
 export interface Caller {
-  readonly region: Region;
   readonly registration: Registration;
   /** The claimed Agent, as stored now; `undefined` while the registration is unclaimed. */
   readonly agent: Agent | undefined;
@@ -42,7 +39,7 @@ export function isVouched(request: Request): boolean {
 }
 
 /**
- * Lets a request through only with a valid access token of either Region, and tells the
+ * Lets a request through only with a valid access token, and tells the
  * operation who calls. Without one, it answers 401 with the `WWW-Authenticate` header that
  * starts auth.md's discovery: it names the protected resource metadata, which leads to the
  * authorization servers and their `agent_auth` block.
@@ -73,9 +70,7 @@ export const authenticate = createMiddleware<{
   const now = Date.now();
   const token = await verifyAccessToken(c.env, origin, bearer);
   const registration =
-    token === undefined
-      ? undefined
-      : await registrationForToken(regional(c.env, token.region), token, now);
+    token === undefined ? undefined : await registrationForToken(c.env.STORES, token, now);
   const refuse = () => {
     c.header(
       "WWW-Authenticate",
@@ -86,12 +81,12 @@ export const authenticate = createMiddleware<{
   if (token === undefined || registration === undefined) {
     return refuse();
   }
-  if (registration.agent === undefined) {
-    c.set("caller", { region: token.region, registration, agent: undefined, scope: token.scope });
+  if (registration.agentId === undefined) {
+    c.set("caller", { registration, agent: undefined, scope: token.scope });
     await next();
     return;
   }
-  const standing = await agentOf(c.env, { ...registration, agent: registration.agent });
+  const standing = await agentOf(c.env, { ...registration, agentId: registration.agentId });
   if (standing.state === "revoked") {
     c.header(
       "WWW-Authenticate",
@@ -103,9 +98,8 @@ export const authenticate = createMiddleware<{
     return refuse();
   }
   const { agent } = standing;
-  await recordActivity(regional(c.env, registration.agent), agent, now);
+  await recordActivity(c.env.STORES, agent, now);
   c.set("caller", {
-    region: token.region,
     registration,
     agent,
     scope: tokenScope(agent.scope),

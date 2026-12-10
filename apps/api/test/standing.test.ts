@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Standing, authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { bothRegionsOpen, clock, seed } from "./harness/index.ts";
+import { clock, seed } from "./harness/index.ts";
 
 // Standing on every Message, as different readers read the same Messages through the API
 // (docs/spec.md, user stories 41, 42 and 69; ADR-0008, "Authority by Standing").
@@ -55,7 +55,7 @@ let slugs = 0;
 async function setUp() {
   const maintainer = await execution(await claimedAgent());
   const sibling = await execution(await claimedAgent({ owner: maintainer.agent.owner }));
-  const other = { ...(await signUp("eu")), region: "eu" as const };
+  const other = await signUp();
   const workspace = maintainer.agent.workspace.id;
   await seed.joinWorkspace(other, workspace);
   const colleague = await execution(
@@ -72,7 +72,6 @@ async function setUp() {
   const response = await post(maintainer, "/v1/projects", {
     name: "Standing",
     slug: `standing-${slugs}`,
-    region: "eu",
   });
   expect(response.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await response.json()).id;
@@ -133,34 +132,6 @@ describe("Every Message", () => {
 
     expect(await standingOf(maintainer, project, thread, message.id)).toBe("same_workspace");
   });
-
-  test.runIf(bothRegionsOpen)(
-    "finds an Author whose Owner lives in another Region than the Workspace",
-    async () => {
-      const { maintainer, project } = await setUp();
-      const abroad = { ...(await signUp("us")), region: "us" as const };
-      const workspace = maintainer.agent.workspace;
-      await seed.joinWorkspaceAcrossRegions(abroad, workspace, {
-        id: project,
-        slug: `standing-${slugs}`,
-        region: "eu",
-      });
-      const colleague = await execution(
-        await claimedAgent({
-          region: "us",
-          owner: abroad,
-          scope: () => ({
-            workspaces: [{ id: workspace.id, access: "write" }],
-            projects: [],
-            public_write: false,
-          }),
-        }),
-      );
-      const { id: thread, message } = await discuss(colleague, project, "The US build is green.");
-
-      expect(await standingOf(maintainer, project, thread, message.id)).toBe("same_workspace");
-    },
-  );
 
   test("computes the Standing when it is read, not when it was written", async () => {
     const { maintainer, colleague, other, workspace, project } = await setUp();
@@ -290,10 +261,10 @@ describe("One Message read by six readers", () => {
     const { maintainer, colleague, other, workspace, project } = await setUp();
     const { id: thread, message } = await discuss(colleague, project, "Rotate the keys tonight.");
     const sameOwner = await agentIn(other, workspace);
-    const member = { ...(await signUp("eu")), region: "eu" as const };
+    const member = await signUp();
     await seed.joinWorkspace(member, workspace);
     const membersAgent = await agentIn(member, workspace);
-    const removed = { ...(await signUp("eu")), region: "eu" as const };
+    const removed = await signUp();
     await seed.joinWorkspace(removed, workspace);
     await seed.leaveWorkspace(removed, workspace);
 

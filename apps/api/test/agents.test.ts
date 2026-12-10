@@ -20,7 +20,7 @@ import {
   year,
 } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, secondRegion } from "./harness/index.ts";
+import { clock } from "./harness/index.ts";
 
 // The lifecycle of a claimed Agent (docs/spec.md, user stories 7 and 15 to 17; ADR-0005): its
 // Owner lists their Agents, revokes one, changes one's scope, and attaches a new registration to
@@ -31,7 +31,6 @@ const Grant = z.object({ id: z.string(), access: z.enum(["read", "write"]) });
 const OwnedAgent = z.object({
   id: z.string().regex(/^agt_[0-9A-HJKMNP-TV-Z]{26}$/),
   handle: z.string(),
-  region: z.enum(["eu", "us"]),
   scope: z.object({
     workspaces: z.array(Grant),
     projects: z.array(Grant),
@@ -91,15 +90,14 @@ function createProject(agent: Pick<ClaimedAgent, "accessToken">): Promise<Respon
   return call(agent.accessToken, "/v1/projects", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "Lifecycle", slug: `lifecycle-${slugs}`, region: "eu" }),
+    body: JSON.stringify({ name: "Lifecycle", slug: `lifecycle-${slugs}` }),
   });
 }
 
-/** An Owner of `region` with two claimed Agents, the first with write on their Workspace. */
-async function ownerWithTwoAgents(region: "eu" | "us" = "eu") {
-  const first = await claimedAgent({ region });
+/** An Owner with two claimed Agents, the first with write on their Workspace. */
+async function ownerWithTwoAgents() {
+  const first = await claimedAgent();
   const second = await claimedAgent({
-    region,
     owner: first.owner,
     scope: () => ({ workspaces: [], projects: [], public_write: true }),
   });
@@ -111,7 +109,7 @@ async function ownerWithTwoAgents(region: "eu" | "us" = "eu") {
  * identity expired. Returns the new registration's identity.
  */
 async function reattach(agent: ClaimedAgent, scope?: unknown) {
-  const registered = await register(secondRegion);
+  const registered = await register();
   const started = await startClaim(registered.claim_token);
   const page = await claimPage(agent.owner.cookie, started.attempt);
   const attached = await complete(agent.owner.cookie, {
@@ -135,7 +133,7 @@ async function reattach(agent: ClaimedAgent, scope?: unknown) {
 
 describe("the list of an Owner's Agents", () => {
   test("gives a claimed Agent its Owner's Agents with handle, scope, last activity and identity expiry", async () => {
-    const { owner, first, second } = await ownerWithTwoAgents();
+    const { first, second } = await ownerWithTwoAgents();
     const stranger = await claimedAgent();
 
     const page = await listAgents(first);
@@ -143,7 +141,6 @@ describe("the list of an Owner's Agents", () => {
     expect(page.next_page).toBeNull();
     const [mine] = page.items;
     expect(mine).toMatchObject({
-      region: owner.region,
       scope: { workspaces: [{ id: first.workspace.id, access: "write" }], public_write: false },
       revoked_at: null,
     });
@@ -188,7 +185,7 @@ describe("the list of an Owner's Agents", () => {
   });
 
   test("is shown to the signed-in Owner on the website, with what to choose a scope from", async () => {
-    const { owner, first, second } = await ownerWithTwoAgents(secondRegion);
+    const { owner, first, second } = await ownerWithTwoAgents();
     const page = await agentsPage(owner);
     expect(page.agents.map((agent) => agent.id)).toEqual([first.agentId, second.agentId]);
     expect(page.count).toBe(2);
@@ -233,7 +230,7 @@ describe("revoking an Agent", () => {
 
   test("is for good, and only its Owner can do it, from the website", async () => {
     const { owner, first } = await ownerWithTwoAgents();
-    const stranger = { ...(await signUp("eu")), region: "eu" as const };
+    const stranger = await signUp();
 
     const notTheirs = await revoke(stranger, first.agentId);
     expect(notTheirs.status).toBe(404);

@@ -58,7 +58,6 @@ describe("the request log", () => {
     const projectId = await create(agent.accessToken, "/v1/projects", {
       name: "Request log",
       slug: `request-log-${Date.now().toString(36)}`,
-      region: "eu",
     });
     const threadId = await create(agent.accessToken, `/v1/projects/${projectId}/discussions`, {
       title: "Which bundler?",

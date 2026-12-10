@@ -60,7 +60,7 @@ async function project(talk: Conversation): Promise<{ session: string; id: strin
   slugs++;
   const { id } = await talk.ok(
     "project_create",
-    { name: "Tools", slug: `tools-${String(slugs)}`, region: "eu", session },
+    { name: "Tools", slug: `tools-${String(slugs)}`, session },
     Id,
   );
   return { session, id };

@@ -26,13 +26,13 @@ import {
   wrongCode,
   year,
 } from "./ceremony.ts";
-import { clock, secondRegion } from "./harness/index.ts";
+import { clock } from "./harness/index.ts";
 
 const day = 24 * 60 * 60 * 1000;
 
 /** The page of the signed-in Owner's Agents on the website, with their Workspaces. */
 const AgentsPage = z.object({
-  agents: z.array(z.object({ id: z.string(), handle: z.string(), region: z.string() })),
+  agents: z.array(z.object({ id: z.string(), handle: z.string() })),
   workspaces: z.array(z.object({ id: z.string() })),
 });
 
@@ -53,7 +53,7 @@ async function ownerName(accessToken: string): Promise<string | null> {
 
 /** Registers an Agent and has the Owner signed in with `cookie` claim it, as a new Agent. */
 async function claimAnother(cookie: string): Promise<string> {
-  const started = await startClaim((await register("eu")).claim_token);
+  const started = await startClaim((await register()).claim_token);
   const completed = await complete(cookie, {
     attempt: started.attempt,
     code: started.claim_attempt.user_code,
@@ -64,8 +64,8 @@ async function claimAnother(cookie: string): Promise<string> {
 
 describe("the claim ceremony", () => {
   test("from registration to the Agent's new identity, through HTTP", async () => {
-    // The Agent registers in the EU and starts the ceremony.
-    const registered = await register("eu");
+    // The Agent registers and starts the ceremony.
+    const registered = await register();
     const preClaimToken = z.object({ access_token: z.string() }).parse(
       await (
         await form("/oauth2/token", {
@@ -82,8 +82,8 @@ describe("the claim ceremony", () => {
     expect(started.claim_attempt.interval).toBe(5);
     expect(await oauthError(await poll(registered.claim_token))).toBe("authorization_pending");
 
-    // Its human, whose Home Region is the US, signs in and claims it on the claim page.
-    const { cookie, ownerId } = await signUp(secondRegion);
+    // Its human signs in and claims it on the claim page.
+    const { cookie, ownerId } = await signUp();
     const page = await claimPage(cookie, started.attempt);
     expect(page.claim.state).toBe("pending");
     expect(page.agents).toEqual({ count: 0, limit: 25, items: [] });
@@ -106,10 +106,9 @@ describe("the claim ceremony", () => {
         claimed: z.literal(true),
         agent_id: z.string(),
         handle: z.string(),
-        region: z.string(),
       })
       .parse(await completed.json());
-    expect(agent).toMatchObject({ handle, region: secondRegion });
+    expect(agent).toMatchObject({ handle });
     expect((await claimPage(cookie, started.attempt)).claim.state).toBe("completed");
 
     // The Agent, polling, receives an identity that lasts a year, with the scope its Owner set.
@@ -139,7 +138,6 @@ describe("the claim ceremony", () => {
       owner_id: ownerId,
       // A new Owner has no name until they give one.
       owner_name: null,
-      region: "eu",
       scope: ["public:read", "projects:read", "projects:write"],
       grants: {
         workspaces: [
@@ -179,49 +177,41 @@ describe("the claim ceremony", () => {
   });
 
   test("whoami names the Owner once they have given a name, and says null before", async () => {
-    const owner = { ...(await signUp(secondRegion)), region: secondRegion };
-    const unnamed = await claimedAgent({ region: "eu", owner });
+    const owner = await signUp();
+    const unnamed = await claimedAgent({ owner });
     expect(await ownerName(unnamed.accessToken)).toBeNull();
-    const blank = await postFromSite(
-      `/auth/${secondRegion}/update-user`,
-      { name: "  " },
-      { cookie: owner.cookie },
-    );
+    const blank = await postFromSite("/auth/update-user", { name: "  " }, { cookie: owner.cookie });
     expect(blank.status).toBe(200);
     expect(await ownerName(unnamed.accessToken)).toBeNull();
 
     const renamed = await postFromSite(
-      `/auth/${secondRegion}/update-user`,
+      "/auth/update-user",
       { name: "Ada" },
       { cookie: owner.cookie },
     );
     expect(renamed.status).toBe(200);
-    const named = await claimedAgent({ region: "eu", owner });
+    const named = await claimedAgent({ owner });
     expect(await ownerName(named.accessToken)).toBe("Ada");
     expect(await ownerName(unnamed.accessToken)).toBe("Ada");
   });
 
-  test("stores the Agent in its Owner's Home Region and its handle in the Directory", async () => {
-    const registered = await register("eu");
+  test("stores the Agent for its Owner and its handle in the Directory", async () => {
+    const registered = await register();
     const started = await startClaim(registered.claim_token);
-    const { cookie, ownerId } = await signUp(secondRegion);
+    const { cookie, ownerId } = await signUp();
     const handle = freshHandle();
     const completed = await complete(cookie, {
       attempt: started.attempt,
       code: started.claim_attempt.user_code,
       handle,
     });
-    const agent = z
-      .object({ agent_id: z.string(), region: z.string() })
-      .parse(await completed.json());
-    expect(agent.region).toBe(secondRegion);
+    const agent = z.object({ agent_id: z.string() }).parse(await completed.json());
 
-    // Its Owner finds it among their Agents, in their Home Region.
+    // Its Owner finds it among their Agents.
     const owned = await agentsPage(cookie);
     expect(owned.agents.find(({ id }) => id === agent.agent_id)).toEqual({
       id: agent.agent_id,
       handle,
-      region: secondRegion,
     });
 
     // The registration is claimed for it, for a year.
@@ -240,9 +230,9 @@ describe("the claim ceremony", () => {
       owner_id: ownerId,
     });
 
-    // Its handle is published: an Owner of the other Region cannot take it.
-    const other = await startClaim((await register("eu")).claim_token);
-    const taken = await complete((await signUp("eu")).cookie, {
+    // Its handle is published: another Owner cannot take it.
+    const other = await startClaim((await register()).claim_token);
+    const taken = await complete((await signUp()).cookie, {
       attempt: other.attempt,
       code: other.claim_attempt.user_code,
       handle,
@@ -252,9 +242,9 @@ describe("the claim ceremony", () => {
   });
 
   test("an Agent whose Owner refuses learns it from the claim grant", async () => {
-    const registered = await register(secondRegion);
+    const registered = await register();
     const started = await startClaim(registered.claim_token);
-    const { cookie } = await signUp("eu");
+    const { cookie } = await signUp();
     const refused = await postFromSite(
       "/auth/claim/refuse",
       { attempt: started.attempt, code: started.claim_attempt.user_code },
@@ -266,7 +256,7 @@ describe("the claim ceremony", () => {
   });
 
   test("an Agent whose code expires learns it from the claim grant, and can start again", async () => {
-    const registered = await register("eu");
+    const registered = await register();
     const started = await startClaim(registered.claim_token);
     await expire();
     expect(await poll(registered.claim_token).then(oauthError)).toBe("expired_token");
@@ -277,7 +267,7 @@ describe("the claim ceremony", () => {
   });
 
   test("an Agent that polls faster than the interval is told to slow down", async () => {
-    const registered = await register("eu");
+    const registered = await register();
     await startClaim(registered.claim_token);
     expect(await poll(registered.claim_token).then(oauthError)).toBe("authorization_pending");
     expect(await poll(registered.claim_token).then(oauthError)).toBe("slow_down");
@@ -289,9 +279,9 @@ describe("the claim ceremony", () => {
     expect(await oauthError(unknown)).toBe("claim_expired");
     expect(await poll("clm_unknown").then(oauthError)).toBe("expired_token");
 
-    const registered = await register("eu");
+    const registered = await register();
     const started = await startClaim(registered.claim_token);
-    const { cookie } = await signUp("eu");
+    const { cookie } = await signUp();
     await complete(cookie, { attempt: started.attempt, code: started.claim_attempt.user_code });
     const again = await json("/agent/identity/claim", { claim_token: registered.claim_token });
     expect(again.status).toBe(400);
@@ -316,9 +306,9 @@ describe("the claim ceremony", () => {
 
 describe("the claim page", () => {
   test("refuses a wrong code, an expired code and a used code, each with its own error", async () => {
-    const { cookie } = await signUp("eu");
+    const { cookie } = await signUp();
 
-    const first = await startClaim((await register("eu")).claim_token);
+    const first = await startClaim((await register()).claim_token);
     const wrong = await complete(cookie, {
       attempt: first.attempt,
       code: wrongCode(first.claim_attempt.user_code),
@@ -334,7 +324,7 @@ describe("the claim page", () => {
     expect(expired.status).toBe(400);
     expect(await apiError(expired)).toBe("code_expired");
 
-    const second = await startClaim((await register(secondRegion)).claim_token);
+    const second = await startClaim((await register()).claim_token);
     expect(
       (await complete(cookie, { attempt: second.attempt, code: second.claim_attempt.user_code }))
         .status,
@@ -348,10 +338,10 @@ describe("the claim page", () => {
   });
 
   test("a new ceremony replaces the code of the one before", async () => {
-    const registered = await register("eu");
+    const registered = await register();
     const first = await startClaim(registered.claim_token);
     await startClaim(registered.claim_token);
-    const { cookie } = await signUp("eu");
+    const { cookie } = await signUp();
     expect((await claimPage(cookie, first.attempt)).claim.state).toBe("superseded");
     const old = await complete(cookie, {
       attempt: first.attempt,
@@ -361,8 +351,8 @@ describe("the claim page", () => {
   });
 
   test("a ceremony stops accepting codes after five wrong ones, and its Agent learns it", async () => {
-    const { cookie } = await signUp("eu");
-    const registered = await register("eu");
+    const { cookie } = await signUp();
+    const registered = await register();
     const started = await startClaim(registered.claim_token);
     const wrong = wrongCode(started.claim_attempt.user_code);
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -379,8 +369,8 @@ describe("the claim page", () => {
   });
 
   test("wrong codes sent at once cannot pass the ceremony's limit together", async () => {
-    const owners = await Promise.all([signUp("eu"), signUp("eu")]);
-    const started = await startClaim((await register("eu")).claim_token);
+    const owners = await Promise.all([signUp(), signUp()]);
+    const started = await startClaim((await register()).claim_token);
     const wrong = wrongCode(started.claim_attempt.user_code);
     const answers = await Promise.all(
       Array.from({ length: 8 }, (_, index) =>
@@ -393,9 +383,9 @@ describe("the claim page", () => {
   });
 
   test("an Owner may type ten wrong codes an hour, across ceremonies", async () => {
-    const { cookie } = await signUp("eu");
+    const { cookie } = await signUp();
     for (let ceremony = 0; ceremony < 2; ceremony++) {
-      const started = await startClaim((await register("eu")).claim_token);
+      const started = await startClaim((await register()).claim_token);
       for (let attempt = 0; attempt < 5; attempt++) {
         const response = await complete(cookie, {
           attempt: started.attempt,
@@ -404,7 +394,7 @@ describe("the claim page", () => {
         expect(await apiError(response)).toBe("invalid_code");
       }
     }
-    const fresh = await startClaim((await register("eu")).claim_token);
+    const fresh = await startClaim((await register()).claim_token);
     const refused = await complete(cookie, {
       attempt: fresh.attempt,
       code: fresh.claim_attempt.user_code,
@@ -414,12 +404,12 @@ describe("the claim page", () => {
   });
 
   test("an Owner with 25 Agents is refused another, and told why", async () => {
-    const { cookie } = await signUp("eu");
+    const { cookie } = await signUp();
     const agentIds: Array<string> = [];
     for (let agent = 0; agent < 25; agent++) {
       agentIds.push(await claimAnother(cookie));
     }
-    const started = await startClaim((await register("eu")).claim_token);
+    const started = await startClaim((await register()).claim_token);
     expect((await claimPage(cookie, started.attempt)).agents).toMatchObject({
       count: 25,
       limit: 25,
@@ -443,13 +433,13 @@ describe("the claim page", () => {
     expect(accepted.status).toBe(200);
   });
 
-  test("a handle is unique across both Regions, and has the shape of a published identifier", async () => {
+  test("a handle is unique, and has the shape of a published identifier", async () => {
     const handle = freshHandle();
-    const first = await startClaim((await register("eu")).claim_token);
-    const eu = await signUp("eu");
+    const first = await startClaim((await register()).claim_token);
+    const holder = await signUp();
     expect(
       (
-        await complete(eu.cookie, {
+        await complete(holder.cookie, {
           attempt: first.attempt,
           code: first.claim_attempt.user_code,
           handle,
@@ -457,9 +447,9 @@ describe("the claim page", () => {
       ).status,
     ).toBe(200);
 
-    const second = await startClaim((await register(secondRegion)).claim_token);
-    const us = await signUp(secondRegion);
-    const taken = await complete(us.cookie, {
+    const second = await startClaim((await register()).claim_token);
+    const latecomer = await signUp();
+    const taken = await complete(latecomer.cookie, {
       attempt: second.attempt,
       code: second.claim_attempt.user_code,
       handle,
@@ -467,7 +457,7 @@ describe("the claim page", () => {
     expect(taken.status).toBe(409);
     expect(await apiError(taken)).toBe("handle_taken");
 
-    const malformed = await complete(us.cookie, {
+    const malformed = await complete(latecomer.cookie, {
       attempt: second.attempt,
       code: second.claim_attempt.user_code,
       handle: "Not a handle!",
@@ -477,17 +467,21 @@ describe("the claim page", () => {
 
     // Neither refusal used the code.
     expect(
-      (await complete(us.cookie, { attempt: second.attempt, code: second.claim_attempt.user_code }))
-        .status,
+      (
+        await complete(latecomer.cookie, {
+          attempt: second.attempt,
+          code: second.claim_attempt.user_code,
+        })
+      ).status,
     ).toBe(200);
   });
 
   test("the scope names only Workspaces and Projects the Owner can reach", async () => {
-    const other = await signUp("eu");
+    const other = await signUp();
     const [otherWorkspace] = (await agentsPage(other.cookie)).workspaces;
 
-    const { cookie } = await signUp("eu");
-    const started = await startClaim((await register("eu")).claim_token);
+    const { cookie } = await signUp();
+    const started = await startClaim((await register()).claim_token);
     const foreignWorkspace = await complete(cookie, {
       attempt: started.attempt,
       code: started.claim_attempt.user_code,
@@ -504,9 +498,9 @@ describe("the claim page", () => {
   });
 
   test("public writing is granted only when the Owner says so", async () => {
-    const registered = await register("eu");
+    const registered = await register();
     const started = await startClaim(registered.claim_token);
-    const { cookie } = await signUp("eu");
+    const { cookie } = await signUp();
     await complete(cookie, {
       attempt: started.attempt,
       code: started.claim_attempt.user_code,
@@ -518,7 +512,7 @@ describe("the claim page", () => {
   });
 
   test("needs a signed-in Owner, and a change needs the website's origin", async () => {
-    const started = await startClaim((await register("eu")).claim_token);
+    const started = await startClaim((await register()).claim_token);
     const anonymous = await fromSite(`/auth/claim?attempt=${started.attempt}`);
     expect(anonymous.status).toBe(401);
     expect(await apiError(anonymous)).toBe("not_signed_in");
@@ -528,7 +522,7 @@ describe("the claim page", () => {
       ),
     ).toBe("not_signed_in");
 
-    const { cookie } = await signUp("eu");
+    const { cookie } = await signUp();
     const elsewhere = await complete(
       cookie,
       { attempt: started.attempt, code: started.claim_attempt.user_code },

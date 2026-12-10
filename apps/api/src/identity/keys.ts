@@ -1,24 +1,19 @@
 import { exportJWK, importJWK } from "jose";
 import type { CryptoKey, JWK } from "jose";
 import { z } from "zod";
-import { regions } from "../regions.ts";
-import type { Region } from "../regions.ts";
 import type { Env } from "../env.ts";
 
 /**
- * The keys that sign identity assertions and access tokens: one per Region, so one issuer per
- * Region (ADR-0005, docs/spec.md "Identity service"). Each is a private JSON Web Key on the
- * P-256 curve, held as a Worker secret. The API holds both, so it verifies the tokens of both
- * Regions whichever Region it serves.
+ * The key that signs identity assertions and access tokens: the API is one authorization server,
+ * with one issuer and one key (ADR-0005, ADR-0029, docs/spec.md "Identity service"). It is a
+ * private JSON Web Key on the P-256 curve, held in the secret `TOKEN_SIGNING_KEY`.
  */
 export const signingAlgorithm = "ES256";
 
-export type SigningKeyBindings = Pick<Env, "TOKEN_SIGNING_KEY_EU" | "TOKEN_SIGNING_KEY_US">;
+export type SigningKeyBindings = Pick<Env, "TOKEN_SIGNING_KEY">;
 
-/** The name of the Worker secret that holds the key of a Region. */
-export function signingKeySecret(region: Region): keyof SigningKeyBindings {
-  return region === "eu" ? "TOKEN_SIGNING_KEY_EU" : "TOKEN_SIGNING_KEY_US";
-}
+/** The name of the secret that holds the key. */
+export const signingKeySecret = "TOKEN_SIGNING_KEY";
 
 const PrivateJwk = z.object({
   kty: z.literal("EC"),
@@ -29,25 +24,24 @@ const PrivateJwk = z.object({
   kid: z.string().min(1),
 });
 
-export interface RegionKey {
-  readonly region: Region;
+export interface SigningKey {
   readonly kid: string;
   readonly privateKey: CryptoKey;
   readonly publicKey: CryptoKey;
-  /** The public half, as published in the Region's key set. */
+  /** The public half, as published in the key set. */
   readonly publicJwk: JWK;
 }
 
 // Parsed keys, per isolate, keyed by the secret's value so that a rotated secret is read afresh.
-const parsed = new Map<string, Promise<RegionKey>>();
+const parsed = new Map<string, Promise<SigningKey>>();
 
-async function parse(region: Region, secret: string): Promise<RegionKey> {
+async function parse(secret: string): Promise<SigningKey> {
   let jwk: z.infer<typeof PrivateJwk>;
   try {
     jwk = PrivateJwk.parse(JSON.parse(secret));
   } catch {
     throw new Error(
-      `The secret ${signingKeySecret(region)} is not a private P-256 JSON Web Key with a kid.`,
+      `The secret ${signingKeySecret} is not a private P-256 JSON Web Key with a kid.`,
     );
   }
   const { d: _private, ...publicJwk } = jwk;
@@ -57,10 +51,9 @@ async function parse(region: Region, secret: string): Promise<RegionKey> {
   ]);
   // A JSON Web Key of type EC imports as a CryptoKey; only a symmetric one gives bytes.
   if (ArrayBuffer.isView(privateKey) || ArrayBuffer.isView(publicKey)) {
-    throw new Error(`The secret ${signingKeySecret(region)} did not import as a key pair.`);
+    throw new Error(`The secret ${signingKeySecret} did not import as a key pair.`);
   }
   return {
-    region,
     kid: jwk.kid,
     privateKey,
     publicKey,
@@ -68,15 +61,15 @@ async function parse(region: Region, secret: string): Promise<RegionKey> {
   };
 }
 
-/** The signing key of one Region. Fails when its secret is missing or malformed. */
-export function regionKey(env: SigningKeyBindings, region: Region): Promise<RegionKey> {
-  const secret = env[signingKeySecret(region)];
+/** The signing key. Fails when its secret is missing or malformed. */
+export function signingKey(env: SigningKeyBindings): Promise<SigningKey> {
+  const secret = env[signingKeySecret];
   if (typeof secret !== "string" || secret === "") {
-    return Promise.reject(new Error(`The secret ${signingKeySecret(region)} is not set.`));
+    return Promise.reject(new Error(`The secret ${signingKeySecret} is not set.`));
   }
   let key = parsed.get(secret);
   if (key === undefined) {
-    key = parse(region, secret);
+    key = parse(secret);
     // A failed parse is not kept, so that fixing the secret takes effect at once.
     key.catch(() => parsed.delete(secret));
     parsed.set(secret, key);
@@ -84,27 +77,11 @@ export function regionKey(env: SigningKeyBindings, region: Region): Promise<Regi
   return key;
 }
 
-/**
- * The key that a token names in its `kid`, among the keys of every Region. A Region whose key
- * is missing or malformed does not stop the other from verifying its own tokens: only a token
- * whose key could not be found while some key failed to load is an error, since that token may
- * belong to the broken Region.
- */
+/** The key that a token names in its `kid`: the signing key, if its `kid` is that one. */
 export async function keyById(
   env: SigningKeyBindings,
   kid: string,
-): Promise<RegionKey | undefined> {
-  const loaded = await Promise.allSettled(regions.map((region) => regionKey(env, region)));
-  const failures: Array<unknown> = [];
-  for (const result of loaded) {
-    if (result.status === "rejected") {
-      failures.push(result.reason);
-    } else if (result.value.kid === kid) {
-      return result.value;
-    }
-  }
-  if (failures.length > 0) {
-    throw new AggregateError(failures, "A token signing key could not be loaded.");
-  }
-  return undefined;
+): Promise<SigningKey | undefined> {
+  const key = await signingKey(env);
+  return key.kid === kid ? key : undefined;
 }

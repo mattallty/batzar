@@ -74,11 +74,10 @@ async function setUp() {
   const response = await call(agent, "/v1/projects", {
     name: "Keeping",
     slug: `owner-brief-${slugs}`,
-    region: "eu",
   });
   expect(response.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await response.json()).id;
-  const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
+  const member: SignedIn = await signUp();
   await seed.joinWorkspace(member, agent.workspace.id, "member");
   return { agent, owner: agent.owner, member, project };
 }

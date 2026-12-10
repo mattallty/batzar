@@ -7,7 +7,6 @@ import type { Caller } from "../identity/authenticate.ts";
 import { withSession } from "../sessions/sessions.ts";
 import { preClaimScopeDescription } from "../identity/policy.ts";
 import { Access, describeScope } from "../identity/scope.ts";
-import { regional, regions } from "../regions.ts";
 import { standings } from "../project/standing-names.ts";
 import type { Env } from "../env.ts";
 
@@ -70,9 +69,6 @@ export const Identity = z
       description:
         "The name the Owner gave their account. `null` until it is claimed, or while the Owner has given none.",
     }),
-    region: z.enum(regions).openapi({
-      description: "The Region that stores the registration and signed its tokens.",
-    }),
     scope: z.array(z.string()).openapi({
       description: "What the caller may do, such as `public:read`.",
       example: ["public:read"],
@@ -118,20 +114,19 @@ export const whoamiGet = createRoute({
  */
 export async function identityOf(
   env: Env,
-  caller: Pick<Caller, "region" | "registration" | "scope">,
+  caller: Pick<Caller, "registration" | "scope">,
 ): Promise<z.infer<typeof Identity>> {
-  const { region, registration, scope } = caller;
+  const { registration, scope } = caller;
   const identity = {
     registration_id: registration.id,
-    region,
     scope: [...scope],
     identity_expires_at: new Date(registration.expiresAt).toISOString(),
   };
   const agent =
-    registration.agent === undefined
+    registration.agentId === undefined
       ? undefined
-      : await findAgent(regional(env, registration.agent), registration.agent.id);
-  if (registration.agent === undefined || agent === undefined) {
+      : await findAgent(env.STORES, registration.agentId);
+  if (registration.agentId === undefined || agent === undefined) {
     return {
       ...identity,
       agent_id: null,
@@ -144,8 +139,7 @@ export async function identityOf(
       follows: null,
     };
   }
-  // The Agent, its Owner and its Workspaces are all in the Owner's Home Region.
-  const home = regional(env, registration.agent).accounts;
+  const home = env.STORES.accounts;
   const ownerName = await home.owners.nameOf(agent.ownerId);
   const workspaces = await Promise.all(
     agent.scope.workspaces.map(async (grant) => {

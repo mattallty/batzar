@@ -61,7 +61,6 @@ import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { limits } from "../limits.ts";
-import { regional } from "../regions.ts";
 import type { SessionRecord } from "../sessions/store.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
@@ -816,7 +815,7 @@ export interface InProject extends ReadingProject {
 }
 
 function projectObject(env: Env, reached: ReachedProject): ProjectHandle {
-  return regional(env, reached.project).projects.of(reached.project.id);
+  return env.STORES.projects.of(reached.project.id);
 }
 
 /**
@@ -850,7 +849,7 @@ export async function inProject(
       status: 403,
     };
   }
-  await recordInProject(env, caller, session, claimed.agent, reached.project, now);
+  await recordInProject(env, caller, session, claimed.agent, reached.project.id, now);
   return {
     agent: claimed.agent,
     reached,
@@ -874,7 +873,7 @@ export async function readingProject(
     return inProject(env, reader.caller, reader.session, id, "read", now);
   }
   const reached = projectId.safeParse(id).success
-    ? await projectForOwner(env, regional(env, reader.region), reader.ownerId, id)
+    ? await projectForOwner(env, env.STORES, reader.ownerId, id)
     : undefined;
   if (reached === undefined) {
     return { error: projectNotFound(), status: 404 };

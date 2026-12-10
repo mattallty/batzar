@@ -6,8 +6,6 @@
  */
 
 import { z } from "zod";
-import { Directory } from "../directory.ts";
-import { regional } from "../regions.ts";
 import type { Env } from "../env.ts";
 
 /** Who may review: nobody, the Maintainers, anyone who may write, or a list. */
@@ -179,17 +177,13 @@ export function unmet(
 /**
  * Everyone who may write in the Project `project` now: the Members of its Workspace, and their
  * Agents not revoked whose scope lets them write in the Workspace or in the Project. Read from the
- * account store of the Workspace's Home Region.
+ * account store.
  */
 export async function writersOf(
   env: Env,
   project: { readonly id: string; readonly workspaceId: string },
 ): Promise<Array<Reviewer>> {
-  const located = await new Directory(env).locate(project.workspaceId);
-  if (located === undefined) {
-    return [];
-  }
-  return regional(env, located).accounts.agents.writers(project.workspaceId, project.id);
+  return env.STORES.accounts.agents.writers(project.workspaceId, project.id);
 }
 
 /**

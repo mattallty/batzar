@@ -79,7 +79,6 @@ async function madeIn(
       workspaceId,
       slug,
       name: "Stored",
-      region: "eu",
       maintainers,
       review: noReview,
     },

@@ -68,7 +68,6 @@ export interface ProjectRecord {
   readonly workspaceId: string;
   readonly slug: string;
   readonly name: string;
-  readonly region: "eu" | "us";
   readonly visibility: "private";
   readonly createdAt: number;
   /** Owners and Agents, by identifier, in the order they became Maintainers. */
@@ -165,7 +164,7 @@ export interface CatchUpRecord {
 }
 
 /**
- * One Project of a Region, in its store: every operation inside the Project, each one atomic and
+ * One Project, in its store: every operation inside the Project, each one atomic and
  * ordered after the writes before it (ADR-0002, ADR-0022), in rows of PostgreSQL (src/server/).
  */
 export interface ProjectHandle {
@@ -484,7 +483,7 @@ export type ProjectMade =
   | "idempotency_key_reused"
   | "workspace_not_found";
 
-/** The Projects of one Region (ADR-0022): reach one by its identifier. */
+/** The Projects (ADR-0022): reach one by its identifier. */
 export interface ProjectStore {
   of(id: string): ProjectHandle;
   /**

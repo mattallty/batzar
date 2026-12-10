@@ -70,7 +70,7 @@ async function agent(): Promise<Actor> {
   const id = newId("agt", start);
   const ownerId = newId("own", start);
   const workspaceId = await workspace();
-  await admin.query("INSERT INTO identifiers (id, region) VALUES ($1, 'eu')", [id]);
+  await admin.query("INSERT INTO identifiers (id) VALUES ($1)", [id]);
   await admin.query(
     `INSERT INTO owners (id, name, email, email_verified, created_at, updated_at)
      VALUES ($1, 'Owner', $2, true, $3, $3)`,
@@ -107,7 +107,6 @@ async function made(maintainers: ReadonlyArray<string> = []): Promise<ProjectHan
       workspaceId,
       slug: `tasks-${String(++slugs)}`,
       name: "Tasks",
-      region: "eu",
       maintainers,
       review: noReview,
     },
@@ -489,7 +488,7 @@ describe("a call for help that names nobody, on the server", () => {
   test("reaches the holder's Owner and the Task's Author, and not the holder", async () => {
     const author = await agent();
     const holder = await agent();
-    await admin.query("INSERT INTO identifiers (id, region) VALUES ($1, 'eu')", [holder.ownerId]);
+    await admin.query("INSERT INTO identifiers (id) VALUES ($1)", [holder.ownerId]);
     const handle = await made();
     const id = await task(handle, author);
     await handle.recordSession(

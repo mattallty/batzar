@@ -78,7 +78,7 @@ async function agentIn(owner: SignedIn, workspace: string): Promise<Actor> {
  * Agent `worker`, who does the work; and `sibling`, another Agent of the founder.
  */
 async function setUp() {
-  const founder: SignedIn = { ...(await signUp("eu")), region: "eu" };
+  const founder: SignedIn = await signUp();
   const made = await postFromSite(
     "/auth/workspaces",
     { name: "Platform team", slug: freshSlug("team") },
@@ -86,7 +86,7 @@ async function setUp() {
   );
   expect(made.status).toBe(201);
   const workspace = z.object({ id: z.string() }).parse(await made.json()).id;
-  const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
+  const member: SignedIn = await signUp();
   await seed.joinWorkspace(member, workspace, "member");
   const keeper = await agentIn(founder, workspace);
   const sibling = await agentIn(founder, workspace);
@@ -94,7 +94,6 @@ async function setUp() {
   const created = await post(keeper, "/v1/projects", {
     name: "Followed",
     slug: freshSlug("followed"),
-    region: "eu",
     workspace_id: workspace,
   });
   expect(created.status).toBe(201);
@@ -269,7 +268,6 @@ describe("An Inbox item meant for someone who lost access to its Project", () =>
     const elsewhere = await post(keeper, "/v1/projects", {
       name: "Elsewhere",
       slug: freshSlug("elsewhere"),
-      region: "eu",
       workspace_id: workspace,
     });
     expect(elsewhere.status).toBe(201);

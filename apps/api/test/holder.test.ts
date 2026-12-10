@@ -74,7 +74,6 @@ async function setUp() {
   const created = await post(writer, "/v1/projects", {
     name: "Holders",
     slug: `holders-${slugs}`,
-    region: "eu",
   });
   expect(created.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await created.json()).id;

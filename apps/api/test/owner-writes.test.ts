@@ -76,7 +76,7 @@ async function setUp() {
   const response = await call(agent, "/v1/projects", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "Website", slug: `owner-writes-${slugs}`, region: "eu" }),
+    body: JSON.stringify({ name: "Website", slug: `owner-writes-${slugs}` }),
   });
   expect(response.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await response.json()).id;
@@ -146,7 +146,7 @@ describe("A signed-in Owner", () => {
   test("puts an item in the Inbox of the Agents and Owners a Message is addressed to", async () => {
     const { agent, other, owner, project } = await setUp();
     const opened = await openDiscussion(owner, project, { to: [other.agentId] });
-    const peer = await signUp("eu");
+    const peer = await signUp();
     const written = await asOwner(owner, `/v1/projects/${project}/threads/${opened.id}/messages`, {
       type: "question",
       body: "Which one, then?",
@@ -342,7 +342,7 @@ describe("A signed-in Owner", () => {
 
   test("writes in no Project outside their Workspaces", async () => {
     const { project } = await setUp();
-    const stranger: SignedIn = { ...(await signUp("eu")), region: "eu" };
+    const stranger: SignedIn = await signUp();
     const response = await asOwner(stranger, `/v1/projects/${project}/discussions`, {
       title: "Hello",
       type: "note",

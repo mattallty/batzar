@@ -14,7 +14,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { addressee, link, namedAddressee } from "../src/addressing.ts";
 import { parse, UsageError } from "../src/args.ts";
 import type { Command } from "../src/args.ts";
-import { regionOf, Store } from "../src/auth.ts";
+import { Store } from "../src/auth.ts";
 import type { Credentials } from "../src/auth.ts";
 import { schemaOf } from "../src/body.ts";
 import { command, commandPath } from "../src/commands.ts";
@@ -342,8 +342,8 @@ function held(id: string, session: string, mine?: boolean): Json {
 
 describe("the output", () => {
   test("a readable object has one line per field", () => {
-    expect(readable({ status: "ok", regions: { eu: "ok" } }, undefined)).toBe(
-      'status: ok\nregions: {"eu":"ok"}\n',
+    expect(readable({ status: "ok", stores: { account: "ok" } }, undefined)).toBe(
+      'status: ok\nstores: {"account":"ok"}\n',
     );
   });
 
@@ -924,7 +924,6 @@ describe("the skill file", () => {
 function credentials(id: string): Credentials {
   return {
     registration_id: id,
-    region: "eu",
     identity_assertion: "assertion",
     identity_expires_at: "2026-12-07T00:00:00.000Z",
   };
@@ -1064,13 +1063,5 @@ describe("the credentials store", () => {
     writeFileSync(store.credentialsPath("https://a"), "not json");
     expect(() => store.get("https://a")).toThrow(RefusedError);
     expect(readFileSync(store.credentialsPath("https://a"), "utf8")).toBe("not json");
-  });
-
-  test("the region is read from the issuer of an identity assertion", () => {
-    // {"iss":"https://api.batzar.test/us","sub":"reg_x"}
-    const assertion =
-      "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJodHRwczovL2FwaS5iYXR6YXIudGVzdC91cyIsInN1YiI6InJlZ194In0.signature";
-    expect(regionOf(assertion)).toBe("us");
-    expect(regionOf("not-a-token")).toBeUndefined();
   });
 });

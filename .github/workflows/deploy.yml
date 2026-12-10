@@ -86,8 +86,7 @@ jobs:
           # The keys of the Turnstile widget `batzar-production`, on the website's hostname.
           TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
-          TOKEN_SIGNING_KEY_EU: ${{ secrets.TOKEN_SIGNING_KEY_EU }}
-          TOKEN_SIGNING_KEY_US: ${{ secrets.TOKEN_SIGNING_KEY_US }}
+          TOKEN_SIGNING_KEY: ${{ secrets.TOKEN_SIGNING_KEY }}
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
           # The same as the website's, with which it vouches for its visitor's address.
           SITE_SECRET: ${{ secrets.SITE_SECRET }}
@@ -122,7 +121,7 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/api-server.tar.gz"
 
-      # Through Cloudflare and the tunnel, as a caller reaches it: the health report, each Region's
+      # Through Cloudflare and the tunnel, as a caller reaches it: the health report, the token
       # signing key, and Owner sign-in behind real Turnstile keys and a positive email cap. It
       # sends no email.
       - name: Smoke check

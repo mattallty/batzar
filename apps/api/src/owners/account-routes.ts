@@ -54,7 +54,7 @@ export function registerAccount(api: Api): void {
     for (const header of owner.setCookies) {
       c.header("Set-Cookie", header, { append: true });
     }
-    const plan = await accountDeletionPlan(c.env, owner.region, owner.ownerId);
+    const plan = await accountDeletionPlan(c.env, owner.ownerId);
     if (plan === undefined) {
       return nobody(c);
     }
@@ -96,7 +96,7 @@ export function registerAccount(api: Api): void {
         "Type the address you sign in with, exactly as the page shows it.",
       );
     }
-    const deleted = await deleteOwnerAccount(c.env, owner.region, owner.ownerId, "refuse");
+    const deleted = await deleteOwnerAccount(c.env, owner.ownerId, "refuse");
     switch (deleted.status) {
       case "owner_not_found":
         return nobody(c);

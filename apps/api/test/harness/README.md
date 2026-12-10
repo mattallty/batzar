@@ -8,8 +8,7 @@ the emails it sent and in the requests it sent out.
 
 What it gives a test:
 
-- **`send`** a request to the API, as the network delivers it, from a continent if the test names
-  one; **`sendWith`** sends it to the API run with other settings, such as a lower daily cap of
+- **`send`** a request to the API, as the network delivers it; **`sendWith`** sends it to the API run with other settings, such as a lower daily cap of
   emails or an email service that refuses every message; **`setting`** reads a setting the API
   runs with, such as the site key of Turnstile.
 - **`clock`**, the time the API reads. `clock.advance(ms)` moves it forward and runs what came
@@ -29,10 +28,6 @@ What it gives a test:
   over: the server's limiters count on the clock of the tests.
 - **`seed`**, the states that no operation of the API creates yet, such as a membership of a
   Workspace. Each goes once the API has the operation.
-- **`openRegions`**, the Regions the API opens: the EU alone on the server, which refuses the
-  other with `region_not_open`. **`secondRegion`** is the last of them, the US where both are
-  open: a test names it where it puts something in another Region than the
-  EU if it can. A test of what crosses the two Regions runs with `test.runIf(bothRegionsOpen)`.
 
 What comes due when the clock moves: the server's jobs (the warning and the lapse of Leases, the
 erasure of a deleted Project: `src/server/jobs.ts`), and its purges every 15 minutes of the clock.
@@ -55,11 +50,9 @@ export BATZAR_TEST_DATABASE_URL=postgres://postgres:postgres@127.0.0.1:55432/pos
 `./node/global-setup.ts` migrates a template database once per run, and prints the tests that
 wait for their store. Each test file then copies a database of its own from the template, and
 starts the server over it on a port of the loopback. `send` reaches it over HTTP as Cloudflare
-Tunnel does, with the address the caller used in `Host` and its scheme in `X-Forwarded-Proto`, and
-where the network says the caller is in Cloudflare's visitor location headers. The server
+Tunnel does, with the address the caller used in `Host` and its scheme in `X-Forwarded-Proto`. The server
 sends email through the REST API of Email Service, which the harness answers in place of
-Cloudflare: its stand-in refuses every message where `emailServiceDown` is set. What the server does not do yet throws, naming the slice that
-brings it: a Workspace across Regions, which one open Region has none of. The WebSocket of `wait`
+Cloudflare: its stand-in refuses every message where `emailServiceDown` is set. The WebSocket of `wait`
 goes through a pair of local sockets (src/local-socket.ts), which the harness joins to a real
 WebSocket client.
 

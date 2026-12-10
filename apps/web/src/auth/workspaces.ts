@@ -1,8 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
 
-const Region = z.enum(["eu", "us"]);
-
 const WorkspaceLimit = z.object({
   value: z.number().nullable(),
   default: z.number(),
@@ -42,9 +40,7 @@ export const ListedWorkspace = z.object({
   members: z.array(
     z.object({ owner_id: z.string(), name: z.string(), role: z.string(), joined_at: z.string() }),
   ),
-  projects: z.array(
-    z.object({ id: z.string(), slug: z.string(), name: z.string(), region: Region }),
-  ),
+  projects: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string() })),
   /** Its invitations, newest first, for an `owner` or an `admin`; none for a `member`. */
   invitations: z.array(SentInvitation),
   /** The limits its Projects start from: the value it set, or `null` for the platform default. */
@@ -104,14 +100,11 @@ export const ReceivedInvitation = z.object({
     id: z.string(),
     slug: z.string(),
     name: z.string(),
-    region: Region,
   }),
   role: z.string(),
   inviter_name: z.string(),
   created_at: z.string(),
   expires_at: z.string(),
-  /** Whether the Workspace is in the Owner's Home Region: joining another waits for #96. */
-  joinable: z.boolean(),
 });
 
 export type ReceivedInvitation = z.infer<typeof ReceivedInvitation>;
