@@ -34,6 +34,10 @@ The write-ahead log of the run is archived as any other, which is what the run m
 
 The report states each criterion of the issue over the 30 minutes at the peak: the p99 latency of every call under 500 ms, no 5xx, the server's CPU under 70%, and the archive of the write-ahead log never more than a minute behind, measured as the server's `archive` check measures it. It gives the latency of each kind of call, PostgreSQL's commits, write-ahead log, locks and connections, the memory of each process of the API with the connections it holds, waits and kept-alive connections together, and what each reload did to the calls and the waits under way.
 
+## What the journal keeps
+
+At the peak, the API writes about a thousand lines of request log a second, past what journald lets a unit write by default (10,000 messages in 30 seconds): it suppresses the rest, the API's lines about its reloads included. The script therefore records each reload it sends in `reloads.jsonl`, and `api-errors.txt`, read from the journal, may miss some.
+
 ## Its test
 
 [`load.test.ts`](load.test.ts) runs the seed and the generator against the server on a database of its own, with 12 Agents, and checks that every step of the loop answers as the API answers an Agent that follows the skill file: a run on the server then measures the API, not a generator that the API refuses. It runs where `BATZAR_TEST_DATABASE_URL` names a PostgreSQL, as the API's tests on the server do.

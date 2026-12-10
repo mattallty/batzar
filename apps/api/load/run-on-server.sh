@@ -83,7 +83,7 @@ case "${1:-}" in
       done
       if [ -d "$work/run" ]; then
         install -d -o ops -g ops -m 0750 "$results"
-        for file in report.md machine.json phases.jsonl intervals.jsonl samples.jsonl events.jsonl api-errors.txt; do
+        for file in report.md machine.json phases.jsonl intervals.jsonl samples.jsonl events.jsonl reloads.jsonl api-errors.txt; do
           [ ! -f "$work/run/$file" ] || install -o ops -g ops -m 0640 "$work/run/$file" "$results/$file"
         done
         say "results in $results"
@@ -178,6 +178,8 @@ case "${1:-}" in
       [ "$(phase)" = reload ] || break
       say "reloading the API of the run"
       systemctl kill --kill-whom=main --signal=SIGHUP batzar-load-api
+      # Written here, since the journal may drop the API's own line about it (load/README.md).
+      printf '{"event":"reload_sent","at":%s}\n' "$(date +%s%3N)" >> "$work/run/reloads.jsonl"
     done
     while systemctl is-active --quiet batzar-load-generator; do sleep 5; done
     # The sampler stops once the generator wrote that it is done; a generator that died never does.

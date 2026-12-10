@@ -84,7 +84,10 @@ export function readRun(directory: string): RunFiles {
     intervals: lines(join(directory, "intervals.jsonl"), intervalLine),
     phases: lines(join(directory, "phases.jsonl"), phaseLine),
     samples: lines(join(directory, "samples.jsonl"), sampleLine),
-    events: lines(join(directory, "events.jsonl"), eventLine),
+    events: [
+      ...lines(join(directory, "events.jsonl"), eventLine),
+      ...lines(join(directory, "reloads.jsonl"), eventLine),
+    ],
     machine: existsSync(machine)
       ? machineFile.parse(JSON.parse(readFileSync(machine, "utf8")))
       : {},
@@ -354,11 +357,10 @@ export function report(directory: string, profile: Profile): string {
     out.push("The run has no reload phase.");
   } else {
     const seen = seenIn("reload");
-    const reloads = files.events.filter(
-      (each) => each.event === "processes_reloading" || each.event === "processes_reloaded",
-    );
+    const sent = files.events.filter((each) => each.event === "reload_sent").length;
+    const logged = files.events.filter((each) => each.event === "processes_reloaded").length;
     out.push(
-      `${String(reloads.filter((each) => each.event === "processes_reloaded").length)} reloads of the API during ${(seen.seconds / 60).toFixed(1)} minutes at the same rate. Each replaces the processes one at a time (src/server/main.ts).`,
+      `${String(sent)} reloads of the API (${String(logged)} of them logged as done in the journal, which may drop lines under load) during ${(seen.seconds / 60).toFixed(1)} minutes at the same rate. Each replaces the processes one at a time (src/server/main.ts).`,
       "",
       `- Calls that got no answer: ${JSON.stringify(seen.failures)}.`,
       `- 5xx: ${String(seen.serverErrors)}.`,
