@@ -48,6 +48,8 @@ export default defineConfig({
     {
       entry: {
         server: "src/server/main.ts",
+        // The primary of this release, which the primary of the release before loads on a reload.
+        primary: "src/server/primary.ts",
         migrate: "src/server/migrate.ts",
         "delete-owner": "src/server/delete-owner.ts",
       },

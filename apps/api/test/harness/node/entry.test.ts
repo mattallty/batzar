@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { createConnection } from "node:net";
 import type { Socket } from "node:net";
@@ -55,6 +55,7 @@ const LogLine = z.discriminatedUnion("event", [
   }),
   z.strictObject({ event: z.literal("server_listening"), pid: z.number(), port: z.number() }),
   z.strictObject({ event: z.literal("server_stopping"), pid: z.number() }),
+  z.strictObject({ event: z.literal("primary_handed_over"), pid: z.number() }),
   z.strictObject({
     event: z.enum([
       "server_start_failed",
@@ -99,8 +100,8 @@ interface Started {
   readonly exited: Promise<number | null>;
 }
 
-function start(environment: NodeJS.ProcessEnv): Started {
-  const child = spawn(process.execPath, [main], {
+function start(environment: NodeJS.ProcessEnv, entry = main): Started {
+  const child = spawn(process.execPath, [entry], {
     env: { PATH: process.env.PATH ?? "", ...environment },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -170,16 +171,49 @@ async function environmentFile(name: string, environment: Record<string, string>
  * `settings`, but for SITE_ORIGIN, API_ORIGIN, EMAIL_DELIVERY and EMAIL_DAILY_CAP, which stay in
  * its own environment: the file's values join those.
  */
-async function startWithFile(name: string, settings: ReturnType<typeof configured>) {
+async function startWithFile(name: string, settings: ReturnType<typeof configured>, entry = main) {
   const { SITE_ORIGIN, API_ORIGIN, EMAIL_DELIVERY, EMAIL_DAILY_CAP } = settings;
   const file = await environmentFile(name, inFile(settings));
-  return start({
-    SITE_ORIGIN,
-    API_ORIGIN,
-    EMAIL_DELIVERY,
-    EMAIL_DAILY_CAP,
-    ENVIRONMENT_FILE: file,
-  });
+  return start(
+    {
+      SITE_ORIGIN,
+      API_ORIGIN,
+      EMAIL_DELIVERY,
+      EMAIL_DAILY_CAP,
+      ENVIRONMENT_FILE: file,
+    },
+    entry,
+  );
+}
+
+/** The package of the API, whose source a test copies into releases of its own. */
+const api = join(import.meta.dirname, "../../..");
+
+/**
+ * Lays out a release in `directory/releases/<name>` as the deploy script does on the server: the
+ * API's source, with `change` applied to the text of its configuration (src/server/config.ts),
+ * beside its package and dependencies.
+ */
+async function release(
+  name: string,
+  change: (text: string) => string = (text) => text,
+): Promise<string> {
+  const root = join(directory, "releases", name);
+  await mkdir(root, { recursive: true });
+  await cp(join(api, "src"), join(root, "src"), { recursive: true });
+  await cp(join(api, "package.json"), join(root, "package.json"));
+  await symlink(join(api, "node_modules"), join(root, "node_modules"));
+  const config = join(root, "src/server/config.ts");
+  await writeFile(config, change(await readFile(config, "utf8")));
+  return root;
+}
+
+/** Points `directory/current` at `root`, as the deploy script does, in one step. */
+async function point(root: string): Promise<void> {
+  const link = join(directory, "current.new");
+  await rm(link, { force: true });
+  await symlink(root, link);
+  await rename(link, join(directory, "current"));
 }
 
 /** The settings that startWithFile writes to the file. */
@@ -373,6 +407,71 @@ describe("the server's entry point", () => {
         processes: 3,
       });
 
+      server.child.kill("SIGTERM");
+      expect(await server.exited).toBe(0);
+      expect(server.stderr.join("")).toBe("");
+    },
+    processesTimeoutMs,
+  );
+
+  test(
+    "hands over to the primary of the release it reloads, which reads a renamed setting, answering throughout",
+    async () => {
+      // The release that serves, and the next, which renames TOKEN_SIGNING_KEY, required, as 0.6.0
+      // renamed TOKEN_SIGNING_KEY_EU: the primary of the first would find it missing (issue #261).
+      await point(await release("before"));
+      const renamed = await release("after", (text) => {
+        const changed = text
+          .replace("TOKEN_SIGNING_KEY: z.string()", "RENAMED_SIGNING_KEY: z.string()")
+          .replace(
+            "TOKEN_SIGNING_KEY: data.TOKEN_SIGNING_KEY",
+            "TOKEN_SIGNING_KEY: data.RENAMED_SIGNING_KEY",
+          );
+        expect(changed.match(/RENAMED_SIGNING_KEY/g)).toHaveLength(2);
+        return changed;
+      });
+      const entry = join(directory, "current/src/server/main.ts");
+      const server = await startWithFile("handover.env", configured(), entry);
+      const listening = () => server.lines.filter((line) => line.event === "server_listening");
+      await server.until(() => listening().length === 2);
+      const { port } = z.object({ port: z.number() }).parse(listening()[0]);
+      const before = new Set(listening().map((line) => line.pid));
+
+      const statuses: Array<number | string> = [];
+      let calling = true;
+      const callers = Array.from({ length: 2 }, async () => {
+        while (calling) {
+          statuses.push(await health(port));
+          await sleep(20);
+        }
+      });
+      const { TOKEN_SIGNING_KEY, ...settings } = inFile(configured());
+      await environmentFile("handover.env", {
+        ...settings,
+        RENAMED_SIGNING_KEY: TOKEN_SIGNING_KEY,
+      });
+      await point(renamed);
+      server.child.kill("SIGHUP");
+      await server.until(
+        (line) => line.event === "processes_reloaded" || line.event === "reload_failed",
+      );
+      calling = false;
+      await Promise.all(callers);
+
+      expect(server.lines).toContainEqual({ event: "primary_handed_over", pid: server.child.pid });
+      expect(server.lines.filter((line) => line.event === "configuration_invalid")).toEqual([]);
+      expect(server.lines.filter((line) => line.event === "reload_failed")).toEqual([]);
+      const after = listening()
+        .slice(2)
+        .map((line) => line.pid);
+      expect(after).toHaveLength(2);
+      expect(after.filter((pid) => before.has(pid))).toEqual([]);
+      expect(statuses.filter((status) => status === 200).length).toBeGreaterThan(0);
+      expect(statuses.filter((status) => status !== 200 && status !== 429)).toEqual([]);
+
+      // The primary that took over acts on the next signals: another reload, then a stop.
+      server.child.kill("SIGHUP");
+      await server.until((line) => line.event === "processes_reloaded" && listening().length === 6);
       server.child.kill("SIGTERM");
       expect(await server.exited).toBe(0);
       expect(server.stderr.join("")).toBe("");
