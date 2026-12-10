@@ -25,7 +25,7 @@ export interface Registration {
  * Claim name none, and stop working at the Claim, as auth.md says it revokes them; tokens issued
  * since name the Agent in their `agent_id` claim.
  */
-function namesItsAgent(registration: Registration, agentId: string | undefined): boolean {
+export function namesItsAgent(registration: Registration, agentId: string | undefined): boolean {
   return registration.agentId === agentId;
 }
 

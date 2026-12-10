@@ -54,7 +54,11 @@ export async function agentOf(
   env: Env,
   registration: Registration & { agentId: string },
 ): Promise<AgentStanding> {
-  const agent = await findAgent(env.STORES, registration.agentId);
+  return standingOf(registration, await findAgent(env.STORES, registration.agentId));
+}
+
+/** What `agent`, as stored, makes of the claimed `registration`; see `agentOf`. */
+export function standingOf(registration: Registration, agent: Agent | undefined): AgentStanding {
   if (agent === undefined) {
     return { state: "gone" };
   }

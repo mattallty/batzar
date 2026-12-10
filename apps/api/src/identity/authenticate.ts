@@ -1,13 +1,15 @@
 import { createMiddleware } from "hono/factory";
 import { agentRevoked, invalidToken, unauthenticated } from "../errors.ts";
-import { agentOf, recordActivity } from "./agents.ts";
+import { recordActivity, standingOf } from "./agents.ts";
 import type { Agent } from "./agents.ts";
 import { addresses, originOf } from "./issuers.ts";
-import { registrationForToken } from "./registrations.ts";
+import { namesItsAgent } from "./registrations.ts";
 import type { Registration } from "./registrations.ts";
 import { tokenScope } from "./scope.ts";
 import { verifyAccessToken } from "./tokens.ts";
 import type { Env } from "../env.ts";
+import { sessionHeader } from "../sessions/policy.ts";
+import type { SessionRecord } from "../sessions/store.ts";
 
 /** Who is calling an authenticated operation. */
 export interface Caller {
@@ -18,7 +20,17 @@ export interface Caller {
   readonly scope: ReadonlyArray<string>;
 }
 
-export type CallerVariables = { caller: Caller };
+/**
+ * The Session that a call names in its `Batzar-Session` header, as authentication read it in the
+ * same statement as the token's registration and its Agent (#248): `open` is `undefined` when it
+ * has ended or is not the caller's. `withSession` takes it from there.
+ */
+export interface NamedSession {
+  readonly id: string;
+  readonly open: SessionRecord | undefined;
+}
+
+export type CallerVariables = { caller: Caller; namedSession?: NamedSession };
 
 /**
  * Requests that another door of the API already authenticated, with their caller: the MCP
@@ -69,8 +81,21 @@ export const authenticate = createMiddleware<{
   }
   const now = Date.now();
   const token = await verifyAccessToken(c.env, origin, bearer);
+  // The registration, its Agent and the Session the call names: one statement (#248).
+  const sessionId = c.req.header(sessionHeader)?.trim();
+  const read =
+    token === undefined
+      ? undefined
+      : await c.env.STORES.accounts.registrations.authenticating(
+          token.registrationId,
+          token.jti,
+          now,
+          sessionId === "" ? undefined : sessionId,
+        );
   const registration =
-    token === undefined ? undefined : await registrationForToken(c.env.STORES, token, now);
+    read !== undefined && token !== undefined && namesItsAgent(read.registration, token.agentId)
+      ? read.registration
+      : undefined;
   const refuse = () => {
     c.header(
       "WWW-Authenticate",
@@ -81,12 +106,15 @@ export const authenticate = createMiddleware<{
   if (token === undefined || registration === undefined) {
     return refuse();
   }
+  if (sessionId !== undefined && sessionId !== "") {
+    c.set("namedSession", { id: sessionId, open: read?.session });
+  }
   if (registration.agentId === undefined) {
     c.set("caller", { registration, agent: undefined, scope: token.scope });
     await next();
     return;
   }
-  const standing = await agentOf(c.env, { ...registration, agentId: registration.agentId });
+  const standing = standingOf(registration, read?.agent);
   if (standing.state === "revoked") {
     c.header(
       "WWW-Authenticate",

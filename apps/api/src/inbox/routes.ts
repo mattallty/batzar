@@ -180,8 +180,8 @@ async function agentReader(env: Env, caller: Caller): Promise<StandingReader> {
 }
 
 /**
- * Whether the calling Agent may wait on the Project `id`: it reaches it, and the Project stands,
- * which records the Agent as one whose wait a deletion closes (ADR-0017).
+ * Whether the calling Agent may wait on the Project `id`: it reaches it, which a deleted Project
+ * refuses (ADR-0017). A deletion closes the waits on it in whichever process holds them.
  */
 async function reachable(env: Env, caller: Caller, id: string): Promise<boolean> {
   if (!projectId.safeParse(id).success) {
@@ -189,12 +189,10 @@ async function reachable(env: Env, caller: Caller, id: string): Promise<boolean>
   }
   const claimed = await claimedCaller(env, caller);
   const reached =
-    claimed === undefined ? undefined : await projectForAgent(env, claimed.home, claimed.agent, id);
-  return (
-    reached !== undefined &&
-    claimed !== undefined &&
-    (await env.STORES.projects.of(reached.project.id).listen(claimed.agent.id))
-  );
+    claimed === undefined
+      ? undefined
+      : await projectForAgent(claimed.home, claimed.agent, id, Date.now());
+  return reached !== undefined;
 }
 
 /**

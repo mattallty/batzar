@@ -2,18 +2,10 @@ import type { Pool, PoolClient } from "pg";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { newId } from "../ids.ts";
-import { sessionIdleTimeout } from "../sessions/policy.ts";
+import { activityGranularity, sessionIdleTimeout } from "../sessions/policy.ts";
 import type { EndedSession, Keyed, SessionRecord, SessionStore } from "../sessions/store.ts";
 import { inTransaction } from "./sql.ts";
 import { notifyWaits } from "./waits.ts";
-
-/**
- * How often a call records its Session's latest activity at most (ADR-0022): a call within a
- * minute of the recorded one writes nothing, which the 30 minutes of silence allow. The silence is
- * counted from the recorded activity, so a Session may expire up to a minute before 30 minutes
- * have passed since its latest call.
- */
-export const activityGranularity = 60 * 1000;
 
 type Queryable = Pick<Pool | PoolClient, "query">;
 

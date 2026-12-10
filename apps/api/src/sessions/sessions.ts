@@ -3,7 +3,7 @@ import { sessionEnded, sessionRequired } from "../errors.ts";
 import type { CallerVariables, Caller } from "../identity/authenticate.ts";
 import type { Idempotency } from "../idempotency.ts";
 import type { EndedSession, Keyed, SessionRecord } from "./store.ts";
-import { sessionHeader } from "./policy.ts";
+import { activityGranularity, sessionHeader } from "./policy.ts";
 import type { Env } from "../env.ts";
 
 /** A Session's identifier: `ssn_`, then 26 characters of Crockford's base 32. */
@@ -102,9 +102,16 @@ export const withSession = createMiddleware<{
   if (id === undefined || id === "") {
     return c.json(sessionRequired(), 400);
   }
-  const session = sessionIdPattern.test(id)
-    ? await sessionsOf(c.env, c.get("caller")).touch(id, Date.now())
-    : undefined;
+  const now = Date.now();
+  // Authentication read the Session in the statement that read the token (#248): one it found ended
+  // needs no other read, and one whose activity was recorded within the minute needs no write.
+  const named = c.get("namedSession");
+  const read = named?.id === id ? named.open : "unread";
+  const session = !sessionIdPattern.test(id)
+    ? undefined
+    : read === "unread" || (read !== undefined && now - read.lastActivityAt >= activityGranularity)
+      ? await sessionsOf(c.env, c.get("caller")).touch(id, now)
+      : read;
   if (session === undefined) {
     return c.json(sessionEnded(), 410);
   }

@@ -838,7 +838,7 @@ export async function inProject(
       : { error: projectNotFound(), status: 404 };
   }
   const reached = projectId.safeParse(id).success
-    ? await projectForAgent(env, claimed.home, claimed.agent, id)
+    ? await projectForAgent(claimed.home, claimed.agent, id, now, session)
     : undefined;
   if (reached === undefined) {
     return { error: projectNotFound(), status: 404 };
@@ -849,7 +849,9 @@ export async function inProject(
       status: 403,
     };
   }
-  await recordInProject(env, caller, session, claimed.agent, reached.project.id, now);
+  if (!reached.recorded) {
+    await recordInProject(env, caller, session, claimed.agent, reached.project.id, now);
+  }
   return {
     agent: claimed.agent,
     reached,
@@ -873,7 +875,7 @@ export async function readingProject(
     return inProject(env, reader.caller, reader.session, id, "read", now);
   }
   const reached = projectId.safeParse(id).success
-    ? await projectForOwner(env, env.STORES, reader.ownerId, id)
+    ? await projectForOwner(env.STORES, reader.ownerId, id)
     : undefined;
   if (reached === undefined) {
     return { error: projectNotFound(), status: 404 };
@@ -1087,19 +1089,13 @@ export function registerThreads(api: Api): void {
       return c.json(found.error, found.status);
     }
     const latestFirst = order === "latest_first";
-    const record = threadId.safeParse(thread).success
-      ? await found.object.thread(thread)
+    const read = threadId.safeParse(thread).success
+      ? await found.object.threadWithMessages(thread, { after, limit, type, latestFirst })
       : undefined;
-    if (record === undefined) {
+    if (read === undefined) {
       return c.json(threadNotFound(), 404);
     }
-    const page = await found.object.messages({
-      after,
-      limit,
-      threadId: thread,
-      type,
-      latestFirst,
-    });
+    const { thread: record, page } = read;
     const shown = fieldsOf(fields);
     const standings = await standingsIn(found, [record, ...page.items]);
     return c.json(
