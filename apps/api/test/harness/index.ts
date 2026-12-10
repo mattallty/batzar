@@ -15,6 +15,7 @@ import {
   inboxItemsNameTheirSender as backendNamesSender,
   expiredSessionsEndLeases as backendEndsLeases,
   membersDepart as backendDeparts,
+  accountsDeleted as backendDeletes,
   messagesThatAct as backendActs,
   openRegions as backendRegions,
   runDue,
@@ -104,6 +105,12 @@ export const expiredSessionsEndLeases: boolean = backendEndsLeases;
  * server, not in the Workers runtime, which answers `not_on_this_deployment`.
  */
 export const membersDepart: boolean = backendDeparts;
+
+/**
+ * Whether an Owner deletes their account through the API (issue #109): on the server, not in the
+ * Workers runtime, which answers `not_on_this_deployment`.
+ */
+export const accountsDeleted: boolean = backendDeletes;
 
 /** The ceiling of the Lease timeout, in minutes, on this deployment: see `expiredSessionsEndLeases`. */
 export const leaseTimeoutCeiling: number = expiredSessionsEndLeases ? 240 : 30;

@@ -196,6 +196,7 @@ describe("the jobs of the server", () => {
       gates: record,
       session: record,
       review: record,
+      anonymise: record,
     };
 
     // Small batches, so that every process gets some.
@@ -226,6 +227,7 @@ describe("the jobs of the server", () => {
       gates: failing,
       session: failing,
       review: failing,
+      anonymise: failing,
     };
 
     await runDueJobs(api, start, handlers);

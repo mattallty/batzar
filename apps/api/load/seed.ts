@@ -4,6 +4,7 @@ import { z } from "zod";
 import { claimedLifetimeMs } from "../src/identity/policy.ts";
 import type { AgentScope } from "../src/identity/scope.ts";
 import { newId } from "../src/ids.ts";
+import { defaultFollows } from "../src/project/standing-names.ts";
 import { inTransaction } from "../src/server/sql.ts";
 import { layoutOf, profileSchema } from "./profile.ts";
 import type { Profile } from "./profile.ts";
@@ -163,5 +164,10 @@ async function write(
 
 /** What an Owner lets each Agent of the run reach: write on the Owner's personal Workspace. */
 function scopeOf(workspaceId: string): AgentScope {
-  return { workspaces: [{ id: workspaceId, access: "write" }], projects: [], public_write: false };
+  return {
+    workspaces: [{ id: workspaceId, access: "write" }],
+    projects: [],
+    public_write: false,
+    follows: [...defaultFollows],
+  };
 }

@@ -15,9 +15,10 @@ import { inTransaction } from "./sql.ts";
 
 /**
  * What a job does, as `jobs.kind` names it. `review` re-checks the Tasks in review of a Project
- * after someone lost access to it (#156), with `subject` empty.
+ * after someone lost access to it (#156), with `subject` empty; `anonymise` clears the handles of
+ * the Agents of deleted accounts from a Project (#109), with `subject` empty.
  */
-export type JobKind = "leases" | "erase" | "gates" | "session" | "review";
+export type JobKind = "leases" | "erase" | "gates" | "session" | "review" | "anonymise";
 
 /** A job, as a process claimed it. */
 export interface Job {

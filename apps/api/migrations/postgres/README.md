@@ -18,7 +18,7 @@ its next write on the Task is told of; `0012_project_exports.sql` when the expor
 last hour started, which limit how often it is exported; `0013_workspace_invitations.sql` the invitations to a
 Workspace, each holding the invited address while it is pending (#94); `0014_access_lost.sql` the
 reason of a Lease that ended because its Agent lost access to the Project (#95); `0015_inbox_senders.sql` the sender of an Inbox item, the Author of its Message
-(#102). A time is a `timestamptz` and a flag a `boolean`,
+(#102). `0016_deleted_owners.sql` the handles of the Agents of deleted accounts, retired for ever with no identifier (#109). A time is a `timestamptz` and a flag a `boolean`,
 where D1 kept integers and text.
 
 Every table of a Project's content carries `project_id` and forces a row-level security policy

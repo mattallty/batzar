@@ -30,19 +30,20 @@ DATABASE_URL=postgres://… SITE_ORIGIN=http://localhost:4321 API_ORIGIN=http://
 
 ## Commands
 
-| Command                                    | What it does                                                                                                                                        |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm --filter @batzar/api dev`            | Starts the Worker locally.                                                                                                                          |
-| `pnpm --filter @batzar/api migrate`        | Applies the D1 migrations to the local databases; `migrate:remote` to the deployed ones.                                                            |
-| `pnpm --filter @batzar/api keys`           | Writes the secrets of the local Worker to `.dev.vars`, which Git ignores, unless it has them.                                                       |
-| `pnpm --filter @batzar/api run deploy`     | Deploys the Worker to the environment named by `CLOUDFLARE_ENV`. The Deploy workflow runs it.                                                       |
-| `pnpm --filter @batzar/api types`          | Regenerates `worker-configuration.d.ts` from the bindings in `wrangler.jsonc`.                                                                      |
-| `pnpm --filter @batzar/api openapi`        | Regenerates the OpenAPI document committed in [`packages/openapi`](../../packages/openapi).                                                         |
-| `pnpm --filter @batzar/api test`           | Runs the tests inside the Workers runtime, with `@cloudflare/vitest-plugin`, and on the server where `BATZAR_TEST_DATABASE_URL` names a PostgreSQL. |
-| `pnpm --filter @batzar/api server`         | Starts the API on Node.js (above).                                                                                                                  |
-| `pnpm --filter @batzar/api server:migrate` | Applies the migrations of the server's database.                                                                                                    |
-| `pnpm --filter @batzar/api build:server`   | Builds the server for Node.js into `dist/server`, every dependency bundled: `server.mjs` and `migrate.mjs`.                                         |
-| `pnpm --filter @batzar/api bundle:server`  | Packs that build, the migrations and the settings of its environment into the bundle the Deploy workflow ships (`docs/deployment.md`).              |
+| Command                                                   | What it does                                                                                                                                        |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @batzar/api dev`                           | Starts the Worker locally.                                                                                                                          |
+| `pnpm --filter @batzar/api migrate`                       | Applies the D1 migrations to the local databases; `migrate:remote` to the deployed ones.                                                            |
+| `pnpm --filter @batzar/api keys`                          | Writes the secrets of the local Worker to `.dev.vars`, which Git ignores, unless it has them.                                                       |
+| `pnpm --filter @batzar/api run deploy`                    | Deploys the Worker to the environment named by `CLOUDFLARE_ENV`. The Deploy workflow runs it.                                                       |
+| `pnpm --filter @batzar/api types`                         | Regenerates `worker-configuration.d.ts` from the bindings in `wrangler.jsonc`.                                                                      |
+| `pnpm --filter @batzar/api openapi`                       | Regenerates the OpenAPI document committed in [`packages/openapi`](../../packages/openapi).                                                         |
+| `pnpm --filter @batzar/api test`                          | Runs the tests inside the Workers runtime, with `@cloudflare/vitest-plugin`, and on the server where `BATZAR_TEST_DATABASE_URL` names a PostgreSQL. |
+| `pnpm --filter @batzar/api server`                        | Starts the API on Node.js (above).                                                                                                                  |
+| `pnpm --filter @batzar/api server:migrate`                | Applies the migrations of the server's database.                                                                                                    |
+| `pnpm --filter @batzar/api server:delete-owner <address>` | Deletes the account that holds the address, for an Owner who asked by email ([Deleting an account](#deleting-an-account)).                          |
+| `pnpm --filter @batzar/api build:server`                  | Builds the server for Node.js into `dist/server`, every dependency bundled: `server.mjs`, `migrate.mjs` and `delete-owner.mjs`.                     |
+| `pnpm --filter @batzar/api bundle:server`                 | Packs that build, the migrations and the settings of its environment into the bundle the Deploy workflow ships (`docs/deployment.md`).              |
 
 ## Adding an operation
 
@@ -158,6 +159,27 @@ A Maintainer who is an Owner deletes a Project from its page on the website, and
 - **Refusals.** A Project of none of the Owner's Workspaces, or erased: 404 `project_not_found`. An Owner who is not one of its Maintainers: 403 `not_allowed`. A deletion more than 10 minutes after the sign-in (`recentSignInSeconds`): 403 `recent_sign_in_required`. A slug that is not the Project's: 400 `confirmation_mismatch`.
 - **Hidden at once.** The Project object answers that it holds no Project, so every operation answers `project_not_found` and every list leaves it out. The deletion ends its Leases and has its alarm settle, in every Inbox it ever addressed, the items about it, and close the waits on it.
 - **Erased by its alarm** 30 days later (`deletionGrace`): its entry leaves the Workspace's index, its slug and identifier leave the Directory, and its object forgets everything. Logs name it by its identifier only.
+
+## Deleting an account
+
+An Owner deletes their account from the account page of the website, which first names what it does ([`src/owners/account-routes.ts`](src/owners/account-routes.ts), [`src/server/account-deletion.ts`](src/server/account-deletion.ts), ADR-0027). Like the other operations of the account page, they answer on the website's origin with the Owner's session cookie, and the deletion needs the website's `Origin`.
+
+| Path                         | What it is                                                                                                                                             |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /auth/account/deletion` | What the deletion would do: `{agents, erased_workspaces, left_workspaces, last_owner_of}`, each Workspace `{id, slug, name, personal, projects}`       |
+| `POST /auth/account/delete`  | Deletes the account: `{email}`, the account's address typed to confirm. Answers `{deleted: true, …}` with what it did, and expires the session cookies |
+
+- **Refusals.** Nobody signed in: 401 `not_signed_in`. A deletion more than 10 minutes after the sign-in (`recentSignInSeconds`): 403 `recent_sign_in_required`. An address that is not the account's: 400 `confirmation_mismatch`. The last `owner` of a Workspace that other Members share: 409 `last_owner`, with `workspaces`, those it is the last `owner` of. The Workers runtime: 400 `not_on_this_deployment`.
+- **At once, in one transaction.** The Owner's Agents are deleted with their registrations, tokens, Sessions and Inboxes, so their calls answer 401; their personal Workspace, and each team Workspace of which they are the last Member, is erased with its Projects, deleted ones included; they leave every other Workspace as a departure does ([Workspaces](#workspaces)); then every row that holds their address or names them goes, and their identifiers leave the Directory. The handles of their Agents are kept in `retired_handles`, with no identifier, and never published again: a Claim that asks for one answers 409 `handle_taken`.
+- **Anonymous, not erased.** What they and their Agents wrote in Projects that remain stays, under the Author's identifier: every Message, Thread, Task, Brief entry and search hit shows `author_deleted: true` and the Standing `outsider`. A job of each Project, a minute later, clears the handles its Messages and Sessions recorded (`anonymise`).
+- **A last email** goes to the address, once the account is gone, under the budget of notices.
+- **The operator's command.** For an Owner who asks by email, the operator runs, on the server, with the server's environment (its `ENVIRONMENT_FILE` and `DATABASE_URL`):
+
+  ```bash
+  node dist/server/delete-owner.mjs ada@example.com
+  ```
+
+  or, from the repository, `pnpm --filter @batzar/api server:delete-owner ada@example.com`. It deletes the account as the website does and sends the same email, but where the Owner is the last `owner` of a shared Workspace, it makes the first `admin` to have joined, else the first `member`, its `owner` rather than refuse. It exits 0 once the account is deleted, 1 when no account holds the address, 64 without one address, and 78 when a setting is missing or wrong. Its log names the account by its identifier only, never by the address ([`src/server/operator.ts`](src/server/operator.ts)).
 
 ## The claim page
 
