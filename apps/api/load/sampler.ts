@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { appendFileSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import pg from "pg";
 
@@ -239,10 +240,4 @@ function readlinkOr(path: string): string {
   } catch {
     return "";
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
 }
