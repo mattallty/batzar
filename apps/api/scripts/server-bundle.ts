@@ -54,7 +54,7 @@ function assemble(output: string): void {
   const settings = settingsOf(process.env);
   const build = join(api, "dist/server");
   if (
-    !["server.mjs", "migrate.mjs", "delete-owner.mjs"].every((name) =>
+    !["server.mjs", "primary.mjs", "migrate.mjs", "delete-owner.mjs"].every((name) =>
       existsSync(join(build, name)),
     )
   ) {

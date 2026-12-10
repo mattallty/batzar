@@ -97,6 +97,8 @@ export function logProjectEvent(entry: ProjectEvent): void {
 export type ServerEvent =
   | { event: "server_listening"; pid: number; port: number }
   | { event: "server_stopping" | "server_stopped"; pid: number }
+  // The primary of the release that a reload names took over from the primary before it.
+  | { event: "primary_handed_over"; pid: number }
   | { event: "process_exited"; pid: number; code: number | null; signal: string | null }
   | {
       event: "processes_starting" | "processes_reloading" | "processes_reloaded";

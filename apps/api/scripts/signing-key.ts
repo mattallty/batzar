@@ -2,7 +2,7 @@
 // (ADR-0005, ADR-0029), and AUTH_SECRET, which signs the cookies of Owner sign-in (ADR-0012).
 //
 // `node scripts/signing-key.ts` writes the settings of the local server to `.env.local`, which
-// `pnpm dev` reads through ENVIRONMENT_FILE (src/server/main.ts): those it lacks only, so that its
+// `pnpm dev` reads through ENVIRONMENT_FILE (src/server/config.ts): those it lacks only, so that its
 // keys and the settings changed by hand stay. The tests make their own secrets, and production's
 // are the secrets of the GitHub environment `server` (docs/deployment.md).
 

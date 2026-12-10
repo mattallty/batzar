@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { z } from "zod";
 import type { Env } from "../env.ts";
+import { logServerEvent } from "../request-log.ts";
 
 /**
- * The configuration of the server, read from its environment once, as it starts. The settings of
+ * The configuration of the server, read from its environment as each process starts, and by the
+ * primary as it reloads. The settings of
  * the API (SITE_ORIGIN, the signing keys, AUTH_SECRET…) reach it as `c.env` (src/env.ts), under
  * the same names; the others say how the server runs.
  */
@@ -130,4 +134,41 @@ export function readConfig(
       SITE_SECRET: data.SITE_SECRET,
     },
   };
+}
+
+/**
+ * The environment the configuration is read from: the process's own, and over it the file that
+ * `ENVIRONMENT_FILE` names, where there is one. Every process reads that file as it starts, and a
+ * primary as it reloads, so that a reload applies the settings a deploy wrote there, which
+ * systemd's own environment would not.
+ */
+function environment(): NodeJS.ProcessEnv {
+  const file = process.env.ENVIRONMENT_FILE;
+  if (file === undefined || file === "") {
+    return process.env;
+  }
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    throw new ConfigurationError(["ENVIRONMENT_FILE"]);
+  }
+  return { ...process.env, ...parseEnv(text) };
+}
+
+/** The configuration of this process, or null once its error is logged: what is wrong, by name only. */
+export function loadConfig(): ServerConfig | null {
+  try {
+    return readConfig(environment());
+  } catch (error) {
+    if (error instanceof ConfigurationError) {
+      logServerEvent({
+        event: "configuration_invalid",
+        pid: process.pid,
+        variables: error.variables,
+      });
+      return null;
+    }
+    throw error;
+  }
 }
