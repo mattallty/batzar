@@ -431,15 +431,7 @@ async function attach(
       await undo();
       return agentNotFound(c);
     }
-    if (
-      !(await markClaimed(
-        storage,
-        attempt.registrationId,
-        target.id,
-        now,
-        expiresAt,
-      ))
-    ) {
+    if (!(await markClaimed(storage, attempt.registrationId, target.id, now, expiresAt))) {
       await undo();
       return failure(
         c,

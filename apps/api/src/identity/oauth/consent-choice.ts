@@ -31,10 +31,7 @@ export async function holdChoice(
 }
 
 /** The registration chosen for the Owner's consent in progress, if any. */
-export async function pendingChoice(
-  storage: Stores,
-  ownerId: string,
-): Promise<string | undefined> {
+export async function pendingChoice(storage: Stores, ownerId: string): Promise<string | undefined> {
   return storage.accounts.verifications.heldValue(identifier(ownerId), Date.now());
 }
 

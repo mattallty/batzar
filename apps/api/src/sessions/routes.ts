@@ -235,9 +235,7 @@ async function replayedHandoff(
   if (claimed === undefined || reached === undefined) {
     return undefined;
   }
-  return env.STORES
-    .projects.of(reached.project.id)
-    .replayed(claimed.agent.id, idempotency, now);
+  return env.STORES.projects.of(reached.project.id).replayed(claimed.agent.id, idempotency, now);
 }
 
 function endedAt(ended: SessionRecord & { readonly endedAt: number }) {
@@ -375,8 +373,8 @@ export function registerSessions(api: Api): void {
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
-    const page = await c.env.STORES
-      .projects.of(found.reached.project.id)
+    const page = await c.env.STORES.projects
+      .of(found.reached.project.id)
       .activeSessions(now, { after, limit });
     const standings = await found.standings(page.items.map((session) => session.agentId));
     return c.json(

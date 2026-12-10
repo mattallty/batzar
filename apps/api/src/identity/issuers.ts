@@ -1,4 +1,3 @@
-
 /**
  * The addresses of the identity service, all derived from the origin the API answers on, so
  * that each deployment has its own issuers and nothing is configured.

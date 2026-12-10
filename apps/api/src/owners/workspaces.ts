@@ -56,10 +56,7 @@ export async function isMemberOf(
  * failed halfway. Two sign-ins that overlap make one Workspace: the second insert is refused by
  * the unique `personal_owner_id`, and that sign-in goes on with the first one's Workspace.
  */
-export async function ensurePersonalWorkspace(
-  env: Env,
-  ownerId: string,
-): Promise<void> {
+export async function ensurePersonalWorkspace(env: Env, ownerId: string): Promise<void> {
   const { accounts } = env.STORES;
   const directory = new Directory(env);
   await directory.record(ownerId);
@@ -103,8 +100,7 @@ function newPersonalWorkspace(ownerName: string): PersonalWorkspace {
 async function publishSlug(env: Env, workspace: WorkspaceName): Promise<void> {
   const directory = new Directory(env);
   if (
-    (await directory.resolve({ kind: "workspace_slug", value: workspace.slug })) ===
-    workspace.id
+    (await directory.resolve({ kind: "workspace_slug", value: workspace.slug })) === workspace.id
   ) {
     return;
   }
@@ -176,10 +172,7 @@ export async function workspacesOfOwner(
 }
 
 /** How many Workspaces an Owner created, their personal Workspace aside. */
-export async function countCreatedWorkspaces(
-  home: Stores,
-  ownerId: string,
-): Promise<number> {
+export async function countCreatedWorkspaces(home: Stores, ownerId: string): Promise<number> {
   return home.accounts.workspaces.countCreated(ownerId);
 }
 
@@ -338,10 +331,5 @@ export async function removeFromWorkspace(
   workspaceId: string,
   memberId: string,
 ): Promise<Departure> {
-  return env.STORES.accounts.workspaces.remove(
-    workspaceId,
-    actorId,
-    memberId,
-    Date.now(),
-  );
+  return env.STORES.accounts.workspaces.remove(workspaceId, actorId, memberId, Date.now());
 }

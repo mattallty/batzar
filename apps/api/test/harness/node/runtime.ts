@@ -12,14 +12,7 @@ import { join, purgeIntervalMs, startServer } from "../../../src/server/server.t
 import { serverProjects } from "../../../src/server/projects.ts";
 import type { RunningServer } from "../../../src/server/server.ts";
 import { newSigningKey } from "../../../scripts/signing-key.ts";
-import type {
-  Email,
-  Owner,
-  Settings,
-  SettingName,
-  Socket,
-  WorkspaceRole,
-} from "../backend.ts";
+import type { Email, Owner, Settings, SettingName, Socket, WorkspaceRole } from "../backend.ts";
 import {
   answer,
   emailService,

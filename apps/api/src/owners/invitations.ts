@@ -155,10 +155,7 @@ export async function withdraw(
 }
 
 /** The invitations of a Workspace, newest first, for one of its `owner`s or `admin`s. */
-export async function invitationsOf(
-  env: Env,
-  workspaceId: string,
-): Promise<Array<Invitation>> {
+export async function invitationsOf(env: Env, workspaceId: string): Promise<Array<Invitation>> {
   return env.STORES.accounts.invitations.ofWorkspace(workspaceId, Date.now());
 }
 
@@ -215,11 +212,7 @@ export async function decline(
   if (found === undefined) {
     return "invitation_not_found";
   }
-  const declined = await env.STORES.accounts.invitations.decline(
-    id,
-    owner.email,
-    Date.now(),
-  );
+  const declined = await env.STORES.accounts.invitations.decline(id, owner.email, Date.now());
   return declined ? "declined" : "invitation_not_found";
 }
 

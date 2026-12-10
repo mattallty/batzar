@@ -459,9 +459,7 @@ export async function claimedCaller(
   // only for a caller that came without it.
   const agent =
     agentId === undefined ? undefined : (caller.agent ?? (await activeAgent(env, agentId)));
-  return agentId === undefined || agent === undefined
-    ? undefined
-    : { agent, home: env.STORES };
+  return agentId === undefined || agent === undefined ? undefined : { agent, home: env.STORES };
 }
 
 function summary({ project, access }: ReachedProject) {
@@ -513,7 +511,6 @@ function limitsOf(project: ProjectRecord) {
   };
 }
 
-
 /**
  * One page of the Projects the reader may reach: an Agent's as its scope allows, none before it is
  * claimed, since an unclaimed Agent may read Public Projects only and none exists yet; an Owner's
@@ -553,7 +550,14 @@ export async function projectForReader(
   const reached =
     caller === undefined ? undefined : await projectForAgent(env, caller.home, caller.agent, id);
   if (caller !== undefined && reached !== undefined) {
-    await recordInProject(env, reader.caller, reader.session, caller.agent, reached.project.id, now);
+    await recordInProject(
+      env,
+      reader.caller,
+      reader.session,
+      caller.agent,
+      reached.project.id,
+      now,
+    );
   }
   return reached;
 }
@@ -659,7 +663,14 @@ export function registerProjects(api: Api): void {
       if (reached === undefined) {
         return c.json(projectNotFound(), 404);
       }
-      await recordInProject(c.env, c.get("caller"), c.get("session"), agent, reached.project.id, now);
+      await recordInProject(
+        c.env,
+        c.get("caller"),
+        c.get("session"),
+        agent,
+        reached.project.id,
+        now,
+      );
       return c.json(await detail(reached, asCreator(reached.project)), 201);
     }
     return answer(made.project);

@@ -159,10 +159,7 @@ export async function projectForOwner(
 }
 
 /** The identifiers of the Projects of an Owner's Workspaces, from the index alone. */
-export async function projectIdsOfOwner(
-  home: Stores,
-  ownerId: string,
-): Promise<Array<string>> {
+export async function projectIdsOfOwner(home: Stores, ownerId: string): Promise<Array<string>> {
   return (await indexed(home, ownerId)).map(({ id }) => id);
 }
 
@@ -184,15 +181,11 @@ export async function projectsByWorkspace(
   env: Env,
   home: Stores,
   ownerId: string,
-): Promise<
-  Array<{ id: string; slug: string; name: string; workspace_id: string }>
-> {
-  return (await read(env, await indexed(home, ownerId))).map(
-    ({ id, slug, name, workspaceId }) => ({
-      id,
-      slug,
-      name,
-      workspace_id: workspaceId,
-    }),
-  );
+): Promise<Array<{ id: string; slug: string; name: string; workspace_id: string }>> {
+  return (await read(env, await indexed(home, ownerId))).map(({ id, slug, name, workspaceId }) => ({
+    id,
+    slug,
+    name,
+    workspace_id: workspaceId,
+  }));
 }

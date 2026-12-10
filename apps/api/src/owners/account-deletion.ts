@@ -28,11 +28,7 @@ export async function deleteOwnerAccount(
   ownerId: string,
   lastOwner: "refuse" | "promote",
 ): Promise<AccountDeletion> {
-  const deleted = await env.STORES.accounts.owners.delete(
-    ownerId,
-    Date.now(),
-    lastOwner,
-  );
+  const deleted = await env.STORES.accounts.owners.delete(ownerId, Date.now(), lastOwner);
   if (deleted.status === "deleted") {
     await sendDeletionNotice(env, deleted.email);
   }

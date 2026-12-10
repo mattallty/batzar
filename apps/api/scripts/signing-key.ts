@@ -30,10 +30,7 @@ export function newAuthSecret(): string {
  * replaced once it exists: a new signing key invalidates every token, a new
  * AUTH_SECRET signs every Owner out.
  */
-export const generatedSecrets = [
-  "TOKEN_SIGNING_KEY",
-  "AUTH_SECRET",
-] as const;
+export const generatedSecrets = ["TOKEN_SIGNING_KEY", "AUTH_SECRET"] as const;
 
 export type GeneratedSecret = (typeof generatedSecrets)[number];
 

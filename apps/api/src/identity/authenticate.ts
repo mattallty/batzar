@@ -70,9 +70,7 @@ export const authenticate = createMiddleware<{
   const now = Date.now();
   const token = await verifyAccessToken(c.env, origin, bearer);
   const registration =
-    token === undefined
-      ? undefined
-      : await registrationForToken(c.env.STORES, token, now);
+    token === undefined ? undefined : await registrationForToken(c.env.STORES, token, now);
   const refuse = () => {
     c.header(
       "WWW-Authenticate",

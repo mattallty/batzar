@@ -267,12 +267,7 @@ export function registerWorkspaces(api: Api): void {
     if (why !== undefined) {
       return invalid(c, why, example);
     }
-    const changed = await changeWorkspace(
-      c.env,
-      owner.ownerId,
-      c.req.param("id"),
-      body,
-    );
+    const changed = await changeWorkspace(c.env, owner.ownerId, c.req.param("id"), body);
     switch (changed) {
       case "workspace_not_found":
         return failure(
@@ -325,12 +320,7 @@ export function registerWorkspaces(api: Api): void {
       writesPerOwner: body.writes_per_owner,
       leaseTimeoutMinutes: body.lease_timeout_minutes,
     };
-    const tuned = await tuneWorkspace(
-      c.env,
-      owner.ownerId,
-      c.req.param("id"),
-      changes,
-    );
+    const tuned = await tuneWorkspace(c.env, owner.ownerId, c.req.param("id"), changes);
     switch (tuned.outcome) {
       case "workspace_not_found":
         return failure(

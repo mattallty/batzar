@@ -510,9 +510,7 @@ async function signedInOwner(c: OwnerRequest) {
 }
 
 /** A sign-in's answer. */
-async function signedInAnswer(
-  response: Response,
-): Promise<Response> {
+async function signedInAnswer(response: Response): Promise<Response> {
   const body: unknown = await response.json();
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store");

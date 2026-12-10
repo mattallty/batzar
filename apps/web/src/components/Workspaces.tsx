@@ -373,8 +373,7 @@ export function Workspaces({ page }: { page: WorkspaceForms }) {
             Create the Workspace
           </button>
           <p className="note">
-            You are its first owner. Grant your Agents access
-            to it on the Agents page.
+            You are its first owner. Grant your Agents access to it on the Agents page.
           </p>
         </form>
       )}

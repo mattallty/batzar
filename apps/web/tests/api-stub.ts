@@ -99,9 +99,7 @@ const workspacesPage = {
       members: [
         { owner_id: "own_stub", name: "Ada", role: "owner", joined_at: "2026-12-01T09:00:00.000Z" },
       ],
-      projects: [
-        { id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", slug: "website", name: "Website" },
-      ],
+      projects: [{ id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", slug: "website", name: "Website" }],
       invitations: [],
       limits: workspaceLimits(null),
     },

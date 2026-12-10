@@ -226,14 +226,7 @@ async function createProject(
       `INSERT INTO project_records (id, workspace_id, slug, name, visibility, created_at,
            review_policy)
          VALUES ($1, $2, $3, $4, 'private', $5, $6::jsonb)`,
-      [
-        id,
-        made.workspaceId,
-        made.slug,
-        made.name,
-        new Date(now),
-        storedPolicy(made.review),
-      ],
+      [id, made.workspaceId, made.slug, made.name, new Date(now), storedPolicy(made.review)],
     );
     for (const [rank, maintainer] of made.maintainers.entries()) {
       await client.query(

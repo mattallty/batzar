@@ -1,7 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
 
-
 const WorkspaceLimit = z.object({
   value: z.number().nullable(),
   default: z.number(),
@@ -41,9 +40,7 @@ export const ListedWorkspace = z.object({
   members: z.array(
     z.object({ owner_id: z.string(), name: z.string(), role: z.string(), joined_at: z.string() }),
   ),
-  projects: z.array(
-    z.object({ id: z.string(), slug: z.string(), name: z.string() }),
-  ),
+  projects: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string() })),
   /** Its invitations, newest first, for an `owner` or an `admin`; none for a `member`. */
   invitations: z.array(SentInvitation),
   /** The limits its Projects start from: the value it set, or `null` for the platform default. */

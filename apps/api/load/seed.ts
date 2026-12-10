@@ -147,10 +147,9 @@ async function write(
     // The Directory, as signing in and the Claim fill it: every identifier, and the
     // published handles and slugs, here the identifiers themselves in lower case, with a hyphen.
     const ids = [...owners, ...workspaces, ...agents.map(({ agent }) => agent.agentId)];
-    await client.query(
-      "INSERT INTO identifiers (id) SELECT id FROM unnest($1::text[]) AS id",
-      [ids],
-    );
+    await client.query("INSERT INTO identifiers (id) SELECT id FROM unnest($1::text[]) AS id", [
+      ids,
+    ]);
     await client.query(
       `INSERT INTO published_identifiers (kind, value, id)
        SELECT kind, replace(lower(id), '_', '-'), id FROM unnest($1::text[], $2::text[]) AS p (kind, id)`,

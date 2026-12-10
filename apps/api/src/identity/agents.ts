@@ -68,11 +68,7 @@ export async function agentOf(
 }
 
 /** Records that the Agent made an authenticated call at `now`, unless it did in the last minute. */
-export async function recordActivity(
-  storage: Stores,
-  agent: Agent,
-  now: number,
-): Promise<void> {
+export async function recordActivity(storage: Stores, agent: Agent, now: number): Promise<void> {
   if (agent.lastActiveAt !== undefined && agent.lastActiveAt > now - activityResolutionMs) {
     return;
   }
@@ -209,11 +205,7 @@ export async function changeScope(
  * awaits a result, and the Maintainers learn of a result nobody left may review (#156). Its
  * Agents write only where their Owner is a Member.
  */
-async function accessChanged(
-  storage: Stores,
-  ownerId: string,
-  now: number,
-): Promise<void> {
+async function accessChanged(storage: Stores, ownerId: string, now: number): Promise<void> {
   const { recheckReviews } = storage.projects;
   if (recheckReviews === undefined) {
     return;

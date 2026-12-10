@@ -650,9 +650,7 @@ export function registerIdentity(api: Api): void {
     const now = Date.now();
     const verified = await verifyIdentityAssertion(c.env, origin, assertion);
     const registration =
-      verified === undefined
-        ? undefined
-        : await liveRegistration(c.env.STORES, verified, now);
+      verified === undefined ? undefined : await liveRegistration(c.env.STORES, verified, now);
     if (verified === undefined || registration === undefined) {
       return oauthError(
         c,

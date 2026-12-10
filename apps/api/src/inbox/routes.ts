@@ -287,9 +287,7 @@ export function registerInbox(api: Api): void {
     const agent = c.get("caller").agent;
     if (handled.key.startsWith(holderPrefix) && agent !== undefined) {
       // An item for the holder of a Task, once handled, follows the Lease no more (ADR-0019).
-      await c.env.STORES
-        .projects.of(handled.projectId)
-        .holderHandled(handled.key, agent.id);
+      await c.env.STORES.projects.of(handled.projectId).holderHandled(handled.key, agent.id);
     }
     const parties = await partiesSeen(c.env, await agentReader(c.env, c.get("caller")), [handled]);
     return c.json(
@@ -346,10 +344,7 @@ export function registerInbox(api: Api): void {
     for (const header of owner.setCookies) {
       c.header("Set-Cookie", header, { append: true });
     }
-    const awaiting = await c.env.STORES.inboxes.awaiting(
-      { owner: owner.ownerId },
-      undefined,
-    );
+    const awaiting = await c.env.STORES.inboxes.awaiting({ owner: owner.ownerId }, undefined);
     c.header("Cache-Control", "no-store");
     return c.json({ awaiting });
   });
@@ -363,12 +358,7 @@ export function registerInbox(api: Api): void {
     const id = c.req.param("id");
     const now = Date.now();
     const handled = itemId.safeParse(id).success
-      ? await c.env.STORES.inboxes.handle(
-          { owner: owner.ownerId },
-          id,
-          now,
-          undefined,
-        )
+      ? await c.env.STORES.inboxes.handle({ owner: owner.ownerId }, id, now, undefined)
       : undefined;
     c.header("Cache-Control", "no-store");
     // No idempotency key goes with it, so none is found reused.
@@ -376,12 +366,7 @@ export function registerInbox(api: Api): void {
       const error = inboxItemNotFound();
       return failure(c, 404, error.code, error.message, error.hint);
     }
-    await acknowledgeHandled(
-      c.env,
-      { kind: "owner", ownerId: owner.ownerId },
-      handled,
-      now,
-    );
+    await acknowledgeHandled(c.env, { kind: "owner", ownerId: owner.ownerId }, handled, now);
     const self = { id: owner.ownerId, ownerId: owner.ownerId };
     const parties = await partiesSeen(c.env, self, [handled]);
     return c.json(renderItem(handled, (id) => parties(handled, id)));

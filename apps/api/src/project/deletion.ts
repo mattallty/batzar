@@ -54,9 +54,7 @@ export async function deleteProject(
   if (entry.slug !== confirmation) {
     return "slug_mismatch";
   }
-  return env.STORES
-    .projects.of(entry.id)
-    .delete(ownerId, now, now + deletionGrace);
+  return env.STORES.projects.of(entry.id).delete(ownerId, now, now + deletionGrace);
 }
 
 /** Restores the deleted Project `id`, of a Workspace of the Owner, if they are one of its Maintainers. */

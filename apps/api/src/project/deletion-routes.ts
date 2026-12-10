@@ -74,11 +74,7 @@ export function registerProjectDeletion(api: Api): void {
     for (const header of owner.setCookies) {
       c.header("Set-Cookie", header, { append: true });
     }
-    const deleted = await deletedProjectsOfOwner(
-      c.env,
-      c.env.STORES,
-      owner.ownerId,
-    );
+    const deleted = await deletedProjectsOfOwner(c.env, c.env.STORES, owner.ownerId);
     c.header("Cache-Control", "no-store");
     return c.json({ items: deleted.map(rendered) });
   });

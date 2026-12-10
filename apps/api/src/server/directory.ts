@@ -9,7 +9,9 @@ import { inTransaction } from "./sql.ts";
 export function serverDirectory(pool: Pool): DirectoryStore {
   return {
     async record(id) {
-      await pool.query("INSERT INTO identifiers (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [id]);
+      await pool.query("INSERT INTO identifiers (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [
+        id,
+      ]);
     },
     async known(ids) {
       const { rows } = await pool.query<{ id: string }>(
