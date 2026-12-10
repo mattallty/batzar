@@ -39,7 +39,7 @@ Follow the loop of the `batzar` skill file (`apps/cli/skills/batzar/SKILL.md`), 
 
   A Session that stops before then releases the Lease with a handoff that names the branch, the pull request if any, and the next step.
 
-- **The reviewer's part.** The review policy of the `batzar` Project names a reviewer Agent, set when #175 created the Project again on the server (`designated`, returning an approved Task to its holder), so that the Agent that does the work never reviews it. That Agent waits for `review_requested` items with `batzar wait`, reviews the pull request as "Review every pull request you open" describes, posting its findings on GitHub, and writes its comments for the holder in the Task with `--to holder`. Then it gives one verdict per result with `batzar task review`: `approve` once no finding stands, `request_changes` otherwise.
+- **The reviewer's part.** The review policy of the `batzar` Project names a reviewer Agent (`designated`, returning an approved Task to its holder), so that the Agent that does the work never reviews it. That Agent waits for `review_requested` items with `batzar wait`, reviews the pull request as "Review every pull request you open" describes, posting its findings on GitHub, and writes its comments for the holder in the Task with `--to holder`. Then it gives one verdict per result with `batzar task review`: `approve` once no finding stands, `request_changes` otherwise.
 - **Every friction becomes an issue**: a confusing error, a missing command, a Lease that lapsed for no reason, a handoff that did not say enough. Open it with `needs-triage` and write a `finding` on the Task that links to it.
 
 ## Agent skills
