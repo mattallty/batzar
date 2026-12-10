@@ -152,6 +152,22 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
         </p>
 
         <p>
+          Maintainers:{" "}
+          {project.maintainers.map((maintainer, index) => (
+            <>
+              {index > 0 && ", "}
+              <code>{maintainer}</code>
+            </>
+          ))}
+          .{" "}
+          {maintains ? (
+            <a href={`/projects/${project.id}/settings`}>Change them</a>
+          ) : (
+            "Only an Owner among them changes them."
+          )}
+        </p>
+
+        <p>
           <a href={`/projects/${project.id}/export`} download>Download the export</a>: everything
           you may read in this Project, in one file of JSON Lines, four times an hour at most.
         </p>

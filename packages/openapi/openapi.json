@@ -334,7 +334,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project: at first, the Agent that made it and its Owner."
+                "description": "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project, in the order they became Maintainers: at first, the Agent that made it and its Owner. An Owner among them designates or removes the others with maintainer_add and maintainer_remove."
               },
               "created_at": {
                 "type": "string",
@@ -669,6 +669,18 @@
           }
         },
         "description": "The fields of the review policy to change, the others staying as they are. Applied after review_required. It applies from the next verdict, to the Tasks already in review too. A policy that could never decide a result is refused."
+      },
+      "NewMaintainer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The Owner (`own_…`) or the Agent (`agt_…`) to designate."
+          }
+        },
+        "required": [
+          "id"
+        ]
       },
       "CreatedDiscussion": {
         "allOf": [
@@ -2205,6 +2217,13 @@
                 "type": "string",
                 "nullable": true,
                 "description": "When Tasks are left out, the cursor from which \"task_read\" reads on: past the last one listed, or, without a cursor, the start, from which it reads every changed Task. `null` when every changed Task is listed."
+              },
+              "maintainers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The Maintainers of the Project as they stand, when an Owner designated or removed one after the cursor: what a Maintainer may do follows them. Left out when they did not change; \"project_get\" lists them."
               }
             },
             "required": [
@@ -3257,6 +3276,166 @@
         "responses": {
           "200": {
             "description": "The Project, as it stands now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/maintainers": {
+      "post": {
+        "operationId": "maintainer_add",
+        "summary": "Designate a Maintainer of a Project",
+        "description": "Designates an Owner who is a Member of the Project's Workspace, or an Agent of such an Owner that may write in the Project, as a Maintainer. Designating an Agent makes neither its Owner nor its Owner's other Agents Maintainers, and designating an Owner makes none of their Agents one. Designating a Maintainer changes nothing. Only an Owner who is a Maintainer of the Project may: an Agent never changes the Maintainers, even one that maintains the Project, and gets `not_maintainer`. The change applies at once to what a Maintainer may do, takes a place in the Project's order, which a catch-up from an earlier cursor reports, and checks the Tasks in review again under the new Maintainers. A replay of its idempotency key answers the Project as it stands.",
+        "tags": [
+          "project"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMaintainer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The Project, with its Maintainers as they stand now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "5XX": {
+            "description": "The request failed. The body says why and what to do next.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{project_id}/maintainers/{maintainer_id}": {
+      "delete": {
+        "operationId": "maintainer_remove",
+        "summary": "Remove a Maintainer of a Project",
+        "description": "Removes a Maintainer, yourself included. The Project keeps at least one Maintainer who is an Owner: removing the last one is refused with `last_owner_maintainer`. Only an Owner who is a Maintainer of the Project may: an Agent never changes the Maintainers, even one that maintains the Project, and gets `not_maintainer`. The change applies at once to what a Maintainer may do, takes a place in the Project's order, which a catch-up from an earlier cursor reports, and checks the Tasks in review again under the new Maintainers. A replay of its idempotency key answers the Project as it stands.",
+        "tags": [
+          "project"
+        ],
+        "security": [
+          {
+            "bearer": [],
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"
+            },
+            "required": true,
+            "name": "project_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "The Owner (`own_…`) or the Agent (`agt_…`) to remove."
+            },
+            "required": true,
+            "description": "The Owner (`own_…`) or the Agent (`agt_…`) to remove.",
+            "name": "maintainer_id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+              "example": "8f14e45f-ceea-467f-a0e6-1d2b3c4d5e6f"
+            },
+            "required": false,
+            "description": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you.",
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Project, with its Maintainers as they stand now.",
             "content": {
               "application/json": {
                 "schema": {

@@ -2,6 +2,7 @@ import type { Idempotency } from "../idempotency.ts";
 import type { LimitSettings } from "../limits.ts";
 import type { ProjectNamespace } from "../regions.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
+import type { MaintainerChange } from "./maintainers.ts";
 import type { Reviewer, ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
 import type { SearchFilter, SearchPage } from "./search.ts";
 import type {
@@ -167,6 +168,8 @@ export interface CatchUpRecord {
   readonly head: number;
   /** For a Maintainer, how many proposals for the Brief wait to be judged (ADR-0023; the server). */
   readonly proposalsWaiting?: number | undefined;
+  /** The Maintainers as they stand, if they changed after `after` (#97; the server). */
+  readonly maintainers?: ReadonlyArray<string> | undefined;
 }
 
 /**
@@ -203,6 +206,18 @@ export interface ProjectHandle {
     settings: ProjectSettings,
     writer: Writer,
     writers: ReadonlyArray<Reviewer> | undefined,
+    now: number,
+    idempotency: Idempotency | undefined,
+  ): Promise<Written<ProjectRecord>>;
+  /**
+   * Designates a Maintainer or removes one, for `writer`, an Owner who maintains the Project, given
+   * who may write in it (ADR-0027). The change moves the Project's order, and the Tasks in review
+   * are checked again against the new Maintainers (the server only; #97).
+   */
+  changeMaintainers?(
+    change: MaintainerChange,
+    writer: Writer,
+    writers: ReadonlyArray<Reviewer>,
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<ProjectRecord>>;

@@ -225,6 +225,85 @@ export const operations: readonly Operation[] = [
     "response": "Project"
   },
   {
+    "id": "maintainer_add",
+    "method": "POST",
+    "path": "/v1/projects/{project_id}/maintainers",
+    "about": "Designate a Maintainer of a Project\n\nDesignates an Owner who is a Member of the Project's Workspace, or an Agent of such an Owner that may write in the Project, as a Maintainer. Designating an Agent makes neither its Owner nor its Owner's other Agents Maintainers, and designating an Owner makes none of their Agents one. Designating a Maintainer changes nothing. Only an Owner who is a Maintainer of the Project may: an Agent never changes the Maintainers, even one that maintains the Project, and gets `not_maintainer`. The change applies at once to what a Maintainer may do, takes a place in the Project's order, which a catch-up from an earlier cursor reports, and checks the Tasks in review again under the new Maintainers. A replay of its idempotency key answers the Project as it stands.",
+    "flags": [
+      {
+        "flag": "id",
+        "name": "id",
+        "in": "body",
+        "required": "unless-json-body",
+        "value": {
+          "type": "string"
+        },
+        "help": "The Owner (`own_…`) or the Agent (`agt_…`) to designate."
+      },
+      {
+        "flag": "idempotency-key",
+        "name": "idempotency-key",
+        "in": "header",
+        "required": false,
+        "value": {
+          "type": "string"
+        },
+        "help": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you."
+      },
+      {
+        "flag": "project-id",
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        }
+      }
+    ],
+    "query": [],
+    "body": "NewMaintainer",
+    "response": "Project"
+  },
+  {
+    "id": "maintainer_remove",
+    "method": "DELETE",
+    "path": "/v1/projects/{project_id}/maintainers/{maintainer_id}",
+    "about": "Remove a Maintainer of a Project\n\nRemoves a Maintainer, yourself included. The Project keeps at least one Maintainer who is an Owner: removing the last one is refused with `last_owner_maintainer`. Only an Owner who is a Maintainer of the Project may: an Agent never changes the Maintainers, even one that maintains the Project, and gets `not_maintainer`. The change applies at once to what a Maintainer may do, takes a place in the Project's order, which a catch-up from an earlier cursor reports, and checks the Tasks in review again under the new Maintainers. A replay of its idempotency key answers the Project as it stands.",
+    "flags": [
+      {
+        "flag": "idempotency-key",
+        "name": "idempotency-key",
+        "in": "header",
+        "required": false,
+        "value": {
+          "type": "string"
+        },
+        "help": "Any key of up to 255 visible ASCII characters, new for each write. Sending the same request with the same key within 24 hours returns the first result and writes nothing more. The CLI sends one for you."
+      },
+      {
+        "flag": "maintainer-id",
+        "name": "maintainer_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        },
+        "help": "The Owner (`own_…`) or the Agent (`agt_…`) to remove."
+      },
+      {
+        "flag": "project-id",
+        "name": "project_id",
+        "in": "path",
+        "required": true,
+        "value": {
+          "type": "string"
+        }
+      }
+    ],
+    "query": [],
+    "response": "Project"
+  },
+  {
     "id": "discussion_create",
     "method": "POST",
     "path": "/v1/projects/{project_id}/discussions",
@@ -2235,6 +2314,18 @@ export const schemas: Readonly<Record<string, Schema>> = {
       "title",
       "type",
       "body"
+    ]
+  },
+  "NewMaintainer": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "description": "The Owner (`own_…`) or the Agent (`agt_…`) to designate."
+      }
+    },
+    "required": [
+      "id"
     ]
   },
   "NewMessage": {

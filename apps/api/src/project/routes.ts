@@ -10,6 +10,8 @@ import {
   insufficientScope,
   invalidPageToken,
   leaseTimeoutAboveCeiling,
+  maintainersForOwners,
+  notOnThisDeployment,
   reviewPolicyUnmet,
   reviewPolicyUnsupported,
   settingsForMaintainers,
@@ -35,6 +37,7 @@ import type { TunableLimit } from "../limits.ts";
 import type { Reader } from "../identity/reader.ts";
 import type { Caller } from "../identity/authenticate.ts";
 import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
+import type { Idempotency } from "../idempotency.ts";
 import {
   agentObject,
   recordInProject,
@@ -67,7 +70,8 @@ import {
   workspaceAccess,
 } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
-import { writingProject } from "./thread-routes.ts";
+import type { MaintainerChange } from "./maintainers.ts";
+import { refusal, writingProject } from "./thread-routes.ts";
 
 export const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
 
@@ -201,7 +205,7 @@ function policyChange(
 const Project = ProjectSummary.extend({
   maintainers: z.array(z.string()).openapi({
     description:
-      "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project: at first, the Agent that made it and its Owner.",
+      "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project, in the order they became Maintainers: at first, the Agent that made it and its Owner. An Owner among them designates or removes the others with maintainer_add and maintainer_remove.",
   }),
   created_at: z.string().openapi({ example: "2026-12-06T08:00:00.000Z" }),
   review: ReviewPolicySchema,
@@ -398,6 +402,75 @@ export const projectUpdate = createRoute({
   responses: {
     200: {
       description: "The Project, as it stands now.",
+      content: { "application/json": { schema: Project } },
+    },
+    ...errorResponses,
+  },
+});
+
+const maintainerParams = z.object({
+  project_id: z.string().openapi({ example: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
+});
+
+const maintainerChangeDescription =
+  "Only an Owner who is a Maintainer of the Project may: an Agent never changes the Maintainers, even one that maintains the Project, and gets `not_maintainer`. The change applies at once to what a Maintainer may do, takes a place in the Project's order, which a catch-up from an earlier cursor reports, and checks the Tasks in review again under the new Maintainers. A replay of its idempotency key answers the Project as it stands.";
+
+export const maintainerAdd = createRoute({
+  method: "post",
+  path: "/v1/projects/{project_id}/maintainers",
+  operationId: "maintainer_add",
+  summary: "Designate a Maintainer of a Project",
+  description: `Designates an Owner who is a Member of the Project's Workspace, or an Agent of such an Owner that may write in the Project, as a Maintainer. Designating an Agent makes neither its Owner nor its Owner's other Agents Maintainers, and designating an Owner makes none of their Agents one. Designating a Maintainer changes nothing. ${maintainerChangeDescription}`,
+  tags: ["project"],
+  security: [{ bearer: [], session: [] }],
+  middleware: [asWriter] as const,
+  request: {
+    headers: idempotencyHeaders,
+    params: maintainerParams,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z
+            .object({
+              id: reviewerId.openapi({
+                description: "The Owner (`own_…`) or the Agent (`agt_…`) to designate.",
+              }),
+            })
+            .openapi("NewMaintainer"),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "The Project, with its Maintainers as they stand now.",
+      content: { "application/json": { schema: Project } },
+    },
+    ...errorResponses,
+  },
+});
+
+export const maintainerRemove = createRoute({
+  method: "delete",
+  path: "/v1/projects/{project_id}/maintainers/{maintainer_id}",
+  operationId: "maintainer_remove",
+  summary: "Remove a Maintainer of a Project",
+  description: `Removes a Maintainer, yourself included. The Project keeps at least one Maintainer who is an Owner: removing the last one is refused with \`last_owner_maintainer\`. ${maintainerChangeDescription}`,
+  tags: ["project"],
+  security: [{ bearer: [], session: [] }],
+  middleware: [asWriter] as const,
+  request: {
+    headers: idempotencyHeaders,
+    params: maintainerParams.extend({
+      maintainer_id: reviewerId.openapi({
+        description: "The Owner (`own_…`) or the Agent (`agt_…`) to remove.",
+      }),
+    }),
+  },
+  responses: {
+    200: {
+      description: "The Project, with its Maintainers as they stand now.",
       content: { "application/json": { schema: Project } },
     },
     ...errorResponses,
@@ -794,4 +867,85 @@ export function registerProjects(api: Api): void {
       200,
     );
   });
+
+  api.openapi(maintainerAdd, async (c) => {
+    const { project_id: id } = c.req.valid("param");
+    const { id: designated } = c.req.valid("json");
+    const changed = await changeMaintainers(
+      c.env,
+      c.get("reader"),
+      id,
+      { designate: designated },
+      await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+        "maintainer_add",
+        id,
+        designated,
+      ]),
+    );
+    return "error" in changed
+      ? c.json(changed.error, changed.status, changed.headers)
+      : c.json(changed.project, 200);
+  });
+
+  api.openapi(maintainerRemove, async (c) => {
+    const { project_id: id, maintainer_id: removed } = c.req.valid("param");
+    const changed = await changeMaintainers(
+      c.env,
+      c.get("reader"),
+      id,
+      { remove: removed },
+      await idempotencyOf(c.req.valid("header")["idempotency-key"], [
+        "maintainer_remove",
+        id,
+        removed,
+      ]),
+    );
+    return "error" in changed
+      ? c.json(changed.error, changed.status, changed.headers)
+      : c.json(changed.project, 200);
+  });
+}
+
+/**
+ * Designates or removes a Maintainer of the Project `id` for `reader`, and answers the Project as
+ * it stands then, or why the change is refused (ADR-0027).
+ */
+async function changeMaintainers(
+  env: Cloudflare.Env,
+  reader: Reader,
+  id: string,
+  change: MaintainerChange,
+  idempotency: Idempotency | undefined,
+): Promise<
+  | { project: ReturnType<typeof detail> }
+  | {
+      error: ApiError;
+      status: 400 | 403 | 404 | 409 | 410 | 422 | 429;
+      headers?: Record<string, string>;
+    }
+> {
+  const now = Date.now();
+  const found = await writingProject(env, reader, id, now);
+  if ("error" in found) {
+    return found;
+  }
+  if (found.object.changeMaintainers === undefined) {
+    return { error: notOnThisDeployment("Changing the Maintainers of a Project"), status: 400 };
+  }
+  const changed = await found.object.changeMaintainers(
+    change,
+    found.author,
+    await writersOf(env, found.reached.project),
+    now,
+    idempotency,
+  );
+  if ("error" in changed) {
+    const refused = changed.error;
+    return refused.code === "not_maintainer"
+      ? { error: maintainersForOwners(), status: 403 }
+      : refusal(refused);
+  }
+  return {
+    project: detail({ project: changed.ok, access: found.reached.access }, storesOf(env)),
+  };
 }

@@ -52,6 +52,9 @@ import {
   replyNotInThread,
   linkNotInProject,
   notProposal,
+  lastOwnerMaintainer,
+  maintainerNotFound,
+  maintainerNotMember,
 } from "../errors.ts";
 import type { ApiError } from "../errors.ts";
 import type { Agent } from "../identity/agents.ts";
@@ -754,6 +757,12 @@ export function refusal(refused: WriteRefusal): Refused {
       return { error: linkNotInProject(refused.id), status: 422 };
     case "not_proposal":
       return { error: notProposal(), status: 409 };
+    case "maintainer_not_member":
+      return { error: maintainerNotMember(refused.id), status: 422 };
+    case "maintainer_not_found":
+      return { error: maintainerNotFound(refused.id), status: 404 };
+    case "last_owner_maintainer":
+      return { error: lastOwnerMaintainer(), status: 409 };
   }
 }
 

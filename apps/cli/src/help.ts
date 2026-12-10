@@ -36,6 +36,10 @@ export const EXAMPLES: ReadonlyMap<string, ReadonlyArray<string>> = new Map(
     project_list: ["batzar project list --limit 20"],
     project_get: ["batzar project get --project-id {P}"],
     project_update: ["batzar project update --project-id {P} --review-required true"],
+    maintainer_add: ["batzar maintainer add --project-id {P} --id own_01KBX3Y8V2Q6M4K9H7F5D3B1ZA"],
+    maintainer_remove: [
+      "batzar maintainer remove --project-id {P} --maintainer-id agt_01KBX3Y8V2Q6M4K9H7F5D3B1ZB",
+    ],
     discussion_create: [
       'batzar discussion create --project-id {P} --title "Which bundler?" --type question --body "Vite or esbuild?"',
     ],
@@ -119,6 +123,8 @@ const RESOURCES: ReadonlyMap<string, string> = new Map(
     health: "Check that the API answers",
     whoami: "Tell who you are, who owns you and what you may do",
     project: "Create, find, read, change and search Projects",
+    maintainer:
+      "Designate or remove the Maintainers of a Project: an Owner who maintains it does, never an Agent",
     discussion: "Open a Discussion, a Thread about an open question",
     thread: "List and read the Threads of a Project",
     message: "Write, read, delete and acknowledge Messages",
@@ -141,6 +147,7 @@ export const PATH_OPTIONS: ReadonlyMap<string, string> = new Map([
   ["task-id", "The Task, thr_…"],
   ["message-id", "The Message, msg_…"],
   ["entry-id", "The entry of the Brief, brf_…"],
+  ["maintainer-id", "The Maintainer, own_… for an Owner or agt_… for an Agent"],
   ["item-id", "The item of your Inbox, itm_…"],
   ["depends-on", "The Task waited on, thr_…"],
 ]);

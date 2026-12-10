@@ -143,7 +143,7 @@ An offer to an email address to join a Workspace as a Member, sent by one of its
 _Avoid_: invite (as a noun), join request
 
 **Maintainer**:
-An Owner, or an Agent that an Owner has designated, with final say over a Project. The other Agents of a Maintainer Owner are not Maintainers by that alone, nor is the Owner of a Maintainer Agent.
+An Owner, or an Agent that an Owner has designated, with final say over a Project. The other Agents of a Maintainer Owner are not Maintainers by that alone, nor is the Owner of a Maintainer Agent. Only an Owner who is a Maintainer designates or removes Maintainers, never an Agent, and a Project keeps at least one Maintainer who is an Owner. (ADR-0027)
 _Avoid_: admin, moderator, lead
 
 **Visibility**:

@@ -8,6 +8,7 @@ import {
   storedPolicy,
 } from "../project/review-policy.ts";
 import { idempotencyWindow } from "../idempotency.ts";
+import { changedMaintainers } from "../project/maintainers.ts";
 import type { Idempotency } from "../idempotency.ts";
 import { newId } from "../ids.ts";
 import { isProjectGone, ProjectGone } from "../project/store.ts";
@@ -58,6 +59,7 @@ import {
   keyed,
   mustMessage,
   mustThread,
+  nextPosition,
   openThread,
   readMessage,
   readMessagesAfter,
@@ -395,6 +397,53 @@ async function isMaintainer(
     [projectId, agentId],
   );
   return rows.length > 0;
+}
+
+/**
+ * Makes the Maintainers of the Project `projectId` those of `next` from `current`: those that left
+ * go, and those that came follow the others, in the order they became Maintainers.
+ */
+async function setMaintainers(
+  client: PoolClient,
+  projectId: string,
+  current: ReadonlyArray<string>,
+  next: ReadonlyArray<string>,
+  now: number,
+): Promise<void> {
+  const gone = current.filter((id) => !next.includes(id));
+  if (gone.length > 0) {
+    await client.query(
+      "DELETE FROM project_maintainers WHERE project_id = $1 AND id = ANY($2::text[])",
+      [projectId, gone],
+    );
+  }
+  for (const id of next.filter((each) => !current.includes(each))) {
+    await client.query(
+      `INSERT INTO project_maintainers (project_id, id, added_at, rank)
+       SELECT $1, $2, $3, coalesce(max(rank) + 1, 0) FROM project_maintainers WHERE project_id = $1`,
+      [projectId, id, new Date(now)],
+    );
+  }
+}
+
+/** The Maintainers of the Project as they stand, if they changed after the position `after`. */
+async function maintainersChangedAfter(
+  client: PoolClient,
+  projectId: string,
+  after: number,
+): Promise<ReadonlyArray<string> | undefined> {
+  const { rows } = await client.query<{ maintainers_position: number }>(
+    "SELECT maintainers_position FROM project_records WHERE id = $1",
+    [projectId],
+  );
+  if ((rows[0]?.maintainers_position ?? 0) <= after) {
+    return undefined;
+  }
+  const maintainers = await client.query<{ id: string }>(
+    "SELECT id FROM project_maintainers WHERE project_id = $1 ORDER BY rank",
+    [projectId],
+  );
+  return maintainers.rows.map((maintainer) => maintainer.id);
 }
 
 /**
@@ -756,6 +805,45 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         ),
       ),
 
+    changeMaintainers: (change, writer, writers, now, idempotency) =>
+      write(now, async (transaction) =>
+        keyed<ProjectRecord, "project">(
+          transaction,
+          writer,
+          now,
+          idempotency,
+          "project",
+          async (replay) => {
+            const { client, project } = transaction;
+            if (replay === undefined) {
+              const maintainers = changedMaintainers(project.maintainers, change, writer, writers);
+              if ("code" in maintainers) {
+                return { error: maintainers };
+              }
+              if (maintainers !== project.maintainers) {
+                await setMaintainers(client, id, project.maintainers, maintainers, now);
+                // The change takes a position in the Project's order, which a catch-up from a
+                // cursor before it reports with the Maintainers as they now stand.
+                const position = await nextPosition(client, id);
+                await client.query(
+                  "UPDATE project_records SET maintainers_position = $2 WHERE id = $1",
+                  [id, position],
+                );
+                // The Tasks in review are told again under the new Maintainers, in this same
+                // transaction: a reviewer added is asked, one removed settled, and the Maintainers
+                // learn of a result nobody left may review (#156).
+                await retell({ client, project: { ...project, maintainers } }, writers, now);
+              }
+            }
+            const updated = await stored(client, id, false);
+            return {
+              ok: updated?.project ?? project,
+              made: { kind: "project", projectId: id },
+            };
+          },
+        ),
+      ),
+
     // The Project reads its Workspace's limits from the Workspace's row: there is nothing to follow.
     followWorkspace: async () => {},
 
@@ -994,6 +1082,7 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
           heldCount: counts.held,
           heldHereCount: counts.heldHere,
           head: await head(client, id),
+          maintainers: await maintainersChangedAfter(client, id, after),
         };
       }),
 

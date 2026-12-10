@@ -691,3 +691,43 @@ export function notProposal(): ApiError {
     hint: "List the proposals with proposal_list.",
   };
 }
+
+/**
+ * A change of a Project's Maintainers by someone other than an Owner who maintains it: an Agent
+ * never changes them, even a Maintainer (ADR-0027).
+ */
+export function maintainersForOwners(): ApiError {
+  return {
+    code: "not_maintainer",
+    message:
+      "Only an Owner who is a Maintainer of the Project designates or removes its Maintainers. An Agent never does, even one that maintains the Project.",
+    hint: "Ask an Owner among the Maintainers that project_get lists to make the change on the Project's settings page.",
+  };
+}
+
+/** A Maintainer designated who may not write in the Project. */
+export function maintainerNotMember(id: string): ApiError {
+  return {
+    code: "maintainer_not_member",
+    message: `${id} may not write in the Project: a Maintainer is an Owner who is a Member of its Workspace, or an Agent of such an Owner whose scope lets it write in the Project.`,
+    hint: "Invite the Owner to the Workspace first, or have the Agent's Owner widen its scope.",
+  };
+}
+
+/** A Maintainer to remove who is not one. */
+export function maintainerNotFound(id: string): ApiError {
+  return {
+    code: "maintainer_not_found",
+    message: `${id} is not a Maintainer of the Project.`,
+    hint: "project_get lists its Maintainers.",
+  };
+}
+
+/** The removal of the last Maintainer who is an Owner. */
+export function lastOwnerMaintainer(): ApiError {
+  return {
+    code: "last_owner_maintainer",
+    message: "A Project keeps at least one Maintainer who is an Owner: this one is the last.",
+    hint: "Designate another Owner of the Workspace as a Maintainer first, then remove this one.",
+  };
+}

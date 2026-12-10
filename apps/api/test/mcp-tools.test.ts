@@ -472,6 +472,20 @@ describe("The MCP tools", () => {
     },
   );
 
+  test("refuse an Agent that changes the Maintainers, even one that maintains the Project", async () => {
+    const agent = await mcpAgent();
+    const talk = await conversation(agent, "2026-07-28");
+    const { session, id } = await project(talk);
+    const refused = await talk.refused("maintainer_change", {
+      project_id: id,
+      action: "add",
+      id: agent.owner.ownerId,
+      session,
+    });
+    expect(refused).toContain(messagesThatAct ? "not_maintainer" : "not_on_this_deployment");
+    await talk.client.close();
+  });
+
   test("review a result and acknowledge a Message, between two Agents", async () => {
     const owner = await mcpAgent();
     const reviewer = await mcpAgent(owner.owner);
