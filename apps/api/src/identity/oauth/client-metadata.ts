@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+import type { IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { LookupFunction } from "node:net";
 import { nextTick } from "node:process";
@@ -120,10 +121,13 @@ function ipv6(address: string): Array<number> | undefined {
 /** Whether an IPv6 address is a public one: global unicast, outside the special-purpose blocks. */
 function isPublicIpv6(groups: Array<number>): boolean {
   const [first = 0, second = 0] = groups;
-  // An IPv4 address mapped or translated into IPv6 is judged as that IPv4 address.
-  const mapped =
-    groups.slice(0, 5).every((group) => group === 0) && (groups[5] === 0xff_ff || groups[5] === 0);
-  const translated = first === 0x64 && second === 0xff_9b;
+  // An IPv4 address mapped into IPv6 (::ffff:0:0/96), or translated by the well-known NAT64
+  // prefix (64:ff9b::/96), is judged as that IPv4 address. Every other address under ::/8, the
+  // IPv4-compatible ones included, and the local-use NAT64 prefix 64:ff9b:1::/48 are refused
+  // below, as outside 2000::/3.
+  const middle = groups.slice(2, 5).every((group) => group === 0);
+  const mapped = first === 0 && second === 0 && middle && groups[5] === 0xff_ff;
+  const translated = first === 0x64 && second === 0xff_9b && middle && groups[5] === 0;
   if (mapped || translated) {
     const high = groups[6] ?? 0;
     const low = groups[7] ?? 0;
@@ -133,7 +137,8 @@ function isPublicIpv6(groups: Array<number>): boolean {
     (first & 0xe0_00) === 0x20_00 &&
     !(first === 0x20_01 && second < 0x02_00) &&
     !(first === 0x20_01 && second === 0x0d_b8) &&
-    first !== 0x20_02
+    first !== 0x20_02 &&
+    !(first === 0x3f_ff && second < 0x10_00)
   );
 }
 
@@ -242,6 +247,31 @@ function capped(body: ReadableStream<Uint8Array>, limit: number): ReadableStream
 }
 
 /**
+ * The answer of a host as a `Response`, its body capped at `maxBodyBytes`. A status outside
+ * 200–599, which Node's parser accepts and `Response` does not, is refused as an error.
+ */
+export function answerOf(incoming: IncomingMessage, method: "GET" | "HEAD"): Response {
+  const status = incoming.statusCode ?? 0;
+  if (!Number.isInteger(status) || status < 200 || status > 599) {
+    throw new TypeError(`The host answered with the status ${status}.`);
+  }
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(incoming.headers)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item !== undefined) {
+        headers.append(name, item);
+      }
+    }
+  }
+  if (method === "HEAD" || bodiless.has(status)) {
+    incoming.resume();
+    return new Response(null, { status, headers });
+  }
+  const body = capped(Readable.toWeb(incoming) as ReadableStream<Uint8Array>, maxBodyBytes);
+  return new Response(body, { status, headers });
+}
+
+/**
  * Sends `request` over HTTPS to the host of `url`, connecting to `addresses` only. Node asks the
  * request's `lookup` for the addresses of the name, which answers with those already checked and
  * never with a new DNS answer. The name stays the `Host`, the TLS server name and the identity
@@ -279,22 +309,12 @@ export function pinnedConnect(
         signal: request.signal,
       },
       (incoming) => {
-        const status = incoming.statusCode ?? 502;
-        const headers = new Headers();
-        for (const [name, value] of Object.entries(incoming.headers)) {
-          for (const item of Array.isArray(value) ? value : [value]) {
-            if (item !== undefined) {
-              headers.append(name, item);
-            }
-          }
+        try {
+          resolve(answerOf(incoming, request.method));
+        } catch (error) {
+          incoming.destroy();
+          reject(error);
         }
-        if (request.method === "HEAD" || bodiless.has(status)) {
-          incoming.resume();
-          resolve(new Response(null, { status, headers }));
-          return;
-        }
-        const body = capped(Readable.toWeb(incoming) as ReadableStream<Uint8Array>, maxBodyBytes);
-        resolve(new Response(body, { status, headers }));
       },
     );
     outgoing.once("error", reject);
@@ -307,9 +327,30 @@ export function pinnedConnect(
   });
 }
 
+/**
+ * How many lookups may be outstanding at once. A lookup holds a thread of libuv's pool until the
+ * system's resolver answers, even after the fetch gave up on it; past this many, a fetch is
+ * refused rather than letting slow names take the whole pool.
+ */
+export const maxOutstandingLookups = 16;
+
+let outstandingLookups = 0;
+
+/** The addresses of `host`, of every family, from the system's resolver. */
+function lookupAll(host: string, signal: AbortSignal): Promise<ReadonlyArray<ResolvedAddress>> {
+  if (outstandingLookups >= maxOutstandingLookups) {
+    return Promise.reject(new TypeError("Too many client metadata lookups are outstanding."));
+  }
+  outstandingLookups += 1;
+  const lookedUp = lookup(host, { all: true, verbatim: true }).finally(() => {
+    outstandingLookups -= 1;
+  });
+  return untilAborted(lookedUp, signal);
+}
+
 /** The network of the server: the system's resolver, and connections pinned to its answer. */
 export const serverNetwork: MetadataNetwork = {
-  resolve: (host, signal) => untilAborted(lookup(host, { all: true, verbatim: true }), signal),
+  resolve: lookupAll,
   connect: pinnedConnect,
 };
 

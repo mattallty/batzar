@@ -2,10 +2,12 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { decodeJwt } from "jose";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
-import { createServer } from "node:net";
-import type { Socket } from "node:net";
+import { Socket as NetSocket, createServer } from "node:net";
+import { IncomingMessage } from "node:http";
 import {
+  answerOf,
   isPublicAddress,
+  maxBodyBytes,
   pinnedConnect,
   refusalOf,
 } from "../src/identity/oauth/client-metadata.ts";
@@ -803,6 +805,18 @@ describe("clients", () => {
   });
 });
 
+/** A host's answer as Node gives it, with `status` and `chunks` for a body. */
+function incoming(status: number, chunks: Array<Uint8Array>): IncomingMessage {
+  const message = new IncomingMessage(new NetSocket());
+  message.statusCode = status;
+  message.headers = { "content-type": "application/json" };
+  for (const chunk of chunks) {
+    message.push(chunk);
+  }
+  message.push(null);
+  return message;
+}
+
 describe("client metadata fetch", () => {
   it("refuses URLs that could reach the service or a private network", () => {
     const own = ["api.batzar.test", "batzar.test"];
@@ -845,15 +859,31 @@ describe("client metadata fetch", () => {
       "::ffff:10.0.0.1",
       "64:ff9b::a00:1",
       "2001:db8::1",
+      "::7f00:1",
+      "::127.0.0.1",
+      "64:ff9b:1::a00:1",
+      "64:ff9b:1::5db8:d70e",
+      "3fff::1",
+      "ff02::1",
     ]) {
       expect(isPublicAddress(address), address).toBe(false);
     }
   });
 
+  it("turns a host's answer into a response, or refuses it", async () => {
+    const ok = answerOf(incoming(200, [new TextEncoder().encode('{"a":1}')]), "GET");
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ a: 1 });
+    expect(() => answerOf(incoming(999, []), "GET")).toThrow(/status 999/);
+    expect(() => answerOf(incoming(101, []), "GET")).toThrow(/status 101/);
+    const large = answerOf(incoming(200, [new Uint8Array(maxBodyBytes + 1)]), "GET");
+    await expect(large.arrayBuffer()).rejects.toThrow(/larger than/);
+  });
+
   it("connects to the pinned address without resolving the name again", async () => {
     // A name that no resolver knows: the request reaches the server only through the address it
     // was given. The server takes the connection and closes it, before any TLS.
-    const sockets: Array<Socket> = [];
+    const sockets: Array<NetSocket> = [];
     const server = createServer((socket) => {
       sockets.push(socket);
       socket.destroy();
