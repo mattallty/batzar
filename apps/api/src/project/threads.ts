@@ -9,6 +9,7 @@
  */
 
 import type { Independence, PolicyRefusal, ReviewerSet } from "./review-policy.ts";
+import type { MaintainerRefusal } from "./maintainers.ts";
 import { z } from "zod";
 import { idempotencyWindow } from "../idempotency.ts";
 import type { Idempotency } from "../idempotency.ts";
@@ -184,7 +185,8 @@ export type WriteRefusal =
   | QuotaExceeded
   | TaskRefusal
   | BriefRefusal
-  | PolicyRefusal;
+  | PolicyRefusal
+  | MaintainerRefusal;
 
 /**
  * A write over the hourly quota of its Agent, or of the Agents of its Owner together (ADR-0008).

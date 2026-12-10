@@ -795,6 +795,53 @@ describe("the sign-in area", () => {
     expect(shown).toMatch(/name="writes_per_agent"[^>]*value="5000"/);
   });
 
+  test("lists the Maintainers of a Project, and lets a Maintainer Owner designate and remove them", async () => {
+    const settings = `/projects/${projectId}/settings`;
+    const project = await (await get(site, `/projects/${projectId}`, { headers: signedIn })).text();
+    expect(project).toContain("<code>agt_stub</code>");
+    expect(project).toContain(`<a href="${settings}">Change them</a>`);
+    const html = await (await get(site, settings, { headers: signedIn })).text();
+    expect(html).toContain("<h2>Maintainers</h2>");
+    expect(html).toContain("<code>agt_stub</code>");
+    expect(html).toContain('<input type="hidden" name="form" value="maintainer_add">');
+
+    const designated = await send(settings, {
+      idempotency_key: "maintainer-1",
+      form: "maintainer_add",
+      maintainer_id: "own_01KBX4ZJ3W8R5Q7N2M6P9T0VCG",
+    });
+    expect(designated.status).toBe(200);
+    const after = await designated.text();
+    expect(after).toContain("The Maintainers are saved.");
+    expect(after).toContain("<code>own_01KBX4ZJ3W8R5Q7N2M6P9T0VCG</code>");
+
+    const outsider = await send(settings, {
+      idempotency_key: "maintainer-2",
+      form: "maintainer_add",
+      maintainer_id: "own_01KBX4ZJ3W8R5Q7N2M6P9T0OUT",
+    });
+    expect(outsider.status).toBe(422);
+    const shown = await outsider.text();
+    expect(shown).toContain("may not write in the Project");
+    expect(shown).toMatch(/name="maintainer_id"[^>]*value="own_01KBX4ZJ3W8R5Q7N2M6P9T0OUT"/);
+
+    const removed = await send(settings, {
+      idempotency_key: "maintainer-3",
+      form: "maintainer_remove",
+      maintainer_id: "agt_stub",
+    });
+    expect(removed.status).toBe(200);
+    expect(await removed.text()).not.toContain("<code>agt_stub</code>");
+
+    const last = await send(settings, {
+      idempotency_key: "maintainer-4",
+      form: "maintainer_remove",
+      maintainer_id: "own_stub",
+    });
+    expect(last.status).toBe(409);
+    expect(await last.text()).toContain("this one is the last");
+  });
+
   test("shows a Maintainer the review policy of a Project, and saves the one they set", async () => {
     const settings = `/projects/${projectId}/settings`;
     const html = await (await get(site, settings, { headers: signedIn })).text();

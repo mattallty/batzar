@@ -25,7 +25,13 @@ import {
   proposalList,
 } from "../project/brief-routes.ts";
 import { catchUpGet } from "../project/catch-up-routes.ts";
-import { projectCreate, projectList, projectUpdate } from "../project/routes.ts";
+import {
+  maintainerAdd,
+  maintainerRemove,
+  projectCreate,
+  projectList,
+  projectUpdate,
+} from "../project/routes.ts";
 import { projectSearch } from "../project/search-routes.ts";
 import {
   dependencyAdd,
@@ -231,6 +237,11 @@ const caughtUp = operation(catchUpGet, catchUpGet.responses[200].content[json].s
 const projectsListed = operation(projectList, projectList.responses[200].content[json].schema);
 const projectCreated = operation(projectCreate, projectCreate.responses[201].content[json].schema);
 const projectUpdated = operation(projectUpdate, projectUpdate.responses[200].content[json].schema);
+const maintainerAdded = operation(maintainerAdd, maintainerAdd.responses[200].content[json].schema);
+const maintainerRemoved = operation(
+  maintainerRemove,
+  maintainerRemove.responses[200].content[json].schema,
+);
 const threadRead = operation(threadGet, threadGet.responses[200].content[json].schema);
 const searched = operation(projectSearch, projectSearch.responses[200].content[json].schema);
 const tasksListed = operation(taskList, taskList.responses[200].content[json].schema);
@@ -395,6 +406,31 @@ const updateProject = tool({
     answered(
       await api.call(projectUpdated, { params: { project_id }, body, session: handle }),
       (project) => `Updated the settings of ${project.id}.`,
+    ),
+});
+
+const changeMaintainers = tool({
+  name: "maintainer_change",
+  title: "Designate or remove a Maintainer",
+  description:
+    "Designates a Maintainer of a Project with `add`, or removes one with `remove`. Only an Owner who maintains the Project may: as an Agent, even a Maintainer, you are refused with `not_maintainer`, so that nothing you read can make you give yourself allies. Ask an Owner among the Maintainers that the Project lists instead.",
+  effect: destroys,
+  operations: [maintainerAdded, maintainerRemoved],
+  input: z.object({
+    project_id: projectId,
+    action: z.enum(["add", "remove"]).describe("`add` the Maintainer, or `remove` it."),
+    id: maintainerAdd.request.body.content[json].schema.shape.id,
+  }),
+  output: maintainerAdded.answer,
+  run: async ({ project_id, action, id }, api, handle) =>
+    answered(
+      action === "add"
+        ? await api.call(maintainerAdded, { params: { project_id }, body: { id }, session: handle })
+        : await api.call(maintainerRemoved, {
+            params: { project_id, maintainer_id: id },
+            session: handle,
+          }),
+      (project) => `${project.id} has ${String(project.maintainers.length)} Maintainers.`,
     ),
 });
 
@@ -957,4 +993,5 @@ export const tools: ReadonlyArray<Tool> = [
   endSession,
   createProject,
   updateProject,
+  changeMaintainers,
 ];

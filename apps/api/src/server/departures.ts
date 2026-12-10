@@ -3,6 +3,7 @@ import type { Departure } from "../accounts/store.ts";
 import { AgentScope } from "../identity/scope.ts";
 import { recheckReviews, stored } from "./projects.ts";
 import { inTransaction } from "./sql.ts";
+import { nextPosition } from "./threads.ts";
 import { endLeasesOfAgents, scheduleLeases } from "./tasks.ts";
 import { notifyWaits } from "./waits.ts";
 
@@ -182,23 +183,33 @@ async function leaveProject(
   if (who.agents.length > 0) {
     await notifyWaits(client, { project: projectId, recipients: who.agents });
   }
-  await client.query(
+  const gone = await client.query(
     "DELETE FROM project_maintainers WHERE project_id = $1 AND id = ANY($2::text[])",
     [projectId, who.leaving],
   );
-  const { rows } = await client.query<{ kept: number }>(
-    "SELECT count(*)::integer AS kept FROM project_maintainers WHERE project_id = $1",
-    [projectId],
-  );
-  if ((rows[0]?.kept ?? 0) > 0) {
+  if ((gone.rowCount ?? 0) === 0) {
     return;
   }
-  // No Project is left without a Maintainer: the Workspace's `owner`s maintain it, in the order
-  // they joined the Workspace.
-  for (const [rank, ownerId] of who.owners.entries()) {
-    await client.query(
-      "INSERT INTO project_maintainers (project_id, id, added_at, rank) VALUES ($1, $2, $3, $4)",
-      [projectId, ownerId, new Date(now), rank],
-    );
+  const { rows } = await client.query<{ kept: number }>(
+    `SELECT count(*)::integer AS kept FROM project_maintainers
+     WHERE project_id = $1 AND left(id, 4) = 'own_'`,
+    [projectId],
+  );
+  // No Project is left without a Maintainer who is an Owner (ADR-0028): the Workspace's `owner`s
+  // maintain it, in the order they joined the Workspace, after those left.
+  if ((rows[0]?.kept ?? 0) === 0) {
+    for (const ownerId of who.owners) {
+      await client.query(
+        `INSERT INTO project_maintainers (project_id, id, added_at, rank)
+         SELECT $1, $2, $3, coalesce(max(rank) + 1, 0) FROM project_maintainers WHERE project_id = $1
+         ON CONFLICT (project_id, id) DO NOTHING`,
+        [projectId, ownerId, new Date(now)],
+      );
+    }
   }
+  // The change takes a position in the Project's order, as a designation does (#97).
+  await client.query("UPDATE project_records SET maintainers_position = $2 WHERE id = $1", [
+    projectId,
+    await nextPosition(client, projectId),
+  ]);
 }

@@ -16,10 +16,12 @@ import { keyOf, newKey, writeAsOwner } from "../../../auth/writes.ts";
 import type { WriteRefused } from "../../../auth/writes.ts";
 import Page from "../../../layouts/Page.astro";
 
-// Rendered for each request: the review policy and the brakes of one Project of the signed-in
-// Owner, read with `project_get`. A Maintainer changes them with `project_update`, the brakes each
-// between its floor and its ceiling; anyone else who reads the Project sees them only. Each form
-// says which it is, so that saving one leaves the other as it is.
+// Rendered for each request: the Maintainers, the review policy and the brakes of one Project of
+// the signed-in Owner, read with `project_get`. A Maintainer changes the policy and the brakes with
+// `project_update`, the brakes each between its floor and its ceiling, and designates or removes
+// Maintainers with `maintainer_add` and `maintainer_remove` (ADR-0028); anyone else who reads the
+// Project sees them only. Each form says which it is, so that saving one leaves the others as they
+// are.
 export const prerender = false;
 
 const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
@@ -34,22 +36,34 @@ let project = isIdentifier(id) ? await readAsOwner(apiOf(env, Astro.request), As
 
 const form = Astro.request.method === "POST" && project !== undefined ? await Astro.request.formData() : undefined;
 const idempotencyKey = form === undefined ? newKey() : keyOf(form);
+// The key the forms carry: the one sent, so that a refused form sent again makes one write, and a
+// fresh one once it was made, so that the next change is not taken for a replay of this one.
+let formKey = idempotencyKey;
 const values: LimitValues = form === undefined ? {} : limitValuesOf(form);
 let refused: WriteRefused | undefined;
-let saved: "saved" | "unchanged" | "review" | undefined;
-const changing = form?.get("form") === "review" ? "review" : "limits";
+let saved: "saved" | "unchanged" | "review" | "maintainers" | undefined;
+const formName = form?.get("form");
+const changing =
+  formName === "review" || formName === "maintainer_add" || formName === "maintainer_remove"
+    ? formName
+    : "limits";
+const maintainerId = typeof form?.get("maintainer_id") === "string" ? String(form?.get("maintainer_id")).trim() : "";
 if (form !== undefined && project !== undefined) {
-  const changes = changing === "review" ? reviewChange(form) : limitChanges(values, project.limits);
-  if (Object.keys(changes).length > 0) {
+  const write =
+    changing === "maintainer_add"
+      ? { method: "POST" as const, path: `${path}/maintainers`, body: { id: maintainerId } }
+      : changing === "maintainer_remove"
+        ? { method: "DELETE" as const, path: `${path}/maintainers/${encodeURIComponent(maintainerId)}` }
+        : { method: "PATCH" as const, path, body: changing === "review" ? reviewChange(form) : limitChanges(values, project.limits) };
+  if (write.method !== "PATCH" || Object.keys(write.body).length > 0) {
     const written = await writeAsOwner(apiOf(env, Astro.request), Astro.request, {
-      method: "PATCH",
-      path,
+      ...write,
       key: idempotencyKey,
-      body: changes,
     });
     if (written.ok) {
       project = Project.parse(written.made);
-      saved = changing === "review" ? "review" : "saved";
+      formKey = newKey();
+      saved = changing === "review" ? "review" : changing === "limits" ? "saved" : "maintainers";
     } else {
       refused = written.refused;
       Astro.response.status = refused.status;
@@ -62,6 +76,7 @@ if (project === undefined) {
   Astro.response.status = 404;
 }
 const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? false;
+const refusedMaintainers = changing === "maintainer_add" || changing === "maintainer_remove";
 ---
 
 <Page title={project === undefined ? "No such Project" : `Settings of ${project.name}`} signedIn>
@@ -76,6 +91,56 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
       <>
         <p><a href={`/projects/${project.id}`}>{project.name}</a></p>
         <h1>Settings</h1>
+        <h2>Maintainers</h2>
+        <p class="note">
+          Who has the final say over this Project: they keep its Brief, cancel any of its Tasks and
+          change these settings. An Owner who is a Maintainer designates another Owner of the
+          Workspace, or an Agent of one, and removes a Maintainer, themself included; an Agent
+          never does. Designating an Agent makes neither its Owner nor its Owner's other Agents
+          Maintainers. The Project keeps at least one Maintainer who is an Owner.
+        </p>
+        {saved === "maintainers" && <p role="status">The Maintainers are saved.</p>}
+        {refused !== undefined && refusedMaintainers && (
+          <div role="alert">
+            <p>{refused.message}</p>
+            <p>{refused.hint}</p>
+          </div>
+        )}
+        <ul class="maintainers">
+          {project.maintainers.map((maintainer) => (
+            <li>
+              <code>{maintainer}</code>{" "}
+              <span class="meta">
+                ({maintainer.startsWith("own_") ? "Owner" : "Agent"}
+                {maintainer === signedIn.session.owner.id ? ", you" : ""})
+              </span>
+              {maintains && (
+                <form method="post">
+                  <input type="hidden" name="idempotency_key" value={formKey} />
+                  <input type="hidden" name="form" value="maintainer_remove" />
+                  <input type="hidden" name="maintainer_id" value={maintainer} />
+                  <button type="submit">Remove</button>
+                </form>
+              )}
+            </li>
+          ))}
+        </ul>
+        {maintains && (
+          <form method="post">
+            <input type="hidden" name="idempotency_key" value={formKey} />
+            <input type="hidden" name="form" value="maintainer_add" />
+            <label>
+              Designate a Maintainer, by identifier (own_… for an Owner, agt_… for an Agent)
+              <input
+                name="maintainer_id"
+                required
+                pattern="(own|agt)_[0-9A-Z]{26}"
+                value={refusedMaintainers && changing === "maintainer_add" ? maintainerId : ""}
+              />
+            </label>
+            <button type="submit">Designate</button>
+          </form>
+        )}
         <h2>Review</h2>
         <p class="note">
           Who reviews the results of this Project's Tasks before they are done. Each reviewer is
@@ -86,7 +151,7 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
         {saved === "review" && <p role="status">The review policy is saved.</p>}
         {maintains ? (
           <form method="post">
-            <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+            <input type="hidden" name="idempotency_key" value={formKey} />
             <input type="hidden" name="form" value="review" />
             <label>
               Reviewers
@@ -142,7 +207,7 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
             {saved === "saved" ? "The limits are saved." : "Nothing changed."}
           </p>
         )}
-        {refused !== undefined && (
+        {refused !== undefined && !refusedMaintainers && (
           <div role="alert">
             <p>{refused.message}</p>
             <p>
@@ -154,7 +219,7 @@ const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? fa
         )}
         {maintains ? (
           <form method="post">
-            <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+            <input type="hidden" name="idempotency_key" value={formKey} />
             {limitFields.map(({ name, label, unit }) => {
               const limit = project.limits[name];
               return (

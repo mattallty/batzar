@@ -782,6 +782,28 @@ async function ownerWrite(request: Request, url: URL, cookie: string): Promise<R
     }
     return Response.json({ id: url.pathname.split("/")[5] });
   }
+  if (/\/maintainers(?:\/|$)/.test(url.pathname)) {
+    // The Maintainers: an Owner outside the Workspace is refused, as is the last Owner's removal.
+    if (request.method === "POST") {
+      const { id } = z.object({ id: z.string() }).parse(JSON.parse(body));
+      if (id === "own_01KBX4ZJ3W8R5Q7N2M6P9T0OUT") {
+        return error(422, "maintainer_not_member", `${id} may not write in the Project.`);
+      }
+      return Response.json({ ...project, maintainers: [...project.maintainers, id] });
+    }
+    const removed = url.pathname.split("/").at(-1);
+    if (removed === "own_stub") {
+      return error(
+        409,
+        "last_owner_maintainer",
+        "A Project keeps at least one Maintainer who is an Owner: this one is the last.",
+      );
+    }
+    return Response.json({
+      ...project,
+      maintainers: project.maintainers.filter((each) => each !== removed),
+    });
+  }
   if (request.method === "DELETE") {
     return Response.json({ id: url.pathname.split("/").at(-1) });
   }
