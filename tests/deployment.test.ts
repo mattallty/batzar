@@ -275,8 +275,7 @@ function serverSettings() {
     TURNSTILE_SITE_KEY: "a-site-key-of-this-test",
     TURNSTILE_SECRET_KEY: "a-secret-key-of-this-test",
     SITE_SECRET: "the-secret-of-the-website-in-the-tests",
-    TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),
-    TOKEN_SIGNING_KEY_US: newSigningKey("us"),
+    TOKEN_SIGNING_KEY: newSigningKey(),
     AUTH_SECRET: newAuthSecret(),
   };
 }

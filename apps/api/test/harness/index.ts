@@ -6,9 +6,7 @@ import {
   captureLog as captureApiLog,
   inOneLimitWindow,
   joinWorkspace,
-  joinWorkspaceAcrossRegions,
   leaveWorkspace,
-  openRegions as backendRegions,
   runDue,
   send as sendRequest,
   sendWith as sendRequestWith,
@@ -26,7 +24,6 @@ import type { Email } from "./backend.ts";
 export type {
   Answer,
   Email,
-  Network,
   Owner,
   SettingName,
   Settings,
@@ -34,31 +31,13 @@ export type {
   WorkspaceRole,
 } from "./backend.ts";
 
-/**
- * Sends a request to the API, as the network delivers it, from where `network` says the caller
- * is, if it says.
- */
+/** Sends a request to the API, as the network delivers it. */
 export const send = sendRequest;
-
-/**
- * The Regions the API opens: the EU alone on the server (ADR-0022). A request that names another
- * is refused with `region_not_open`.
- */
-export const openRegions = backendRegions;
-
-/** Whether both Regions are open: a test of what crosses them runs only then, with `test.runIf`. */
-export const bothRegionsOpen = regions.every((region) => openRegions.includes(region));
-
-/**
- * The last open Region: the US where both are open, the EU on the server. A test that puts
- * something in another Region than the EU where it can names this one.
- */
-export const secondRegion: Region = openRegions.at(-1) ?? "eu";
 
 /** Sends a request to the API run with other settings of its deployment, such as a lower cap. */
 export const sendWith = sendRequestWith;
 
-/** A setting the API runs with, such as the site key of Turnstile or a Region's signing key. */
+/** A setting the API runs with, such as the site key of Turnstile or the signing key. */
 export const setting = settingOf;
 
 /** Takes the WebSocket out of the API's answer to an upgrade, such as the one of `wait`. */
@@ -147,10 +126,4 @@ export const seed = {
    * re-check their Tasks in review as a departure does: for the tests that are not about it.
    */
   leaveWorkspace,
-
-  /**
-   * Lets `owner`, whose Home Region is not the Workspace's, reach `project` of the Workspace, as
-   * Workspaces that span Regions will.
-   */
-  joinWorkspaceAcrossRegions,
 };

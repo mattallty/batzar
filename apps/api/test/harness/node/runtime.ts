@@ -10,12 +10,10 @@ import type { ApiSettings, ServerConfig } from "../../../src/server/config.ts";
 import { LocalSocket } from "../../../src/local-socket.ts";
 import { join, purgeIntervalMs, startServer } from "../../../src/server/server.ts";
 import { serverProjects } from "../../../src/server/projects.ts";
-import { serverRegion } from "../../../src/server/stores.ts";
 import type { RunningServer } from "../../../src/server/server.ts";
 import { newSigningKey } from "../../../scripts/signing-key.ts";
 import type {
   Email,
-  Network,
   Owner,
   Settings,
   SettingName,
@@ -40,9 +38,6 @@ import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./databas
 //
 export { answer, captureLog, turnstile };
 
-/** The server opens its one Region (ADR-0022). */
-export const openRegions: ReadonlyArray<Region> = [serverRegion];
-
 /** The settings of the server in the tests. */
 const settings: ApiSettings = {
   SITE_ORIGIN: "https://batzar.test",
@@ -53,8 +48,7 @@ const settings: ApiSettings = {
   TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
   TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
   // Fresh keys for every run: the tests never see a key that is used anywhere else.
-  TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),
-  TOKEN_SIGNING_KEY_US: newSigningKey("us"),
+  TOKEN_SIGNING_KEY: newSigningKey(),
   AUTH_SECRET: randomBytes(32).toString("base64url"),
 };
 
@@ -68,15 +62,6 @@ function seedPool(): pg.Pool {
     throw new Error("The database of this test file is not ready.");
   }
   return seeds;
-}
-
-/** Refuses a seed in a Region the server does not open: the test needs both Regions. */
-function inServerRegion(region: Region): void {
-  if (region !== serverRegion) {
-    throw new Error(
-      `The server opens ${serverRegion} only; a test in ${region} needs both Regions.`,
-    );
-  }
 }
 
 /** The URL of this test file's database, for the tests of the storage beside this backend. */
@@ -127,20 +112,6 @@ export function setting(name: SettingName): string | undefined {
 }
 
 /**
- * Sets the headers by which Cloudflare's visitor location headers tell the server where a request
- * comes from, as the network sets them.
- */
-function locate(headers: Headers, network: Network | undefined): Headers {
-  if (network?.continent !== undefined) {
-    headers.set("cf-ipcontinent", network.continent);
-  }
-  if (network?.longitude !== undefined) {
-    headers.set("cf-iplongitude", network.longitude);
-  }
-  return headers;
-}
-
-/**
  * The connections of the tunnel to the server, kept alive between requests as Cloudflare Tunnel
  * keeps them. A server that stops waits for the idle ones to close (src/server/server.ts): the
  * tunnel closes them first, as a test has no use for the seconds that would take.
@@ -160,9 +131,9 @@ function closeIdleTunnels(): void {
  * Sends `request` to the server listening on `port` as Cloudflare Tunnel does: over HTTP on the
  * loopback, with the address the caller used in `Host` and its scheme in `X-Forwarded-Proto`.
  */
-async function overTheTunnel(port: number, request: Request, network?: Network): Promise<Response> {
+async function overTheTunnel(port: number, request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const headers = locate(new Headers(request.headers), network);
+  const headers = new Headers(request.headers);
   headers.set("host", url.host);
   headers.set("x-forwarded-proto", url.protocol.slice(0, -1));
   const body = request.body === null ? undefined : new Uint8Array(await request.arrayBuffer());
@@ -217,13 +188,9 @@ const upgraded = new WeakMap<Response, LocalSocket>();
  * answers as a WebSocket client sees it: `101` with the WebSocket, which `accept` gives, or the
  * API's refusal. What the WebSocket receives before `accept` is kept for it.
  */
-function upgradeOverTheTunnel(
-  port: number,
-  request: Request,
-  network?: Network,
-): Promise<Response> {
+function upgradeOverTheTunnel(port: number, request: Request): Promise<Response> {
   const url = new URL(request.url);
-  const headers = locate(new Headers(request.headers), network);
+  const headers = new Headers(request.headers);
   headers.set("host", url.host);
   headers.set("x-forwarded-proto", url.protocol.slice(0, -1));
   for (const name of ["upgrade", "connection", "sec-websocket-key", "sec-websocket-version"]) {
@@ -266,15 +233,11 @@ function upgradeOverTheTunnel(
   });
 }
 
-export function send(
-  input: string | URL | Request,
-  init?: RequestInit,
-  network?: Network,
-): Promise<Response> {
+export function send(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const request = new Request(input, init);
   return request.headers.get("upgrade")?.toLowerCase() === "websocket"
-    ? upgradeOverTheTunnel(running().port, request, network)
-    : overTheTunnel(running().port, request, network);
+    ? upgradeOverTheTunnel(running().port, request)
+    : overTheTunnel(running().port, request);
 }
 
 export async function sendWith(
@@ -341,7 +304,6 @@ export async function joinWorkspace(
   workspaceId: string,
   role: WorkspaceRole = "member",
 ): Promise<void> {
-  inServerRegion(owner.region);
   await seedPool().query(
     "INSERT INTO workspace_members (id, workspace_id, owner_id, role, created_at) VALUES ($1, $2, $3, $4, $5)",
     [newId("mem"), workspaceId, owner.ownerId, role, new Date()],
@@ -349,23 +311,12 @@ export async function joinWorkspace(
 }
 
 export async function leaveWorkspace(owner: Owner, workspaceId: string): Promise<void> {
-  inServerRegion(owner.region);
   await seedPool().query(
     "DELETE FROM workspace_members WHERE workspace_id = $1 AND owner_id = $2",
     [workspaceId, owner.ownerId],
   );
   // As removal and leaving will (#95): the Workspace's Projects re-check their Tasks in review.
   await serverProjects(seedPool()).recheckReviews([workspaceId], Date.now());
-}
-
-export function joinWorkspaceAcrossRegions(
-  _owner: Owner,
-  _workspace: { readonly id: string; readonly slug: string; readonly name: string },
-  _project: { readonly id: string; readonly slug: string; readonly region: Region },
-): Promise<void> {
-  return Promise.reject(
-    new Error(`The server opens ${serverRegion} only: no Workspace spans Regions there.`),
-  );
 }
 
 // What the API sends out.

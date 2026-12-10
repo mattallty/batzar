@@ -2,17 +2,15 @@ import { describe, expect, test } from "vite-plus/test";
 import { send } from "./harness/index.ts";
 
 describe("GET /v1/health", () => {
-  test("answers 200 and reports that each Region answers", async () => {
+  test("answers 200 and reports that its storage answers", async () => {
     const response = await send("https://api.batzar.test/v1/health");
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toMatch(/^application\/json/);
     expect(await response.json()).toEqual({
       status: "ok",
-      regions: {
-        eu: { account_store: "ok", project_object: "ok" },
-        us: { account_store: "ok", project_object: "ok" },
-      },
+      account_store: "ok",
+      project_store: "ok",
     });
   });
 
