@@ -301,10 +301,12 @@ export class Shard {
     };
     const task = agent.task;
     // A step on the Task, while the Agent holds none, as it does when it starts in the middle of its
-    // loop: it takes the next Task first.
+    // loop: it takes the next Task in its place, and goes on from where it was in its loop, so that
+    // the Agents' loops stay spread out rather than all at the same step.
     if (task === undefined && ["task_get", "thread_get", "message", "close"].includes(step)) {
-      agent.step = loop.indexOf("take");
-      await this.#perform(agent, "take");
+      const answer = await this.#call(agent, "take", "POST", `${base}/leases`);
+      agent.task = answer?.status === 200 ? answer.fields.id : undefined;
+      advance();
       return;
     }
     switch (step) {
