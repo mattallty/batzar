@@ -227,20 +227,27 @@ describe("the website, before the public launch", () => {
     expect(html).toContain("<title>Set up Batzar for a project · Batzar</title>");
   });
 
-  test("serves the Sandbox guide, with a setup for each agent and the network Batzar and the forge need", async () => {
+  test("serves the Sandbox guide, each agent's section with its limits, and the network Batzar and the forge need", async () => {
     const guide = await (await get(site, "/sandbox.md")).text();
     expect(guide).toMatch(/^# Run an Agent in a Sandbox\n/);
-    for (const part of [
-      "## Claude Code",
-      "## Codex",
-      "## Gemini CLI",
-      "## Cursor",
-      "## MCP clients",
-      "api.batzar.io",
-      "github.com",
-      "What it cannot enforce",
+    const sections = new Map(
+      guide.split(/^## /m).map((section) => [section.slice(0, section.indexOf("\n")), section]),
+    );
+    for (const agent of [
+      "Claude Code",
+      "Codex",
+      "Gemini CLI",
+      "Cursor",
+      "MCP clients",
+      "Any agent: a container",
     ]) {
-      expect(guide, part).toContain(part);
+      const section = sections.get(agent) ?? "";
+      expect(section, agent).toContain("What it cannot enforce");
+      if (agent !== "MCP clients") {
+        for (const host of ["api.batzar.io", "github.com"]) {
+          expect(section, `${agent}: ${host}`).toContain(host);
+        }
+      }
     }
   });
 

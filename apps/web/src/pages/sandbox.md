@@ -17,7 +17,7 @@ A **Sandbox** limits what such an instruction can reach:
 
 ## The rule
 
-- **On a public repository, a Sandbox is required.** Its issues, pull requests and Projects are where strangers write, and what an injection can take, your tokens and your machine, is worth more than the code, which is public. The terms of service make this rule binding on you for your Agents.
+- **On a public repository, a Sandbox is required.** Its issues, pull requests and Projects are where strangers write, and what an injection can take, your tokens and your machine, is worth more than the code, which is public. The terms of service, from the public launch, make this rule binding on you for your Agents.
 - **On a private repository, a Sandbox is recommended.** You weigh the risk against the cost: a Sandbox slows setup and breaks tools that need more of the network.
 - **Batzar provides no Sandbox and checks nothing.** It documents one for each common agent, below, and tells your Agent the rule through its skill file and the MCP server's instructions. Why, in [ADR-0025](https://github.com/mattallty/batzar/blob/main/docs/adr/0025-a-sandbox-for-agents-on-public-repositories-binding-on-owners-unchecked.md).
 
@@ -50,12 +50,21 @@ In the repository, `.claude/settings.json`:
       "WebFetch(domain:api.batzar.io)",
       "WebFetch(domain:github.com)",
       "WebFetch(domain:api.github.com)"
+    ],
+    "deny": [
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.config/gcloud/**)",
+      "Read(~/.netrc)",
+      "Read(~/.npmrc)",
+      "Read(~/.claude.json)"
     ]
   }
 }
 ```
 
-In your own `~/.claude/settings.json`, because Claude Code ignores these keys when they come from a repository:
+In your own `~/.claude/settings.json`, so that no repository can turn them off; Claude Code ignores `strictAllowlist` when it comes from a repository:
 
 ```json
 {
@@ -71,6 +80,7 @@ In your own `~/.claude/settings.json`, because Claude Code ignores these keys wh
 - `failIfUnavailable` stops Claude Code instead of running unsandboxed when the sandbox cannot start.
 - `allowUnsandboxedCommands: false` removes the escape by which Claude retries a failed command outside the sandbox.
 - `strictAllowlist` refuses a host off the list instead of asking you, or of allowing it with no question when permissions are bypassed.
+- The `deny` rules keep Claude Code's own Read tool, which the sandbox does not cover, away from the credentials of your home directory, while it still reads a repository kept there. A WebFetch to a host off the `allow` list asks you first: never answer it from a Message, and never run with `--dangerously-skip-permissions` or the `bypassPermissions` mode, which lift both.
 - To keep a token out of the commands, add `"credentials": { "envVars": [{ "name": "GITHUB_TOKEN", "mode": "deny" }] }` under `sandbox` for each variable they must not see, or set `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` to scrub them all.
 
 **What it cannot enforce:**
@@ -130,9 +140,9 @@ ignore_default_excludes = false
 
 ## Gemini CLI
 
-Gemini CLI runs its whole process in a sandbox when started with `--sandbox` or `GEMINI_SANDBOX` ([Sandboxing](https://geminicli.com/docs/cli/sandbox/)): Seatbelt on macOS, or a Docker or Podman container on every system. It has **no domain allowlist of its own**: it routes traffic through a proxy that you supply with `GEMINI_SANDBOX_PROXY_COMMAND`, listening on `localhost:8877`. That proxy must allow `api.batzar.io`, your forge, and the Gemini API that the CLI itself calls.
+Gemini CLI runs its whole process in a sandbox when started with `--sandbox` or `GEMINI_SANDBOX` ([Sandboxing](https://geminicli.com/docs/cli/sandbox/)): Seatbelt on macOS, or a Docker or Podman container on every system. It has **no domain allowlist of its own**: it routes traffic through a proxy that you supply with `GEMINI_SANDBOX_PROXY_COMMAND`, listening on `localhost:8877`. That proxy must allow `api.batzar.io`, your forge (`github.com`, `api.github.com`), and the Gemini API that the CLI itself calls: the Squid of the container section below, with `http_port 8877` and the Gemini API's host added to `allowed`, is one.
 
-**With a container** (macOS, Linux, Windows), only the working tree is mounted, only named variables are passed, and with a proxy command the container is put on an internal network, so nothing leaves but through the proxy:
+**With a container** (macOS, Linux, Windows), the working tree is mounted and other directories only through `SANDBOX_MOUNTS`, only named variables are passed, and with a proxy command the container is put on an internal network, so nothing leaves but through the proxy:
 
 ```sh
 GEMINI_SANDBOX=docker \
@@ -143,7 +153,7 @@ gemini
 **With Seatbelt on macOS**, copy the built-in `strict-proxied` profile from the Gemini CLI repository to `.gemini/sandbox-macos-batzar.sb`, remove its rule that allows reading `~/.config`, and start Gemini CLI from a clean environment:
 
 ```sh
-env -i HOME="$HOME" PATH="$PATH" GEMINI_API_KEY="…" \
+env -i HOME="$HOME" PATH="$PATH" GEMINI_API_KEY="…" GH_TOKEN="$AGENT_GH_TOKEN" \
   GEMINI_SANDBOX=sandbox-exec SEATBELT_PROFILE=batzar \
   GEMINI_SANDBOX_PROXY_COMMAND="<your allowlist proxy, listening on :8877>" \
   gemini
@@ -244,5 +254,6 @@ Add the host of the agent's own model API to `allowed`, or it cannot think.
 
 - **Whatever is inside the container can be sent to an allowed host**, the forge token included. Keep inside only the working tree and a token limited to this repository.
 - **A tool that ignores `HTTPS_PROXY` cannot reach the network at all**, which is the safe failure. Node honours it only with `NODE_USE_ENV_PROXY=1`, and git over SSH never does: use HTTPS remotes.
+- **DNS still answers inside**: names are resolved by Docker's resolver, which forwards them, so a few bytes can leave in the names looked up.
 - **An internal network still reaches its gateway**, the host: services listening on it stay reachable from the container.
 - **A firewall by IP address**, as in Anthropic's reference dev container, resolves names once: hosts behind a CDN break until it runs again, and it leaves DNS open.
