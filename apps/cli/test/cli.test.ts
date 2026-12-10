@@ -1563,6 +1563,26 @@ test("a lease held by another session exits six", async () => {
   expectStart(output.stderr, "error [lease_held]: ");
 });
 
+const NO_READY_TASK =
+  '{"code":"no_ready_task","message":"No Task of the Project is ready.","hint":"Wait for one with batzar wait."}';
+
+test("a take with no ready task exits eight, not the code of a refusal", async () => {
+  const config = await temporaryDirectory();
+  const { url } = await apiServing([
+    ["200 OK", REGISTERED],
+    ["200 OK", token("first-token", 3600)],
+    ["201 Created", sessionOpened(SESSION_A)],
+    ["404 Not Found", NO_READY_TASK],
+  ]);
+  await registered(config, url);
+
+  const output = await batzar(["task", "take", "--project-id", PROJECT, "--api-url", url], {
+    configDir: config,
+  });
+  expectCode(output, 8);
+  expectStart(output.stderr, "error [no_ready_task]: ");
+});
+
 test("api calls any operation with the credentials, session and an idempotency key", async () => {
   const config = await temporaryDirectory();
   const created =

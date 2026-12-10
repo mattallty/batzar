@@ -17,6 +17,8 @@ export const NOT_FOUND_OR_FORBIDDEN = 5;
 export const LEASE_HELD = 6;
 /** A rate or a size limit was reached. */
 export const LIMIT_REACHED = 7;
+/** No Task of the Project is ready to take now: wait for one with `batzar wait`. */
+export const NOTHING_READY = 8;
 
 const AUTHENTICATION_CODES = new Set([
   "unauthenticated",
@@ -59,6 +61,10 @@ export function exitCodeOf(failure: Failure, status: number | undefined): number
   }
   if (code === "lease_held") {
     return LEASE_HELD;
+  }
+  // An empty queue, not a refusal: the next step is to wait, not to check what you may reach.
+  if (code === "no_ready_task") {
+    return NOTHING_READY;
   }
   if (LIMIT_CODES.has(code)) {
     return LIMIT_REACHED;
