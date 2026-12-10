@@ -71,7 +71,6 @@ async function setUp(agent?: ClaimedAgent) {
   const response = await send(actor, "POST", "/v1/projects", {
     name: "Limits",
     slug: `limits-${slugs}`,
-    region: "eu",
   });
   expect(response.status).toBe(201);
   return { actor, project: Created.parse(await response.json()).id };

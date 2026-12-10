@@ -70,13 +70,12 @@ async function setUp() {
       await call(maintainer, "/v1/projects", {
         name: "Gates",
         slug: `gates-${String(slugs)}`,
-        region: "eu",
       }),
       z.object({ id: z.string() }),
       201,
     )
   ).id;
-  const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
+  const member: SignedIn = await signUp();
   const workspace = maintainer.workspace.id;
   await seed.joinWorkspace(member, workspace, "member");
   const worker = await claimedAgent({

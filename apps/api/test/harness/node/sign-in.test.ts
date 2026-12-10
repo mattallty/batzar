@@ -33,7 +33,6 @@ async function askForCode(email: string): Promise<void> {
   const response = await postFromSite("/auth/code", {
     turnstile_token: human,
     email,
-    region: "eu",
   });
   expect(response.status).toBe(200);
 }
@@ -57,10 +56,8 @@ describe("the emailed code on the server", () => {
 });
 
 describe("the purge of expired sign-ins on the server", () => {
-  test("deletes expired codes, counts and sign-up claims, and keeps live sessions", async () => {
-    // A sign-up leaves its claim on the address, which holds a minute.
-    const email = freshMailbox();
-    const { cookie } = await signUp("eu", email);
+  test("deletes expired codes and counts, and keeps live sessions", async () => {
+    const { cookie } = await signUp();
     // A code nobody enters, which holds five minutes, and a wrong code counted for its address,
     // whose count holds an hour.
     const pending = freshMailbox();
@@ -77,14 +74,12 @@ describe("the purge of expired sign-ins on the server", () => {
         "SELECT count(*)::int AS n FROM counters WHERE identifier = $1",
         `sign-in-wrong-codes-${pending}`,
       );
-    const claim = () =>
-      countOf("SELECT count(*)::int AS n FROM sign_up_claims WHERE email = $1", email);
-    expect([await code(), await counted(), await claim()]).toEqual([1, 1, 1]);
+    expect([await code(), await counted()]).toEqual([1, 1]);
 
     // The purge comes due as the clock moves past the hour.
     await clock.advance(hour + minute);
 
-    expect([await code(), await counted(), await claim()]).toEqual([0, 0, 0]);
+    expect([await code(), await counted()]).toEqual([0, 0]);
     expect((await fromSite("/auth/session", { cookie })).status).toBe(200);
   });
 });

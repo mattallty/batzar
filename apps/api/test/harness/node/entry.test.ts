@@ -153,8 +153,7 @@ function configured() {
     EMAIL_DAILY_CAP: "1000",
     TURNSTILE_SITE_KEY: setting("TURNSTILE_SITE_KEY") ?? "",
     TURNSTILE_SECRET_KEY: setting("TURNSTILE_SECRET_KEY") ?? "",
-    TOKEN_SIGNING_KEY_EU: setting("TOKEN_SIGNING_KEY_EU") ?? "",
-    TOKEN_SIGNING_KEY_US: setting("TOKEN_SIGNING_KEY_US") ?? "",
+    TOKEN_SIGNING_KEY: setting("TOKEN_SIGNING_KEY") ?? "",
     AUTH_SECRET: "an AUTH_SECRET of the test of the entry point, long enough",
   };
 }
@@ -299,17 +298,17 @@ describe("the server's entry point", () => {
 
   test("refuses to start without its configuration, naming what is missing and nothing else", async () => {
     const { AUTH_SECRET: _secret, DATABASE_URL: _database, ...rest } = configured();
-    const server = start({ ...rest, TOKEN_SIGNING_KEY_EU: "" });
+    const server = start({ ...rest, TOKEN_SIGNING_KEY: "" });
 
     expect(await server.exited).toBe(78);
     expect(server.lines).toEqual([
       {
         event: "configuration_invalid",
         pid: server.child.pid,
-        variables: ["AUTH_SECRET", "DATABASE_URL", "TOKEN_SIGNING_KEY_EU"],
+        variables: ["AUTH_SECRET", "DATABASE_URL", "TOKEN_SIGNING_KEY"],
       },
     ]);
-    expect(JSON.stringify(server.lines)).not.toContain(rest.TOKEN_SIGNING_KEY_US);
+    expect(JSON.stringify(server.lines)).not.toContain(rest.TURNSTILE_SECRET_KEY);
   });
 
   test("refuses to send email without the account and token of Email Service's REST API", async () => {

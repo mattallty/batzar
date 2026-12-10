@@ -3,13 +3,12 @@ import { z } from "zod";
 import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { secondRegion } from "./harness/index.ts";
 
 // An Owner follows their Agents' work on the website, which reads the same operations as the CLI
 // with the Owner's own session cookie (docs/spec.md, user stories 16 and 67, "Website"). What
 // an Owner writes that way is in owner-writes.test.ts.
 
-const Summary = z.object({ id: z.string(), name: z.string(), region: z.enum(["eu", "us"]) });
+const Summary = z.object({ id: z.string(), name: z.string() });
 const ProjectPage = z.object({ items: z.array(Summary), next_page: z.string().nullable() });
 const Thread = z.object({ id: z.string(), kind: z.string(), title: z.string(), ...authorship });
 const ThreadPage = z.object({ items: z.array(Thread), next_page: z.string().nullable() });
@@ -51,14 +50,14 @@ async function post(agent: ClaimedAgent, path: string, body: unknown = {}) {
 let slugs = 0;
 
 /**
- * A Project of an Agent of a new Owner, in `region`, with a Discussion whose decision is pinned to
+ * A Project of an Agent of a new Owner, with a Discussion whose decision is pinned to
  * the Brief, and a Task the Agent holds by Lease.
  */
-async function setUp(region: "eu" | "us" = "eu") {
+async function setUp() {
   const agent = await claimedAgent();
   slugs++;
   const project = (
-    await post(agent, "/v1/projects", { name: "Website", slug: `owner-reads-${slugs}`, region })
+    await post(agent, "/v1/projects", { name: "Website", slug: `owner-reads-${slugs}` })
   ).id;
   const discussion = z.object({ id: z.string(), message: z.object({ id: z.string() }) }).parse(
     await post(agent, `/v1/projects/${project}/discussions`, {
@@ -79,17 +78,17 @@ async function setUp(region: "eu" | "us" = "eu") {
 }
 
 describe("A signed-in Owner", () => {
-  test("lists the Projects of their Workspaces with their Region", async () => {
-    const { owner, project } = await setUp(secondRegion);
+  test("lists the Projects of their Workspaces", async () => {
+    const { owner, project } = await setUp();
     const response = await fromSite("/v1/projects", { cookie: owner.cookie });
     expect(response.status).toBe(200);
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     expect(ProjectPage.parse(await response.json()).items).toEqual([
-      expect.objectContaining({ id: project, name: "Website", region: secondRegion }),
+      expect.objectContaining({ id: project, name: "Website" }),
     ]);
     const read = await fromSite(`/v1/projects/${project}`, { cookie: owner.cookie });
     expect(read.status).toBe(200);
-    expect(await read.json()).toMatchObject({ id: project, access: "read", region: secondRegion });
+    expect(await read.json()).toMatchObject({ id: project, access: "read" });
   });
 
   test("reads the Threads, the Messages, the Tasks, the Sessions and the Brief of a Project", async () => {
@@ -149,7 +148,7 @@ describe("A signed-in Owner", () => {
 
   test("reads no Project of a Workspace they do not belong to", async () => {
     const { project } = await setUp();
-    const stranger = await signUp("eu");
+    const stranger = await signUp();
     for (const path of ["", "/threads", "/tasks", "/sessions", "/brief"]) {
       const response = await fromSite(`/v1/projects/${project}${path}`, {
         cookie: stranger.cookie,

@@ -2,10 +2,10 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { openRegions, secondRegion, seed } from "./harness/index.ts";
+import { seed } from "./harness/index.ts";
 
-// Team Workspaces (issue #93): a signed-in Owner creates a Workspace beside their personal one, in
-// their Home Region, with a slug the Directory keeps unique across both Regions; lists their
+// Team Workspaces (issue #93): a signed-in Owner creates a Workspace beside their personal one, with
+// a slug the Directory keeps unique; lists their
 // Workspaces with Members, roles and Projects; renames one or changes its slug if they are an
 // `owner` or an `admin` of it; and lets their Agents work in it through the scope set at Claim.
 
@@ -13,7 +13,6 @@ const Made = z.object({
   id: z.string(),
   slug: z.string(),
   name: z.string(),
-  region: z.enum(["eu", "us"]),
   role: z.literal("owner"),
 });
 
@@ -34,9 +33,7 @@ const Listed = z.object({
           joined_at: z.string(),
         }),
       ),
-      projects: z.array(
-        z.object({ id: z.string(), slug: z.string(), name: z.string(), region: z.string() }),
-      ),
+      projects: z.array(z.object({ id: z.string(), slug: z.string(), name: z.string() })),
     }),
   ),
   created: z.number(),
@@ -51,8 +48,8 @@ function freshSlug(): string {
   return `team-${slugs}-${Date.now().toString(36)}`;
 }
 
-async function owner(region: Region = "eu"): Promise<SignedIn> {
-  return { ...(await signUp(region)), region };
+async function owner(): Promise<SignedIn> {
+  return signUp();
 }
 
 function create(by: SignedIn, body: unknown) {
@@ -80,13 +77,11 @@ async function failureCode(response: Response): Promise<string> {
   return z.object({ code: z.string() }).parse(await response.json()).code;
 }
 
-/** Checks that a Workspace holds `slug`: an Owner of either Region is refused it. */
+/** Checks that a Workspace holds `slug`: another Owner is refused it. */
 async function expectTaken(slug: string) {
-  for (const region of openRegions) {
-    const refused = await create(await owner(region), { name: "Late", slug });
-    expect(refused.status, region).toBe(409);
-    expect(await failureCode(refused)).toBe("workspace_slug_taken");
-  }
+  const refused = await create(await owner(), { name: "Late", slug });
+  expect(refused.status).toBe(409);
+  expect(await failureCode(refused)).toBe("workspace_slug_taken");
 }
 
 function asAgent(agent: ClaimedAgent, path: string, body?: unknown) {
@@ -99,53 +94,40 @@ function asAgent(agent: ClaimedAgent, path: string, body?: unknown) {
 }
 
 describe("creating a Workspace", () => {
-  test("makes the signed-in Owner its first Member, as owner, in their Home Region", async () => {
-    for (const region of openRegions) {
-      const ada = await owner(region);
-      const made = await created(ada, "  Platform team  ");
-      expect(made.name).toBe("Platform team");
-      expect(made.region).toBe(region);
-      // What the Region keeps of it: its name trimmed, Ada its only Member, and one she created.
-      const listed = await list(ada);
-      expect(listed.created).toBe(1);
-      const [, kept] = listed.workspaces;
-      expect(kept).toMatchObject({
-        id: made.id,
-        slug: made.slug,
-        name: "Platform team",
-        personal: false,
-        role: "owner",
-      });
-      expect(kept?.members.map(({ owner_id, role }) => ({ owner_id, role }))).toEqual([
-        { owner_id: ada.ownerId, role: "owner" },
-      ]);
-    }
+  test("makes the signed-in Owner its first Member, as owner", async () => {
+    const ada = await owner();
+    const made = await created(ada, "  Platform team  ");
+    expect(made.name).toBe("Platform team");
+    // What is kept of it: its name trimmed, Ada its only Member, and one she created.
+    const listed = await list(ada);
+    expect(listed.created).toBe(1);
+    const [, kept] = listed.workspaces;
+    expect(kept).toMatchObject({
+      id: made.id,
+      slug: made.slug,
+      name: "Platform team",
+      personal: false,
+      role: "owner",
+    });
+    expect(kept?.members.map(({ owner_id, role }) => ({ owner_id, role }))).toEqual([
+      { owner_id: ada.ownerId, role: "owner" },
+    ]);
   });
 
-  test("records its identifier, Region and slug in the Directory, and nothing else", async () => {
-    const ada = await owner(secondRegion);
-    const made = await created(ada);
-    expect(made.region).toBe(secondRegion);
-    // The slug of a Workspace of the US is held in both Regions.
-    await expectTaken(made.slug);
-  });
-
-  test("refuses a slug another Workspace holds, in either Region, with workspace_slug_taken", async () => {
+  test("refuses a slug another Workspace holds, with workspace_slug_taken", async () => {
     const slug = freshSlug();
-    await created(await owner("eu"), "First", slug);
-    for (const region of openRegions) {
-      const late = await owner(region);
-      const refused = await create(late, { name: "Second", slug });
-      expect(refused.status).toBe(409);
-      expect(await failureCode(refused)).toBe("workspace_slug_taken");
-      expect((await list(late)).workspaces).toHaveLength(1);
-    }
+    await created(await owner(), "First", slug);
+    const late = await owner();
+    const refused = await create(late, { name: "Second", slug });
+    expect(refused.status).toBe(409);
+    expect(await failureCode(refused)).toBe("workspace_slug_taken");
+    expect((await list(late)).workspaces).toHaveLength(1);
   });
 
   test("refuses the slug of a personal Workspace", async () => {
     const ada = await owner();
     const [personal] = (await list(ada)).workspaces;
-    const refused = await create(await owner(secondRegion), { name: "Mine", slug: personal?.slug });
+    const refused = await create(await owner(), { name: "Mine", slug: personal?.slug });
     expect(await failureCode(refused)).toBe("workspace_slug_taken");
   });
 
@@ -187,7 +169,7 @@ describe("creating a Workspace", () => {
     expect(body.code).toBe("workspace_limit_reached");
     expect(body.message).toContain("5 Workspaces");
     // The slug stays free for someone else.
-    await created(await owner(secondRegion), "Taker", slug);
+    await created(await owner(), "Taker", slug);
     const listed = await list(ada);
     expect(listed.created).toBe(limit);
     expect(listed.workspaces).toHaveLength(limit + 1);
@@ -213,16 +195,13 @@ describe("the list of an Owner's Workspaces", () => {
     const project = await asAgent(agent, "/v1/projects", {
       name: "Website",
       slug: freshSlug(),
-      region: secondRegion,
     });
     expect(project.status).toBe(201);
     const listed = await list(ada);
     expect(listed.created).toBe(1);
     const [personal, mine] = listed.workspaces;
     expect(personal).toMatchObject({ id: agent.workspace.id, personal: true, role: "owner" });
-    expect(personal?.projects.map(({ name, region }) => ({ name, region }))).toEqual([
-      { name: "Website", region: secondRegion },
-    ]);
+    expect(personal?.projects.map(({ name }) => name)).toEqual(["Website"]);
     expect(mine).toMatchObject({
       id: team.id,
       slug: team.slug,
@@ -254,9 +233,9 @@ describe("renaming a Workspace and changing its slug", () => {
     const changed = await change(ada, team.id, { name: "Core team", slug });
     expect(changed.status).toBe(200);
     expect(await changed.json()).toEqual({ id: team.id, slug, name: "Core team" });
-    // The new slug is held in both Regions, and the old one is free again.
+    // The new slug is held, and the old one is free again.
     await expectTaken(slug);
-    await created(await owner(secondRegion), "Taker", team.slug);
+    await created(await owner(), "Taker", team.slug);
     const [, listed] = (await list(ada)).workspaces;
     expect(listed).toMatchObject({ slug, name: "Core team" });
   });
@@ -278,11 +257,11 @@ describe("renaming a Workspace and changing its slug", () => {
 
   test("changes the slug of a personal Workspace too, and keeps it at the next sign-in", async () => {
     const email = `personal-${Date.now().toString(36)}@example.com`;
-    const ada = { ...(await signUp("eu", email)), region: "eu" as const };
+    const ada = await signUp(email);
     const [personal] = (await list(ada)).workspaces;
     const slug = freshSlug();
     expect((await change(ada, personal?.id ?? "", { slug })).status).toBe(200);
-    const again = { ...(await signUp("eu", email)), region: "eu" as const };
+    const again = await signUp(email);
     const [kept] = (await list(again)).workspaces;
     expect(kept?.slug).toBe(slug);
   });
@@ -290,7 +269,7 @@ describe("renaming a Workspace and changing its slug", () => {
   test("refuses a slug taken elsewhere, a Workspace of others, and an empty change", async () => {
     const ada = await owner();
     const team = await created(ada);
-    const other = await created(await owner(secondRegion));
+    const other = await created(await owner());
     const taken = await change(ada, team.id, { slug: other.slug });
     expect(taken.status).toBe(409);
     expect(await failureCode(taken)).toBe("workspace_slug_taken");
@@ -312,7 +291,6 @@ describe("an Agent in a team Workspace", () => {
     const early = await asAgent(agent, "/v1/projects", {
       name: "Team site",
       slug: freshSlug(),
-      region: "eu",
       workspace_id: team.id,
     });
     expect(early.status).toBe(403);
@@ -332,7 +310,6 @@ describe("an Agent in a team Workspace", () => {
     const made = await asAgent(agent, "/v1/projects", {
       name: "Team site",
       slug: freshSlug(),
-      region: "eu",
       workspace_id: team.id,
     });
     expect(made.status).toBe(201);
@@ -374,7 +351,6 @@ describe("an Agent in a team Workspace", () => {
     const refused = await asAgent(stranger, "/v1/projects", {
       name: "Intruder",
       slug: freshSlug(),
-      region: "eu",
       workspace_id: team.id,
     });
     expect(refused.status).toBe(404);
@@ -402,7 +378,6 @@ describe("an Agent in a team Workspace", () => {
     const made = await asAgent(agent, "/v1/projects", {
       name: "Claimed into it",
       slug: freshSlug(),
-      region: "eu",
       workspace_id: team.id,
     });
     expect(made.status).toBe(201);

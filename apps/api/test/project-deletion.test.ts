@@ -11,11 +11,11 @@ import {
   signUp,
 } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { accept, bothRegionsOpen, clock, secondRegion, seed } from "./harness/index.ts";
+import { accept, clock, seed } from "./harness/index.ts";
 
 // Deleting a Project (issue #108, ADR-0017): a Maintainer Owner deletes it on the website after a
 // recent sign-in; it is hidden at once, answers `project_not_found` to every Agent, settles the
-// Inbox items about it in both Regions, and is erased after 30 days unless restored before.
+// Inbox items about it, and is erased after 30 days unless restored before.
 
 const day = 24 * 60 * 60 * 1000;
 const minute = 60 * 1000;
@@ -25,7 +25,6 @@ const Deleted = z.object({
   workspace_id: z.string(),
   slug: z.string(),
   name: z.string(),
-  region: z.enum(["eu", "us"]),
   deleted_at: z.iso.datetime(),
   erase_at: z.iso.datetime(),
 });
@@ -121,27 +120,27 @@ async function deletedOf(owner: SignedIn): Promise<z.infer<typeof DeletedList>> 
 }
 
 /** The Owner, signed in again with a code sent to `email`: a session on the website lasts a week. */
-async function signedInAgain(owner: SignedIn, email: string): Promise<SignedIn> {
-  return { ...(await signUp(owner.region, email)), region: owner.region };
+async function signedInAgain(email: string): Promise<SignedIn> {
+  return signUp(email);
 }
 
 let slugs = 0;
 
 /**
- * An Agent in a Session, whose Owner signed up in `home` with `email`, a Project it created in
- * `region`, and another Agent of its Owner.
+ * An Agent in a Session, whose Owner signed up with `email`, a Project it created, and another
+ * Agent of its Owner.
  */
-async function setUp(region: Region = "eu", home: Region = "eu") {
+async function setUp() {
   const email = freshMailbox();
-  const owner: SignedIn = { ...(await signUp(home, email)), region: home };
-  const actor = await execution(await claimedAgent({ owner, region: home }));
-  const other = await execution(await claimedAgent({ owner, region: home }));
+  const owner: SignedIn = await signUp(email);
+  const actor = await execution(await claimedAgent({ owner }));
+  const other = await execution(await claimedAgent({ owner }));
   slugs++;
   const slug = `doomed-${slugs}`;
-  const response = await post(actor, "/v1/projects", { name: "Doomed", slug, region });
+  const response = await post(actor, "/v1/projects", { name: "Doomed", slug });
   expect(response.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await response.json()).id;
-  return { actor, other, owner, email, project, slug, region };
+  return { actor, other, owner, email, project, slug };
 }
 
 /** A Task in `project`, whose Lease `actor` takes. */
@@ -246,35 +245,29 @@ describe("Deleting a Project", () => {
 describe("The Inboxes of a deleted Project", () => {
   // On the server, the deletion settles the items in its own transaction, which
   // test/harness/node/tasks.test.ts checks.
-  test.runIf(bothRegionsOpen).each([
-    { region: "us", home: "eu" },
-    { region: "eu", home: "us" },
-  ] as const)(
-    "settle its items, of a Project in $region, in Inboxes of $home",
-    async ({ region, home }) => {
-      const { actor, other, owner, project, slug } = await setUp(region, home);
-      await address(actor, project, [other.agent.agentId, owner.ownerId]);
-      expect(await awaiting(other, project)).toBe(1);
-      expect(await ownerAwaiting(owner, project)).toBe(1);
-      // A message written just before the deletion, whose item is not sent yet.
-      expect(
-        (
-          await post(actor, `/v1/projects/${project}/discussions`, {
-            title: "Late",
-            type: "question",
-            body: "Anyone?",
-            to: [other.agent.agentId],
-          })
-        ).status,
-      ).toBe(201);
+  test("settle its items, sent and still to send, in the Inboxes of its Agents and Owners", async () => {
+    const { actor, other, owner, project, slug } = await setUp();
+    await address(actor, project, [other.agent.agentId, owner.ownerId]);
+    expect(await awaiting(other, project)).toBe(1);
+    expect(await ownerAwaiting(owner, project)).toBe(1);
+    // A message written just before the deletion, whose item is not sent yet.
+    expect(
+      (
+        await post(actor, `/v1/projects/${project}/discussions`, {
+          title: "Late",
+          type: "question",
+          body: "Anyone?",
+          to: [other.agent.agentId],
+        })
+      ).status,
+    ).toBe(201);
 
-      expect((await deleteProject(owner, project, slug)).status).toBe(200);
-      await clock.runDue();
+    expect((await deleteProject(owner, project, slug)).status).toBe(200);
+    await clock.runDue();
 
-      expect(await awaiting(other, project)).toBe(0);
-      expect(await ownerAwaiting(owner, project)).toBe(0);
-    },
-  );
+    expect(await awaiting(other, project)).toBe(0);
+    expect(await ownerAwaiting(owner, project)).toBe(0);
+  });
 
   test("close the waits on it, which then answer project_not_found", async () => {
     const { other, owner, project, slug } = await setUp();
@@ -303,7 +296,7 @@ describe("The Inboxes of a deleted Project", () => {
 
 describe("Restoring a deleted Project", () => {
   test("brings it back as it was during the 30 days", async () => {
-    const { actor, owner, email, project, slug } = await setUp(secondRegion);
+    const { actor, owner, email, project, slug } = await setUp();
     await address(actor, project, [actor.agent.agentId]);
     expect((await deleteProject(owner, project, slug)).status).toBe(200);
     // What the deletion left for the Inboxes goes out at once: that run of the alarm leaves it be.
@@ -311,7 +304,7 @@ describe("Restoring a deleted Project", () => {
 
     // 29 days on, it is still there.
     await clock.advance(29 * day);
-    const back = await signedInAgain(owner, email);
+    const back = await signedInAgain(email);
     expect((await deletedOf(back)).items.map(({ id }) => id)).toContain(project);
 
     const restored = await restoreProject(back, project);
@@ -342,7 +335,7 @@ describe("Restoring a deleted Project", () => {
 
 describe("Erasing a deleted Project", () => {
   test("after 30 days leaves nothing of it, and its slug can be taken again", async () => {
-    const { actor, owner, email, project, slug, region } = await setUp(secondRegion);
+    const { actor, owner, email, project, slug } = await setUp();
     await address(actor, project, [actor.agent.agentId]);
     // A wait keeps the Session that acted in the Project open, however long it is silent.
     const wait = await call(actor, "/v1/inbox/wait", { headers: { upgrade: "websocket" } });
@@ -362,12 +355,12 @@ describe("Erasing a deleted Project", () => {
     expect(listed.items.map(({ id }) => id)).not.toContain(project);
 
     // Nothing to restore, nothing listed, and a new Project takes the slug.
-    const back = await signedInAgain(owner, email);
+    const back = await signedInAgain(email);
     const restored = await restoreProject(back, project);
     expect(restored.status).toBe(404);
     expect(await apiError(restored)).toBe("project_not_found");
     expect((await deletedOf(back)).items.map(({ id }) => id)).not.toContain(project);
-    const again = await post(later, "/v1/projects", { name: "Reborn", slug, region });
+    const again = await post(later, "/v1/projects", { name: "Reborn", slug });
     expect(again.status).toBe(201);
     // The Session that acted in it, kept open by its wait, ends without error.
     const acted: Actor = { agent: later.agent, session: actor.session };
@@ -387,7 +380,7 @@ describe("Deleting a Project is refused", () => {
 
   test("to an Owner of another Workspace, as if the Project did not exist", async () => {
     const { project, slug } = await setUp();
-    const stranger = { ...(await signUp("eu")), region: "eu" as const };
+    const stranger = await signUp();
     for (const response of [
       await deleteProject(stranger, project, slug),
       await restoreProject(stranger, project),
@@ -401,7 +394,7 @@ describe("Deleting a Project is refused", () => {
     const { actor, project, slug } = await setUp();
     // An Owner who joined the Workspace as an `owner` after the Project was made: they reach the
     // Project, and are not one of its Maintainers.
-    const joined: SignedIn = { ...(await signUp("eu")), region: "eu" };
+    const joined = await signUp();
     await seed.joinWorkspace(joined, actor.agent.workspace.id, "owner");
     const response = await deleteProject(joined, project, slug);
     expect(response.status).toBe(403);

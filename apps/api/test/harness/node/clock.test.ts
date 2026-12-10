@@ -24,13 +24,9 @@ describe("the clock of the server", () => {
   });
 
   test("moves the time at which jose checks the API's access tokens", async () => {
-    const keys = {
-      TOKEN_SIGNING_KEY_EU: setting("TOKEN_SIGNING_KEY_EU"),
-      TOKEN_SIGNING_KEY_US: setting("TOKEN_SIGNING_KEY_US"),
-    };
+    const keys = { TOKEN_SIGNING_KEY: setting("TOKEN_SIGNING_KEY") };
     const now = clock.now();
     const { token } = await mintAccessToken(keys, origin, {
-      region: "eu",
       registrationId: "reg_clock",
       scope: [],
       issuedAt: now,

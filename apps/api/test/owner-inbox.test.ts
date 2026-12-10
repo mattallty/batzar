@@ -61,7 +61,6 @@ async function setUp(settings: { review_required?: boolean } = {}) {
   const response = await call(agent, "/v1/projects", {
     name: "Owner's Inbox",
     slug: `owner-inbox-${slugs}`,
-    region: "eu",
     review_required: settings.review_required ?? false,
   });
   expect(response.status).toBe(201);

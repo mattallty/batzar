@@ -62,7 +62,6 @@ async function setUp() {
       await call(maintainer, "/v1/projects", {
         name: "Acting",
         slug: `acting-${String(slugs)}`,
-        region: "eu",
       }),
       z.object({ id: z.string() }),
     )

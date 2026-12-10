@@ -63,7 +63,6 @@ async function project(actor: Actor): Promise<string> {
   const response = await post(actor, "/v1/projects", {
     name: "Search",
     slug: `search-${slugs}`,
-    region: "eu",
   });
   expect(response.status).toBe(201);
   return z.object({ id: z.string() }).parse(await response.json()).id;

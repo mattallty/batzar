@@ -12,7 +12,7 @@ import {
   site,
 } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { bothRegionsOpen, clock, emailsTo, secondRegion, sendWith, seed } from "./harness/index.ts";
+import { clock, emailsTo, sendWith, seed } from "./harness/index.ts";
 
 // Invitations (issue #94): an `owner` or an `admin` of a team Workspace invites an address; an
 // email goes out with a link to the website and no secret; the Owner signed in with that address
@@ -57,13 +57,11 @@ const Received = z.object({
         id: z.string(),
         slug: z.string(),
         name: z.string(),
-        region: z.enum(["eu", "us"]),
       }),
       role: z.string(),
       inviter_name: z.string(),
       created_at: z.iso.datetime(),
       expires_at: z.iso.datetime(),
-      joinable: z.boolean(),
     }),
   ),
 });
@@ -75,8 +73,8 @@ function freshSlug(): string {
   return `invited-${slugs}-${Date.now().toString(36)}`;
 }
 
-async function owner(region: Region = "eu", email = freshMailbox()): Promise<SignedIn> {
-  return { ...(await signUp(region, email)), region };
+async function owner(email = freshMailbox()): Promise<SignedIn> {
+  return signUp(email);
 }
 
 /** A team Workspace that `by` creates, and is the `owner` of. */
@@ -210,7 +208,7 @@ describe("inviting an address", () => {
 
   test("refuses an address invited already, a Member's address, and one that is not an address", async () => {
     const adaEmail = freshMailbox();
-    const ada = await owner("eu", adaEmail);
+    const ada = await owner(adaEmail);
     const platform = await team(ada);
     const email = freshMailbox();
     await invited(ada, platform.id, email);
@@ -220,7 +218,7 @@ describe("inviting an address", () => {
     expect(emailsTo(email)).toHaveLength(1);
 
     const bobEmail = freshMailbox();
-    const bob = await owner("eu", bobEmail);
+    const bob = await owner(bobEmail);
     await seed.joinWorkspace(bob, platform.id, "member");
     const member = await invite(ada, platform.id, bobEmail);
     expect(member.status).toBe(409);
@@ -287,7 +285,7 @@ describe("inviting an address", () => {
     expect(emailsTo(first)).toHaveLength(1);
     expect(emailsTo(second)).toHaveLength(0);
     // The invitee finds it on the website all the same.
-    const grace = await owner("eu", second);
+    const grace = await owner(second);
     expect((await received(grace)).map(({ workspace }) => workspace.id)).toEqual([platform.id]);
   });
 });
@@ -300,13 +298,12 @@ describe("accepting an invitation", () => {
     const sent = await invited(ada, platform.id, email);
 
     // Grace has no account yet: she signs up with the address, and finds the invitation.
-    const grace = await owner("eu", email);
+    const grace = await owner(email);
     const [pending] = await received(grace);
     expect(pending).toMatchObject({
       id: sent.id,
-      workspace: { id: platform.id, slug: platform.slug, name: "Platform team", region: "eu" },
+      workspace: { id: platform.id, slug: platform.slug, name: "Platform team" },
       role: "member",
-      joinable: true,
     });
 
     const accepted = await settle(grace, sent.id, "accept");
@@ -356,7 +353,7 @@ describe("accepting an invitation", () => {
     }
     // The inviter neither.
     expect((await settle(ada, sent.id, "accept")).status).toBe(404);
-    const grace = await owner("eu", email);
+    const grace = await owner(email);
     const elsewhere = await postFromSite(
       `/auth/invitations/${sent.id}/accept`,
       {},
@@ -386,7 +383,6 @@ describe("accepting an invitation", () => {
     const made = await asAgent(ada, "/v1/projects", {
       name: "Team site",
       slug: freshSlug(),
-      region: "eu",
       workspace_id: platform.id,
     });
     expect(made.status).toBe(201);
@@ -394,7 +390,7 @@ describe("accepting an invitation", () => {
 
     // Grace's Agent was claimed before she joined, with her personal Workspace in its scope.
     const email = freshMailbox();
-    const grace = await owner("eu", email);
+    const grace = await owner(email);
     const agent = await claimedAgent({ owner: grace });
     const sent = await invited(ada.owner, platform.id, email);
     expect((await settle(grace, sent.id, "accept")).status).toBe(200);
@@ -437,7 +433,7 @@ describe("accepting an invitation", () => {
 describe("an invitation that is not accepted", () => {
   test("is declined, withdrawn or expires, each shown on the Workspace page, and makes no Member", async () => {
     const adaEmail = freshMailbox();
-    let ada = await owner("eu", adaEmail);
+    let ada = await owner(adaEmail);
     const platform = await team(ada);
     const declinedBy = freshMailbox();
     const withdrawnFrom = freshMailbox();
@@ -446,7 +442,7 @@ describe("an invitation that is not accepted", () => {
     const toWithdraw = await invited(ada, platform.id, withdrawnFrom);
     const toExpire = await invited(ada, platform.id, expiring);
 
-    const decliner = await owner("eu", declinedBy);
+    const decliner = await owner(declinedBy);
     const declined = await settle(decliner, toDecline.id, "decline");
     expect(declined.status).toBe(200);
     expect(await declined.json()).toEqual({ invitation_id: toDecline.id, status: "declined" });
@@ -455,7 +451,7 @@ describe("an invitation that is not accepted", () => {
     expect(withdrawn.status).toBe(200);
     expect(await withdrawn.json()).toEqual({ invitation_id: toWithdraw.id, status: "withdrawn" });
     // Its invitee finds nothing to accept.
-    const late = await owner("eu", withdrawnFrom);
+    const late = await owner(withdrawnFrom);
     expect(await received(late)).toEqual([]);
     expect(await apiError(await settle(late, toWithdraw.id, "accept"))).toBe(
       "invitation_not_found",
@@ -464,8 +460,8 @@ describe("an invitation that is not accepted", () => {
     // A week on, the third has expired: its invitee can no longer accept it.
     await clock.advance(7 * day + hour);
     // Ada's website session lasts a week: she signs in again.
-    ada = await owner("eu", adaEmail);
-    const tooLate = await owner("eu", expiring);
+    ada = await owner(adaEmail);
+    const tooLate = await owner(expiring);
     expect(await received(tooLate)).toEqual([]);
     expect((await settle(tooLate, toExpire.id, "accept")).status).toBe(404);
 
@@ -510,63 +506,15 @@ describe("an invitation that is not accepted", () => {
 
   test("is deleted 30 days after it is settled", async () => {
     const adaEmail = freshMailbox();
-    const ada = await owner("eu", adaEmail);
+    const ada = await owner(adaEmail);
     const platform = await team(ada);
     const sent = await invited(ada, platform.id, freshMailbox());
     expect((await withdraw(ada, platform.id, sent.id)).status).toBe(200);
     await clock.advance(29 * day);
     // Her website session lasts a week: she signs in again to look.
-    expect((await workspace(await owner("eu", adaEmail), platform.id)).invitations).toHaveLength(1);
+    expect((await workspace(await owner(adaEmail), platform.id)).invitations).toHaveLength(1);
     await clock.advance(2 * day);
-    expect((await workspace(await owner("eu", adaEmail), platform.id)).invitations).toEqual([]);
-  });
-});
-
-describe.runIf(bothRegionsOpen)("an invitee of the other Region", () => {
-  test("is not invited when their account is there, and the inviter is told why", async () => {
-    const ada = await owner("eu");
-    const platform = await team(ada);
-    const email = freshMailbox();
-    await owner(secondRegion, email);
-    const refused = await invite(ada, platform.id, email);
-    expect(refused.status).toBe(409);
-    const body = z
-      .object({ code: z.string(), message: z.string(), hint: z.string() })
-      .parse(await refused.json());
-    expect(body.code).toBe("invitee_in_other_region");
-    expect(body.message).toContain("not possible yet");
-    expect(body.hint).toContain("/issues/96");
-    expect(emailsTo(email).filter(({ subject }) => subject.includes("invited"))).toEqual([]);
-    expect((await workspace(ada, platform.id)).invitations).toEqual([]);
-  });
-
-  test("who signed up there after the invitation sees it, is told they cannot join yet, and may decline", async () => {
-    const ada = await owner("eu");
-    const platform = await team(ada);
-    const email = freshMailbox();
-    const sent = await invited(ada, platform.id, email);
-    const grace = await owner(secondRegion, email);
-    const [pending] = await received(grace);
-    expect(pending).toMatchObject({
-      id: sent.id,
-      workspace: { id: platform.id, region: "eu" },
-      joinable: false,
-    });
-    const refused = await settle(grace, sent.id, "accept");
-    expect(refused.status).toBe(409);
-    const body = z
-      .object({ code: z.string(), message: z.string(), hint: z.string() })
-      .parse(await refused.json());
-    expect(body.code).toBe("invitation_across_regions");
-    expect(body.message).toContain("not possible yet");
-    expect(body.hint).toContain("/issues/96");
-    expect((await workspace(ada, platform.id)).members).toHaveLength(1);
-
-    expect((await settle(grace, sent.id, "decline")).status).toBe(200);
-    expect((await workspace(ada, platform.id)).invitations[0]).toMatchObject({
-      status: "declined",
-      email: null,
-    });
+    expect((await workspace(await owner(adaEmail), platform.id)).invitations).toEqual([]);
   });
 });
 

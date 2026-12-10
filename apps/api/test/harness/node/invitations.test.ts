@@ -20,7 +20,7 @@ afterAll(async () => {
 /** Every value of the Directory's tables, as text. */
 async function directoryValues(): Promise<ReadonlyArray<string>> {
   const { rows } = await pool.query<{ value: string }>(
-    `SELECT id AS value FROM identifiers UNION ALL SELECT region FROM identifiers
+    `SELECT id AS value FROM identifiers
      UNION ALL SELECT kind FROM published_identifiers UNION ALL SELECT within FROM published_identifiers
      UNION ALL SELECT value FROM published_identifiers UNION ALL SELECT id FROM published_identifiers`,
   );
@@ -37,7 +37,7 @@ async function stored(id: string) {
 
 describe("an invited address on the server", () => {
   test("is stored while the invitation is pending, erased once it is settled, never in the Directory", async () => {
-    const ada = await signUp("eu");
+    const ada = await signUp();
     const made = await postFromSite(
       "/auth/workspaces",
       { name: "Platform team", slug: `residency-${Date.now().toString(36)}` },
@@ -66,12 +66,12 @@ describe("an invited address on the server", () => {
       }
     }
 
-    const grace = await signUp("eu", accepting);
+    const grace = await signUp(accepting);
     expect(
       (await postFromSite(`/auth/invitations/${ids[0]}/accept`, {}, { cookie: grace.cookie }))
         .status,
     ).toBe(200);
-    const bob = await signUp("eu", declining);
+    const bob = await signUp(declining);
     expect(
       (await postFromSite(`/auth/invitations/${ids[1]}/decline`, {}, { cookie: bob.cookie }))
         .status,

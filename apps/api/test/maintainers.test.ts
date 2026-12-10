@@ -91,11 +91,10 @@ async function setUp() {
   const response = await call(maker, "/v1/projects", {
     name: "Shared",
     slug: `maintainers-${slugs}`,
-    region: "eu",
   });
   expect(response.status).toBe(201);
   const project = Project.parse(await response.json()).id;
-  const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
+  const member: SignedIn = await signUp();
   await seed.joinWorkspace(member, workspace, "member");
   const helper = await execution(await claimedAgent({ owner: member, scope: writeIn(workspace) }));
   const other = await execution(await claimedAgent({ owner: member, scope: writeIn(workspace) }));
@@ -352,7 +351,7 @@ describe("A change of the Maintainers", () => {
 
 describe("An Owner removed from the Workspace", () => {
   test("never leaves a Project with Agents alone among its Maintainers: its owners maintain it then", async () => {
-    const founder: SignedIn = { ...(await signUp("eu")), region: "eu" };
+    const founder: SignedIn = await signUp();
     slugs++;
     const made = await postFromSite(
       "/auth/workspaces",
@@ -367,14 +366,13 @@ describe("An Owner removed from the Workspace", () => {
     const created = await call(maker, "/v1/projects", {
       name: "Team",
       slug: `maintainers-team-${slugs}`,
-      region: "eu",
       workspace_id: workspace,
     });
     expect(created.status).toBe(201);
     const project = Project.parse(await created.json()).id;
-    const member: SignedIn = { ...(await signUp("eu")), region: "eu" };
+    const member: SignedIn = await signUp();
     await seed.joinWorkspace(member, workspace, "member");
-    const third: SignedIn = { ...(await signUp("eu")), region: "eu" };
+    const third: SignedIn = await signUp();
     await seed.joinWorkspace(third, workspace, "member");
     const ally = await claimedAgent({ owner: third, scope: writeIn(workspace) });
     await changed(await designate(founder, project, member.ownerId));

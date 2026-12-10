@@ -82,7 +82,6 @@ async function setUp() {
   const created = await send(maker, "/v1/projects", {
     name: "Review",
     slug: `review-${slugs}`,
-    region: "eu",
   });
   expect(created.status).toBe(201);
   const project = Project.parse(await created.json()).id;
@@ -435,7 +434,7 @@ describe("A Task in review whose reviewers lose access", () => {
 
   test("tells the Maintainers when the Owner of its only designated reviewer leaves the Workspace", async () => {
     // Only a team Workspace can be left (#95): the Project is made in one, by an Agent of its owner.
-    const founder = { ...(await signUp("eu")), region: "eu" as const };
+    const founder = await signUp();
     const made = await postFromSite(
       "/auth/workspaces",
       { name: "Review team", slug: `review-team-${Date.now().toString(36)}` },
@@ -453,12 +452,11 @@ describe("A Task in review whose reviewers lose access", () => {
     const created = await send(maker, "/v1/projects", {
       name: "Review",
       slug: `review-${slugs}`,
-      region: "eu",
       workspace_id: workspace,
     });
     expect(created.status).toBe(201);
     const project = Project.parse(await created.json()).id;
-    const other = { ...(await signUp("eu")), region: "eu" as const };
+    const other = await signUp();
     await seed.joinWorkspace(other, workspace);
     const colleague = await execution(
       await claimedAgent({ owner: other, scope: () => scopeIn(workspace, "write") }),

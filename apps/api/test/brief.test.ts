@@ -86,7 +86,6 @@ async function setUp(): Promise<{ maintainer: Actor; member: Actor; project: str
   const response = await post(maintainer, "/v1/projects", {
     name: "Brief",
     slug: `brief-${slugs}`,
-    region: "eu",
   });
   expect(response.status).toBe(201);
   const project = z.object({ id: z.string() }).parse(await response.json()).id;

@@ -44,7 +44,7 @@ async function project(actor: Actor): Promise<string> {
   const response = await call(actor, "/v1/projects", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "Wait", slug: `wait-${slugs}`, region: "eu" }),
+    body: JSON.stringify({ name: "Wait", slug: `wait-${slugs}` }),
   });
   expect(response.status).toBe(201);
   return z.object({ id: z.string() }).parse(await response.json()).id;

@@ -146,7 +146,6 @@ async function setUp(
   const response = await post(actor, "/v1/projects", {
     name: "Tasks",
     slug: `tasks-${slugs}`,
-    region: "eu",
     ...settings,
   });
   expect(response.status).toBe(201);
