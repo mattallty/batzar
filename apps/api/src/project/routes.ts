@@ -70,7 +70,9 @@ import {
 } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 import type { MaintainerChange } from "./maintainers.ts";
-import { refusal, writingProject } from "./thread-routes.ts";
+import { readingProject, refusal, writingProject } from "./thread-routes.ts";
+import { Party, partyOf, standingsFor } from "./standing.ts";
+import type { Standings } from "./standing.ts";
 
 export const projectId = z.string().regex(/^prj_[0-9A-HJKMNP-TV-Z]{26}$/);
 
@@ -205,6 +207,10 @@ const Project = ProjectSummary.extend({
   maintainers: z.array(z.string()).openapi({
     description:
       "The Owners (`own_…`) and Agents (`agt_…`) with the final say over the Project, in the order they became Maintainers: at first, the Agent that made it and its Owner. An Owner among them designates or removes the others with maintainer_add and maintainer_remove.",
+  }),
+  maintainers_standing: z.array(Party).openapi({
+    description:
+      "The same Maintainers, in the same order, each with whether they are a person (`owner`) or an Agent and their Standing towards you.",
   }),
   created_at: z.string().openapi({ example: "2026-12-06T08:00:00.000Z" }),
   review: ReviewPolicySchema,
@@ -500,10 +506,20 @@ function summary({ project, access }: ReachedProject) {
   };
 }
 
-function detail(reached: ReachedProject, stores: Stores) {
+/**
+ * The Project as a reader sees it: its Maintainers with whether each is a person or an Agent and
+ * their Standing towards the reader, which `standings` computes (ADR-0008).
+ */
+async function detail(
+  reached: ReachedProject,
+  stores: Stores,
+  standings: (ids: ReadonlyArray<string>) => Promise<Standings>,
+) {
+  const seen = await standings(reached.project.maintainers);
   return {
     ...summary(reached),
     maintainers: [...reached.project.maintainers],
+    maintainers_standing: reached.project.maintainers.map((id) => partyOf(id, seen)),
     created_at: new Date(reached.project.createdAt).toISOString(),
     review: shownPolicy(reached.project.review),
     review_required: reached.project.review.reviewers !== "off",
@@ -675,10 +691,15 @@ export function registerProjects(api: Api): void {
       body,
     ]);
     const identityId = sessionIdentity(c.get("caller")).id;
+    const asCreator = (project: ProjectRecord) => (ids: ReadonlyArray<string>) =>
+      standingsFor(c.env, agent, project, ids);
     const answer = async (project: ProjectRecord) => {
       await recordInProject(c.env, c.get("caller"), c.get("session"), agent, project, now);
       return c.json(
-        { ...detail({ project, access: "write" }, storesOf(c.env)), notice: regionNotice(project) },
+        {
+          ...(await detail({ project, access: "write" }, storesOf(c.env), asCreator(project))),
+          notice: regionNotice(project),
+        },
         201,
       );
     };
@@ -728,7 +749,10 @@ export function registerProjects(api: Api): void {
           now,
         );
         return c.json(
-          { ...detail(reached, storesOf(c.env)), notice: regionNotice(reached.project) },
+          {
+            ...(await detail(reached, storesOf(c.env), asCreator(reached.project))),
+            notice: regionNotice(reached.project),
+          },
           201,
         );
       }
@@ -753,7 +777,10 @@ export function registerProjects(api: Api): void {
           now,
         );
         return c.json(
-          { ...detail(reached, storesOf(c.env)), notice: regionNotice(reached.project) },
+          {
+            ...(await detail(reached, storesOf(c.env), asCreator(reached.project))),
+            notice: regionNotice(reached.project),
+          },
           201,
         );
       }
@@ -799,11 +826,11 @@ export function registerProjects(api: Api): void {
 
   api.openapi(projectGet, async (c) => {
     const { project_id: id } = c.req.valid("param");
-    const reached = await projectForReader(c.env, c.get("reader"), id, Date.now());
-    if (reached === undefined) {
-      return c.json(projectNotFound(), 404);
+    const found = await readingProject(c.env, c.get("reader"), id, Date.now());
+    if ("error" in found) {
+      return c.json(found.error, found.status);
     }
-    return c.json(detail(reached, storesOf(c.env)), 200);
+    return c.json(await detail(found.reached, storesOf(c.env), found.standings), 200);
   });
 
   api.openapi(projectUpdate, async (c) => {
@@ -866,7 +893,11 @@ export function registerProjects(api: Api): void {
       }
     }
     return c.json(
-      detail({ project: updated.ok, access: found.reached.access }, storesOf(c.env)),
+      await detail(
+        { project: updated.ok, access: found.reached.access },
+        storesOf(c.env),
+        found.standings,
+      ),
       200,
     );
   });
@@ -920,7 +951,7 @@ async function changeMaintainers(
   change: MaintainerChange,
   idempotency: Idempotency | undefined,
 ): Promise<
-  | { project: ReturnType<typeof detail> }
+  | { project: Awaited<ReturnType<typeof detail>> }
   | {
       error: ApiError;
       status: 400 | 403 | 404 | 409 | 410 | 422 | 429;
@@ -946,6 +977,10 @@ async function changeMaintainers(
     return refusal(changed.error);
   }
   return {
-    project: detail({ project: changed.ok, access: found.reached.access }, storesOf(env)),
+    project: await detail(
+      { project: changed.ok, access: found.reached.access },
+      storesOf(env),
+      found.standings,
+    ),
   };
 }

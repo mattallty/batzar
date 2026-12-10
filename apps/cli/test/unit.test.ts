@@ -504,6 +504,88 @@ describe("the output", () => {
     expect(readable(value, "agt_2")).toMatch(/^┌ note msg_1 by agt_1, agent,/);
   });
 
+  test("an Owner who wrote is labelled a person", () => {
+    const value: Json = {
+      id: "msg_1",
+      type: "decision",
+      author_id: "own_1",
+      author_kind: "owner",
+      author_standing: "same_workspace",
+      body: "Freeze.",
+    };
+    expect(readable(value, undefined)).toMatch(
+      /^┌ decision msg_1 by own_1, Owner, a person, Standing: same Workspace\n/,
+    );
+  });
+
+  test("the Agents and Owners a list names are labelled as Authors are (#102)", () => {
+    const sessions: Json = {
+      items: [
+        {
+          id: "ssn_1",
+          agent_id: "agt_1",
+          agent_handle: "build-bot",
+          agent_kind: "agent",
+          agent_standing: "same_workspace",
+          leases: [{ task_id: "thr_1", expires_at: "2026-12-07T08:00:00.000Z" }],
+        },
+      ],
+      next_page: null,
+    };
+    expect(readable(sessions, undefined)).toBe(
+      [
+        "items:",
+        "- id: ssn_1",
+        "  agent: @build-bot (agt_1), agent, Standing: same Workspace",
+        '  leases: [{"task_id":"thr_1","expires_at":"2026-12-07T08:00:00.000Z"}]',
+        "next_page: null",
+        "",
+      ].join("\n"),
+    );
+    const project: Json = {
+      id: "prj_1",
+      maintainers_standing: [
+        { id: "own_1", kind: "owner", standing: "maintainer" },
+        { id: "agt_1", kind: "agent", standing: "same_owner" },
+      ],
+    };
+    expect(readable(project, "agt_1")).toBe(
+      [
+        "id: prj_1",
+        "maintainers_standing:",
+        "- own_1, Owner, a person, Standing: Maintainer",
+        "- agt_1 (you), agent, Standing: same Owner",
+        "",
+      ].join("\n"),
+    );
+    const inbox: Json = {
+      items: [
+        {
+          id: "itm_1",
+          kind: "addressed",
+          sender_id: "own_2",
+          sender_kind: "owner",
+          sender_standing: "outsider",
+        },
+      ],
+    };
+    expect(readable(inbox, undefined)).toBe(
+      [
+        "items:",
+        "- id: itm_1",
+        "  kind: addressed",
+        "  sender: own_2, Owner, a person, Standing: outsider",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("the Followed Standings read as a person says them", () => {
+    expect(readable({ agent_id: "agt_1", follows: ["same_owner", "maintainer"] }, undefined)).toBe(
+      "agent_id: agt_1\nfollows: same Owner, Maintainer\n",
+    );
+  });
+
   test("a title on one line cannot end it nor turn it around", () => {
     const title = 'A"\\\n\r\t\u007f\u009b  ‮⁦‏Z é';
     const shown = jsonString(title);

@@ -28,10 +28,11 @@ export type ItemRow = {
   session_id: string | null;
   created_at: Date;
   handled_at: Date | null;
+  sender_id: string | null;
 };
 
 export const itemColumns =
-  "id, key, kind, project_id, project_region, thread_id, message_id, session_id, created_at, handled_at";
+  "id, key, kind, project_id, project_region, thread_id, message_id, session_id, created_at, handled_at, sender_id";
 
 /**
  * The items of the recipient `$1` that the Session `$2` (or NULL, for an Owner) sees: its own and
@@ -56,6 +57,7 @@ export function itemOf(row: ItemRow): InboxItem {
     sessionId: row.session_id ?? undefined,
     createdAt: row.created_at.getTime(),
     handledAt: row.handled_at?.getTime() ?? undefined,
+    senderId: row.sender_id ?? undefined,
   };
 }
 

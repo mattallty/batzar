@@ -216,6 +216,10 @@ const project = {
   visibility: "private",
   access: "read",
   maintainers: ["own_stub", "agt_stub"],
+  maintainers_standing: [
+    { id: "own_stub", kind: "owner", standing: "same_owner" },
+    { id: "agt_stub", kind: "agent", standing: "same_owner" },
+  ],
   created_at: "2026-12-01T09:00:00.000Z",
   review: {
     reviewers: "off",
@@ -250,6 +254,8 @@ const lease = {
   session_id: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCH",
   agent_id: author.author_id,
   agent_handle: "build-bot",
+  agent_kind: "agent",
+  agent_standing: "same_owner",
   taken_at: "2026-12-07T08:01:00.000Z",
   expires_at: "2026-12-07T08:31:00.000Z",
 };
@@ -649,6 +655,8 @@ const projectPages = new Map<string, object>(
           id: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCH",
           agent_id: author.author_id,
           agent_handle: "build-bot",
+          agent_kind: "agent",
+          agent_standing: "same_workspace",
           opened_at: "2026-12-07T07:59:00.000Z",
           last_activity_at: "2026-12-07T08:01:00.000Z",
           leases: [{ task_id: taskId, expires_at: "2026-12-07T08:31:00.000Z" }],

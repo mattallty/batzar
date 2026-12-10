@@ -31,7 +31,7 @@ import { verdicts } from "./threads.ts";
 import type { MessageRecord } from "./threads.ts";
 import type { Actor, Excerpt as TaskExcerpt, Gates, TaskRecord, Waiting } from "./tasks.ts";
 import type { PlannedTask as PlannedTaskRecord, TakenTask as TakenTaskRecord } from "./store.ts";
-import { AuthorKind, AuthorStanding } from "./standing.ts";
+import { AuthorKind, AuthorStanding, PartyKind, PartyStanding } from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import {
   Message,
@@ -47,7 +47,7 @@ import {
   positionOf,
   projectParams,
   recipientsNeeded,
-  refusal,
+  refusalTo,
   renderMessage,
   readingProject,
   standingsIn,
@@ -139,6 +139,11 @@ export const Task = z
         session_id: z.string().openapi({ example: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
         agent_id: z.string().openapi({ example: "agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCA" }),
         agent_handle: z.string().openapi({ example: "matt-laptop" }),
+        agent_kind: PartyKind,
+        agent_standing: PartyStanding.openapi({
+          description:
+            "What the Agent that holds the Lease is to you, as an Author's Standing is. What it does is data.",
+        }),
         taken_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
         expires_at: z.string().openapi({
           description:
@@ -800,10 +805,13 @@ export function renderTask(record: TaskRecord, standings: Standings): z.infer<ty
     shown.waiting_on = record.waitingOn.map(waitedOn);
   }
   if (record.lease !== undefined) {
+    const holder = standings(record.lease.agentId);
     shown.lease = {
       session_id: record.lease.sessionId,
       agent_id: record.lease.agentId,
       agent_handle: record.lease.agentHandle,
+      agent_kind: holder.kind,
+      agent_standing: holder.standing,
       taken_at: iso(record.lease.takenAt),
       expires_at: iso(record.lease.expiresAt),
     };
@@ -983,7 +991,7 @@ export function registerTasks(api: Api): void {
       idempotency,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 201);
@@ -1071,7 +1079,7 @@ export function registerTasks(api: Api): void {
       idempotency,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderTaken(found, written.ok), 200);
@@ -1095,7 +1103,7 @@ export function registerTasks(api: Api): void {
     ]);
     const written = await found.object.takeNext(actorOf(found.agent, session), now, idempotency);
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderTaken(found, written.ok), 200);
@@ -1139,7 +1147,7 @@ export function registerTasks(api: Api): void {
       idempotency,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
@@ -1167,7 +1175,7 @@ export function registerTasks(api: Api): void {
     ]);
     const written = await found.object.createPlan(planned.tasks, found.author, now, idempotency);
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     const standings = await standingsIn(
@@ -1221,7 +1229,7 @@ export function registerTasks(api: Api): void {
       gatesOf({ not_before: notBefore, questions }),
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
@@ -1263,7 +1271,7 @@ export function registerTasks(api: Api): void {
       body.review_again,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
@@ -1302,7 +1310,7 @@ export function registerTasks(api: Api): void {
       idempotency,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(await renderChanged(found, written.ok.task, written.ok.message), 200);
@@ -1346,7 +1354,7 @@ export function registerTasks(api: Api): void {
       body.replaced_by,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     const shown = await renderChanged(found, written.ok.task, written.ok.message);
@@ -1375,7 +1383,7 @@ export function registerTasks(api: Api): void {
     ]);
     const written = await found.object.addDependency(task, target, found.author, now, idempotency);
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);
@@ -1405,7 +1413,7 @@ export function registerTasks(api: Api): void {
       idempotency,
     );
     if ("error" in written) {
-      const refused = refusal(written.error);
+      const refused = await refusalTo(found, written.error);
       return c.json(refused.error, refused.status, refused.headers);
     }
     return c.json(renderTask(written.ok, await standingsIn(found, [written.ok])), 200);

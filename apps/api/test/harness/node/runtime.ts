@@ -47,6 +47,9 @@ export const messagesThatAct = true;
 /** On the server, a loss of access re-checks the Tasks in review of the Projects it touches (#156). */
 export const accessLossRechecksReviews = true;
 
+/** On the server, an Inbox item names its sender, the Author of its Message, read beside it (#102). */
+export const inboxItemsNameTheirSender = true;
+
 /** On the server, the Maintainers' `review_unmet` stays until a reviewer is asked again (#231). */
 export const unmetStaysUntilReviewerTold = true;
 

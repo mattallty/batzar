@@ -18,6 +18,9 @@ const Item = z
     session_id: z.string().optional(),
     created_at: z.string(),
     handled_at: z.string().optional(),
+    sender_id: z.string().optional(),
+    sender_kind: z.string().optional(),
+    sender_standing: z.string().optional(),
   })
   .strict();
 const Page = z.object({ items: z.array(Item), next_page: z.string().nullable() });

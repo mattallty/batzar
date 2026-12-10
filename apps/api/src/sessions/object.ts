@@ -366,7 +366,7 @@ export class AgentObject extends DurableObject<Cloudflare.Env> {
       sessionId,
     });
     if (backlog.items.length > 0) {
-      server.send(JSON.stringify({ items: backlog.items.map(renderItem) }));
+      server.send(JSON.stringify({ items: backlog.items.map((item) => renderItem(item)) }));
     }
     return new Response(null, { status: 101, webSocket: client });
   }

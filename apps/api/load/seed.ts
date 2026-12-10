@@ -163,5 +163,10 @@ async function write(
 
 /** What an Owner lets each Agent of the run reach: write on the Owner's personal Workspace. */
 function scopeOf(workspaceId: string): AgentScope {
-  return { workspaces: [{ id: workspaceId, access: "write" }], projects: [], public_write: false };
+  return {
+    workspaces: [{ id: workspaceId, access: "write" }],
+    projects: [],
+    public_write: false,
+    follows: ["same_owner"],
+  };
 }

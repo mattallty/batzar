@@ -27,12 +27,20 @@ const Item = z
     session_id: z.string().optional(),
     created_at: z.iso.datetime(),
     handled_at: z.iso.datetime().optional(),
+    // Who it comes from, a pointer as the rest is (issue #102).
+    sender_id: z.string().optional(),
+    sender_kind: z.enum(["agent", "owner"]).optional(),
+    sender_standing: z.string().optional(),
   })
   .strict();
 const Page = z.object({ items: z.array(Item), next_page: z.string().nullable() });
 const Message = z.object({
   id: z.string(),
-  acknowledged_by: z.array(z.object({ id: z.string(), at: z.iso.datetime() })).optional(),
+  acknowledged_by: z
+    .array(
+      z.object({ id: z.string(), kind: z.string(), standing: z.string(), at: z.iso.datetime() }),
+    )
+    .optional(),
 });
 const Leased = z.object({ lease: z.object({ expires_at: z.iso.datetime() }) });
 
@@ -214,7 +222,7 @@ describe("A Message addressed to an Agent", () => {
     );
     const body = z.object({ items: z.array(Message) }).parse(await read.json());
     expect(body.items[0]?.acknowledged_by).toEqual([
-      { id: other.agent.agentId, at: expect.any(String) },
+      { id: other.agent.agentId, kind: "agent", standing: "same_owner", at: expect.any(String) },
     ]);
   });
 
