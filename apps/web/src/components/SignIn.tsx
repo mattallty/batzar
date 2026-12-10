@@ -34,8 +34,8 @@ function signedInPage(): string {
 }
 
 /**
- * Sign-in and sign-up: a passkey when the device has one, otherwise a code sent by email. A new
- * account is made in the Home Region chosen here, for good (ADR-0012).
+ * Sign-in and sign-up: a passkey when the device has one, otherwise a code sent by email
+ * (ADR-0012).
  */
 export function SignIn() {
   const [step, setStep] = useState<Step>({ name: "email" });
@@ -110,17 +110,13 @@ export function SignIn() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const email = String(form.get("email") ?? "").trim();
-    const region = String(form.get("region") ?? "");
     if (token === undefined) {
       setError("Wait for the check that you are a person, then try again.");
       return;
     }
     const request = { email, turnstile_token: token };
     void run(async () => {
-      const sent = await call(
-        "/auth/code",
-        region === "nearest" ? request : { ...request, region },
-      );
+      const sent = await call("/auth/code", request);
       if (!sent.ok) {
         renewToken();
         return sent.message;
@@ -188,17 +184,8 @@ export function SignIn() {
               Email address
               <input name="email" type="email" autoComplete="email" required maxLength={254} />
             </label>
-            <label>
-              Home Region, for a new account
-              <select name="region" defaultValue="nearest">
-                <option value="nearest">The nearest to me</option>
-                <option value="eu">European Union</option>
-                <option value="us">United States</option>
-              </select>
-            </label>
             <p className="note">
-              A new account, its email address and its passkeys are stored in this Region only, and
-              the Region cannot be changed later. An existing account keeps its Region.
+              Your account, its email address and its passkeys are stored in the European Union.
             </p>
             <button type="submit" disabled={busy || token === undefined}>
               Send me a code

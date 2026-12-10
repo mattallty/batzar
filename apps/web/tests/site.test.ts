@@ -103,7 +103,7 @@ async function startApi(): Promise<{ origin: string; stop: () => Promise<void> }
 // The Project of the stand-in for the API, and one of its Discussions.
 const projectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
 const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
-const signedIn = { cookie: "batzar-eu.session_token=signed-in" };
+const signedIn = { cookie: "batzar.session_token=signed-in" };
 
 /** A write the website sent the API: its method and path, and its JSON body if any. */
 interface Echoed {
@@ -315,9 +315,8 @@ describe("the sign-in area", () => {
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="SignIn"[^>]*\bclient="load"/);
     expect(html).toContain("Sign in with a passkey");
     expect(html).toMatch(/<input type="email"[^>]*\bname="email"/);
-    expect(html).toMatch(/<option value="eu"[^>]*>European Union<\/option>/);
-    expect(html).toMatch(/<option value="us"[^>]*>United States<\/option>/);
-    expect(html).toContain("the Region cannot be changed later");
+    expect(html).not.toContain('name="region"');
+    expect(html).toContain("are stored in the European Union");
   });
 
   test("sends a visitor without a session from the account page to sign-in", async () => {
@@ -328,26 +327,25 @@ describe("the sign-in area", () => {
 
   test("sends a visitor whose session the API refuses to sign-in", async () => {
     const response = await get(site, "/account", {
-      headers: { cookie: "__Secure-batzar-us.session_token=expired" },
+      headers: { cookie: "__Secure-batzar.session_token=expired" },
     });
     expect(response.status).toBe(303);
     expect(response.headers.get("Location")).toBe("/sign-in");
   });
 
-  test("shows the signed-in Owner's name, Home Region, personal Workspace and passkeys", async () => {
+  test("shows the signed-in Owner's name, personal Workspace and passkeys", async () => {
     const response = await get(site, "/account", {
-      headers: { cookie: "batzar-eu.session_token=signed-in" },
+      headers: { cookie: "batzar.session_token=signed-in" },
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     expect(response.headers.getSetCookie()).toEqual([
-      "batzar-eu.session_token=extended; Path=/; HttpOnly",
+      "batzar.session_token=extended; Path=/; HttpOnly",
     ]);
     const html = await response.text();
     expect(html).toContain("Hello, Ada");
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Account"/);
-    expect(html).toContain("European Union");
     expect(html).toContain("w-abcd2345");
     expect(html).toContain('value="Work laptop"');
     expect(html).toContain("Last used 2026-12-05.");
@@ -357,7 +355,7 @@ describe("the sign-in area", () => {
 
   test("names what deleting the account does before the Owner confirms it", async () => {
     const response = await get(site, "/account/delete", {
-      headers: { cookie: "batzar-eu.session_token=signed-in" },
+      headers: { cookie: "batzar.session_token=signed-in" },
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -371,7 +369,7 @@ describe("the sign-in area", () => {
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="AccountDeletion"/);
     expect(
       await (
-        await get(site, "/account", { headers: { cookie: "batzar-eu.session_token=signed-in" } })
+        await get(site, "/account", { headers: { cookie: "batzar.session_token=signed-in" } })
       ).text(),
     ).toContain('href="/account/delete"');
   });
@@ -390,7 +388,7 @@ describe("the sign-in area", () => {
 
   test("shows a signed-in Owner the claim form: code, handle, and what the Agent may reach", async () => {
     const response = await get(site, "/claim?attempt=clk_pending", {
-      headers: { cookie: "batzar-eu.session_token=signed-in" },
+      headers: { cookie: "batzar.session_token=signed-in" },
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -411,7 +409,7 @@ describe("the sign-in area", () => {
   test("offers to attach the registration to one of the Owner's Agents instead of a new one", async () => {
     const html = await (
       await get(site, "/claim?attempt=clk_pending", {
-        headers: { cookie: "batzar-eu.session_token=signed-in" },
+        headers: { cookie: "batzar.session_token=signed-in" },
       })
     ).text();
     expect(html).toMatch(/<select[^>]*\bname="agent_id"/);
@@ -428,7 +426,7 @@ describe("the sign-in area", () => {
       `/sign-in?next=${encodeURIComponent(`/claim?${query}`)}`,
     );
     const response = await get(site, `/claim?${query}`, {
-      headers: { cookie: "batzar-eu.session_token=signed-in" },
+      headers: { cookie: "batzar.session_token=signed-in" },
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -451,7 +449,7 @@ describe("the sign-in area", () => {
   test("says when a consent link carries no request from a client", async () => {
     const html = await (
       await get(site, "/claim?client_id=https%3A%2F%2Felsewhere.test%2Fc.json&sig=abc", {
-        headers: { cookie: "batzar-eu.session_token=signed-in" },
+        headers: { cookie: "batzar.session_token=signed-in" },
       })
     ).text();
     expect(html).toContain("This link carries no request from a client to connect");
@@ -465,7 +463,7 @@ describe("the sign-in area", () => {
 
   test("shows a signed-in Owner their Agents: scope, last activity, identity expiry, revocation", async () => {
     const response = await get(site, "/agents", {
-      headers: { cookie: "batzar-eu.session_token=signed-in" },
+      headers: { cookie: "batzar.session_token=signed-in" },
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -565,19 +563,17 @@ describe("the sign-in area", () => {
     expect(html).toContain("valid until 2026-12-13 09:00 UTC");
     expect(html).toContain("<strong>US team</strong>");
     expect(html).toContain("from an Owner");
-    expect(html).toContain("stored in the United States Region");
-    expect(html).toContain("not possible yet");
     expect(html).toContain("joining changes nothing they may reach");
     expect(html).toMatch(
       /<astro-island\b[^>]*\bcomponent-export="Invitations"[^>]*\bclient="load"/,
     );
     expect(html).toContain("Join Data team");
-    expect(html).not.toContain("Join US team");
+    expect(html).toContain("Join US team");
     expect(html).toContain("Decline the invitation to US team");
   });
 
   test("says when a claim is over, or when its link leads nowhere", async () => {
-    const cookie = { cookie: "batzar-eu.session_token=signed-in" };
+    const cookie = { cookie: "batzar.session_token=signed-in" };
     const completed = await (
       await get(site, "/claim?attempt=clk_completed", { headers: cookie })
     ).text();
@@ -592,7 +588,7 @@ describe("the sign-in area", () => {
   test("tells an Owner signed in with another address than the one an Agent named to switch", async () => {
     const html = await (
       await get(site, "/claim?attempt=clk_elsewhere", {
-        headers: { cookie: "batzar-eu.session_token=signed-in" },
+        headers: { cookie: "batzar.session_token=signed-in" },
       })
     ).text();
     expect(html).toContain("asked to be claimed by the Owner of another email address");
@@ -605,7 +601,7 @@ describe("the sign-in area", () => {
     expect(response.headers.get("Location")).toBe("/sign-in?next=%2Fprojects");
   });
 
-  test("lists the signed-in Owner's Projects with their Region, without an island", async () => {
+  test("lists the signed-in Owner's Projects, without an island", async () => {
     const response = await get(site, "/projects", { headers: signedIn });
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -613,7 +609,6 @@ describe("the sign-in area", () => {
     const html = await response.text();
     expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
     expect(html).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
-    expect(html).toContain("Stored in the United States Region.");
     expect(html).not.toContain("<astro-island");
   });
 
@@ -623,7 +618,6 @@ describe("the sign-in area", () => {
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     const html = await response.text();
     expect(html).toContain("<h1>The &lt;b&gt;website&lt;/b&gt;</h1>");
-    expect(html).toContain("United States Region");
     // The Brief, as untrusted text.
     expect(html).toContain("We ship &lt;em&gt;Vite&lt;/em&gt;.");
     expect(html).not.toContain("<em>Vite</em>");
@@ -1512,7 +1506,6 @@ describe("the sign-in area", () => {
       `<a href="/projects/${projectId}/threads/${discussionId}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT">Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?</a>`,
     );
     expect(asking).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
-    expect(asking).toContain("(United States)");
     expect(asking).toContain(
       "from build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD</code> (an Agent,",
     );

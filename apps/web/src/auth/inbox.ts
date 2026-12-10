@@ -7,7 +7,7 @@ import type { Api } from "../api.ts";
  * The signed-in Owner's Inbox, as the website shows it: what awaits them across their Projects,
  * read with `GET /auth/inbox` and settled with `POST /auth/inbox/:id/handle`, which acknowledges. An
  * item is a pointer (ADR-0015): its kind and the identifiers of its Project, Thread and Message.
- * The page reads the titles and the Author from the Projects themselves, each in its Region,
+ * The page reads the titles and the Author from the Projects themselves,
  * through the same `/v1` reads as the Project pages.
  */
 

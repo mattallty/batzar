@@ -174,18 +174,11 @@ function authCommand(): Command {
         afterHelp: afterHelp(
           [
             "batzar auth register",
-            "batzar auth register --region eu",
             "batzar auth register --owner-email ada@example.com",
           ],
           AUTHORITY,
         ),
         args: [
-          {
-            id: "region",
-            long: "region",
-            possibleValues: ["eu", "us"],
-            help: "The Region that stores the registration; the nearest one if left out. With --owner-email, an address that has an account keeps its own Region",
-          },
           {
             id: "owner-email",
             long: "owner-email",

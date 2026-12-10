@@ -484,10 +484,9 @@ async function runAuth(
   const { output } = run;
   const sub = subcommandOf(matches);
   if (sub.name === "register") {
-    const region = sub.matches.string("region");
     const email = sub.matches.string("owner-email");
     if (email !== undefined) {
-      const started = await registerOnBehalf(store, api, email, region);
+      const started = await registerOnBehalf(store, api, email);
       // A new registration: the Sessions kept for the old identity are over.
       store.forgetSessions(api);
       err(onBehalfInstructions(started, objectOf(started.claim), email, output.json));
@@ -497,7 +496,7 @@ async function runAuth(
       const [interval, patience] = patienceOf(objectOf(started.claim));
       return waitAndShow(run, store, api, slot, interval, patience);
     }
-    const registered = await register(store, api, region);
+    const registered = await register(store, api);
     // A new identity: the Sessions kept for the old one are no longer accepted.
     store.forgetSessions(api);
     output.print(registered);

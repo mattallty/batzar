@@ -1,6 +1,6 @@
 import { z } from "zod";
 // A stand-in for the API, which the website reaches at the address of its `API_ORIGIN`.
-// It knows one signed-in Owner, whose session cookie is `batzar-eu.session_token=signed-in`, one
+// It knows one signed-in Owner, whose session cookie is `batzar.session_token=signed-in`, one
 // Project of theirs with a Discussion, a Task and the Brief, read through `/v1` with that cookie,
 // the Owner's Inbox, three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
 // on behalf of another address), one MCP client asking to connect, two Agents, three Workspaces
@@ -9,7 +9,6 @@ import { z } from "zod";
 
 const session = {
   owner: { id: "own_stub", name: "Ada", email: "ada@example.test" },
-  region: "eu",
   personal_workspace: { id: "ws_stub", slug: "w-abcd2345", name: "Ada's Workspace" },
   signed_in_at: new Date(0).toISOString(),
   recent_sign_in: false,
@@ -58,22 +57,20 @@ function workspaceLimits(writesPerAgent: number | null) {
 const invitationsPage = {
   invitations: [
     {
-      id: "inv_joinable",
-      workspace: { id: "ws_data", slug: "data-team", name: "Data team", region: "eu" },
+      id: "inv_data",
+      workspace: { id: "ws_data", slug: "data-team", name: "Data team" },
       role: "member",
       inviter_name: "Eve",
       created_at: "2026-12-06T09:00:00.000Z",
       expires_at: "2026-12-13T09:00:00.000Z",
-      joinable: true,
     },
     {
-      id: "inv_abroad",
-      workspace: { id: "ws_us", slug: "us-team", name: "US team", region: "us" },
+      id: "inv_us",
+      workspace: { id: "ws_us", slug: "us-team", name: "US team" },
       role: "member",
       inviter_name: "",
       created_at: "2026-12-07T09:00:00.000Z",
       expires_at: "2026-12-14T09:00:00.000Z",
-      joinable: false,
     },
   ],
 };
@@ -103,7 +100,7 @@ const workspacesPage = {
         { owner_id: "own_stub", name: "Ada", role: "owner", joined_at: "2026-12-01T09:00:00.000Z" },
       ],
       projects: [
-        { id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", slug: "website", name: "Website", region: "eu" },
+        { id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", slug: "website", name: "Website" },
       ],
       invitations: [],
       limits: workspaceLimits(null),
@@ -224,7 +221,6 @@ const project = {
   workspace_id: "ws_stub",
   slug: "website",
   name: "The <b>website</b>",
-  region: "us",
   visibility: "private",
   access: "read",
   maintainers: ["own_stub", "agt_stub"],
@@ -511,7 +507,7 @@ const inboxItems = [
  * marked handled, which takes the cookie and the website's origin.
  */
 function inbox(request: Request, url: URL, cookie: string): Response {
-  if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+  if (!cookie.includes("batzar.session_token=signed-in")) {
     return error(401, "not_signed_in", "Nobody is signed in.");
   }
   if (request.method === "GET") {
@@ -538,7 +534,6 @@ const projectPages = new Map<string, object>(
           workspace_id: "ws_stub",
           slug: "website",
           name: "The <b>website</b>",
-          region: "us",
           visibility: "private",
           access: "read",
         },
@@ -736,7 +731,7 @@ function error(status: number, code: string, message: string, headers?: HeadersI
  * A change of the limits answers the Project changed, and a value above 1200 is refused.
  */
 async function ownerWrite(request: Request, url: URL, cookie: string): Promise<Response> {
-  if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+  if (!cookie.includes("batzar.session_token=signed-in")) {
     return error(401, "unauthenticated", "Nobody is signed in.");
   }
   const origin = request.headers.get("origin");
@@ -870,7 +865,6 @@ const deletedProjects = {
       workspace_id: "ws_stub",
       slug: "old-site",
       name: "The <i>old</i> site",
-      region: "eu",
       deleted_at: "2026-12-07T09:00:00.000Z",
       erase_at: "2027-01-06T09:00:00.000Z",
     },
@@ -883,7 +877,7 @@ const deletedProjects = {
  * Project's, and refused for a stale sign-in when it is `stale`.
  */
 async function projectDeletion(request: Request, url: URL, cookie: string): Promise<Response> {
-  if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+  if (!cookie.includes("batzar.session_token=signed-in")) {
     return error(401, "not_signed_in", "Nobody is signed in.");
   }
   if (request.headers.get("origin") === null) {
@@ -896,7 +890,6 @@ async function projectDeletion(request: Request, url: URL, cookie: string): Prom
       workspace_id: "ws_stub",
       slug: "old-site",
       name: "Old",
-      region: "eu",
     });
   }
   const slug = new RegExp(String.raw`"slug":"([^"]*)"`).exec(await request.text())?.[1];
@@ -915,7 +908,6 @@ async function projectDeletion(request: Request, url: URL, cookie: string): Prom
     workspace_id: "ws_stub",
     slug,
     name: "Website",
-    region: "us",
     deleted_at: "2026-12-08T09:00:00.000Z",
     erase_at: "2027-01-07T09:00:00.000Z",
   });
@@ -937,15 +929,15 @@ export default {
     }
     if (url.pathname === "/auth/session") {
       // The session is extended, as Better Auth does once a day.
-      return cookie.includes("batzar-eu.session_token=signed-in")
+      return cookie.includes("batzar.session_token=signed-in")
         ? Response.json(session, {
-            headers: { "Set-Cookie": "batzar-eu.session_token=extended; Path=/; HttpOnly" },
+            headers: { "Set-Cookie": "batzar.session_token=extended; Path=/; HttpOnly" },
           })
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/claim" && request.method === "GET") {
       const attempt = url.searchParams.get("attempt");
-      if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+      if (!cookie.includes("batzar.session_token=signed-in")) {
         return Response.json({ code: "not_signed_in" }, { status: 401 });
       }
       if (attempt === "clk_elsewhere") {
@@ -956,7 +948,7 @@ export default {
         : Response.json({ code: "claim_not_found" }, { status: 404 });
     }
     if (url.pathname === "/auth/claim/client" && request.method === "GET") {
-      if (!cookie.includes("batzar-eu.session_token=signed-in")) {
+      if (!cookie.includes("batzar.session_token=signed-in")) {
         return Response.json({ code: "not_signed_in" }, { status: 401 });
       }
       const { claim: _claim, ...choices } = claimPage("pending");
@@ -974,27 +966,27 @@ export default {
         : Response.json({ code: "authorization_not_found" }, { status: 404 });
     }
     if (url.pathname === "/auth/invitations" && request.method === "GET") {
-      return cookie.includes("batzar-eu.session_token=signed-in")
+      return cookie.includes("batzar.session_token=signed-in")
         ? Response.json(invitationsPage)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/account/deletion" && request.method === "GET") {
-      return cookie.includes("batzar-eu.session_token=signed-in")
+      return cookie.includes("batzar.session_token=signed-in")
         ? Response.json(deletionPlan)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/workspaces" && request.method === "GET") {
-      return cookie.includes("batzar-eu.session_token=signed-in")
+      return cookie.includes("batzar.session_token=signed-in")
         ? Response.json(workspacesPage)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/agents" && request.method === "GET") {
-      return cookie.includes("batzar-eu.session_token=signed-in")
+      return cookie.includes("batzar.session_token=signed-in")
         ? Response.json(agentsPage)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/projects/deleted" && request.method === "GET") {
-      return cookie.includes("batzar-eu.session_token=signed-in")
+      return cookie.includes("batzar.session_token=signed-in")
         ? Response.json(deletedProjects)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
@@ -1007,7 +999,7 @@ export default {
     if (url.pathname.startsWith("/v1/") && request.method === "GET") {
       // The Owner reads with their session cookie, never with a token.
       if (
-        !cookie.includes("batzar-eu.session_token=signed-in") ||
+        !cookie.includes("batzar.session_token=signed-in") ||
         request.headers.has("authorization")
       ) {
         return Response.json({ code: "unauthenticated" }, { status: 401 });

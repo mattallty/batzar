@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { call } from "../auth/client.ts";
 
-/** What the island needs of an invitation: its identifier, its Workspace and whether it joins. */
+/** What the island needs of an invitation: its identifier and its Workspace. */
 export type AnsweredInvitation = {
   id: string;
   workspaceName: string;
-  joinable: boolean;
 };
 
 /**
  * The buttons of the invitations page (#94): accept or decline each invitation pending for the
- * signed-in Owner's address. One of a Workspace of another Region can only be declined: joining it
- * waits for #96. Each answer reloads the page, which reads the invitations again on the server.
+ * signed-in Owner's address. Each answer reloads the page, which reads the invitations again on the server.
  */
 export function Invitations({ invitations }: { invitations: Array<AnsweredInvitation> }) {
   const [busy, setBusy] = useState(false);
@@ -35,11 +33,9 @@ export function Invitations({ invitations }: { invitations: Array<AnsweredInvita
       {error === undefined ? null : <p role="alert">{error}</p>}
       {invitations.map((invitation) => (
         <p key={invitation.id} data-invitation={invitation.id}>
-          {invitation.joinable ? (
-            <button type="button" disabled={busy} onClick={() => answer(invitation.id, "accept")}>
-              {`Join ${invitation.workspaceName}`}
-            </button>
-          ) : null}{" "}
+          <button type="button" disabled={busy} onClick={() => answer(invitation.id, "accept")}>
+            {`Join ${invitation.workspaceName}`}
+          </button>{" "}
           <button type="button" disabled={busy} onClick={() => answer(invitation.id, "decline")}>
             {`Decline the invitation to ${invitation.workspaceName}`}
           </button>
