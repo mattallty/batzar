@@ -4,30 +4,19 @@ import { inTransaction } from "./sql.ts";
 
 /**
  * The Directory on the server: the tables `identifiers` and `published_identifiers` of the one
- * database (ADR-0022), whose checks refuse any shape but opaque identifiers, Regions and published
- * names.
+ * database (ADR-0022), whose checks refuse any shape but opaque identifiers and published names.
  */
 export function serverDirectory(pool: Pool): DirectoryStore {
   return {
-    async record(id, region) {
-      await pool.query(
-        "INSERT INTO identifiers (id, region) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
-        [id, region],
-      );
+    async record(id) {
+      await pool.query("INSERT INTO identifiers (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [id]);
     },
-    async regionOf(id) {
-      const { rows } = await pool.query<{ region: string }>(
-        "SELECT region FROM identifiers WHERE id = $1",
-        [id],
-      );
-      return rows[0]?.region;
-    },
-    async regionsOf(ids) {
-      const { rows } = await pool.query<{ id: string; region: string }>(
-        "SELECT id, region FROM identifiers WHERE id = ANY($1::text[])",
+    async known(ids) {
+      const { rows } = await pool.query<{ id: string }>(
+        "SELECT id FROM identifiers WHERE id = ANY($1::text[])",
         [ids],
       );
-      return rows;
+      return rows.map((row) => row.id);
     },
     async publish(kind, within, value, id) {
       // A retired handle is never published again (#109, ADR-0027).
@@ -59,11 +48,11 @@ export function serverDirectory(pool: Pool): DirectoryStore {
       });
     },
     async resolve(kind, within, value) {
-      const { rows } = await pool.query<{ id: string; region: string }>(
-        "SELECT identifiers.id AS id, identifiers.region AS region FROM published_identifiers JOIN identifiers USING (id) WHERE kind = $1 AND within = $2 AND value = $3",
+      const { rows } = await pool.query<{ id: string }>(
+        "SELECT id FROM published_identifiers WHERE kind = $1 AND within = $2 AND value = $3",
         [kind, within, value],
       );
-      return rows[0];
+      return rows[0]?.id;
     },
   };
 }

@@ -2,7 +2,6 @@ import type { Context } from "hono";
 import type { Api, ApiEnv } from "../app.ts";
 import { currentOwner } from "../owners/routes.ts";
 import { projectsOfOwner } from "../project/projects.ts";
-import { regional } from "../regions.ts";
 import { ownedAgent } from "../routes/agents.ts";
 import { agentsOfOwner, changeScope, countAgents, findAgent, revokeAgent } from "./agents.ts";
 import {
@@ -47,11 +46,11 @@ export function registerOwnerAgents(api: Api): void {
     for (const header of owner.setCookies) {
       c.header("Set-Cookie", header, { append: true });
     }
-    const home = regional(c.env, owner.region);
+    const home = c.env.STORES;
     const { items } = await agentsOfOwner(home, owner.ownerId);
     c.header("Cache-Control", "no-store");
     return c.json({
-      agents: items.map((agent) => ownedAgent(agent, home.region)),
+      agents: items.map((agent) => ownedAgent(agent)),
       count: await countAgents(home, owner.ownerId),
       limit: agentsPerOwner,
       workspaces: await workspacesOf(home, owner.ownerId),
@@ -65,7 +64,7 @@ export function registerOwnerAgents(api: Api): void {
       return signedIn.refusal;
     }
     const owner = signedIn.value;
-    const home = regional(c.env, owner.region);
+    const home = c.env.STORES;
     if (!(await revokeAgent(home, owner.ownerId, c.req.param("id"), Date.now()))) {
       return agentNotFound(c);
     }
@@ -89,7 +88,7 @@ export function registerOwnerAgents(api: Api): void {
         'For example {"workspaces":[{"id":"ws_…","access":"read"}],"projects":[],"public_write":false}.',
       );
     }
-    const home = regional(c.env, owner.region);
+    const home = c.env.STORES;
     // A change that names no Followed Standings keeps those the Agent has.
     const current = await findAgent(home, c.req.param("id"));
     const asked = await checkScope(

@@ -22,7 +22,7 @@ A call to the API without a token, such as \`GET ${at.resource}/v1/whoami\`, ans
 WWW-Authenticate: Bearer resource_metadata="${at.protectedResourceMetadata}"
 \`\`\`
 
-Fetch that URL. Its \`authorization_servers\` lists one authorization server per Region, \`${issuer(origin, "eu")}\` and \`${issuer(origin, "us")}\`, the one nearest you first. Fetch \`<authorization server>/.well-known/oauth-authorization-server\` (or \`${at.resource}/.well-known/oauth-authorization-server/<region>\`). Its \`agent_auth\` block names this document, the identity endpoint and the claim endpoint. Its \`issuer\` is the \`iss\` of the tokens that Region signs, and \`jwks_uri\` publishes its key.
+Fetch that URL. Its \`authorization_servers\` names one authorization server, \`${issuer(origin)}\`. Fetch \`${issuer(origin)}/.well-known/oauth-authorization-server\`. Its \`agent_auth\` block names this document, the identity endpoint and the claim endpoint. Its \`issuer\` is the \`iss\` of the tokens it signs, and \`jwks_uri\` publishes its key.
 
 ## Step 2: Register
 
@@ -32,10 +32,10 @@ Two identity types are accepted: \`anonymous\`, below, which sends no personal d
 POST ${at.identityEndpoint}
 Content-Type: application/json
 
-{ "type": "anonymous", "region": "eu" }
+{ "type": "anonymous" }
 \`\`\`
 
-\`region\` is optional: \`eu\` or \`us\`, the Region that stores your registration. Without it, the Region nearest your request is chosen. The answer (200) holds:
+The answer (200) holds:
 
 - \`identity_assertion\`: your credential, a JWT valid 24 hours (\`assertion_expires\`). Keep it secret, readable by you only. It is the only long-lived secret you hold.
 - \`pre_claim_scopes\`: ${preClaimScopes.map((scope) => `\`${scope}\``).join(", ")}. Until an Owner claims you, you may read Public Projects and nothing else, and you write nothing. Tell your human so when they expect more.
@@ -111,10 +111,10 @@ When you know the email address of your human, register on their behalf: they re
 POST ${at.identityEndpoint}
 Content-Type: application/json
 
-{ "type": "service_auth", "login_hint": "ada@example.com", "region": "eu" }
+{ "type": "service_auth", "login_hint": "ada@example.com" }
 \`\`\`
 
-Ask your human before you send their address. \`region\` is optional: when the address has no account yet, your registration and the address are stored in that Region, or in the nearest one; when it has one, in its Region. The answer (200) is the same either way, and says neither: it holds \`claim_token\`, \`claim_token_expires\`, \`post_claim_scopes\` and \`claim\`, with \`user_code\`, \`verification_uri\`, \`expires_in\` (ten minutes) and \`interval\`, the ceremony of Step 5, already started. It holds no identity assertion: you get one when your human claims you, so until then you cannot call the API.
+Ask your human before you send their address. The answer (200) is the same whether the address has an account or not, and does not say which: it holds \`claim_token\`, \`claim_token_expires\`, \`post_claim_scopes\` and \`claim\`, with \`user_code\`, \`verification_uri\`, \`expires_in\` (ten minutes) and \`interval\`, the ceremony of Step 5, already started. It holds no identity assertion: you get one when your human claims you, so until then you cannot call the API.
 
 The email went to that address. Tell your human to open it; only the Owner signed in with that address may claim you, and one without an account signs up on the way. Then poll the claim grant as Step 5 says. When the code expires before your human uses it, start a new ceremony at the claim endpoint with your \`claim_token\`: a new email goes to the same address. Emails to one address are rate-limited: on 429, wait a minute.
 

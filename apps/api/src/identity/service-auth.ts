@@ -1,9 +1,9 @@
+import type { StoreBindings } from "../env.ts";
+import type { Stores } from "../stores.ts";
 import { sendEmail, takeFromBudget } from "../email.ts";
 import type { Email } from "../email.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { emailKey } from "../owners/signing.ts";
-import { openRegions, regional } from "../regions.ts";
-import type { Region, RegionalBindings, RegionalStorage } from "../regions.ts";
 import { startClaim } from "./claims.ts";
 import type { StartedClaim } from "./claims.ts";
 import type { Env } from "../env.ts";
@@ -11,23 +11,13 @@ import type { Env } from "../env.ts";
 /**
  * Registration on behalf of an Owner (auth.md `service_auth`, ADR-0005): the Agent names its
  * human's email address, and this service emails that address the claim link and code. The
- * registration and the address are stored in the Home Region of the Owner the address belongs
- * to, or in the Region named at registration when it belongs to none, and never in the Directory
- * (ADR-0001). The Agent learns neither which, nor whether the address has an account.
+ * address is stored with the registration, never in the Directory (ADR-0001). The Agent does not
+ * learn whether the address has an account.
  */
 
-/** The Home Region of the Owner whose address this is, if any. Every open Region is always asked. */
-export async function homeRegionOf(
-  env: RegionalBindings,
-  email: string,
-): Promise<Region | undefined> {
-  const found = await Promise.all(
-    openRegions(env).map(async (region) => ({
-      region,
-      held: await regional(env, region).accounts.owners.hasEmail(email),
-    })),
-  );
-  return found.find(({ held }) => held)?.region;
+/** Whether an Owner has this address. */
+export async function hasAccount(env: StoreBindings, email: string): Promise<boolean> {
+  return env.STORES.accounts.owners.hasEmail(email);
 }
 
 /**
@@ -52,7 +42,7 @@ export function claimEmail(
       `To claim it, open ${link}`,
       hasAccount
         ? "sign in to your account, and type the code"
-        : `create your account with this address (you choose the Region that stores it), and type the code`,
+        : "create your account with this address, and type the code",
       "",
       `    ${code}`,
       "",
@@ -71,13 +61,13 @@ export type NotSent = "rate_limited" | "paused" | "failed";
  * address the registration names, before the ceremony is stored: when sending fails, the ceremony
  * in progress, whose code may already be in the mailbox, keeps working. Sending is limited per
  * address, with Cloudflare's rate limiter keyed by an HMAC of the address, whose count does not
- * depend on the Region and so says nothing about an account; and by the claim emails' own share of
+ * depend on whether the address has an account; and by the claim emails' own share of
  * the daily budget, so that they never pause sign-in codes. Returns the ceremony, which the Agent
  * is told too, or why no email went out.
  */
 export async function emailClaim(
   env: Env,
-  storage: RegionalStorage,
+  storage: Stores,
   registration: { id: string; claimTokenExpiresAt: number },
   owner: { email: string; hasAccount: boolean },
   now: number,

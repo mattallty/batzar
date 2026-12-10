@@ -12,7 +12,6 @@ import type { JSONWebKeySet } from "jose";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { rateLimitKey } from "../src/identity/rate-limit.ts";
-import type { Region } from "../src/regions.ts";
 import {
   bothRegionsOpen,
   clock,

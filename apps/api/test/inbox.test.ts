@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import type { Region } from "../src/regions.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, postFromSite } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 import { accept, bothRegionsOpen, clock } from "./harness/index.ts";

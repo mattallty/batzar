@@ -30,10 +30,10 @@ export async function deliver(
   now: number,
 ): Promise<void> {
   await client.query(
-    `INSERT INTO inbox_items (recipient_id, key, id, kind, project_id, project_region, thread_id,
+    `INSERT INTO inbox_items (recipient_id, key, id, kind, project_id, thread_id,
        message_id, session_id, created_at, sender_id)
-     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-       (SELECT author_id FROM messages WHERE project_id = $5 AND id = $8)
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9,
+       (SELECT author_id FROM messages WHERE project_id = $5 AND id = $7)
      WHERE EXISTS (SELECT 1 FROM identifiers WHERE id = $1)
      ON CONFLICT (recipient_id, key) DO UPDATE SET id = excluded.id,
        session_id = excluded.session_id, created_at = excluded.created_at, handled_at = NULL,
@@ -45,7 +45,6 @@ export async function deliver(
       newId("itm", now),
       item.kind,
       project.id,
-      project.region,
       item.threadId,
       item.messageId ?? null,
       item.sessionId ?? null,

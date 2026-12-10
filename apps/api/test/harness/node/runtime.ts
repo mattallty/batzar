@@ -5,7 +5,6 @@ import WebSocket from "ws";
 import { inject } from "vite-plus/test";
 import { captured } from "../../../src/email.ts";
 import { newId } from "../../../src/ids.ts";
-import type { Region } from "../../../src/regions.ts";
 import { resume } from "../../../src/server/clock.ts";
 import type { ApiSettings, ServerConfig } from "../../../src/server/config.ts";
 import { LocalSocket } from "../../../src/local-socket.ts";

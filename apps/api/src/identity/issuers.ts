@@ -1,13 +1,10 @@
-import { isRegion } from "../regions.ts";
-import type { Region } from "../regions.ts";
 
 /**
  * The addresses of the identity service, all derived from the origin the API answers on, so
  * that each deployment has its own issuers and nothing is configured.
  *
- * The API is the protected resource. Each Region is an authorization server of its own, with
- * the issuer `<origin>/<region>`, its own signing key and its own metadata document; the
- * endpoints themselves are shared.
+ * The API is the protected resource, and the authorization server whose issuer is its origin
+ * (ADR-0029).
  */
 export interface Addresses {
   /** The protected resource: the API, as tokens name it in `aud`. */
@@ -43,11 +40,11 @@ export function mcpResourceMetadata(origin: string): string {
 }
 
 /**
- * The authorization endpoint of a Region, on the website's origin, where the Owner's session
- * cookie is: the website forwards `/auth/*` to the API (ADR-0012).
+ * The authorization endpoint, on the website's origin, where the Owner's session cookie is: the
+ * website forwards `/auth/*` to the API (ADR-0012).
  */
-export function authorizationEndpoint(site: string, region: Region): string {
-  return `${site}/auth/${region}/oauth2/authorize`;
+export function authorizationEndpoint(site: string): string {
+  return `${site}/auth/oauth2/authorize`;
 }
 
 /** Where clients that cannot publish a Client ID Metadata Document register (RFC 7591). */
@@ -55,29 +52,14 @@ export function registrationEndpoint(origin: string): string {
   return `${origin}/oauth2/register`;
 }
 
-/** The issuer of a Region: what its tokens carry in `iss`, and its assertions in `aud`. */
-export function issuer(origin: string, region: Region): string {
-  return `${origin}/${region}`;
+/** The issuer: what the API's tokens carry in `iss`, and its assertions in `aud`. */
+export function issuer(origin: string): string {
+  return origin;
 }
 
-/** The key set of a Region, where its public signing key is published. */
-export function jwksUri(origin: string, region: Region): string {
-  return `${issuer(origin, region)}/.well-known/jwks.json`;
-}
-
-/** The Region whose issuer this is, if it is one of this origin's. */
-export function regionOfIssuer(origin: string, iss: string): Region | undefined {
-  const prefix = `${origin}/`;
-  if (!iss.startsWith(prefix)) {
-    return undefined;
-  }
-  const region = iss.slice(prefix.length);
-  return isRegion(region) ? region : undefined;
-}
-
-/** The open Regions, the given one first. */
-export function regionsFrom(first: Region, open: ReadonlyArray<Region>): Array<Region> {
-  return [first, ...open.filter((region) => region !== first)];
+/** The key set, where the public signing key is published. */
+export function jwksUri(origin: string): string {
+  return `${origin}/.well-known/jwks.json`;
 }
 
 /** The origin a request reached, such as `https://api.batzar.io`. */

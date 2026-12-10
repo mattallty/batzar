@@ -3,7 +3,6 @@ import type { DirectoryStore } from "./directory.ts";
 import type { InboxStore } from "./inbox/store.ts";
 import type { EmailKind } from "./email.ts";
 import type { ProjectStore } from "./project/store.ts";
-import type { Region } from "./regions.ts";
 import type { SessionStore } from "./sessions/store.ts";
 
 /**
@@ -11,19 +10,17 @@ import type { SessionStore } from "./sessions/store.ts";
  * PostgreSQL by the server (src/server/stores.ts).
  */
 export interface Stores {
-  /** The Regions whose data these stores hold: the others are refused (src/regions.ts). */
-  readonly openRegions: ReadonlyArray<Region>;
   readonly health: HealthStore;
   /** The global Directory (ADR-0001). */
   readonly directory: DirectoryStore;
-  /** The account store of a Region; only `regional()` asks for it (src/regions.ts). */
-  accounts(region: Region): AccountStore;
-  /** The Projects of a Region; only `regional()` asks for them (src/regions.ts). */
-  projects(region: Region): ProjectStore;
-  /** The Sessions of a Region's Agents; only `regional()` asks for them (src/regions.ts). */
-  sessions(region: Region): SessionStore;
-  /** The Inboxes of a Region's Agents and Owners; only `regional()` asks for them (src/regions.ts). */
-  inboxes(region: Region): InboxStore;
+  /** The account store: Owners, Workspaces, Agents and their registrations. */
+  readonly accounts: AccountStore;
+  /** The Projects. */
+  readonly projects: ProjectStore;
+  /** The Sessions of the Agents. */
+  readonly sessions: SessionStore;
+  /** The Inboxes of the Agents and the Owners, and the waits on them. */
+  readonly inboxes: InboxStore;
   /** The emails sent over the last 24 hours, for the whole deployment (src/email.ts). */
   readonly emailBudget: EmailBudgetStore;
 }
@@ -37,13 +34,13 @@ export interface EmailBudgetStore {
 /** Whether a part of the storage answers. */
 export type PartStatus = "ok" | "unavailable";
 
-/** The parts of a Region's storage that the health operation probes. */
-export interface RegionProbe {
+/** The parts of the storage that the health operation probes. */
+export interface StorageProbe {
   account_store: PartStatus;
-  project_object: PartStatus;
+  project_store: PartStatus;
 }
 
-/** Probes the storage of each Region, for `GET /v1/health`. */
+/** Probes the storage, for `GET /v1/health`. */
 export interface HealthStore {
-  probe(region: Region): Promise<RegionProbe>;
+  probe(): Promise<StorageProbe>;
 }

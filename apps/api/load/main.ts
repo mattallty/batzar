@@ -27,10 +27,10 @@ const [verb, ...rest] = process.argv.slice(2);
  * A private P-256 JSON Web Key for the API of the run, as scripts/signing-key.ts makes one. That
  * script is not imported: bundled here, its own command would run and write a `.dev.vars`.
  */
-function newSigningKey(region: "eu" | "us"): string {
+function newSigningKey(): string {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = privateKey.export({ format: "jwk" });
-  const kid = `${region}-load-${randomUUID().slice(0, 8)}`;
+  const kid = `load-${randomUUID().slice(0, 8)}`;
   return JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, d: jwk.d, kid });
 }
 
@@ -87,8 +87,7 @@ switch (verb) {
       // Cloudflare's test keys of Turnstile, which every token passes: no email goes out.
       TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
       TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
-      TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),
-      TOKEN_SIGNING_KEY_US: newSigningKey("us"),
+      TOKEN_SIGNING_KEY: newSigningKey(),
       AUTH_SECRET: randomBytes(32).toString("base64url"),
     };
     const text = Object.entries(settings)
@@ -148,8 +147,7 @@ switch (verb) {
       target: values.target ?? `http://127.0.0.1:${env.PORT ?? "8788"}`,
       origin: required(env.API_ORIGIN, "env's API_ORIGIN"),
       keys: {
-        TOKEN_SIGNING_KEY_EU: required(env.TOKEN_SIGNING_KEY_EU, "env's TOKEN_SIGNING_KEY_EU"),
-        TOKEN_SIGNING_KEY_US: required(env.TOKEN_SIGNING_KEY_US, "env's TOKEN_SIGNING_KEY_US"),
+        TOKEN_SIGNING_KEY: required(env.TOKEN_SIGNING_KEY, "env's TOKEN_SIGNING_KEY"),
       },
       out: required(values.out, "out"),
       shards: Number(values.shards ?? "4"),

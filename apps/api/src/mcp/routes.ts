@@ -7,7 +7,6 @@ import { mcpResourceMetadata, originOf } from "../identity/issuers.ts";
 import { registrationForToken } from "../identity/registrations.ts";
 import { tokenScope } from "../identity/scope.ts";
 import { verifyMcpAccessToken } from "../identity/tokens.ts";
-import { regional } from "../regions.ts";
 import { Operations } from "./operations.ts";
 import type { ApiFetch } from "./operations.ts";
 import { tools } from "./tools.ts";
@@ -98,11 +97,11 @@ async function callerOf(
   if (token === undefined) {
     return { ok: false, refusal: unauthorised(c, invalid) };
   }
-  const registration = await registrationForToken(regional(c.env, token.region), token, now);
-  if (registration?.agent === undefined) {
+  const registration = await registrationForToken(c.env.STORES, token, now);
+  if (registration?.agentId === undefined) {
     return { ok: false, refusal: unauthorised(c, invalid) };
   }
-  const standing = await agentOf(c.env, { ...registration, agent: registration.agent });
+  const standing = await agentOf(c.env, { ...registration, agentId: registration.agentId });
   if (standing.state === "revoked") {
     return {
       ok: false,
@@ -115,11 +114,10 @@ async function callerOf(
   if (standing.state !== "active" || standing.agent.ownerId !== token.ownerId) {
     return { ok: false, refusal: unauthorised(c, invalid) };
   }
-  await recordActivity(regional(c.env, registration.agent), standing.agent, now);
+  await recordActivity(c.env.STORES, standing.agent, now);
   return {
     ok: true,
     caller: {
-      region: token.region,
       registration,
       agent: standing.agent,
       scope: tokenScope(standing.agent.scope),

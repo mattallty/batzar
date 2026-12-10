@@ -1,6 +1,5 @@
 import { expect } from "vite-plus/test";
 import { z } from "zod";
-import type { Region } from "../src/regions.ts";
 import type { AgentScope } from "../src/identity/scope.ts";
 import { clock, emailsTo, send, turnstile } from "./harness/index.ts";
 import { sessionFor } from "./session.ts";

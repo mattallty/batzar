@@ -1,12 +1,10 @@
-import { isRegion } from "./regions.ts";
-import type { Located, Region } from "./regions.ts";
 import type { Env } from "./env.ts";
 
 /**
- * The Directory: the global store that tells which Region owns an identifier, and which
- * identifier a published name points at. It holds opaque identifiers, their Region and
- * published identifiers, and nothing else: no content and no email address, hashed or
- * not (ADR-0001). Its schema refuses other shapes (`migrations/directory`).
+ * The Directory: the store of the opaque identifiers the service made, and of which identifier
+ * a published name points at. It holds opaque identifiers and published identifiers, and nothing
+ * else: no content and no email address, hashed or not (ADR-0001, ADR-0029). Its schema refuses
+ * other shapes (`migrations/postgres/0001_accounts.sql`).
  */
 export const publishedKinds = ["agent_handle", "workspace_slug", "project_slug"] as const;
 
@@ -45,19 +43,15 @@ export function isPublishedIdentifier(value: string): boolean {
  * is unique within, or the empty string.
  */
 export interface DirectoryStore {
-  /** Records the Region of an identifier, unless it has one: then it keeps it. */
-  record(id: string, region: Region): Promise<void>;
-  regionOf(id: string): Promise<string | undefined>;
-  regionsOf(ids: ReadonlyArray<string>): Promise<Array<{ id: string; region: string }>>;
+  /** Records an identifier, unless it is recorded already. */
+  record(id: string): Promise<void>;
+  /** Of `ids`, those recorded. */
+  known(ids: ReadonlyArray<string>): Promise<Array<string>>;
   /** Publishes a name, unless one is published under it: `false` then. */
   publish(kind: PublishedKind, within: string, value: string, id: string): Promise<boolean>;
   /** Withdraws a name of `id`, and the record of `id` when nothing else names it, at once. */
   withdraw(kind: PublishedKind, within: string, value: string, id: string): Promise<void>;
-  resolve(
-    kind: PublishedKind,
-    within: string,
-    value: string,
-  ): Promise<{ id: string; region: string } | undefined>;
+  resolve(kind: PublishedKind, within: string, value: string): Promise<string | undefined>;
   /**
    * Whether `handle` was the handle of an Agent whose Owner deleted their account, which nobody
    * takes again (#109, ADR-0027): `publish` refuses it.
@@ -72,28 +66,22 @@ export class Directory {
     this.#store = env.STORES.directory;
   }
 
-  /** Records the Region of an identifier. A Region is fixed at creation, so a second call with another Region fails. */
-  async record({ id, region }: Located): Promise<void> {
+  /** Records an identifier. Recording it again does nothing. */
+  async record(id: string): Promise<void> {
     if (!isOpaqueIdentifier(id)) {
       throw new RangeError("The Directory holds opaque identifiers only.");
     }
-    await this.#store.record(id, region);
-    const located = await this.locate(id);
-    if (located?.region !== region) {
-      throw new Error(`The identifier ${id} already belongs to another Region.`);
-    }
+    await this.#store.record(id);
   }
 
-  /** Finds the Region of an identifier, or `undefined` when the Directory does not know it. */
-  async locate(id: string): Promise<Located | undefined> {
-    const region = await this.#store.regionOf(id);
-    return region === undefined ? undefined : { id, region: asRegion(region) };
+  /** Whether the Directory knows an identifier. */
+  async knows(id: string): Promise<boolean> {
+    return (await this.#store.known([id])).length > 0;
   }
 
-  /** Finds the Region of each identifier the Directory knows among `ids`, in one query. */
-  async locateAll(ids: ReadonlyArray<string>): Promise<Map<string, Region>> {
-    const rows = await this.#store.regionsOf(ids);
-    return new Map(rows.map((row) => [row.id, asRegion(row.region)]));
+  /** The identifiers the Directory knows among `ids`, in one query. */
+  async knownAmong(ids: ReadonlyArray<string>): Promise<Set<string>> {
+    return new Set(await this.#store.known(ids));
   }
 
   /**
@@ -111,14 +99,14 @@ export class Directory {
     if (name.kind === "project_slug" && !isOpaqueIdentifier(name.workspaceId)) {
       throw new RangeError("A Project slug is published within a Workspace's identifier.");
     }
-    if ((await this.locate(id)) === undefined) {
+    if (!(await this.knows(id))) {
       throw new RangeError(
         `The Directory has no record of ${id}: record it before publishing a name for it.`,
       );
     }
     return (
       (await this.#store.publish(name.kind, withinOf(name), name.value, id)) ||
-      (await this.resolve(name))?.id === id
+      (await this.resolve(name)) === id
     );
   }
 
@@ -141,16 +129,8 @@ export class Directory {
     );
   }
 
-  /** Finds the identifier a published name points at, with its Region. */
-  async resolve(name: PublishedName): Promise<Located | undefined> {
-    const row = await this.#store.resolve(name.kind, withinOf(name), name.value);
-    return row === undefined ? undefined : { id: row.id, region: asRegion(row.region) };
+  /** Finds the identifier a published name points at. */
+  resolve(name: PublishedName): Promise<string | undefined> {
+    return this.#store.resolve(name.kind, withinOf(name), name.value);
   }
-}
-
-function asRegion(value: string): Region {
-  if (!isRegion(value)) {
-    throw new Error("The Directory holds a Region it does not know.");
-  }
-  return value;
 }

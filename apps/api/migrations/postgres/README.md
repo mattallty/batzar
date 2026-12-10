@@ -6,7 +6,7 @@ once and in a transaction of its own, and records each in `schema_migrations`. A
 applied is never changed: a change of the schema is a new file.
 
 Each store brings its tables when it moves to the server (docs/roadmap.md, S.4 to S.8):
-`0001_accounts.sql` holds the account store of the server's Region, its Better Auth tables, the
+`0001_accounts.sql` holds the account store, its Better Auth tables, the
 email budget and the Directory; `0002_sessions.sql` the Sessions of the Agents, the Projects each
 acted in, and the idempotency keys of opening and ending them; `0003_projects.sql` the Projects,
 their Threads, Messages and Brief, their Sessions, quotas and idempotency keys, the keys of
@@ -18,7 +18,7 @@ its next write on the Task is told of; `0012_project_exports.sql` when the expor
 last hour started, which limit how often it is exported; `0013_workspace_invitations.sql` the invitations to a
 Workspace, each holding the invited address while it is pending (#94); `0014_access_lost.sql` the
 reason of a Lease that ended because its Agent lost access to the Project (#95); `0015_inbox_senders.sql` the sender of an Inbox item, the Author of its Message
-(#102). `0016_deleted_owners.sql` the handles of the Agents of deleted accounts, retired for ever with no identifier (#109); `0017_maintainers_change.sql` the position at which a Project's Maintainers last changed (#97). A time is a `timestamptz` and a flag a `boolean`,
+(#102). `0016_deleted_owners.sql` the handles of the Agents of deleted accounts, retired for ever with no identifier (#109); `0017_maintainers_change.sql` the position at which a Project's Maintainers last changed (#97). `0018_one_region.sql` drops the Region columns, since a deployment stores one Region (ADR-0029). A time is a `timestamptz` and a flag a `boolean`,
 where D1 kept integers and text.
 
 Every table of a Project's content carries `project_id` and forces a row-level security policy

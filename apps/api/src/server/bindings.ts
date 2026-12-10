@@ -2,12 +2,11 @@ import type { Env } from "../env.ts";
 import type { Stores } from "../stores.ts";
 import type { ApiSettings } from "./config.ts";
 import { coarseLimits, inDatabase, inMemory } from "./rate-limits.ts";
-import { serverRegion } from "./stores.ts";
 
 /** What the server gives the API as `c.env`: its settings, its stores and its rate limiters. */
 export function serverBindings(settings: ApiSettings, stores: Stores, processes: number): Env {
-  // The limits on registrations and codes are counted in the account store of the server's Region.
-  const counters = () => stores.accounts(serverRegion).counters;
+  // The limits on registrations and codes are counted in the account store.
+  const counters = () => stores.accounts.counters;
   return {
     ...settings,
     STORES: stores,

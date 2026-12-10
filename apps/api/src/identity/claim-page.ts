@@ -1,3 +1,4 @@
+import type { Stores } from "../stores.ts";
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -8,8 +9,6 @@ import { siteOrigin } from "../owners/auth.ts";
 import { addToCount, takeFromCount } from "../owners/counters.ts";
 import { currentOwner } from "../owners/routes.ts";
 import { projectIdsOfOwner, projectsOfOwner } from "../project/projects.ts";
-import { regional } from "../regions.ts";
-import type { Located, RegionalStorage } from "../regions.ts";
 import {
   activeAgent,
   agentsOfOwner,
@@ -106,8 +105,8 @@ export async function readJson<T>(c: ClaimContext, schema: z.ZodType<T>): Promis
   }
 }
 
-/** The Workspaces an Owner belongs to, in their Home Region. */
-export async function workspacesOf(storage: RegionalStorage, ownerId: string) {
+/** The Workspaces an Owner belongs to. */
+export async function workspacesOf(storage: Stores, ownerId: string) {
   const workspaces = await storage.accounts.workspaces.ofOwner(ownerId);
   return workspaces.map(({ id, slug, name }) => ({ id, slug, name }));
 }
@@ -116,8 +115,8 @@ export async function workspacesOf(storage: RegionalStorage, ownerId: string) {
  * What the claim page offers the Owner to choose from: their Workspaces and Projects, for the
  * scope, and their Agents that are not revoked, to attach a registration to.
  */
-export async function ownerChoices(env: Env, owner: Pick<Owner, "region" | "ownerId">) {
-  const storage = regional(env, owner.region);
+export async function ownerChoices(env: Env, owner: Pick<Owner, "ownerId">) {
+  const storage = env.STORES;
   return {
     workspaces: await workspacesOf(storage, owner.ownerId),
     projects: await projectsOfOwner(env, storage, owner.ownerId),
@@ -152,7 +151,7 @@ function wrongCodesKey(ownerId: string): string {
 async function checkOwnerEmail(
   c: ClaimContext,
   owner: Owner,
-  storage: RegionalStorage,
+  storage: Stores,
   attempt: ClaimAttempt,
 ): Promise<Response | undefined> {
   const ownerEmail = await ownerEmailOf(storage, attempt.registrationId);
@@ -199,7 +198,7 @@ async function checkCode(
   owner: Owner,
   linkToken: string,
   code: string,
-): Promise<Checked<{ storage: RegionalStorage; attempt: ClaimAttempt }>> {
+): Promise<Checked<{ storage: Stores; attempt: ClaimAttempt }>> {
   const found = await attemptForLink(c.env, linkToken);
   if (found === undefined) {
     return refuse(
@@ -217,7 +216,7 @@ async function checkCode(
   if (mismatch !== undefined) {
     return refuse(mismatch);
   }
-  const counts = regional(c.env, owner.region).accounts;
+  const counts = c.env.STORES.accounts;
   if ((await addToCount(counts, wrongCodesKey(owner.ownerId), 60 * 60)) > wrongClaimCodesPerHour) {
     await takeFromCount(counts, wrongCodesKey(owner.ownerId));
     return refuse(
@@ -305,7 +304,7 @@ export async function checkScope(
   body: z.infer<typeof ScopeChoice>,
   kept: ReadonlyArray<Standing> = defaultFollows,
 ): Promise<Checked<AgentScope>> {
-  const home = regional(c.env, owner.region);
+  const home = c.env.STORES;
   const workspaces = new Set((await workspacesOf(home, owner.ownerId)).map(({ id }) => id));
   const ids = body.workspaces.map(({ id }) => id);
   if (new Set(ids).size !== ids.length || ids.some((id) => !workspaces.has(id))) {
@@ -391,11 +390,8 @@ async function attach(
   if (!asked.ok) {
     return asked.refusal;
   }
-  const home = regional(c.env, owner.region);
-  const target: Agent | undefined = await activeAgent(c.env, {
-    id: body.agent_id,
-    region: owner.region,
-  });
+  const home = c.env.STORES;
+  const target: Agent | undefined = await activeAgent(c.env, body.agent_id);
   if (target === undefined || target.ownerId !== owner.ownerId) {
     return agentNotFound(c);
   }
@@ -439,7 +435,7 @@ async function attach(
       !(await markClaimed(
         storage,
         attempt.registrationId,
-        { id: target.id, region: owner.region },
+        target.id,
         now,
         expiresAt,
       ))
@@ -463,7 +459,6 @@ async function attach(
     attached: true,
     agent_id: target.id,
     handle: target.handle,
-    region: owner.region,
   });
 }
 
@@ -535,7 +530,7 @@ export function registerClaimPage(api: Api): void {
       return asked.refusal;
     }
     const scope = asked.value;
-    const home = regional(c.env, owner.region);
+    const home = c.env.STORES;
     if ((await countAgents(home, owner.ownerId)) >= agentsPerOwner) {
       return agentLimitReached(c);
     }
@@ -549,14 +544,13 @@ export function registerClaimPage(api: Api): void {
     }
     const { storage, attempt } = checked.value;
 
-    // The Agent is stored in its Owner's Home Region (ADR-0001), and its handle published in the
-    // Directory, which keeps handles unique across both Regions. Each step that fails undoes the
-    // ones before it.
+    // The Agent's handle is published in the Directory, which keeps handles unique. Each step
+    // that fails undoes the ones before it.
     const now = Date.now();
-    const agent = { id: newId("agt", now), region: owner.region } satisfies Located;
-    await directory.record(agent);
-    if (!(await directory.publish({ kind: "agent_handle", value: handle }, agent.id))) {
-      await directory.withdraw({ kind: "agent_handle", value: handle }, agent.id);
+    const agentId = newId("agt", now);
+    await directory.record(agentId);
+    if (!(await directory.publish({ kind: "agent_handle", value: handle }, agentId))) {
+      await directory.withdraw({ kind: "agent_handle", value: handle }, agentId);
       return handleTaken(c, handle);
     }
     // What was done so far, for a step that fails, by answering so or by throwing, to undo it.
@@ -566,13 +560,13 @@ export function registerClaimPage(api: Api): void {
         await undecide(storage, attempt.id);
       }
       if (done.agent) {
-        await forgetAgent(home, agent);
+        await forgetAgent(home, agentId);
       }
-      await directory.withdraw({ kind: "agent_handle", value: handle }, agent.id);
+      await directory.withdraw({ kind: "agent_handle", value: handle }, agentId);
     };
     try {
       done.agent = await createAgent(home, {
-        id: agent.id,
+        id: agentId,
         ownerId: owner.ownerId,
         handle,
         scope,
@@ -596,7 +590,7 @@ export function registerClaimPage(api: Api): void {
         );
       }
       if (
-        !(await markClaimed(storage, attempt.registrationId, agent, now, now + claimedLifetimeMs))
+        !(await markClaimed(storage, attempt.registrationId, agentId, now, now + claimedLifetimeMs))
       ) {
         await undo();
         return failure(
@@ -612,7 +606,7 @@ export function registerClaimPage(api: Api): void {
       throw error;
     }
     c.header("Cache-Control", "no-store");
-    return c.json({ claimed: true, agent_id: agent.id, handle, region: agent.region });
+    return c.json({ claimed: true, agent_id: agentId, handle });
   });
 
   api.post("/auth/claim/refuse", async (c) => {

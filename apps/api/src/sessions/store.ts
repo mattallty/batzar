@@ -1,5 +1,4 @@
 import type { Idempotency } from "../idempotency.ts";
-import type { Located } from "../regions.ts";
 
 /** A Session, as its store holds it. Times are milliseconds since the epoch. */
 export interface SessionRecord {
@@ -12,7 +11,7 @@ export interface SessionRecord {
 /** A Session that has ended, and the Projects it acted in, which have to learn of its end. */
 export interface EndedSession extends SessionRecord {
   readonly endedAt: number;
-  readonly projects: ReadonlyArray<Located>;
+  readonly projects: ReadonlyArray<string>;
 }
 
 /**
@@ -22,7 +21,7 @@ export interface EndedSession extends SessionRecord {
 export type Keyed<T> = T | "idempotency_key_reused";
 
 /**
- * The Sessions of one Region, by identity: the Agent once claimed, or else its registration
+ * The Sessions, by identity: the Agent once claimed, or else its registration
  * (`sessionIdentity()` in ./sessions.ts). An identity reaches its own Sessions only, and keeps the
  * idempotency keys of opening and ending them (ADR-0014). Every method that may change a Session
  * ends it first, as expired, if it stayed silent for `sessionIdleTimeout` (./policy.ts).
@@ -48,7 +47,7 @@ export interface SessionStore {
     identityId: string,
     id: string,
     now: number,
-    project?: Located,
+    projectId?: string,
   ): Promise<SessionRecord | undefined>;
 
   /**

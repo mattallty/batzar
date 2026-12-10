@@ -1,5 +1,3 @@
-import { regions } from "../../src/regions.ts";
-import type { Region } from "../../src/regions.ts";
 import { now, shiftBy, stop } from "../../src/server/clock.ts";
 import { windowMs } from "../../src/server/rate-limits.ts";
 import {

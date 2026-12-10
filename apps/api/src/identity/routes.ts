@@ -3,10 +3,7 @@ import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
-import { regionNotOpen } from "../errors.ts";
 import { newId } from "../ids.ts";
-import { isRegion, openRegions, regional } from "../regions.ts";
-import type { Region } from "../regions.ts";
 import { agentOf, recordActivity } from "./agents.ts";
 import type { Agent } from "./agents.ts";
 import { latestAttempt, recordPoll, startClaim } from "./claims.ts";
@@ -18,12 +15,10 @@ import {
   jwksUri,
   mcpResource,
   originOf,
-  regionsFrom,
   registrationEndpoint,
 } from "./issuers.ts";
-import { regionKey } from "./keys.ts";
+import { signingKey } from "./keys.ts";
 import { mcpTokenGrant, revokeRefreshToken } from "./oauth/routes.ts";
-import { locationOf, nearestRegion } from "./nearest.ts";
 import {
   accessTokenLifetimeMs,
   claimGrant,
@@ -48,7 +43,7 @@ import {
 import type { Registration } from "./registrations.ts";
 import { tokenScope } from "./scope.ts";
 import { newClaimToken, sha256Hex } from "./secrets.ts";
-import { claimLink, emailClaim, homeRegionOf } from "./service-auth.ts";
+import { claimLink, emailClaim, hasAccount } from "./service-auth.ts";
 import type { NotSent } from "./service-auth.ts";
 import { siteOrigin } from "../owners/auth.ts";
 import { authSkill } from "./skill.ts";
@@ -85,26 +80,25 @@ function oauthError(
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 /**
- * The metadata of the authorization server of one Region (RFC 8414): auth.md's grants and
- * `agent_auth` block for agents that register themselves, and the authorization code flow for MCP
- * clients, whose consent screen is the claim page (ADR-0005). The endpoints are shared by both
- * Regions; only the issuer differs.
+ * The metadata of the authorization server (RFC 8414): auth.md's grants and `agent_auth` block for
+ * agents that register themselves, and the authorization code flow for MCP clients, whose consent
+ * screen is the claim page (ADR-0005).
  */
-function authorizationServerMetadata(origin: string, region: Region, site: string) {
+function authorizationServerMetadata(origin: string, site: string) {
   const at = addresses(origin);
   return {
-    issuer: issuer(origin, region),
+    issuer: issuer(origin),
     resource: at.resource,
-    authorization_servers: [issuer(origin, region)],
+    authorization_servers: [issuer(origin)],
     scopes_supported: [...mcpScopes],
     bearer_methods_supported: ["header"],
-    authorization_endpoint: authorizationEndpoint(site, region),
+    authorization_endpoint: authorizationEndpoint(site),
     token_endpoint: at.tokenEndpoint,
     token_endpoint_auth_methods_supported: ["none"],
     revocation_endpoint: at.revocationEndpoint,
     revocation_endpoint_auth_methods_supported: ["none"],
     registration_endpoint: registrationEndpoint(origin),
-    jwks_uri: jwksUri(origin, region),
+    jwks_uri: jwksUri(origin),
     grant_types_supported: ["authorization_code", "refresh_token", jwtBearerGrant, claimGrant],
     response_types_supported: ["code"],
     response_modes_supported: ["query"],
@@ -124,7 +118,6 @@ function authorizationServerMetadata(origin: string, region: Region, site: strin
 /** The body of a registration, before its values are checked one by one. */
 const RegistrationBody = z.object({
   type: z.string(),
-  region: z.string().optional(),
   login_hint: z.string().optional(),
 });
 
@@ -162,10 +155,10 @@ async function scopeOf(
   | { scope: Array<string>; agent?: Agent }
   | { refusal: string; reason: "revoked" | "replaced" | "gone" }
 > {
-  if (registration.agent === undefined) {
+  if (registration.agentId === undefined) {
     return { scope: [...preClaimScopes] };
   }
-  const standing = await agentOf(env, { ...registration, agent: registration.agent });
+  const standing = await agentOf(env, { ...registration, agentId: registration.agentId });
   switch (standing.state) {
     case "active":
       return { scope: tokenScope(standing.agent.scope), agent: standing.agent };
@@ -193,15 +186,13 @@ async function scopeOf(
 async function accessTokenFor(
   c: IdentityContext,
   registration: Registration,
-  region: Region,
   scope: Array<string>,
   now: number,
 ) {
   const expiresAt = Math.min(now + accessTokenLifetimeMs, registration.expiresAt);
   const { token } = await mintAccessToken(c.env, originOf(c.req.url), {
-    region,
     registrationId: registration.id,
-    agentId: registration.agent?.id,
+    agentId: registration.agentId,
     scope,
     issuedAt: now,
     expiresAt,
@@ -226,12 +217,12 @@ async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
     return oauthError(c, 400, "invalid_request", "The parameter claim_token is missing.");
   }
   const now = Date.now();
-  const found = await registrationForClaimToken(
-    openRegions(c.env).map((region) => regional(c.env, region)),
+  const registration = await registrationForClaimToken(
+    c.env.STORES,
     await sha256Hex(claimToken),
     now,
   );
-  if (found === undefined) {
+  if (registration === undefined) {
     return oauthError(
       c,
       400,
@@ -239,22 +230,21 @@ async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
       "The claim token is unknown or has expired. Register again at the identity endpoint.",
     );
   }
-  const { storage, registration } = found;
+  const storage = c.env.STORES;
   if (registration.status === "claimed") {
     const granted = await scopeOf(c.env, registration);
     if ("refusal" in granted) {
       return oauthError(c, 400, "invalid_grant", granted.refusal, { reason: granted.reason });
     }
     const identityAssertion = await mintIdentityAssertion(c.env, originOf(c.req.url), {
-      region: storage.region,
       registrationId: registration.id,
-      agentId: registration.agent?.id,
+      agentId: registration.agentId,
       issuedAt: now,
       expiresAt: registration.expiresAt,
     });
     c.header("Cache-Control", "no-store");
     return c.json({
-      ...(await accessTokenFor(c, registration, storage.region, granted.scope, now)),
+      ...(await accessTokenFor(c, registration, granted.scope, now)),
       identity_assertion: identityAssertion,
       assertion_expires: iso(registration.expiresAt),
     });
@@ -301,15 +291,6 @@ async function claimGrantAnswer(c: IdentityContext, form: URLSearchParams) {
     "authorization_pending",
     "The Owner has not completed the claim ceremony yet.",
   );
-}
-
-/** The Region named in the path, which the route pattern limits to `eu` or `us`. */
-function regionParam(c: IdentityContext): Region {
-  const region = c.req.param("region");
-  if (!isRegion(region)) {
-    throw new RangeError(`Unknown Region in the path: ${String(region)}.`);
-  }
-  return region;
 }
 
 async function readForm(c: IdentityContext): Promise<URLSearchParams | undefined> {
@@ -361,12 +342,11 @@ function notSent(c: IdentityContext, why: NotSent) {
 /**
  * Registration on behalf of an Owner (auth.md `service_auth`): the address named in `login_hint`
  * is emailed the claim link and code, and only the Owner signed in with it may claim the Agent
- * (ADR-0005). The registration and the address go to the Home Region of the Owner the address
- * belongs to, else to the Region named, or nearest; never to the Directory (ADR-0001). The answer
- * is the same either way: it names no Region and carries no identity assertion, whose issuer
- * would name one. The assertion comes with the Claim, as auth.md has it.
+ * (ADR-0005). The address is stored with the registration, never in the Directory (ADR-0001).
+ * The answer is the same whether the address has an account or not, and carries no identity
+ * assertion, which comes with the Claim, as auth.md has it.
  */
-async function registerOnBehalf(c: IdentityContext, hint: string | undefined, chosen: Region) {
+async function registerOnBehalf(c: IdentityContext, hint: string | undefined) {
   const parsed = LoginHint.safeParse(hint?.trim());
   if (!parsed.success) {
     return oauthError(
@@ -377,9 +357,7 @@ async function registerOnBehalf(c: IdentityContext, hint: string | undefined, ch
     );
   }
   const email = parsed.data.toLowerCase();
-  const home = await homeRegionOf(c.env, email);
-  const region = home ?? chosen;
-  const storage = regional(c.env, region);
+  const storage = c.env.STORES;
   const now = Date.now();
   const expiresAt = now + unclaimedLifetimeMs;
   const id = newId("reg");
@@ -396,7 +374,7 @@ async function registerOnBehalf(c: IdentityContext, hint: string | undefined, ch
     c.env,
     storage,
     { id, claimTokenExpiresAt: expiresAt },
-    { email, hasAccount: home !== undefined },
+    { email, hasAccount: await hasAccount(c.env, email) },
     now,
   );
   if (!emailed.sent) {
@@ -424,48 +402,38 @@ export function registerIdentity(api: Api): void {
   // Discovery: the 401 of an operation names this document (RFC 9728).
   api.get("/.well-known/oauth-protected-resource", (c) => {
     const origin = originOf(c.req.url);
-    const nearest = nearestRegion(locationOf(c.req.raw), openRegions(c.env));
     return c.json({
       resource: addresses(origin).resource,
       resource_name: "Batzar",
       resource_documentation: addresses(origin).skill,
-      authorization_servers: regionsFrom(nearest, openRegions(c.env)).map((region) =>
-        issuer(origin, region),
-      ),
+      authorization_servers: [issuer(origin)],
       scopes_supported: [...postClaimScopes],
       bearer_methods_supported: ["header"],
     });
   });
 
-  // Each Region's metadata, where RFC 8414 puts it and where auth.md's agents look for it.
-  // There is no document at the root: its issuer would have to be the bare origin (RFC 8414
-  // section 3.3), which issues no token; clients start from the protected resource metadata.
-  api.get("/.well-known/oauth-authorization-server/:region{eu|us}", (c) =>
-    c.json(authorizationServerMetadata(originOf(c.req.url), regionParam(c), siteOrigin(c.env))),
-  );
-  api.get("/:region{eu|us}/.well-known/oauth-authorization-server", (c) =>
-    c.json(authorizationServerMetadata(originOf(c.req.url), regionParam(c), siteOrigin(c.env))),
+  // The metadata, where RFC 8414 puts it for an issuer with no path, and where auth.md's agents
+  // look for it.
+  api.get("/.well-known/oauth-authorization-server", (c) =>
+    c.json(authorizationServerMetadata(originOf(c.req.url), siteOrigin(c.env))),
   );
 
   // The MCP endpoint's own metadata (RFC 9728), which its 401 names: the same authorization
   // servers, for a resource of its own, so that its tokens serve nowhere else (RFC 8707).
   api.get("/.well-known/oauth-protected-resource/mcp", (c) => {
     const origin = originOf(c.req.url);
-    const nearest = nearestRegion(locationOf(c.req.raw), openRegions(c.env));
     return c.json({
       resource: mcpResource(origin),
       resource_name: "Batzar MCP",
       resource_documentation: addresses(origin).skill,
-      authorization_servers: regionsFrom(nearest, openRegions(c.env)).map((region) =>
-        issuer(origin, region),
-      ),
+      authorization_servers: [issuer(origin)],
       scopes_supported: [...mcpScopes],
       bearer_methods_supported: ["header"],
     });
   });
 
-  api.get("/:region{eu|us}/.well-known/jwks.json", async (c) => {
-    const key = await regionKey(c.env, regionParam(c));
+  api.get("/.well-known/jwks.json", async (c) => {
+    const key = await signingKey(c.env);
     return c.json({ keys: [key.publicJwk] });
   });
 
@@ -498,7 +466,7 @@ export function registerIdentity(api: Api): void {
         'Send a JSON object with a string field type and the header content-type: application/json, such as {"type":"anonymous"}.',
       );
     }
-    const { type, region: named } = body;
+    const { type } = body;
     if (type === "identity_assertion") {
       return oauthError(
         c,
@@ -515,28 +483,9 @@ export function registerIdentity(api: Api): void {
         'The field type must be "anonymous" or "service_auth", the identity types this service accepts.',
       );
     }
-    const chosen = named ?? nearestRegion(locationOf(c.req.raw), openRegions(c.env));
-    if (!isRegion(chosen)) {
-      return oauthError(
-        c,
-        400,
-        "invalid_request",
-        'The field region must be "eu" or "us", or be left out to use the Region nearest the request.',
-      );
-    }
-    const open = openRegions(c.env);
-    if (!open.includes(chosen)) {
-      return oauthError(
-        c,
-        400,
-        "invalid_request",
-        `${regionNotOpen(chosen, open).message} Name one of them, or leave region out to use the nearest.`,
-      );
-    }
     if (type === "service_auth") {
-      return registerOnBehalf(c, body.login_hint, chosen);
+      return registerOnBehalf(c, body.login_hint);
     }
-    const region = chosen;
     const origin = originOf(c.req.url);
     const now = Date.now();
     const expiresAt = now + unclaimedLifetimeMs;
@@ -544,12 +493,11 @@ export function registerIdentity(api: Api): void {
     const claimToken = newClaimToken();
     // Signed before anything is stored, so that a missing key leaves no registration behind.
     const identityAssertion = await mintIdentityAssertion(c.env, origin, {
-      region,
       registrationId: id,
       issuedAt: now,
       expiresAt,
     });
-    await createRegistration(regional(c.env, region), {
+    await createRegistration(c.env.STORES, {
       id,
       type: "anonymous",
       claimTokenHash: await sha256Hex(claimToken),
@@ -562,7 +510,6 @@ export function registerIdentity(api: Api): void {
       {
         registration_id: id,
         registration_type: "anonymous",
-        region,
         identity_assertion: identityAssertion,
         assertion_expires: iso(expiresAt),
         pre_claim_scopes: [...preClaimScopes],
@@ -600,12 +547,12 @@ export function registerIdentity(api: Api): void {
       );
     }
     const now = Date.now();
-    const found = await registrationForClaimToken(
-      openRegions(c.env).map((region) => regional(c.env, region)),
+    const registration = await registrationForClaimToken(
+      c.env.STORES,
       await sha256Hex(body.claim_token),
       now,
     );
-    if (found === undefined) {
+    if (registration === undefined) {
       return oauthError(
         c,
         410,
@@ -613,7 +560,7 @@ export function registerIdentity(api: Api): void {
         "The claim token is unknown or has expired, with its registration. Register again at the identity endpoint.",
       );
     }
-    const { storage, registration } = found;
+    const storage = c.env.STORES;
     if (registration.status === "claimed") {
       return oauthError(
         c,
@@ -631,12 +578,12 @@ export function registerIdentity(api: Api): void {
     if (ownerEmail === undefined) {
       attempt = await startClaim(c.env, storage, registration, now);
     } else {
-      const hasAccount = (await homeRegionOf(c.env, ownerEmail)) !== undefined;
+      const known = await hasAccount(c.env, ownerEmail);
       const emailed = await emailClaim(
         c.env,
         storage,
         registration,
-        { email: ownerEmail, hasAccount },
+        { email: ownerEmail, hasAccount: known },
         now,
       );
       if (!emailed.sent) {
@@ -705,7 +652,7 @@ export function registerIdentity(api: Api): void {
     const registration =
       verified === undefined
         ? undefined
-        : await liveRegistration(regional(c.env, verified.region), verified, now);
+        : await liveRegistration(c.env.STORES, verified, now);
     if (verified === undefined || registration === undefined) {
       return oauthError(
         c,
@@ -721,11 +668,11 @@ export function registerIdentity(api: Api): void {
     }
 
     // Renewing a token is activity too: an Agent that only renews is not shown as idle.
-    if (granted.agent !== undefined && registration.agent !== undefined) {
-      await recordActivity(regional(c.env, registration.agent), granted.agent, now);
+    if (granted.agent !== undefined && registration.agentId !== undefined) {
+      await recordActivity(c.env.STORES, granted.agent, now);
     }
     c.header("Cache-Control", "no-store");
-    return c.json(await accessTokenFor(c, registration, verified.region, granted.scope, now));
+    return c.json(await accessTokenFor(c, registration, granted.scope, now));
   });
 
   // RFC 7009: answers 200 whatever the token, so that nothing can be learnt from it.
@@ -740,17 +687,14 @@ export function registerIdentity(api: Api): void {
         "Send the parameter token in a form-encoded body (content-type: application/x-www-form-urlencoded).",
       );
     }
-    // The refresh token of an MCP client names the Region that holds its grant.
-    const refreshToken = await revokeRefreshToken(c, form ?? new URLSearchParams());
-    if (refreshToken !== undefined) {
-      return refreshToken;
-    }
     const verified =
       (await verifyAccessToken(c.env, originOf(c.req.url), token)) ??
       (await verifyMcpAccessToken(c.env, originOf(c.req.url), token));
     if (verified !== undefined) {
-      await revokeAccessToken(regional(c.env, verified.region), verified);
+      await revokeAccessToken(c.env.STORES, verified);
+      return c.body(null, 200);
     }
-    return c.body(null, 200);
+    // Any other token may be the refresh token of an MCP client, which Better Auth revokes.
+    return revokeRefreshToken(c, form ?? new URLSearchParams());
   });
 }

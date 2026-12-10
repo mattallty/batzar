@@ -1,7 +1,6 @@
 import { decodeJwt } from "jose";
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import type { Region } from "../src/regions.ts";
 import {
   Claimed,
   api,

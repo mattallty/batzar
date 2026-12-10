@@ -15,8 +15,7 @@ export type Reader =
 export type InboxRead = Omit<InboxQuery, "sessionId">;
 
 /**
- * The Inboxes of one Region (ADR-0022): those of the Agents and the Owners whose Home Region it
- * is. Projects write their items, in the transaction of the change that makes them
+ * The Inboxes of the Agents and the Owners (ADR-0022). Projects write their items, in the transaction of the change that makes them
  * (src/server/inbox-items.ts); this store reads them, marks them handled at their reader's request, and holds the waits on them.
  */
 export interface InboxStore {

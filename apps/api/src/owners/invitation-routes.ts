@@ -29,8 +29,8 @@ type InvitationsContext = Context<ApiEnv>;
 
 const Invited = z.object({ email: z.email().max(254) });
 
-function invitingOwner(owner: { region: SignedInOwner["region"]; ownerId: string; email: string }) {
-  return { region: owner.region, ownerId: owner.ownerId, email: owner.email.toLowerCase() };
+function invitingOwner(owner: { ownerId: string; email: string }): SignedInOwner {
+  return { ownerId: owner.ownerId, email: owner.email.toLowerCase() };
 }
 
 function workspaceNotFound(c: InvitationsContext) {
@@ -124,14 +124,6 @@ export function registerInvitations(api: Api): void {
           "An invitation to this address is pending in the Workspace.",
           "Withdraw it first to send a new one.",
         );
-      case "invitee_in_other_region":
-        return failure(
-          c,
-          409,
-          "invitee_in_other_region",
-          "This address belongs to an Owner whose Home Region is not the Workspace's. Joining a Workspace of another Region is not possible yet.",
-          "It comes with Workspaces that span Regions: https://github.com/mattallty/batzar/issues/96.",
-        );
       default:
         c.header("Cache-Control", "no-store");
         return c.json(
@@ -182,20 +174,17 @@ export function registerInvitations(api: Api): void {
     const received = await invitationsFor(c.env, invitingOwner(owner));
     c.header("Cache-Control", "no-store");
     return c.json({
-      invitations: received.map(({ invitation, region }) => ({
+      invitations: received.map((invitation) => ({
         id: invitation.id,
         workspace: {
           id: invitation.workspaceId,
           slug: invitation.workspaceSlug,
           name: invitation.workspaceName,
-          region,
         },
         role: invitation.role,
         inviter_name: invitation.inviterName,
         created_at: new Date(invitation.createdAt).toISOString(),
         expires_at: new Date(invitation.expiresAt).toISOString(),
-        // Joining a Workspace of another Region waits for #96.
-        joinable: region === owner.region,
       })),
     });
   });
@@ -209,14 +198,6 @@ export function registerInvitations(api: Api): void {
     switch (accepted.outcome) {
       case "invitation_not_found":
         return invitationNotFound(c);
-      case "invitation_across_regions":
-        return failure(
-          c,
-          409,
-          "invitation_across_regions",
-          "This Workspace is stored in another Region than your account, and joining a Workspace of another Region is not possible yet.",
-          "It comes with Workspaces that span Regions: https://github.com/mattallty/batzar/issues/96. You may decline the invitation meanwhile.",
-        );
       default:
         c.header("Cache-Control", "no-store");
         return c.json({

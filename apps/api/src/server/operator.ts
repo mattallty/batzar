@@ -2,7 +2,7 @@ import { Pool } from "pg";
 import { deleteOwnerAccount } from "../owners/account-deletion.ts";
 import { serverBindings } from "./bindings.ts";
 import type { ServerConfig } from "./config.ts";
-import { serverRegion, serverStores } from "./stores.ts";
+import { serverStores } from "./stores.ts";
 import { Waits } from "./waits.ts";
 
 /**
@@ -33,12 +33,12 @@ export async function deleteOwnerByEmail(
     // those of the processes that serve.
     const stores = serverStores(pool, new Waits(pool, config.databaseUrl));
     const env = serverBindings(config.settings, stores, 1);
-    const accounts = stores.accounts(serverRegion);
+    const accounts = stores.accounts;
     const ownerId = await accounts.owners.idOf(email.trim().toLowerCase());
     if (ownerId === undefined) {
       return "owner_not_found";
     }
-    const deleted = await deleteOwnerAccount(env, serverRegion, ownerId, "promote");
+    const deleted = await deleteOwnerAccount(env, ownerId, "promote");
     return deleted.status === "deleted" ? "deleted" : "owner_not_found";
   } finally {
     await pool.end();

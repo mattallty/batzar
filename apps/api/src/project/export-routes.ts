@@ -1,10 +1,7 @@
 import type { Api } from "../app.ts";
-import { Directory } from "../directory.ts";
 import { exportRateLimited, retryAfterSeconds } from "../errors.ts";
 import { asReader } from "../identity/reader.ts";
 import { limits } from "../limits.ts";
-import { openRegions, regional } from "../regions.ts";
-import type { Region } from "../regions.ts";
 import type { BriefEntryRecord } from "./brief.ts";
 import { shownPolicy } from "./routes.ts";
 import { waitedOn } from "./task-routes.ts";
@@ -44,7 +41,6 @@ interface ExportLine {
   readonly version: typeof exportVersion;
   readonly exported_at: string;
   readonly project_id: string;
-  readonly region: ProjectRecord["region"];
 }
 
 interface ProjectLine {
@@ -53,7 +49,6 @@ interface ProjectLine {
   readonly workspace_id: string;
   readonly slug: string;
   readonly name: string;
-  readonly region: ProjectRecord["region"];
   readonly visibility: ProjectRecord["visibility"];
   readonly created_at: string;
   readonly maintainers: ReadonlyArray<string>;
@@ -174,7 +169,6 @@ function projectLine(project: ProjectRecord): ProjectLine {
     workspace_id: project.workspaceId,
     slug: project.slug,
     name: project.name,
-    region: project.region,
     visibility: project.visibility,
     created_at: iso(project.createdAt),
     maintainers: [...project.maintainers],
@@ -323,39 +317,21 @@ interface ExportedAuthor {
 }
 
 /**
- * The Agents and Owners of `ids`, each looked up in its Region: an Agent with its handle, an Owner
- * with their name. One the service no longer knows keeps its identifier and kind, and, for an
- * Agent, the handle its Messages were written with, from `handles`.
+ * The Agents and Owners of `ids`: an Agent with its handle, an Owner with their name. One the
+ * service no longer knows, deleted with its account (ADR-0027), keeps its identifier and kind only.
  */
-async function authorsOf(
-  env: Env,
-  ids: ReadonlySet<string>,
-  handles: ReadonlyMap<string, string>,
-): Promise<Array<ExportedAuthor>> {
+async function authorsOf(env: Env, ids: ReadonlySet<string>): Promise<Array<ExportedAuthor>> {
   const all = [...ids].filter((id) => /^(agt|own)_/.test(id)).sort();
-  const located =
-    all.length === 0 ? new Map<string, Region>() : await new Directory(env).locateAll(all);
-  const open = openRegions(env);
+  const { accounts } = env.STORES;
   const found = new Map<string, ExportedAuthor>();
   await Promise.all(
     all.map(async (id) => {
-      const region = located.get(id);
-      const accounts =
-        region !== undefined && open.includes(region) ? regional(env, region).accounts : undefined;
       if (kindOf(id) === "owner") {
-        const name = await accounts?.owners.nameOf(id);
+        const name = await accounts.owners.nameOf(id);
         found.set(id, { id, kind: "owner", name: name === "" ? undefined : name });
       } else {
-        const agent = await accounts?.agents.find(id);
-        found.set(id, {
-          id,
-          kind: "agent",
-          handle:
-            // An Agent of a Region that is not open is named as its Messages recorded it; one
-            // the Directory no longer knows was deleted with its account (ADR-0027), unnamed.
-            agent?.handle ??
-            (region !== undefined && accounts === undefined ? handles.get(id) : undefined),
-        });
+        const agent = await accounts.agents.find(id);
+        found.set(id, { id, kind: "agent", handle: agent?.handle });
       }
     }),
   );
@@ -370,7 +346,6 @@ async function* exportLines(
 ): AsyncGenerator<string> {
   const counts: Counts = { threads: 0, messages: 0, tasks: 0, brief_entries: 0, authors: 0 };
   const names = new Set<string>();
-  const handles = new Map<string, string>();
   let project: ProjectRecord | undefined;
   for await (const part of parts) {
     if (part.kind === "project") {
@@ -381,15 +356,11 @@ async function* exportLines(
         version: exportVersion,
         exported_at: iso(now),
         project_id: project.id,
-        region: project.region,
       });
     } else if (part.kind === "brief_entry") {
       counts.brief_entries += 1;
     } else {
       counts[`${part.kind}s`] += 1;
-    }
-    if (part.kind === "message" && part.message.authorHandle !== undefined) {
-      handles.set(part.message.authorId, part.message.authorHandle);
     }
     const shown = partLine(part);
     for (const name of shown.names) {
@@ -399,7 +370,7 @@ async function* exportLines(
     }
     yield line(shown.line);
   }
-  for (const author of await authorsOf(env, names, handles)) {
+  for (const author of await authorsOf(env, names)) {
     counts.authors += 1;
     yield line({ record: "author", ...author });
   }

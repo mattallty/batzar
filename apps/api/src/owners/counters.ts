@@ -1,7 +1,7 @@
 import type { AccountStore } from "../accounts/store.ts";
 
 /**
- * Counts kept in a Region's `counters` table for a fixed window from the first event: wrong
+ * Counts kept in the `counters` table for a fixed window from the first event: wrong
  * codes per address, notices per Owner. The purge deletes them once they expire.
  *
  * Adding to a count and reading it back is one statement, so that requests arriving together

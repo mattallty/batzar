@@ -1,8 +1,6 @@
 import type { AccountDeletion, AccountDeletionPlan } from "../accounts/store.ts";
 import { sendEmail, takeFromBudget } from "../email.ts";
-import { regional } from "../regions.ts";
 import { logServerEvent } from "../request-log.ts";
-import type { Region } from "../regions.ts";
 import { deletionEmail } from "./messages.ts";
 import type { Env } from "../env.ts";
 
@@ -15,25 +13,22 @@ import type { Env } from "../env.ts";
 /** What deleting the account of `ownerId` would do now; `undefined` when there is no such Owner. */
 export async function accountDeletionPlan(
   env: Env,
-  region: Region,
   ownerId: string,
 ): Promise<AccountDeletionPlan | undefined> {
-  return regional(env, region).accounts.owners.deletion(ownerId);
+  return env.STORES.accounts.owners.deletion(ownerId);
 }
 
 /**
- * Deletes the account of `ownerId`, in their Home Region `region`, and tells its address. Only
- * one Region is open (ADR-0021): an Owner's memberships are all in it, so the deletion reaches
- * every Workspace they belong to. `lastOwner` says what becomes of a Workspace of which they are
+ * Deletes the account of `ownerId`, and tells its address. The deletion reaches every Workspace
+ * they belong to. `lastOwner` says what becomes of a Workspace of which they are
  * the last `owner`: the website refuses, the operator promotes (`OwnerStore.delete`).
  */
 export async function deleteOwnerAccount(
   env: Env,
-  region: Region,
   ownerId: string,
   lastOwner: "refuse" | "promote",
 ): Promise<AccountDeletion> {
-  const deleted = await regional(env, region).accounts.owners.delete(
+  const deleted = await env.STORES.accounts.owners.delete(
     ownerId,
     Date.now(),
     lastOwner,

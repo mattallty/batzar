@@ -18,7 +18,6 @@ import { holderPrefix } from "../project/holders.ts";
 import { projectForAgent } from "../project/projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import { writingProject } from "../project/thread-routes.ts";
-import { regional } from "../regions.ts";
 import { sessionIdentity, withSession } from "../sessions/sessions.ts";
 import { standingsFor } from "../project/standing.ts";
 import type { Reader as StandingReader, Seen, Standings } from "../project/standing.ts";
@@ -107,12 +106,12 @@ export const inboxHandle = createRoute({
   },
 });
 
-/** The Inbox of the calling Agent, as its Session `sessionId` reads it, in its identity's Region. */
+/** The Inbox of the calling Agent, as its Session `sessionId` reads it. */
 export function agentInbox(env: Env, caller: Caller, sessionId: string) {
   const identity = sessionIdentity(caller);
   return {
-    inboxes: regional(env, identity).inboxes,
-    reader: { agent: identity.id, sessionId },
+    inboxes: env.STORES.inboxes,
+    reader: { agent: identity, sessionId },
   };
 }
 
@@ -152,7 +151,7 @@ export async function sendersSeen(
       if (first === undefined) {
         return;
       }
-      const project = await regional(env, first.projectRegion).projects.of(first.projectId).read();
+      const project = await env.STORES.projects.of(first.projectId).read();
       if (project !== undefined) {
         const ids = sent.flatMap((item) => (item.senderId === undefined ? [] : [item.senderId]));
         seen.set(first.projectId, await standingsFor(env, reader, project, ids));
@@ -166,7 +165,7 @@ export async function sendersSeen(
 /** The calling Agent as the reader of Standings: itself and its Owner, once claimed. */
 async function agentReader(env: Env, caller: Caller): Promise<StandingReader> {
   const claimed = await claimedCaller(env, caller);
-  const id = sessionIdentity(caller).id;
+  const id = sessionIdentity(caller);
   return claimed === undefined
     ? { id, ownerId: id }
     : { id: claimed.agent.id, ownerId: claimed.agent.ownerId };
@@ -186,7 +185,7 @@ async function reachable(env: Env, caller: Caller, id: string): Promise<boolean>
   return (
     reached !== undefined &&
     claimed !== undefined &&
-    (await regional(env, reached.project).projects.of(reached.project.id).listen(claimed.agent.id))
+    (await env.STORES.projects.of(reached.project.id).listen(claimed.agent.id))
   );
 }
 
@@ -275,7 +274,7 @@ export function registerInbox(api: Api): void {
     const agent = c.get("caller").agent;
     if (handled.key.startsWith(holderPrefix) && agent !== undefined) {
       // An item for the holder of a Task, once handled, follows the Lease no more (ADR-0019).
-      await regional(c.env, handled.projectRegion)
+      await c.env.STORES
         .projects.of(handled.projectId)
         .holderHandled(handled.key, agent.id);
     }
@@ -308,7 +307,7 @@ export function registerInbox(api: Api): void {
         "Send handled=true or handled=false, a limit from 1 to 100, a page_token from the previous answer and a Project identifier.",
       );
     }
-    const page = await regional(c.env, owner.region).inboxes.list(
+    const page = await c.env.STORES.inboxes.list(
       { owner: owner.ownerId },
       {
         handled: query.data.handled === "true",
@@ -331,7 +330,7 @@ export function registerInbox(api: Api): void {
     for (const header of owner.setCookies) {
       c.header("Set-Cookie", header, { append: true });
     }
-    const awaiting = await regional(c.env, owner.region).inboxes.awaiting(
+    const awaiting = await c.env.STORES.inboxes.awaiting(
       { owner: owner.ownerId },
       undefined,
     );
@@ -348,7 +347,7 @@ export function registerInbox(api: Api): void {
     const id = c.req.param("id");
     const now = Date.now();
     const handled = itemId.safeParse(id).success
-      ? await regional(c.env, owner.region).inboxes.handle(
+      ? await c.env.STORES.inboxes.handle(
           { owner: owner.ownerId },
           id,
           now,
@@ -363,7 +362,7 @@ export function registerInbox(api: Api): void {
     }
     await acknowledgeHandled(
       c.env,
-      { kind: "owner", ownerId: owner.ownerId, region: owner.region },
+      { kind: "owner", ownerId: owner.ownerId },
       handled,
       now,
     );

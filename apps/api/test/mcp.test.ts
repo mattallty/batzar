@@ -8,7 +8,6 @@ import {
   isPublicAddress,
   refusalOf,
 } from "../src/identity/oauth/client-metadata.ts";
-import type { Region } from "../src/regions.ts";
 import {
   api,
   apiError,

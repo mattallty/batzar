@@ -1,15 +1,13 @@
+import type { Stores } from "../stores.ts";
 import type { IndexedProject } from "../accounts/store.ts";
 import type { Agent } from "../identity/agents.ts";
 import type { Access, AgentScope } from "../identity/scope.ts";
-import { regional } from "../regions.ts";
-import type { Region, RegionalStorage } from "../regions.ts";
 import type { ProjectRecord } from "./store.ts";
 import type { Env } from "../env.ts";
 
 /**
  * Projects at the edge: where each one is, who may reach it, and how one is made (ADR-0002).
- * The Project store holds the Project itself; the account store of its Workspace's Home Region
- * holds an index of identifiers, from which the Projects an Agent may reach are listed.
+ * The Project store holds the Project itself; the account store holds an index of identifiers, from which the Projects an Agent may reach are listed.
  */
 
 /** A Project as the index knows it: identifiers only. */
@@ -51,11 +49,10 @@ export function accessTo(
 /**
  * The Projects of the Workspaces an Owner belongs to, ordered by identifier: those after `after`,
  * the one named `id`, at most `limit`, and, given a scope, only those it names by Workspace or by
- * Project. In the private alpha every Workspace is in its Owner's Home Region, whose account store
- * `home` is.
+ * Project.
  */
 export async function indexed(
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
   filter: { scope?: AgentScope; after?: string; id?: string; limit?: number } = {},
 ): Promise<Array<IndexedProject>> {
@@ -73,13 +70,13 @@ export async function indexed(
   });
 }
 
-/** Reads each Project from its object, in its Region; one whose object holds none is left out. */
+/** Reads each Project from its store; one the store holds none of is left out. */
 async function read(
   env: Env,
   entries: ReadonlyArray<IndexedProject>,
 ): Promise<Array<ProjectRecord>> {
   const projects = await Promise.all(
-    entries.map((entry) => regional(env, entry).projects.of(entry.id).read()),
+    entries.map((entry) => env.STORES.projects.of(entry.id).read()),
   );
   return projects.filter((project) => project !== undefined);
 }
@@ -102,7 +99,7 @@ async function reach(
  */
 export async function projectsForAgent(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   agent: Agent,
   page: { after?: string; limit: number },
 ): Promise<{ items: Array<ReachedProject>; more: boolean; last: string | undefined }> {
@@ -122,7 +119,7 @@ export async function projectsForAgent(
 /** One Project, if the Agent may reach it. */
 export async function projectForAgent(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   agent: Agent,
   id: string,
 ): Promise<ReachedProject | undefined> {
@@ -133,12 +130,11 @@ export async function projectForAgent(
 
 /**
  * One page of the Projects an Owner reads on the website: those of every Workspace they belong
- * to. An Owner reads them and writes nothing through the API before M2. `home` is the account
- * store of the Owner's Home Region.
+ * to. An Owner reads them and writes nothing through the API before M2.
  */
 export async function projectsForOwner(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
   page: { after?: string; limit: number },
 ): Promise<{ items: Array<ReachedProject>; more: boolean; last: string | undefined }> {
@@ -154,7 +150,7 @@ export async function projectsForOwner(
 /** One Project, if it belongs to a Workspace of the Owner. */
 export async function projectForOwner(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
   id: string,
 ): Promise<ReachedProject | undefined> {
@@ -164,7 +160,7 @@ export async function projectForOwner(
 
 /** The identifiers of the Projects of an Owner's Workspaces, from the index alone. */
 export async function projectIdsOfOwner(
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
 ): Promise<Array<string>> {
   return (await indexed(home, ownerId)).map(({ id }) => id);
@@ -173,7 +169,7 @@ export async function projectIdsOfOwner(
 /** The Projects of an Owner's Workspaces, for the claim page: identifier, slug and name. */
 export async function projectsOfOwner(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
 ): Promise<Array<{ id: string; slug: string; name: string }>> {
   return (await projectsByWorkspace(env, home, ownerId)).map(({ id, slug, name }) => ({
@@ -183,20 +179,19 @@ export async function projectsOfOwner(
   }));
 }
 
-/** The Projects of an Owner's Workspaces, for the Workspaces page: with their Region and Workspace. */
+/** The Projects of an Owner's Workspaces, for the Workspaces page: with their Workspace. */
 export async function projectsByWorkspace(
   env: Env,
-  home: RegionalStorage,
+  home: Stores,
   ownerId: string,
 ): Promise<
-  Array<{ id: string; slug: string; name: string; region: Region; workspace_id: string }>
+  Array<{ id: string; slug: string; name: string; workspace_id: string }>
 > {
   return (await read(env, await indexed(home, ownerId))).map(
-    ({ id, slug, name, region, workspaceId }) => ({
+    ({ id, slug, name, workspaceId }) => ({
       id,
       slug,
       name,
-      region,
       workspace_id: workspaceId,
     }),
   );

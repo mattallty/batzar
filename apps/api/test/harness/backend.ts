@@ -1,5 +1,4 @@
 import type { Email } from "../../src/email.ts";
-import type { Region } from "../../src/regions.ts";
 
 // The types the harness gives the tests (./index.ts), which the runtime of the server
 // (./node/runtime.ts) implements.

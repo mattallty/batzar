@@ -5,7 +5,6 @@ import { failure, ownerOfChange, readJson } from "../identity/claim-page.ts";
 import type { Owner } from "../identity/claim-page.ts";
 import { recentSignInSeconds } from "../owners/policy.ts";
 import { currentOwner } from "../owners/routes.ts";
-import { regional } from "../regions.ts";
 import { deleteProject, deletedProjectsOfOwner, restoreProject } from "./deletion.ts";
 import type { DeletedProject, DeletionRefusal, ProjectRecord } from "./store.ts";
 import { projectId } from "./routes.ts";
@@ -32,7 +31,6 @@ function summary(project: ProjectRecord) {
     workspace_id: project.workspaceId,
     slug: project.slug,
     name: project.name,
-    region: project.region,
   };
 }
 
@@ -78,7 +76,7 @@ export function registerProjectDeletion(api: Api): void {
     }
     const deleted = await deletedProjectsOfOwner(
       c.env,
-      regional(c.env, owner.region),
+      c.env.STORES,
       owner.ownerId,
     );
     c.header("Cache-Control", "no-store");
@@ -113,7 +111,7 @@ export function registerProjectDeletion(api: Api): void {
     }
     const id = c.req.param("id");
     const deleted = projectId.safeParse(id).success
-      ? await deleteProject(c.env, regional(c.env, owner.region), owner.ownerId, id, body.slug, now)
+      ? await deleteProject(c.env, c.env.STORES, owner.ownerId, id, body.slug, now)
       : "project_not_found";
     if (deleted === "slug_mismatch") {
       return failure(
@@ -139,7 +137,7 @@ export function registerProjectDeletion(api: Api): void {
     const owner = signedIn.value;
     const id = c.req.param("id");
     const restored = projectId.safeParse(id).success
-      ? await restoreProject(c.env, regional(c.env, owner.region), owner.ownerId, id, Date.now())
+      ? await restoreProject(c.env, c.env.STORES, owner.ownerId, id, Date.now())
       : "project_not_found";
     if (typeof restored === "string") {
       return refusal(c, restored);
