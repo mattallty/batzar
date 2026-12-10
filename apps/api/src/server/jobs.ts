@@ -13,8 +13,11 @@ import { inTransaction } from "./sql.ts";
  * API's clock, milliseconds since the epoch, never PostgreSQL's.
  */
 
-/** What a job does, as `jobs.kind` names it. */
-export type JobKind = "leases" | "erase" | "gates" | "session";
+/**
+ * What a job does, as `jobs.kind` names it. `review` re-checks the Tasks in review of a Project
+ * after someone lost access to it (#156), with `subject` empty.
+ */
+export type JobKind = "leases" | "erase" | "gates" | "session" | "review";
 
 /** A job, as a process claimed it. */
 export interface Job {

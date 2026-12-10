@@ -143,13 +143,15 @@ export async function attachRegistration(
   agent: Agent,
   attachment: { registrationId: string; identityExpiresAt: number; scope: AgentScope },
 ): Promise<Attachment | undefined> {
-  return (await storage.accounts.agents.attach(agent, attachment))
-    ? {
-        registrationId: agent.registrationId,
-        identityExpiresAt: agent.identityExpiresAt,
-        scope: agent.scope,
-      }
-    : undefined;
+  if (!(await storage.accounts.agents.attach(agent, attachment))) {
+    return undefined;
+  }
+  await accessChanged(storage, agent.ownerId, Date.now());
+  return {
+    registrationId: agent.registrationId,
+    identityExpiresAt: agent.identityExpiresAt,
+    scope: agent.scope,
+  };
 }
 
 /**
@@ -163,6 +165,10 @@ export async function detachRegistration(
   previous: Attachment,
 ): Promise<void> {
   await storage.accounts.agents.detach(agentId, attached, previous);
+  const agent = await storage.accounts.agents.find(agentId);
+  if (agent !== undefined) {
+    await accessChanged(storage, agent.ownerId, Date.now());
+  }
 }
 
 /**
@@ -176,7 +182,11 @@ export async function revokeAgent(
   agentId: string,
   now: number,
 ): Promise<boolean> {
-  return storage.accounts.agents.revoke(ownerId, agentId, now);
+  if (!(await storage.accounts.agents.revoke(ownerId, agentId, now))) {
+    return false;
+  }
+  await accessChanged(storage, ownerId, now);
+  return true;
 }
 
 /**
@@ -189,5 +199,31 @@ export async function changeScope(
   agentId: string,
   scope: AgentScope,
 ): Promise<boolean> {
-  return storage.accounts.agents.changeScope(ownerId, agentId, scope);
+  if (!(await storage.accounts.agents.changeScope(ownerId, agentId, scope))) {
+    return false;
+  }
+  await accessChanged(storage, ownerId, Date.now());
+  return true;
+}
+
+/**
+ * Has the Projects of the Workspaces of `ownerId` re-check their Tasks in review, now that an
+ * Agent of that Owner may write in fewer or more of them: a reviewer who lost access no longer
+ * awaits a result, and the Maintainers learn of a result nobody left may review (#156). Its
+ * Agents write only where their Owner is a Member.
+ */
+async function accessChanged(
+  storage: RegionalStorage,
+  ownerId: string,
+  now: number,
+): Promise<void> {
+  const { recheckReviews } = storage.projects;
+  if (recheckReviews === undefined) {
+    return;
+  }
+  const workspaces = await storage.accounts.workspaces.ofOwner(ownerId);
+  await recheckReviews(
+    workspaces.map((workspace) => workspace.id),
+    now,
+  );
 }

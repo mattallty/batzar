@@ -42,6 +42,9 @@ export const openRegions: ReadonlyArray<Region> = regions;
 /** The Workers runtime keeps the protocol before ADR-0023 until the switch (#175). */
 export const messagesThatAct = false;
 
+/** In the Workers runtime, nothing re-checks the Tasks in review on a loss of access (#156). */
+export const accessLossRechecksReviews = false;
+
 /** In the Workers runtime, a Session that expires leaves its Leases to lapse on their own. */
 export const expiredSessionsEndLeases = false;
 

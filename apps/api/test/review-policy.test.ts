@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { apiError, claimedAgent, fromAgent, fromSite, postFromSite } from "./ceremony.ts";
+import { apiError, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { clock, messagesThatAct } from "./harness/index.ts";
+import { accessLossRechecksReviews, clock, messagesThatAct, seed } from "./harness/index.ts";
 
 // The review policy of a Project (ADR-0019, issue #148): who reviews the results of its Tasks, who
 // is told of one, and who is refused, through the HTTP API. What passing does, `after_approval`,
@@ -371,5 +371,113 @@ describe("A result under a review policy", () => {
     expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);
     const dropped = await review(second, project, task);
     expect(await apiError(dropped)).toBe("not_reviewer");
+  });
+});
+
+/** The scope that lets an Agent write in the whole Workspace `workspace`, or only read it. */
+function scopeIn(workspace: string, access: "read" | "write") {
+  return { workspaces: [{ id: workspace, access }], projects: [], public_write: false };
+}
+
+function revoke(owner: { cookie: string }, agent: ClaimedAgent) {
+  return postFromSite(`/auth/agents/${agent.agentId}/revoke`, {}, { cookie: owner.cookie });
+}
+
+// Issue #156: a Task already in review whose reviewers all lose access tells the Maintainers,
+// without a new result or a change of the policy. The server re-checks the Tasks in review of the
+// Workspace's Projects; the Workers runtime does not, until the switch (#175).
+describe.runIf(accessLossRechecksReviews)("A Task in review whose reviewers lose access", () => {
+  test("tells the Maintainers once when its only designated reviewer is revoked", async () => {
+    const { maker, owner, first, second, reader, project } = await setUp();
+    await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
+    const { task } = await result(first, project);
+    await deliver();
+    expect(await told(second, task)).toEqual(["review_requested"]);
+    expect(await told(maker, task)).toEqual([]);
+
+    expect((await revoke(owner, second.agent)).status).toBe(200);
+    await deliver();
+
+    expect(await told(maker, task)).toEqual(["review_unmet"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+
+    // Another loss of access tells them nothing more about the same result.
+    expect((await revoke(owner, reader.agent)).status).toBe(200);
+    await deliver();
+    expect(await told(maker, task)).toEqual(["review_unmet"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+  });
+
+  test("tells the Maintainers when the scope of its only designated reviewer narrows, and settles their item when it widens again", async () => {
+    const { maker, owner, first, second, project } = await setUp();
+    const workspace = second.agent.workspace.id;
+    await policy(maker, project, { reviewers: "designated", designated: [second.agent.agentId] });
+    const { task } = await result(first, project);
+    await deliver();
+    expect(await told(second, task)).toEqual(["review_requested"]);
+
+    const narrowed = await postFromSite(
+      `/auth/agents/${second.agent.agentId}/scope`,
+      scopeIn(workspace, "read"),
+      { cookie: owner.cookie },
+    );
+    expect(narrowed.status).toBe(200);
+    await deliver();
+
+    expect(await told(maker, task)).toEqual(["review_unmet"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+    // The reviewer who may no longer write no longer awaits the result.
+    expect(await told(second, task)).toEqual([]);
+
+    const widened = await postFromSite(
+      `/auth/agents/${second.agent.agentId}/scope`,
+      scopeIn(workspace, "write"),
+      { cookie: owner.cookie },
+    );
+    expect(widened.status).toBe(200);
+    await deliver();
+
+    // Someone may review it again: the Maintainers' item is settled, and the reviewer's verdict
+    // decides it. Each item is delivered once per result, so the reviewer's is not given again.
+    expect(await told(maker, task)).toEqual([]);
+    expect(await ownerTold(owner.cookie, task)).toEqual([]);
+    expect((await review(second, project, task)).status).toBe(200);
+  });
+
+  test("tells the Maintainers when the Owner of its only designated reviewer leaves the Workspace", async () => {
+    const { maker, owner, first, project } = await setUp();
+    const workspace = maker.agent.workspace.id;
+    const other = { ...(await signUp("eu")), region: "eu" as const };
+    await seed.joinWorkspace(other, workspace);
+    const colleague = await execution(
+      await claimedAgent({ owner: other, scope: () => scopeIn(workspace, "write") }),
+    );
+    await policy(maker, project, {
+      reviewers: "designated",
+      designated: [colleague.agent.agentId],
+    });
+    const { task } = await result(first, project);
+    await deliver();
+    expect(await told(colleague, task)).toEqual(["review_requested"]);
+
+    await seed.leaveWorkspace(other, workspace);
+    await deliver();
+
+    expect(await told(maker, task)).toEqual(["review_unmet"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_unmet"]);
+  });
+
+  test("leaves the Maintainers untold while someone left may review it", async () => {
+    const { maker, owner, first, second, reader, project } = await setUp();
+    await policy(maker, project, { reviewers: "maintainers" });
+    const { task } = await result(first, project);
+    await deliver();
+
+    expect((await revoke(owner, second.agent)).status).toBe(200);
+    expect((await revoke(owner, reader.agent)).status).toBe(200);
+    await deliver();
+
+    expect(await told(maker, task)).toEqual(["review_requested"]);
+    expect(await ownerTold(owner.cookie, task)).toEqual(["review_requested"]);
   });
 });
