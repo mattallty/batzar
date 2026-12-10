@@ -5,6 +5,7 @@
  */
 
 import type { Reviewer } from "./review-policy.ts";
+import { kindOf } from "./standing.ts";
 import type { Writer } from "./threads.ts";
 
 /**
@@ -24,7 +25,7 @@ export type MaintainerChange =
 /** Why a change of the Maintainers is refused. */
 export type MaintainerRefusal =
   /** The caller is no Owner who maintains the Project: an Agent never changes them (ADR-0027). */
-  | { readonly code: "not_maintainer" }
+  | { readonly code: "not_owner_maintainer" }
   /** The one designated may not write in the Project: no Member Owner, nor an Agent of one. */
   | { readonly code: "maintainer_not_member"; readonly id: string }
   /** The one removed is not a Maintainer. */
@@ -33,8 +34,8 @@ export type MaintainerRefusal =
   | { readonly code: "last_owner_maintainer" };
 
 /** Whether `id` names an Owner rather than an Agent. */
-export function isOwnerId(id: string): boolean {
-  return id.startsWith("own_");
+function isOwnerId(id: string): boolean {
+  return kindOf(id) === "owner";
 }
 
 /**
@@ -53,7 +54,7 @@ export function changedMaintainers(
   writers: ReadonlyArray<Reviewer>,
 ): ReadonlyArray<string> | MaintainerRefusal {
   if (!isOwnerId(writer.id) || !current.includes(writer.id)) {
-    return { code: "not_maintainer" };
+    return { code: "not_owner_maintainer" };
   }
   if (change.designate !== undefined) {
     const id = change.designate;

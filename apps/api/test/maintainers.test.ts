@@ -244,6 +244,21 @@ describe.runIf(messagesThatAct)("A Maintainer who is an Owner", () => {
     expect(await apiError(absent)).toBe("maintainer_not_found");
   });
 
+  test("keeps an Owner when two Owners remove each other at once", async () => {
+    const { maker, owner, member, project } = await setUp();
+    await changed(await designate(owner, project, member.ownerId));
+    const answers = await Promise.all([
+      remove(owner, project, member.ownerId),
+      remove(member, project, owner.ownerId),
+    ]);
+    // The writes of a Project take turns: the second finds its caller removed, or its target the
+    // last Owner.
+    expect(answers.map((answer) => answer.status).toSorted((a, b) => a - b)).toEqual([200, 403]);
+    const read = await call(maker, `/v1/projects/${project}`);
+    const left = Project.parse(await read.json()).maintainers.filter((id) => id.startsWith("own_"));
+    expect(left).toHaveLength(1);
+  });
+
   test("replays a designation from its idempotency key, and refuses the key for another one", async () => {
     const { owner, member, helper, project } = await setUp();
     const first = await changed(await designate(owner, project, member.ownerId, "designate-1"));

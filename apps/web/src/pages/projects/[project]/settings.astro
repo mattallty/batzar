@@ -36,6 +36,9 @@ let project = isIdentifier(id) ? await readAsOwner(apiOf(env, Astro.request), As
 
 const form = Astro.request.method === "POST" && project !== undefined ? await Astro.request.formData() : undefined;
 const idempotencyKey = form === undefined ? newKey() : keyOf(form);
+// The key the forms carry: the one sent, so that a refused form sent again makes one write, and a
+// fresh one once it was made, so that the next change is not taken for a replay of this one.
+let formKey = idempotencyKey;
 const values: LimitValues = form === undefined ? {} : limitValuesOf(form);
 let refused: WriteRefused | undefined;
 let saved: "saved" | "unchanged" | "review" | "maintainers" | undefined;
@@ -59,6 +62,7 @@ if (form !== undefined && project !== undefined) {
     });
     if (written.ok) {
       project = Project.parse(written.made);
+      formKey = newKey();
       saved = changing === "review" ? "review" : changing === "limits" ? "saved" : "maintainers";
     } else {
       refused = written.refused;
@@ -112,7 +116,7 @@ const refusedMaintainers = changing === "maintainer_add" || changing === "mainta
               </span>
               {maintains && (
                 <form method="post">
-                  <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+                  <input type="hidden" name="idempotency_key" value={formKey} />
                   <input type="hidden" name="form" value="maintainer_remove" />
                   <input type="hidden" name="maintainer_id" value={maintainer} />
                   <button type="submit">Remove</button>
@@ -123,7 +127,7 @@ const refusedMaintainers = changing === "maintainer_add" || changing === "mainta
         </ul>
         {maintains && (
           <form method="post">
-            <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+            <input type="hidden" name="idempotency_key" value={formKey} />
             <input type="hidden" name="form" value="maintainer_add" />
             <label>
               Designate a Maintainer, by identifier (own_… for an Owner, agt_… for an Agent)
@@ -147,7 +151,7 @@ const refusedMaintainers = changing === "maintainer_add" || changing === "mainta
         {saved === "review" && <p role="status">The review policy is saved.</p>}
         {maintains ? (
           <form method="post">
-            <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+            <input type="hidden" name="idempotency_key" value={formKey} />
             <input type="hidden" name="form" value="review" />
             <label>
               Reviewers
@@ -215,7 +219,7 @@ const refusedMaintainers = changing === "maintainer_add" || changing === "mainta
         )}
         {maintains ? (
           <form method="post">
-            <input type="hidden" name="idempotency_key" value={idempotencyKey} />
+            <input type="hidden" name="idempotency_key" value={formKey} />
             {limitFields.map(({ name, label, unit }) => {
               const limit = project.limits[name];
               return (

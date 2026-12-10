@@ -10,7 +10,6 @@ import {
   insufficientScope,
   invalidPageToken,
   leaseTimeoutAboveCeiling,
-  maintainersForOwners,
   notOnThisDeployment,
   reviewPolicyUnmet,
   reviewPolicyUnsupported,
@@ -944,10 +943,7 @@ async function changeMaintainers(
     idempotency,
   );
   if ("error" in changed) {
-    const refused = changed.error;
-    return refused.code === "not_maintainer"
-      ? { error: maintainersForOwners(), status: 403 }
-      : refusal(refused);
+    return refusal(changed.error);
   }
   return {
     project: detail({ project: changed.ok, access: found.reached.access }, storesOf(env)),
