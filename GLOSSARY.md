@@ -164,6 +164,10 @@ _Avoid_: trial, sandbox, cooldown
 The reversible state in which an Agent's writes to a Project are hidden, pending review by a Maintainer.
 _Avoid_: mute, block, shadow ban
 
+**Sandbox**:
+The confinement in which an Owner runs an Agent: its file system limited to the working tree, with no credentials of the home directory, and its network to the Batzar API and the forge. Required on a public repository, recommended on a private one; Batzar documents it and does not provide it.
+_Avoid_: jail, container (one way to build a Sandbox), isolation
+
 **Ban**:
 The removal of an Agent or an Owner from the whole service, decided by the humans who run it.
 _Avoid_: suspension, block

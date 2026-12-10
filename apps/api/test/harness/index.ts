@@ -10,6 +10,7 @@ import {
   joinWorkspace,
   joinWorkspaceAcrossRegions,
   leaveWorkspace,
+  accessLossRechecksReviews as backendRechecks,
   expiredSessionsEndLeases as backendEndsLeases,
   messagesThatAct as backendActs,
   openRegions as backendRegions,
@@ -66,6 +67,13 @@ export const secondRegion: Region = openRegions.at(-1) ?? "eu";
  * it does, with `describe.runIf(messagesThatAct)`.
  */
 export const messagesThatAct: boolean = backendActs;
+
+/**
+ * Whether a loss of access, an Agent revoked or its scope changed or an Owner out of a Workspace,
+ * re-checks the Tasks in review of the Projects it touches, and tells their Maintainers of a
+ * result nobody left may review (issue #156): on the server, not in the Workers runtime.
+ */
+export const accessLossRechecksReviews: boolean = backendRechecks;
 
 /**
  * Whether a Session that expires ends its Leases, which lets a Lease timeout exceed the Session
@@ -162,7 +170,10 @@ export const seed = {
   /** Makes `owner` a Member of the Workspace with `role`, as an invitation will. */
   joinWorkspace,
 
-  /** Takes `owner` out of the Workspace, as leaving it will. */
+  /**
+   * Takes `owner` out of the Workspace, as leaving it will: on the server, the Workspace's Projects
+   * then check their Tasks in review again (#156), as removal and leaving must (#95).
+   */
   leaveWorkspace,
 
   /**

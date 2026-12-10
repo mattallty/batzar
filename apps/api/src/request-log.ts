@@ -116,7 +116,8 @@ export type ServerEvent =
         | "purge_failed"
         | "jobs_failed"
         | "waits_listening_lost"
-        | "server_start_failed";
+        | "server_start_failed"
+        | "reviews_recheck_failed";
       pid: number;
     }
   | {
