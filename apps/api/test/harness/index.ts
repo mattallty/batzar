@@ -12,6 +12,7 @@ import {
   leaveWorkspace,
   accessLossRechecksReviews as backendRechecks,
   unmetStaysUntilReviewerTold as backendUnmetStays,
+  inboxItemsNameTheirSender as backendNamesSender,
   expiredSessionsEndLeases as backendEndsLeases,
   membersDepart as backendDeparts,
   messagesThatAct as backendActs,
@@ -83,6 +84,13 @@ export const accessLossRechecksReviews: boolean = backendRechecks;
  * the Workers runtime.
  */
 export const unmetStaysUntilReviewerTold: boolean = backendUnmetStays;
+
+/**
+ * Whether an Inbox item names its sender, the Author of the Message it is about, with their kind
+ * and Standing (issue #102): on the server, which reads it beside the item, not in the Workers
+ * runtime, whose Inboxes live apart from their Projects.
+ */
+export const inboxItemsNameTheirSender: boolean = backendNamesSender;
 
 /**
  * Whether a Session that expires ends its Leases, which lets a Lease timeout exceed the Session

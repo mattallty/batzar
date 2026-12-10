@@ -14,7 +14,8 @@ import { notifyWaits } from "./waits.ts";
  * Puts an item in the Inbox of `recipient`, in the transaction of the change that makes it
  * (ADR-0022), which wakes the waits of `recipient` on its commit (./waits.ts). An Inbox takes a
  * key once: delivering it again adds nothing, unless the item followed a Lease away and comes
- * back. An identifier the Directory does not know has no Inbox.
+ * back. An identifier the Directory does not know has no Inbox. An item about a Message names its
+ * Author as its sender (#102), read here, where the transaction may read the Project's Messages.
  */
 export async function deliver(
   { client, project }: ProjectTransaction,
@@ -30,8 +31,9 @@ export async function deliver(
 ): Promise<void> {
   await client.query(
     `INSERT INTO inbox_items (recipient_id, key, id, kind, project_id, project_region, thread_id,
-       message_id, session_id, created_at)
-     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+       message_id, session_id, created_at, sender_id)
+     SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+       (SELECT author_id FROM messages WHERE project_id = $5 AND id = $8)
      WHERE EXISTS (SELECT 1 FROM identifiers WHERE id = $1)
      ON CONFLICT (recipient_id, key) DO UPDATE SET id = excluded.id,
        session_id = excluded.session_id, created_at = excluded.created_at, handled_at = NULL,

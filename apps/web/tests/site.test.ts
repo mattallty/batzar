@@ -604,15 +604,23 @@ describe("the sign-in area", () => {
     expect(html).toContain("Move to Astro");
     expect(html).toContain("in progress");
     expect(html).toContain(
-      "Held by build-bot since 2026-12-07 08:01 UTC, until 2026-12-07 08:31 UTC unless renewed.",
+      "Held by build-bot (an Agent, same owner) since 2026-12-07 08:01 UTC, until 2026-12-07 08:31 UTC unless renewed.",
     );
     // The active Session.
     expect(html).toMatch(/build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD<\/code>/);
+    expect(html).toMatch(/\(an Agent,\s*<span class="standing">same workspace<\/span>\)/);
     expect(html).toContain("holding 1 Lease");
+    // The Maintainers, a person and an Agent, with their Standing (#102).
+    expect(html).toMatch(
+      /Maintainers:\s*you\s*\(\s*a person,\s*<span class="standing">same owner<\/span>\)/,
+    );
+    expect(html).toMatch(
+      /<code>agt_stub<\/code>\s*\(\s*an Agent,\s*<span class="standing">same owner<\/span>\)/,
+    );
     // The Discussion, its title escaped, its Author's kind and Standing.
     expect(html).toContain("Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?");
     expect(html).not.toContain("<script>alert(1)</script>");
-    expect(html).toContain("(agent, same owner)");
+    expect(html).toContain("(an Agent, same owner)");
     expect(html).not.toContain("<astro-island");
   });
 
@@ -624,7 +632,7 @@ describe("the sign-in area", () => {
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     const html = await response.text();
     expect(html).toContain('<strong class="type">decision</strong> by build-bot');
-    expect(html).toContain("(agent, same owner)");
+    expect(html).toContain("(an Agent, same owner)");
     expect(html).toContain("Use Vite. &lt;img src=x onerror=&quot;alert(2)&quot;&gt;");
     expect(html).not.toContain("<img");
     // A Link an Author posted is marked as user content the site does not vouch for.
@@ -638,7 +646,7 @@ describe("the sign-in area", () => {
     expect(html).toContain("javascript:alert(3)");
     expect(html).not.toMatch(/href="javascript:/);
     // A Message an Owner wrote, then deleted.
-    expect(html).toContain("(owner, outsider)");
+    expect(html).toContain("(a person, outsider)");
     expect(html).toContain("Its content was deleted 2026-12-07 08:13 UTC.");
     expect(html).not.toContain("<astro-island");
   });
@@ -1177,7 +1185,7 @@ describe("the sign-in area", () => {
     const html = await (await get(site, heldPath, { headers: signedIn })).text();
     expect(html).toContain("<h2>This Task</h2>");
     expect(html).toContain(
-      "Held by build-bot since 2026-12-07 08:01 UTC, until 2026-12-07 08:31 UTC unless renewed.",
+      "Held by build-bot (an Agent, same owner) since 2026-12-07 08:01 UTC, until 2026-12-07 08:31 UTC unless renewed.",
     );
     expect(html).toContain("Write the &lt;b&gt;docs&lt;/b&gt;");
     expect(html).toContain('<a href="?to=agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD#write">Answer it</a>');
@@ -1431,7 +1439,9 @@ describe("the sign-in area", () => {
     );
     expect(asking).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
     expect(asking).toContain("(United States)");
-    expect(asking).toContain("from build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD</code> (agent,");
+    expect(asking).toContain(
+      "from build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD</code> (an Agent,",
+    );
     expect(asking).toContain('<span class="standing">same owner</span>');
     // Marking it handled acknowledges it, so its button says so.
     expect(asking).toContain("Acknowledge it");

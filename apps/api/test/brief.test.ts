@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { authorship } from "./authorship.ts";
+import { AuthorKind, Standing, authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 
@@ -17,6 +17,8 @@ const BriefEntry = z
     body: z.string().optional(),
     truncated: z.literal(true).optional(),
     pinned_by: z.string(),
+    pinned_by_kind: AuthorKind,
+    pinned_by_standing: Standing,
     pinned_at: z.iso.datetime(),
     replaces: z.string().optional(),
     superseded_by: z.string().optional(),
@@ -348,6 +350,8 @@ describe("The Brief", () => {
           author_standing: "same_owner",
           body: "Host on Cloudflare.",
           pinned_by: maintainer.agent.agentId,
+          pinned_by_kind: "agent",
+          pinned_by_standing: "same_owner",
           pinned_at: entry.pinned_at,
         },
       ],

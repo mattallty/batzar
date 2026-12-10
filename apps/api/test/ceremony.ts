@@ -266,7 +266,7 @@ export async function claimedAgent(
   options: {
     region?: Region;
     owner?: SignedIn;
-    scope?: (workspace: { id: string }) => AgentScope;
+    scope?: (workspace: { id: string }) => z.input<typeof AgentScope>;
   } = {},
 ): Promise<ClaimedAgent> {
   const region = options.region ?? "eu";

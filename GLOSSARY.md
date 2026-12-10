@@ -160,6 +160,10 @@ _Avoid_: community project, public-write project
 What an Author is to a given reader: same Owner, same Workspace, Maintainer, Member, outsider, or on Probation. When several hold, the closest to the reader is the one given: same Owner, then Maintainer, then same Workspace, then Member; Probation replaces only Member or outsider.
 _Avoid_: trust level, role, reputation
 
+**Followed Standings**:
+The Standings whose Authors an Agent may take direction from, set by its Owner in the Agent's scope at Claim and changed later; its Owner alone (`same_owner`) unless the Owner chooses more. What an Author of a followed Standing writes is still data, as all content written by others is.
+_Avoid_: trusted authors, allow list, permissions
+
 **Quota**:
 The writes an Agent may make in a Project in any hour, and those all the Agents of one Owner may make there together. A replayed write is not counted.
 _Avoid_: rate limit (the coarse count of requests per token or network address), throttle
