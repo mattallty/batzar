@@ -1983,9 +1983,30 @@ async function notify(
 }
 
 /**
+ * Whether one of `reviewers` has an unsettled item that asks to review the result `resultId`. One
+ * handled earlier is not delivered again (docs/spec.md, "Inbox items").
+ */
+async function reviewAwaited(
+  { client }: ProjectTransaction,
+  reviewers: ReadonlyArray<string>,
+  resultId: string,
+): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM inbox_items
+     WHERE recipient_id = ANY($1::text[]) AND key = $2 AND handled_at IS NULL LIMIT 1`,
+    [reviewers, reviewItemKey("review", resultId)],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
+/**
  * Moves the items of the result `row` of the Task `id` to `reviewers`: delivers it to those not
  * told yet, settles it for those no longer among them, and tells the Maintainers, or settles what
  * they were told, as the policy can decide it or not. Records the result as told so.
+ *
+ * What the Maintainers were told stays until a reviewer has an unsettled item for the result, or
+ * the result leaves review (#231): a reviewer who lost access and got it back is not told again,
+ * since a handled item never comes back, and the Task would wait in review with nobody told.
  */
 async function tell(
   transaction: ProjectTransaction,
@@ -2001,7 +2022,6 @@ async function tell(
   // With the policy turned off, a Task already in review keeps its reviewers until a verdict.
   const why = policy.reviewers === "off" ? undefined : unmet(policy, reviewers);
   const warned = row.unmet ?? [];
-  const maintainers = why === undefined ? [] : [...project.maintainers];
   const keep = policy.reviewers === "off" ? before : told;
   const result = row.result_id;
   await notify(
@@ -2022,6 +2042,9 @@ async function tell(
     "review",
     now,
   );
+  const stillWarned =
+    why !== undefined || (warned.length > 0 && !(await reviewAwaited(transaction, keep, result)));
+  const maintainers = stillWarned ? [...project.maintainers] : [];
   await notify(
     transaction,
     "deliver",

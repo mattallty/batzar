@@ -44,6 +44,9 @@ What it gives a test:
   changed or an Owner out of a Workspace, has the Workspace's Projects check their Tasks in review
   again and tell their Maintainers of a result nobody left may review (issue #156): on the server,
   not in the Workers runtime.
+- **`unmetStaysUntilReviewerTold`**, whether the Maintainers' `review_unmet` stays in their Inbox
+  until a reviewer of the result has an unsettled `review_requested`, or the result leaves review
+  (issue #231): on the server, not in the Workers runtime.
 - **`openRegions`**, the Regions the API opens: both in the Workers runtime, the EU alone on the
   server, which refuses the other with `region_not_open`. **`secondRegion`** is the last of them,
   the US where both are open: a test names it where it puts something in another Region than the
