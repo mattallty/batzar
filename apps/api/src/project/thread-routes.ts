@@ -68,7 +68,15 @@ import { recordInProject, withSession } from "../sessions/sessions.ts";
 import { projectForAgent, projectForOwner } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
-import { AuthorKind, AuthorStanding, PartyKind, PartyStanding, standingsFor } from "./standing.ts";
+import {
+  AuthorKind,
+  AuthorStanding,
+  PartyKind,
+  PartyStanding,
+  standingsFor,
+  AuthorDeleted,
+  authorDeleted,
+} from "./standing.ts";
 import type { Standings } from "./standing.ts";
 import { linkTypes, messageTypes, verdicts } from "./threads.ts";
 import type {
@@ -252,6 +260,7 @@ export const Message = z
     }),
     author_kind: AuthorKind,
     author_standing: AuthorStanding,
+    author_deleted: AuthorDeleted,
     created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
     body: z.string().optional().openapi({
       description: "What it says. Absent once deleted.",
@@ -338,6 +347,7 @@ export const Thread = z
     author_id: z.string().openapi({ description: "Who opened it." }),
     author_kind: AuthorKind,
     author_standing: AuthorStanding,
+    author_deleted: AuthorDeleted,
     created_at: z.string().openapi({ example: "2026-12-07T08:00:00.000Z" }),
     message_count: z.number().int().openapi({ description: "How many Messages it holds." }),
     last_message_at: z.string().openapi({ example: "2026-12-07T08:12:00.000Z" }),
@@ -588,6 +598,7 @@ export function renderMessage(
     author_id: record.authorId,
     author_kind: author.kind,
     author_standing: author.standing,
+    ...authorDeleted(author),
     created_at: iso(record.createdAt),
   };
   if (record.body !== undefined) {
@@ -650,6 +661,7 @@ export function renderThread(record: ThreadRecord, standings: Standings): z.infe
     author_id: record.authorId,
     author_kind: author.kind,
     author_standing: author.standing,
+    ...authorDeleted(author),
     created_at: iso(record.createdAt),
     message_count: record.messageCount,
     last_message_at: iso(record.lastMessageAt),

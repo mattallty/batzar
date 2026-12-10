@@ -198,6 +198,21 @@ async function signOutOf(c: OwnerContext, others: Array<Region>): Promise<Array<
 }
 
 /**
+ * The headers that expire every session cookie this browser holds, for an account deleted with
+ * its sessions (#109): nothing is left to sign out of.
+ */
+export function expiredSessionCookies(c: OwnerContext): Array<string> {
+  const jar = cookies(c.req.header("cookie"));
+  const secure = secureCookies(c);
+  return openRegions(c.env)
+    .map((region) => cookieName(c, region, "session_token"))
+    .filter((name) => jar.has(name))
+    .map(
+      (name) => `${name}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`,
+    );
+}
+
+/**
  * The challenges of passkey ceremonies that this browser started, from the challenge cookies
  * of both Regions whose signature is ours. A forged cookie names nothing.
  */
