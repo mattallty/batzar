@@ -52,6 +52,23 @@ export async function deliver(
   );
 }
 
+/**
+ * Whether one of `recipients` has an unsettled item of `key`: neither settled by the Project nor
+ * marked handled by its owner.
+ */
+export async function awaited(
+  client: PoolClient,
+  recipients: ReadonlyArray<string>,
+  key: string,
+): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM inbox_items
+     WHERE recipient_id = ANY($1::text[]) AND key = $2 AND handled_at IS NULL LIMIT 1`,
+    [recipients, key],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 /** Marks handled the item of `key` in the Inbox of `recipient`, which no longer awaits anything. */
 export async function settle(
   client: PoolClient,
