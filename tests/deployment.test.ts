@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { parseEnv } from "node:util";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import {
@@ -15,6 +16,8 @@ import {
   widgetName,
   wranglerEnv,
 } from "../apps/api/scripts/ensure-secrets.ts";
+import { UnwritableSetting, environmentFile } from "../apps/api/scripts/environment-file.ts";
+import { newAuthSecret, newSigningKey } from "../apps/api/scripts/signing-key.ts";
 import {
   accessHeaders,
   accessRefusal,
@@ -585,5 +588,39 @@ describe("the smoke check", () => {
       );
       expect(verdict.ok).toBe(false);
     });
+  });
+});
+
+/** The settings the Deploy workflow gives the server until the switch, with keys of this test. */
+function serverSettings() {
+  return {
+    SITE_ORIGIN: "https://batzar.io",
+    API_ORIGIN: "https://api.batzar.io",
+    EMAIL_DELIVERY: "log",
+    EMAIL_DAILY_CAP: "100",
+    TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+    TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+    TOKEN_SIGNING_KEY_EU: newSigningKey("eu"),
+    TOKEN_SIGNING_KEY_US: newSigningKey("us"),
+    AUTH_SECRET: newAuthSecret(),
+  };
+}
+
+describe("the settings file of the server", () => {
+  test("writes each setting on a line of its own, quoted, as Node.js reads it back", () => {
+    const written = serverSettings();
+    const text = environmentFile(written);
+
+    expect(text.split("\n").filter((line) => line !== "")).toHaveLength(
+      Object.keys(written).length,
+    );
+    expect(parseEnv(text)).toEqual(written);
+  });
+
+  test("refuses a value that the file cannot carry, naming the setting only", () => {
+    for (const value of ["it's", "two\nlines"]) {
+      expect(() => environmentFile({ AUTH_SECRET: value })).toThrow(UnwritableSetting);
+      expect(() => environmentFile({ AUTH_SECRET: value })).toThrow(/^AUTH_SECRET holds/);
+    }
   });
 });

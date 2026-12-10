@@ -98,11 +98,25 @@ export type ServerEvent =
   | { event: "server_listening"; pid: number; port: number }
   | { event: "server_stopping" | "server_stopped"; pid: number }
   | { event: "process_exited"; pid: number; code: number | null; signal: string | null }
-  | { event: "processes_starting"; pid: number; processes: number }
+  | {
+      event: "processes_starting" | "processes_reloading" | "processes_reloaded";
+      pid: number;
+      processes: number;
+    }
+  | {
+      event: "reload_failed";
+      pid: number;
+      reason: "configuration_invalid" | "process_exited" | "error";
+    }
   | { event: "configuration_invalid"; pid: number; variables: ReadonlyArray<string> }
   | { event: "migrations_applied"; pid: number; migrations: ReadonlyArray<string> }
   | {
-      event: "database_connection_lost" | "purge_failed" | "jobs_failed" | "waits_listening_lost";
+      event:
+        | "database_connection_lost"
+        | "purge_failed"
+        | "jobs_failed"
+        | "waits_listening_lost"
+        | "server_start_failed";
       pid: number;
     }
   | {

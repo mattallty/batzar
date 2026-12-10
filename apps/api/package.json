@@ -14,6 +14,8 @@
     "keys": "node scripts/signing-key.ts",
     "openapi": "node scripts/emit-openapi.ts",
     "server": "node src/server/main.ts",
+    "build:server": "vp pack",
+    "bundle:server": "node scripts/server-bundle.ts",
     "server:migrate": "node src/server/migrate.ts",
     "test": "vp test",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",

@@ -2,7 +2,8 @@ name: Deploy
 
 # A merge to main deploys the API and the website to staging. A published release of
 # `@batzar/api` or `@batzar/web` deploys that package to production (docs/deployment.md).
-# A prerelease deploys nothing.
+# A prerelease deploys nothing. Until the switch (#175), a merge to main also deploys the API to
+# the server, beside the Workers, which stay unchanged (ADR-0022).
 on:
   push:
     branches: [main]
@@ -38,7 +39,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
           node-version-file: .node-version
           cache: true
@@ -79,6 +80,86 @@ jobs:
         if: github.event_name == 'push'
         run: node scripts/smoke-check.ts anonymous "$API_ORIGIN/v1/health"
 
+  server:
+    # The API on Node.js, on the server of ADR-0022, reached over SSH through its Cloudflare Tunnel.
+    # Until the switch (#175) a merge to main deploys it; from the switch on, a release will.
+    name: API on the server
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    # The server's own environment, open to main only, holds its secrets apart from the Workers'.
+    environment:
+      name: server
+    concurrency:
+      group: deploy-api-server
+      cancel-in-progress: false
+    env:
+      CLOUDFLARED_VERSION: 2026.12.0
+      CLOUDFLARED_SHA256: 463f9762f77350d19cccfa2e8a518f7d69465af9532ef68427c6d1f740c5417d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
+        with:
+          node-version-file: .node-version
+          cache: true
+          cache-toolchain: true
+
+      - name: Build the API for Node.js
+        run: pnpm --filter @batzar/api run build:server
+
+      # The release, its migrations and its settings in one bundle, which the server's deploy
+      # script reads on its standard input. A setting missing or wrong stops the job here, by name.
+      - name: Assemble the release and its settings
+        run: pnpm --filter @batzar/api run bundle:server "$RUNNER_TEMP/api-server.tar.gz"
+        env:
+          # Until the switch, no website reaches the server: sign-in codes go to the server's
+          # journal rather than out by email, and Turnstile's test keys pass, as they do where
+          # no email goes out. #175 sets the real ones.
+          SITE_ORIGIN: https://batzar.io
+          API_ORIGIN: https://api.batzar.io
+          EMAIL_DELIVERY: log
+          EMAIL_DAILY_CAP: "100"
+          TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+          TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+          TOKEN_SIGNING_KEY_EU: ${{ secrets.TOKEN_SIGNING_KEY_EU }}
+          TOKEN_SIGNING_KEY_US: ${{ secrets.TOKEN_SIGNING_KEY_US }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+
+      - name: Install cloudflared, to reach the server through its tunnel
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared.deb" "https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION/cloudflared-linux-amd64.deb"
+          echo "$CLOUDFLARED_SHA256  $RUNNER_TEMP/cloudflared.deb" | sha256sum -c -
+          sudo dpkg -i "$RUNNER_TEMP/cloudflared.deb"
+
+      # The deploy account's key runs the server's deploy script and nothing else. The script
+      # migrates, then replaces the processes one at a time; a migration that fails stops it before
+      # any process restarts, and a release that does not serve is replaced by the previous one.
+      - name: Ship the release to the server, migrate and reload
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          eval "$(ssh-agent -s)" > /dev/null
+          ssh-add -q - <<< "$DEPLOY_SSH_PRIVATE_KEY"
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ProxyCommand="cloudflared access ssh --hostname %h" \
+            "deploy@$SERVER_SSH_HOSTNAME" < "$RUNNER_TEMP/api-server.tar.gz"
+        env:
+          SERVER_SSH_HOSTNAME: ${{ vars.SERVER_SSH_HOSTNAME }}
+          SERVER_SSH_KNOWN_HOSTS: ${{ vars.SERVER_SSH_KNOWN_HOSTS }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          # cloudflared reads the Access service token from these two.
+          TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.DEPLOY_ACCESS_CLIENT_ID }}
+          TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.DEPLOY_ACCESS_CLIENT_SECRET }}
+
+      - name: Remove the bundle, which holds the settings
+        if: always()
+        run: rm -f "$RUNNER_TEMP/api-server.tar.gz"
+
   web:
     name: Website
     if: github.event_name == 'push' || (!github.event.release.prerelease && startsWith(github.event.release.tag_name, '@batzar/web@'))
@@ -102,7 +183,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+      - uses: voidzero-dev/setup-vp@12ac3887d08942687c0a9b09c59b320aacd7bf11 # v1.22.1
         with:
           node-version-file: .node-version
           cache: true
