@@ -637,6 +637,10 @@ export function registerProjects(api: Api): void {
       if (made === "slug_taken") {
         return c.json(projectSlugTaken(body.slug), 409);
       }
+      if (made === "workspace_not_found") {
+        // Its Owner left the Workspace, or was removed, since the check above (#95).
+        return c.json(workspaceNotFound(), 404);
+      }
       if (made.replayed) {
         // A replay answers the Project the first call made, as the Agent may reach it now.
         const reached = await projectForAgent(c.env, home, agent, made.project.id);

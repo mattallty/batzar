@@ -197,6 +197,20 @@ async function createProject(
         return { project: replayed.project, replayed: true };
       }
     }
+    // The Owners it names as Maintainers are still Members of the Workspace: a departure (#95)
+    // locks the Workspace's row for update, so this waits for it, then sees it, or the departure
+    // waits for this creation and finds the Project made.
+    await client.query("SELECT 1 FROM workspaces WHERE id = $1 FOR KEY SHARE", [made.workspaceId]);
+    const { rows: departed } = await client.query(
+      `SELECT 1 FROM owners WHERE id = ANY($2::text[]) AND NOT EXISTS (
+         SELECT 1 FROM workspace_members WHERE workspace_id = $1 AND owner_id = owners.id
+       )`,
+      [made.workspaceId, made.maintainers],
+    );
+    if (departed.length > 0) {
+      await client.query("ROLLBACK TO SAVEPOINT making");
+      return "workspace_not_found";
+    }
     await client.query("SELECT set_config('batzar.project_id', $1, true)", [id]);
     await client.query("INSERT INTO identifiers (id, region) VALUES ($1, $2)", [id, made.region]);
     const published = await client.query(

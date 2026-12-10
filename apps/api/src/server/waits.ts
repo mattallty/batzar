@@ -12,8 +12,8 @@ import type { ItemRow } from "./inboxes.ts";
  * an Inbox notifies the channel `batzar_waits` on commit (migrations/postgres/0009_wait_notify.sql),
  * and so do the end of a Session, the deletion of a Project and an Owner's departure from its
  * Workspace, which close waits; every process listens there on a connection of its own, and wakes
- * the waits it holds that the notification concerns. A notification sent while that connection is down is lost: once it is back, the
- * process checks every wait it holds.
+ * the waits it holds that the notification concerns. A notification sent while that connection
+ * is down is lost: once it is back, the process checks every wait it holds.
  */
 
 /** The channel the waits listen on. */

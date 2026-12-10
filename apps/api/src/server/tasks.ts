@@ -6,6 +6,7 @@ import { sessionIdleTimeout } from "../sessions/policy.ts";
 import { independent, reviewersOf, unmet } from "../project/review-policy.ts";
 import type { Reviewer, ReviewPolicy } from "../project/review-policy.ts";
 import { excerptLength, leaseWarning, maxDependencies, priorities } from "../project/tasks.ts";
+import { ProjectGone } from "../project/store.ts";
 import type { PlannedTask, TakenTask } from "../project/store.ts";
 import type {
   Actor,
@@ -654,6 +655,25 @@ export async function endLeasesOfAgents(
   }
 }
 
+/**
+ * Refuses a Lease to an Agent whose Owner left the Project's Workspace, or was removed from it,
+ * after the API checked its access and before this transaction took the Project's lock (#95): the
+ * departure ended its Leases already, and it must take no other. It throws `ProjectGone`, which
+ * answers `project_not_found`, as its next call would.
+ */
+async function stillMember({ client, project }: ProjectTransaction, actor: Actor): Promise<void> {
+  // Read at this statement, after the lock: a departure committed meanwhile is seen.
+  const { rows } = await client.query(
+    `SELECT 1 FROM agents WHERE id = $1 AND NOT EXISTS (
+       SELECT 1 FROM workspace_members WHERE workspace_id = $2 AND owner_id = agents.owner_id
+     )`,
+    [actor.id, project.workspaceId],
+  );
+  if (rows.length > 0) {
+    throw new ProjectGone(project.id);
+  }
+}
+
 /** Whether the Session `sessionId` ended, as the Project knows. */
 async function ended(client: PoolClient, projectId: string, sessionId: string): Promise<boolean> {
   const { rows } = await client.query(
@@ -892,6 +912,7 @@ export async function takeLease(
   idempotency: Idempotency | undefined,
 ): Promise<Written<TakenTask>> {
   const { client, project } = transaction;
+  await stillMember(transaction, actor);
   return keyed<TakenTask, "task">(transaction, actor, now, idempotency, "task", async (replay) => {
     if (replay !== undefined) {
       return taken(transaction, replay.threadId);
@@ -917,6 +938,7 @@ export async function takeNext(
   idempotency: Idempotency | undefined,
 ): Promise<Written<TakenTask>> {
   const { client, project } = transaction;
+  await stillMember(transaction, actor);
   return keyed<TakenTask, "task">(transaction, actor, now, idempotency, "task", async (replay) => {
     if (replay !== undefined) {
       return taken(transaction, replay.threadId);

@@ -378,6 +378,10 @@ describe.runIf(membersDepart)("Removing an Owner from a Workspace", () => {
     expect(await apiError(byStranger)).toBe("workspace_not_found");
 
     expect((await remove(leaver, workspace, member.ownerId)).status).toBe(200);
+    // An owner removes another owner.
+    const coOwner = await owner();
+    await seed.joinWorkspace(coOwner, workspace, "owner");
+    expect((await remove(founder, workspace, coOwner.ownerId)).status).toBe(200);
     const again = await remove(leaver, workspace, member.ownerId);
     expect(again.status).toBe(404);
     expect(await apiError(again)).toBe("member_not_found");

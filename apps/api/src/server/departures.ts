@@ -21,10 +21,11 @@ function mayRemove(role: string): boolean {
 
 /**
  * Takes `memberId` out of the team Workspace `workspaceId` at `now`, on behalf of `actorId`, in one
- * transaction (`WorkspaceStore.remove`). The Workspace's row is locked first, as an acceptance of
- * an invitation locks it, so that two departures at once cannot both pass the last `owner`; its
- * Projects are then locked one by one, in the order of their identifiers, as every write locks
- * one.
+ * transaction (`WorkspaceStore.remove`). The Workspace's row is locked first, for update, so
+ * that two departures at once cannot both pass the last `owner`, and that a Project made at the
+ * same time is either listed here or refused for its Owner's departure; its Projects are then
+ * locked one by one, in the order of their identifiers, as every write locks one, and a Lease
+ * taken there under that lock checks the membership of its Agent's Owner after it.
  */
 export async function removeMember(
   pool: Pool,
@@ -35,7 +36,7 @@ export async function removeMember(
 ): Promise<Departure> {
   return inTransaction(pool, async (client) => {
     const { rows: workspaces } = await client.query<{ personal_owner_id: string | null }>(
-      "SELECT personal_owner_id FROM workspaces WHERE id = $1 FOR NO KEY UPDATE",
+      "SELECT personal_owner_id FROM workspaces WHERE id = $1 FOR UPDATE",
       [workspaceId],
     );
     const { rows: members } = await client.query<{ owner_id: string; role: string }>(
