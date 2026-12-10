@@ -70,8 +70,8 @@ function server() {
 
 export default defineConfig({
   // The build of the server that the Deploy workflow ships (`pnpm run build:server`): its entry
-  // point, its migrations' runner and the operator's command to delete an account (#109), with every dependency bundled, so that the server installs
-  // nothing. `dist/server` sits two levels under the package, as `src/server` does, so that the
+  // point, its migrations' runner and the operator's command to delete an account (#109), with
+  // every dependency bundled, so that the server installs nothing. `dist/server` sits two levels under the package, as `src/server` does, so that the
   // runner finds `migrations/postgres` beside it in a release as in the repository.
   pack: [
     {
