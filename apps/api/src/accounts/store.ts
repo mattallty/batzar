@@ -341,8 +341,8 @@ export const settledInvitationDays = 30;
 /** Where an invitation to a Workspace stands (#94). */
 export type InvitationStatus = "pending" | "accepted" | "declined" | "withdrawn" | "expired";
 
-/** How an invitation ended, other than by its acceptance or its expiry. */
-export type InvitationRefusal = "declined" | "withdrawn";
+/** The roles an invitation gives: a Workspace's `owner`s are made otherwise. */
+export type InvitedRole = "admin" | "member";
 
 /**
  * An invitation to a Workspace, as the store reads it at a time: one still pending past its
@@ -353,7 +353,7 @@ export interface Invitation {
   readonly workspaceId: string;
   readonly workspaceName: string;
   readonly workspaceSlug: string;
-  readonly role: "admin" | "member";
+  readonly role: InvitedRole;
   readonly status: InvitationStatus;
   /** The invited address, while the invitation is pending; erased once it is settled. */
   readonly email: string | undefined;
@@ -384,7 +384,7 @@ export interface InvitationStore {
       id: string;
       workspaceId: string;
       email: string;
-      role: "admin" | "member";
+      role: InvitedRole;
       inviterId: string;
       expiresAt: number;
     },
@@ -408,16 +408,10 @@ export interface InvitationStore {
     memberId: string,
     now: number,
   ): Promise<boolean>;
-  /**
-   * Declines an invitation pending at `now` for `email`, or withdraws one pending in
-   * `workspaceId`, erasing its address. `false` when there is no such invitation pending.
-   */
-  refuse(
-    id: string,
-    refusal: InvitationRefusal,
-    match: { email: string } | { workspaceId: string },
-    now: number,
-  ): Promise<boolean>;
+  /** Declines an invitation pending at `now` for `email`, erasing its address; `false` if none. */
+  decline(id: string, email: string, now: number): Promise<boolean>;
+  /** Withdraws an invitation pending at `now` in `workspaceId`, erasing its address; `false` if none. */
+  withdraw(id: string, workspaceId: string, now: number): Promise<boolean>;
 }
 
 /** An entry of the index of a Workspace's Projects. */

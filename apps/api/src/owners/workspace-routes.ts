@@ -9,8 +9,7 @@ import { deploymentCeilingPassed, tunable } from "../limits.ts";
 import { leaseTimeoutAboveCeiling } from "../errors.ts";
 import type { TunableLimit } from "../limits.ts";
 import { shownLimits, snake, tuneWorkspace } from "./workspace-limits.ts";
-import { shownInvitation } from "./invitation-routes.ts";
-import { invitationsOf, mayInvite } from "./invitations.ts";
+import { invitationsOf, mayInvite, shownInvitation } from "./invitations.ts";
 import {
   changeWorkspace,
   countCreatedWorkspaces,

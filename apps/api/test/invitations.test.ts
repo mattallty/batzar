@@ -613,11 +613,23 @@ describe("the limits of invitations", () => {
       .parse(await workspaceFull.json());
     expect(full.code).toBe("rate_limited");
     expect(full.message).toContain("50 invitations in the last 24 hours");
+    // Refused for the Workspace's limit, an attempt spends none of the inviter's: the second admin,
+    // with ten sent, still sends ten more to a Workspace of their own, after ten refusals here.
+    for (let index = 0; index < 10; index++) {
+      expect((await invite(second, platform.id, freshMailbox())).status).toBe(429);
+    }
+    const theirs = await team(second);
+    for (let index = 0; index < 10; index++) {
+      expect((await invite(second, theirs.id, freshMailbox())).status).toBe(201);
+    }
+    expect((await invite(second, theirs.id, freshMailbox())).status).toBe(429);
+
     // Fifty attempts, forty-nine invitations: the one sent twice counted too.
     expect((await workspace(ada, platform.id)).invitations).toHaveLength(49);
 
     // A day later, they may invite again.
     await clock.advance(day + hour);
     expect((await invite(ada, platform.id, freshMailbox())).status).toBe(201);
-  });
+    // A hundred requests and more: longer than the default of five seconds on a busy runtime.
+  }, 30_000);
 });

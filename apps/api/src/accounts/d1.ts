@@ -14,6 +14,7 @@ import type {
   Invitation,
   InvitationStatus,
   InvitationStore,
+  InvitedRole,
   OAuthClientRows,
   OAuthStore,
   OwnerStore,
@@ -978,7 +979,7 @@ interface InvitationRow {
   workspace_id: string;
   workspace_name: string;
   workspace_slug: string;
-  role: "admin" | "member";
+  role: InvitedRole;
   status: InvitationStatus;
   email: string | null;
   inviter_id: string;
@@ -1117,15 +1118,23 @@ function invitations(db: D1Database): InvitationStore {
       ]);
       return settled?.meta.changes === 1;
     },
-    async refuse(id, refusal, match, now) {
-      const [column, value] =
-        "email" in match ? ["email", match.email] : ["workspace_id", match.workspaceId];
+    async decline(id, email, now) {
       const result = await db
         .prepare(
-          `UPDATE workspace_invitations SET status = ?2, email = NULL, settled_at = ?4
-           WHERE id = ?1 AND ${column} = ?3 AND status = 'pending' AND expires_at > ?4`,
+          `UPDATE workspace_invitations SET status = 'declined', email = NULL, settled_at = ?3
+           WHERE id = ?1 AND email = ?2 AND status = 'pending' AND expires_at > ?3`,
         )
-        .bind(id, refusal, value, now)
+        .bind(id, email, now)
+        .run();
+      return result.meta.changes === 1;
+    },
+    async withdraw(id, workspaceId, now) {
+      const result = await db
+        .prepare(
+          `UPDATE workspace_invitations SET status = 'withdrawn', email = NULL, settled_at = ?3
+           WHERE id = ?1 AND workspace_id = ?2 AND status = 'pending' AND expires_at > ?3`,
+        )
+        .bind(id, workspaceId, now)
         .run();
       return result.meta.changes === 1;
     },

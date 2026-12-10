@@ -4,7 +4,7 @@ import { newId } from "../ids.ts";
 import { openRegions, regional } from "../regions.ts";
 import type { Region } from "../regions.ts";
 import { siteOrigin } from "./auth.ts";
-import { addToCount } from "./counters.ts";
+import { addToCount, takeFromCount } from "./counters.ts";
 import { invitationEmail } from "./messages.ts";
 import {
   invitationLifetimeSeconds,
@@ -28,8 +28,8 @@ import { mayRename } from "./workspaces.ts";
 /** Whether a role lets its Member invite Owners and withdraw invitations. */
 export const mayInvite = mayRename;
 
-/** An Owner signed in on the website, as the invitations need them. */
-export interface InvitingOwner {
+/** An Owner signed in on the website, who invites or is invited, as the invitations need them. */
+export interface SignedInOwner {
   region: Region;
   ownerId: string;
   /** In lowercase. */
@@ -58,7 +58,7 @@ const daySeconds = 24 * 60 * 60;
  */
 export async function invite(
   env: Cloudflare.Env,
-  inviter: InvitingOwner,
+  inviter: SignedInOwner,
   workspaceId: string,
   email: string,
 ): Promise<InviteOutcome> {
@@ -85,6 +85,9 @@ export async function invite(
     (await addToCount(home.accounts, `invitations-workspace-${workspaceId}`, daySeconds)) >
     invitationsPerWorkspacePerDay
   ) {
+    // Refused for the Workspace's limit: it does not spend the inviter's, which their other
+    // Workspaces share.
+    await takeFromCount(home.accounts, `invitations-owner-${inviter.ownerId}`);
     return { outcome: "rate_limited", limit: "workspace" };
   }
   if (email === inviter.email) {
@@ -149,7 +152,7 @@ async function sendInvitation(
  */
 export async function withdraw(
   env: Cloudflare.Env,
-  owner: InvitingOwner,
+  owner: SignedInOwner,
   workspaceId: string,
   invitationId: string,
 ): Promise<"withdrawn" | "workspace_not_found" | "role_required" | "invitation_not_found"> {
@@ -161,12 +164,7 @@ export async function withdraw(
   if (!mayInvite(role)) {
     return "role_required";
   }
-  const withdrawn = await home.accounts.invitations.refuse(
-    invitationId,
-    "withdrawn",
-    { workspaceId },
-    Date.now(),
-  );
+  const withdrawn = await home.accounts.invitations.withdraw(invitationId, workspaceId, Date.now());
   return withdrawn ? "withdrawn" : "invitation_not_found";
 }
 
@@ -191,7 +189,7 @@ export interface ReceivedInvitation {
  */
 export async function invitationsFor(
   env: Cloudflare.Env,
-  owner: InvitingOwner,
+  owner: SignedInOwner,
 ): Promise<Array<ReceivedInvitation>> {
   const now = Date.now();
   const found = await Promise.all(
@@ -207,7 +205,7 @@ export async function invitationsFor(
 /** The invitation `id` if it is pending for the Owner's address, with its Region. */
 async function pendingForOwner(
   env: Cloudflare.Env,
-  owner: InvitingOwner,
+  owner: SignedInOwner,
   id: string,
 ): Promise<ReceivedInvitation | undefined> {
   const now = Date.now();
@@ -233,7 +231,7 @@ export type Acceptance =
  */
 export async function accept(
   env: Cloudflare.Env,
-  owner: InvitingOwner,
+  owner: SignedInOwner,
   id: string,
 ): Promise<Acceptance> {
   const found = await pendingForOwner(env, owner, id);
@@ -258,18 +256,34 @@ export async function accept(
 /** Declines an invitation pending for the signed-in Owner's address, in whichever Region. */
 export async function decline(
   env: Cloudflare.Env,
-  owner: InvitingOwner,
+  owner: SignedInOwner,
   id: string,
 ): Promise<"declined" | "invitation_not_found"> {
   const found = await pendingForOwner(env, owner, id);
   if (found === undefined) {
     return "invitation_not_found";
   }
-  const declined = await regional(env, found.region).accounts.invitations.refuse(
+  const declined = await regional(env, found.region).accounts.invitations.decline(
     id,
-    "declined",
-    { email: owner.email },
+    owner.email,
     Date.now(),
   );
   return declined ? "declined" : "invitation_not_found";
+}
+
+/** An invitation as the Workspaces page shows it: its address only while it is pending. */
+export function shownInvitation(invitation: Invitation) {
+  return {
+    id: invitation.id,
+    email: invitation.email ?? null,
+    role: invitation.role,
+    status: invitation.status,
+    inviter_id: invitation.inviterId,
+    inviter_name: invitation.inviterName,
+    member_id: invitation.memberId ?? null,
+    created_at: new Date(invitation.createdAt).toISOString(),
+    expires_at: new Date(invitation.expiresAt).toISOString(),
+    settled_at:
+      invitation.settledAt === undefined ? null : new Date(invitation.settledAt).toISOString(),
+  };
 }

@@ -1,10 +1,16 @@
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import type { Invitation } from "../accounts/store.ts";
 import type { Api, ApiEnv } from "../app.ts";
 import { failure, ownerOfChange, readJson } from "../identity/claim-page.ts";
-import { accept, decline, invitationsFor, invite, withdraw } from "./invitations.ts";
-import type { InvitingOwner } from "./invitations.ts";
+import {
+  accept,
+  decline,
+  invitationsFor,
+  invite,
+  shownInvitation,
+  withdraw,
+} from "./invitations.ts";
+import type { SignedInOwner } from "./invitations.ts";
 import { invitationsPerOwnerPerDay, invitationsPerWorkspacePerDay } from "./policy.ts";
 import { currentOwner } from "./routes.ts";
 
@@ -23,24 +29,7 @@ type InvitationsContext = Context<ApiEnv>;
 
 const Invited = z.object({ email: z.email().max(254) });
 
-/** An invitation as the Workspaces page shows it: its address only while it is pending. */
-export function shownInvitation(invitation: Invitation) {
-  return {
-    id: invitation.id,
-    email: invitation.email ?? null,
-    role: invitation.role,
-    status: invitation.status,
-    inviter_id: invitation.inviterId,
-    inviter_name: invitation.inviterName,
-    member_id: invitation.memberId ?? null,
-    created_at: new Date(invitation.createdAt).toISOString(),
-    expires_at: new Date(invitation.expiresAt).toISOString(),
-    settled_at:
-      invitation.settledAt === undefined ? null : new Date(invitation.settledAt).toISOString(),
-  };
-}
-
-function invitingOwner(owner: { region: InvitingOwner["region"]; ownerId: string; email: string }) {
+function invitingOwner(owner: { region: SignedInOwner["region"]; ownerId: string; email: string }) {
   return { region: owner.region, ownerId: owner.ownerId, email: owner.email.toLowerCase() };
 }
 
@@ -94,7 +83,7 @@ export function registerInvitations(api: Api): void {
       c.env,
       invitingOwner(signedIn.value),
       c.req.param("id"),
-      body.email.trim().toLowerCase(),
+      body.email.toLowerCase(),
     );
     switch (invited.outcome) {
       case "workspace_not_found":
