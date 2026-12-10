@@ -164,7 +164,7 @@ const ReviewPolicySchema = z.object(policyFields).openapi("ReviewPolicy", {
 const ReviewPolicyChangeSchema = z.object(policyFields).partial().openapi("ReviewPolicyChange");
 
 /** The review policy as the API shows it. */
-function shownPolicy(policy: ReviewPolicy) {
+export function shownPolicy(policy: ReviewPolicy) {
   return {
     reviewers: policy.reviewers,
     designated: [...policy.designated],

@@ -238,6 +238,33 @@ export async function readMessagesAfter(
   return { items, cursor: items.at(-1)?.position ?? page.after, more };
 }
 
+/**
+ * One page of the Messages of the Thread `threadId` by the time the API gave each, then by
+ * identifier, an order that a deletion leaves as it was, unlike `position`: those after the
+ * Message `after`, if given. Two Messages written at once may come in either order.
+ */
+export async function readThreadInOrder(
+  client: PoolClient,
+  projectId: string,
+  threadId: string,
+  page: { after: MessageRecord | undefined; limit: number },
+): Promise<{ items: Array<MessageRecord>; more: boolean }> {
+  const { rows } = await client.query<MessageRow>(
+    `SELECT ${messageColumns} FROM messages AS m
+     WHERE m.project_id = $1 AND m.thread_id = $2
+       AND ($3::timestamptz IS NULL OR (m.created_at, m.id COLLATE "C") > ($3, $4))
+     ORDER BY m.created_at, m.id COLLATE "C" LIMIT $5`,
+    [
+      projectId,
+      threadId,
+      page.after === undefined ? null : new Date(page.after.createdAt),
+      page.after?.id ?? "",
+      page.limit + 1,
+    ],
+  );
+  return { items: rows.slice(0, page.limit).map(message), more: rows.length > page.limit };
+}
+
 /** The position of the latest change in the Project: a cursor past everything there is. */
 export async function head(client: PoolClient, projectId: string): Promise<number> {
   const { rows } = await client.query<{ last_position: number }>(

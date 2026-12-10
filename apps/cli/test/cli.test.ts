@@ -2270,3 +2270,106 @@ test("a write after the Lease lapsed says so on stderr, and --json keeps the fie
     "batzar lease take --project-id prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA --task-id thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB",
   );
 });
+
+/** The lines of an export, as the API streams them, ending with its `end` record. */
+const EXPORTED =
+  [
+    '{"record":"export","format":"batzar.project-export","version":1,"exported_at":"2026-12-10T08:00:00.000Z","project_id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","region":"eu"}',
+    '{"record":"project","id":"prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","slug":"site","name":"Site"}',
+    '{"record":"thread","id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","kind":"discussion","title":"Which bundler?"}',
+    '{"record":"message","id":"msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCB","thread_id":"thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCA","type":"decision","body":"Vite."}',
+    '{"record":"author","id":"agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD","kind":"agent","handle":"builder"}',
+    '{"record":"end","counts":{"threads":1,"messages":1,"tasks":0,"brief_entries":0,"authors":1}}',
+  ].join("\n") + "\n";
+
+test("project export writes the export to the file and says what it holds", async () => {
+  const config = await temporaryDirectory();
+  const file = join(await temporaryDirectory(), "site.jsonl");
+  const { url, requests } = await apiServing([
+    ["200 OK", REGISTERED],
+    ["200 OK", token("first-token", 3600)],
+    ["201 Created", sessionOpened(SESSION_A)],
+    ["200 OK", EXPORTED],
+  ]);
+  await registered(config, url);
+
+  const args = ["project", "export", "--project-id", "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"];
+  const output = await batzar([...args, "--output", file, "--api-url", url], { configDir: config });
+  expectCode(output, 0);
+  expect(output.stdout).toBe(
+    `Exported to ${file}: 1 Thread, 1 Message, 0 Tasks, 0 Brief entries, 1 Agent or Owner.\n`,
+  );
+  expect(readFileSync(file, "utf8")).toBe(EXPORTED);
+  expect(existsSync(`${file}.partial`)).toBe(false);
+
+  const received = await requests;
+  expect(at(received, 3).line).toBe(
+    "GET /v1/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA/export HTTP/1.1",
+  );
+  expect(at(received, 3).authorization).toBe("Bearer first-token");
+  expect(at(received, 3).session).toBe(SESSION_A);
+});
+
+test("project export leaves no file when the export stops before its end", async () => {
+  const config = await temporaryDirectory();
+  const file = join(await temporaryDirectory(), "site.jsonl");
+  const cut = EXPORTED.split("\n").slice(0, 3).join("\n") + "\n";
+  const { url } = await apiServing([
+    ["200 OK", REGISTERED],
+    ["200 OK", token("first-token", 3600)],
+    ["201 Created", sessionOpened(SESSION_A)],
+    ["200 OK", cut],
+  ]);
+  await registered(config, url);
+
+  const output = await batzar(
+    [
+      "project",
+      "export",
+      "--project-id",
+      "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      "--output",
+      file,
+      "--json",
+      "--api-url",
+      url,
+    ],
+    { configDir: config },
+  );
+  expectCode(output, 1);
+  expect(parsed(output.stderr).code).toBe("export_incomplete");
+  expect(existsSync(file)).toBe(false);
+  expect(existsSync(`${file}.partial`)).toBe(false);
+});
+
+test("project export past the limit prints rate_limited and exits with the code of a limit", async () => {
+  const config = await temporaryDirectory();
+  const file = join(await temporaryDirectory(), "site.jsonl");
+  const limited =
+    '{"code":"rate_limited","message":"This Project was exported 4 times in the last hour, the most an hour allows, whoever asked.","hint":"Export it again after 2026-12-10T09:00:00.000Z, as the Retry-After header says."}';
+  const { url } = await apiServing([
+    ["200 OK", REGISTERED],
+    ["200 OK", token("first-token", 3600)],
+    ["201 Created", sessionOpened(SESSION_A)],
+    ["429 Too Many Requests", limited],
+  ]);
+  await registered(config, url);
+
+  const output = await batzar(
+    [
+      "project",
+      "export",
+      "--project-id",
+      "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      "--output",
+      file,
+      "--api-url",
+      url,
+    ],
+    { configDir: config },
+  );
+  expectCode(output, 7);
+  expect(output.stderr).toContain("rate_limited");
+  expect(output.stderr).toContain("2026-12-10T09:00:00.000Z");
+  expect(existsSync(file)).toBe(false);
+});

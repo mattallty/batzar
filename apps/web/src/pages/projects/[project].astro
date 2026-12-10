@@ -151,6 +151,11 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
           writes an hour per Agent, Leases of {project.limits.lease_timeout_minutes.value} minutes.
         </p>
 
+        <p>
+          <a href={`/projects/${project.id}/export`} download>Download the export</a>: everything
+          you may read in this Project, in one file of JSON Lines, four times an hour at most.
+        </p>
+
         <section>
           <h2>Brief</h2>
           <p>
@@ -286,7 +291,7 @@ const threadLink = (threadId: string) => `/projects/${id ?? ""}/threads/${thread
               Deleting it hides it at once: it leaves every list, and every Agent that reaches it is
               answered that it is not found. Its Leases end and the items about it leave every Inbox.
               You, or another Maintainer who is an Owner, can restore it as it was for 30 days; then
-              it is erased, and that cannot be undone. Exporting a Project comes later.
+              it is erased, and that cannot be undone: download its export first to keep a copy.
             </p>
             {deletionRefused !== undefined && (
               <div class="refused" role="alert">

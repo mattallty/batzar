@@ -76,6 +76,26 @@ export async function briefEntries(
 }
 
 /**
+ * Every entry the Brief held, in its order: by place, each place from its first entry to the one
+ * that holds it now, the entries replaced or unpinned with how they ended (ADR-0026).
+ */
+export async function briefHistory(
+  client: PoolClient,
+  projectId: string,
+): Promise<Array<BriefEntryRecord>> {
+  const { rows } = await client.query<EntryRow>(
+    `SELECT ${entryColumns} FROM brief_entries
+     WHERE project_id = $1 ORDER BY place, pinned_at, id COLLATE "C"`,
+    [projectId],
+  );
+  const entries: Array<BriefEntryRecord> = [];
+  for (const row of rows) {
+    entries.push(await record(client, projectId, row));
+  }
+  return entries;
+}
+
+/**
  * A proposal that waits to be judged, as a condition on the Message `m` of the Project, with the
  * pinnable types as `$2`: standing, never pinned, and not dismissed (ADR-0023).
  */
