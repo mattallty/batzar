@@ -4,6 +4,7 @@ import type { RegionalBindings, RegionalStorage } from "../regions.ts";
 import { authSecret, keyedHash } from "../owners/signing.ts";
 import { claimCodeLifetimeMs, claimPollIntervalSeconds, wrongCodesPerClaim } from "./policy.ts";
 import { newSecret, sha256Hex } from "./secrets.ts";
+import type { Env } from "../env.ts";
 
 /**
  * Claim ceremonies (auth.md, ADR-0005), stored in the Region of their registration. The Agent
@@ -34,7 +35,7 @@ function newUserCode(): string {
   }
 }
 
-async function codeHash(env: Pick<Cloudflare.Env, "AUTH_SECRET">, id: string, code: string) {
+async function codeHash(env: Pick<Env, "AUTH_SECRET">, id: string, code: string) {
   return keyedHash(authSecret(env), `claim-code:${id}:${code}`);
 }
 
@@ -53,7 +54,7 @@ export interface StartedClaim {
  * and the link token, in plaintext this once.
  */
 export async function startClaim(
-  env: Pick<Cloudflare.Env, "AUTH_SECRET">,
+  env: Pick<Env, "AUTH_SECRET">,
   storage: RegionalStorage,
   registration: { id: string; claimTokenExpiresAt: number },
   now: number,
@@ -118,7 +119,7 @@ export async function recordPoll(
 
 /** Whether `code` is the ceremony's code. */
 export async function isCode(
-  env: Pick<Cloudflare.Env, "AUTH_SECRET">,
+  env: Pick<Env, "AUTH_SECRET">,
   storage: RegionalStorage,
   attemptId: string,
   code: string,

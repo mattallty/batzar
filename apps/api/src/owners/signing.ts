@@ -1,3 +1,4 @@
+import type { Env } from "../env.ts";
 /**
  * The keyed hashes of Owner sign-in, with `AUTH_SECRET`: HMAC-SHA-256, the algorithm Better
  * Auth signs its cookies with.
@@ -6,7 +7,7 @@
 const encoder = new TextEncoder();
 
 /** `AUTH_SECRET`, which `ownerAuth` also refuses to run without. */
-export function authSecret(env: Pick<Cloudflare.Env, "AUTH_SECRET">): string {
+export function authSecret(env: Pick<Env, "AUTH_SECRET">): string {
   const secret = env.AUTH_SECRET;
   if (typeof secret !== "string" || secret.length < 32) {
     throw new Error("The secret AUTH_SECRET is not set, or shorter than 32 characters.");
@@ -65,9 +66,6 @@ export async function signedCookieValue(
 }
 
 /** The key of an email address at the rate limiter: an HMAC, never the address (ADR-0001). */
-export async function emailKey(
-  env: Pick<Cloudflare.Env, "AUTH_SECRET">,
-  email: string,
-): Promise<string> {
+export async function emailKey(env: Pick<Env, "AUTH_SECRET">, email: string): Promise<string> {
   return `email:${(await keyedHash(authSecret(env), email)).slice(0, 32)}`;
 }

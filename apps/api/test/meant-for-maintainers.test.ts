@@ -2,13 +2,12 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, itemsForLostAccessReachMaintainers, seed } from "./harness/index.ts";
+import { clock, seed } from "./harness/index.ts";
 
 // An Inbox item meant for an Agent or an Owner who no longer reaches its Project goes to the
 // Project's Maintainers instead (docs/spec.md, "Inbox items"; ADR-0019; issue #241): the Task they
 // held last stays followed, and they see nothing more of the Project. Each Maintainer's item says
-// whom it was meant for, by Standing, and is delivered once per key. Through the HTTP API, on the
-// server; the Workers runtime keeps delivering to the original recipient until the switch (#175).
+// whom it was meant for, by Standing, and is delivered once per key. Through the HTTP API.
 
 const Item = z.object({
   id: z.string(),
@@ -180,135 +179,132 @@ function meantFor(items: ReadonlyArray<z.infer<typeof Item>>) {
   }));
 }
 
-describe.runIf(itemsForLostAccessReachMaintainers)(
-  "An Inbox item meant for someone who lost access to its Project",
-  () => {
-    test("reaches the Maintainers in place of the Agent of a removed Owner, until the Task has another holder", async () => {
-      const { founder, workspace, member, keeper, sibling, worker, project } = await setUp();
-      const task = await inReview(worker, project);
-      const removed = await postFromSite(
-        `/auth/workspaces/${workspace}/members/${member.ownerId}/remove`,
-        {},
-        { cookie: founder.cookie },
-      );
-      expect(removed.status).toBe(200);
+describe("An Inbox item meant for someone who lost access to its Project", () => {
+  test("reaches the Maintainers in place of the Agent of a removed Owner, until the Task has another holder", async () => {
+    const { founder, workspace, member, keeper, sibling, worker, project } = await setUp();
+    const task = await inReview(worker, project);
+    const removed = await postFromSite(
+      `/auth/workspaces/${workspace}/members/${member.ownerId}/remove`,
+      {},
+      { cookie: founder.cookie },
+    );
+    expect(removed.status).toBe(200);
 
-      // The Lease ended with the removal; sent back, the Task is open, held last by the removed
-      // Owner's Agent, to whom a note for its holder falls back. It reaches the Maintainers instead.
-      await sendBack(sibling, project, task);
-      await toHolder(sibling, project, task);
+    // The Lease ended with the removal; sent back, the Task is open, held last by the removed
+    // Owner's Agent, to whom a note for its holder falls back. It reaches the Maintainers instead.
+    await sendBack(sibling, project, task);
+    await toHolder(sibling, project, task);
 
-      const forWorker = (kind: string) => ({
-        kind,
-        meant_for_id: worker.agent.agentId,
-        meant_for_kind: "agent",
-        meant_for_standing: "outsider",
-      });
-      expect(meantFor(await told(keeper, task))).toEqual([forWorker("addressed")]);
-      expect(meantFor(await ownerTold(founder, task))).toEqual([forWorker("addressed")]);
-      // The removed Agent sees nothing more of the Project.
-      expect(await told(worker, task)).toEqual([]);
-      const response = await call(worker, "/v1/inbox?handled=true");
-      expect(
-        Items.parse(await response.json()).items.filter((item) => item.project_id === project),
-      ).toEqual([]);
-
-      // The note follows the Lease to the Task's next holder, who reaches the Project: it leaves
-      // the Maintainers' Inboxes for theirs.
-      const lease = await post(sibling, `/v1/projects/${project}/tasks/${task}/lease`);
-      expect(lease.status).toBe(200);
-      await clock.runDue();
-      expect(
-        (await told(sibling, task)).map(({ kind, meant_for_id }) => ({ kind, meant_for_id })),
-      ).toContainEqual({ kind: "addressed", meant_for_id: undefined });
-      expect(await told(keeper, task)).toEqual([]);
-      expect(await ownerTold(founder, task)).toEqual([]);
+    const forWorker = (kind: string) => ({
+      kind,
+      meant_for_id: worker.agent.agentId,
+      meant_for_kind: "agent",
+      meant_for_standing: "outsider",
     });
+    expect(meantFor(await told(keeper, task))).toEqual([forWorker("addressed")]);
+    expect(meantFor(await ownerTold(founder, task))).toEqual([forWorker("addressed")]);
+    // The removed Agent sees nothing more of the Project.
+    expect(await told(worker, task)).toEqual([]);
+    const response = await call(worker, "/v1/inbox?handled=true");
+    expect(
+      Items.parse(await response.json()).items.filter((item) => item.project_id === project),
+    ).toEqual([]);
 
-    test("reaches the Maintainers in place of a revoked Agent, once per key", async () => {
-      const { founder, keeper, sibling, project } = await setUp();
-      const holder = await agentIn(founder, (await workspaceOf(keeper, project)).workspace_id);
-      const task = await inReview(holder, project);
-      const revoked = await postFromSite(
-        `/auth/agents/${holder.agent.agentId}/revoke`,
-        {},
-        { cookie: founder.cookie },
-      );
-      expect(revoked.status).toBe(200);
+    // The note follows the Lease to the Task's next holder, who reaches the Project: it leaves
+    // the Maintainers' Inboxes for theirs.
+    const lease = await post(sibling, `/v1/projects/${project}/tasks/${task}/lease`);
+    expect(lease.status).toBe(200);
+    await clock.runDue();
+    expect(
+      (await told(sibling, task)).map(({ kind, meant_for_id }) => ({ kind, meant_for_id })),
+    ).toContainEqual({ kind: "addressed", meant_for_id: undefined });
+    expect(await told(keeper, task)).toEqual([]);
+    expect(await ownerTold(founder, task)).toEqual([]);
+  });
 
-      await toHolder(sibling, project, task);
+  test("reaches the Maintainers in place of a revoked Agent, once per key", async () => {
+    const { founder, keeper, sibling, project } = await setUp();
+    const holder = await agentIn(founder, (await workspaceOf(keeper, project)).workspace_id);
+    const task = await inReview(holder, project);
+    const revoked = await postFromSite(
+      `/auth/agents/${holder.agent.agentId}/revoke`,
+      {},
+      { cookie: founder.cookie },
+    );
+    expect(revoked.status).toBe(200);
 
-      // Another Agent of the same Owner: the one it was meant for is of the reader's Owner.
-      const forHolder = {
-        kind: "addressed",
-        meant_for_id: holder.agent.agentId,
-        meant_for_kind: "agent",
-        meant_for_standing: "same_owner",
-      };
-      expect(meantFor(await told(keeper, task))).toEqual([forHolder]);
-      expect(meantFor(await ownerTold(founder, task))).toEqual([forHolder]);
-      // The Author of the note, a writer but no Maintainer, is not told of its own note.
-      expect(await told(sibling, task)).toEqual([]);
+    await toHolder(sibling, project, task);
 
-      // Its Session still holds the Lease, so a verdict reaches the holder: the Maintainers but
-      // its Author get it. Marked handled, the note's item does not come back with it.
-      const [note] = await told(keeper, task);
-      expect((await post(keeper, `/v1/inbox/${note?.id ?? ""}/handle`)).status).toBe(200);
-      await sendBack(keeper, project, task);
-      expect(await told(keeper, task)).toEqual([]);
-      expect(meantFor(await ownerTold(founder, task))).toEqual([
-        forHolder,
-        { ...forHolder, kind: "task_reviewed" },
-      ]);
+    // Another Agent of the same Owner: the one it was meant for is of the reader's Owner.
+    const forHolder = {
+      kind: "addressed",
+      meant_for_id: holder.agent.agentId,
+      meant_for_kind: "agent",
+      meant_for_standing: "same_owner",
+    };
+    expect(meantFor(await told(keeper, task))).toEqual([forHolder]);
+    expect(meantFor(await ownerTold(founder, task))).toEqual([forHolder]);
+    // The Author of the note, a writer but no Maintainer, is not told of its own note.
+    expect(await told(sibling, task)).toEqual([]);
+
+    // Its Session still holds the Lease, so a verdict reaches the holder: the Maintainers but
+    // its Author get it. Marked handled, the note's item does not come back with it.
+    const [note] = await told(keeper, task);
+    expect((await post(keeper, `/v1/inbox/${note?.id ?? ""}/handle`)).status).toBe(200);
+    await sendBack(keeper, project, task);
+    expect(await told(keeper, task)).toEqual([]);
+    expect(meantFor(await ownerTold(founder, task))).toEqual([
+      forHolder,
+      { ...forHolder, kind: "task_reviewed" },
+    ]);
+  });
+
+  test("reaches the Maintainers in place of an Agent whose scope no longer names the Project", async () => {
+    const { founder, workspace, member, keeper, sibling, worker, project } = await setUp();
+    const task = await inReview(worker, project);
+    // A note reaches its holder before the narrowing.
+    await toHolder(sibling, project, task);
+    expect((await told(worker, task)).map(({ kind }) => kind)).toEqual(["addressed"]);
+    // Its Owner narrows its scope to another Project of the Workspace.
+    const elsewhere = await post(keeper, "/v1/projects", {
+      name: "Elsewhere",
+      slug: freshSlug("elsewhere"),
+      region: "eu",
+      workspace_id: workspace,
     });
+    expect(elsewhere.status).toBe(201);
+    const other = z.object({ id: z.string() }).parse(await elsewhere.json()).id;
+    const narrowed = await postFromSite(
+      `/auth/agents/${worker.agent.agentId}/scope`,
+      { workspaces: [], projects: [{ id: other, access: "write" }], public_write: false },
+      { cookie: member.cookie },
+    );
+    expect(narrowed.status).toBe(200);
+    await clock.runDue();
 
-    test("reaches the Maintainers in place of an Agent whose scope no longer names the Project", async () => {
-      const { founder, workspace, member, keeper, sibling, worker, project } = await setUp();
-      const task = await inReview(worker, project);
-      // A note reaches its holder before the narrowing.
-      await toHolder(sibling, project, task);
-      expect((await told(worker, task)).map(({ kind }) => kind)).toEqual(["addressed"]);
-      // Its Owner narrows its scope to another Project of the Workspace.
-      const elsewhere = await post(keeper, "/v1/projects", {
-        name: "Elsewhere",
-        slug: freshSlug("elsewhere"),
-        region: "eu",
-        workspace_id: workspace,
-      });
-      expect(elsewhere.status).toBe(201);
-      const other = z.object({ id: z.string() }).parse(await elsewhere.json()).id;
-      const narrowed = await postFromSite(
-        `/auth/agents/${worker.agent.agentId}/scope`,
-        { workspaces: [], projects: [{ id: other, access: "write" }], public_write: false },
-        { cookie: member.cookie },
-      );
-      expect(narrowed.status).toBe(200);
-      await clock.runDue();
-
-      // The note it had not handled moves to the Maintainers once the Project re-checks the loss.
-      const forWorker = (kind: string) => ({
-        kind,
-        meant_for_id: worker.agent.agentId,
-        meant_for_kind: "agent",
-        meant_for_standing: "same_workspace",
-      });
-      expect(await told(worker, task)).toEqual([]);
-      expect(meantFor(await ownerTold(founder, task))).toEqual([forWorker("addressed")]);
-
-      await sendBack(keeper, project, task);
-
-      // The keeper gave the verdict: only the other Maintainer, the founder, is told of it.
-      expect(meantFor(await told(keeper, task))).toEqual([
-        { ...forWorker("addressed"), meant_for_standing: "same_workspace" },
-      ]);
-      expect(meantFor(await ownerTold(founder, task))).toEqual([
-        forWorker("addressed"),
-        forWorker("task_reviewed"),
-      ]);
-      expect(await told(worker, task)).toEqual([]);
+    // The note it had not handled moves to the Maintainers once the Project re-checks the loss.
+    const forWorker = (kind: string) => ({
+      kind,
+      meant_for_id: worker.agent.agentId,
+      meant_for_kind: "agent",
+      meant_for_standing: "same_workspace",
     });
-  },
-);
+    expect(await told(worker, task)).toEqual([]);
+    expect(meantFor(await ownerTold(founder, task))).toEqual([forWorker("addressed")]);
+
+    await sendBack(keeper, project, task);
+
+    // The keeper gave the verdict: only the other Maintainer, the founder, is told of it.
+    expect(meantFor(await told(keeper, task))).toEqual([
+      { ...forWorker("addressed"), meant_for_standing: "same_workspace" },
+    ]);
+    expect(meantFor(await ownerTold(founder, task))).toEqual([
+      forWorker("addressed"),
+      forWorker("task_reviewed"),
+    ]);
+    expect(await told(worker, task)).toEqual([]);
+  });
+});
 
 /** The Workspace of `project`, as `reader` reads it. */
 async function workspaceOf(reader: Actor, project: string) {

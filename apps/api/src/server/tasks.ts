@@ -52,8 +52,7 @@ import type { ProjectTransaction } from "./threads.ts";
 
 /**
  * Tasks and Leases of a Project on the server (ADR-0007, ADR-0022): the rows of
- * migrations/postgres/0005_tasks.sql, in place of `Tasks` in the Project object
- * (src/project/tasks.ts), with the same rules. A Task waits on its Dependencies, one Session at a
+ * migrations/postgres/0005_tasks.sql, with the types of src/project/tasks.ts. A Task waits on its Dependencies, one Session at a
  * time holds it by Lease, and it closes on a `result` Message that carries evidence; when the
  * Project's review policy is on, the result waits in review for a verdict (ADR-0019). A Lease is
  * renewed by its Session's calls in the Project and lapses after the Project's Lease timeout

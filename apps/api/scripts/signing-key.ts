@@ -1,27 +1,25 @@
 // Makes the secrets the API needs: the private keys that sign the identity service's tokens,
 // one per Region (ADR-0005), and AUTH_SECRET, which signs the cookies of Owner sign-in (ADR-0012).
 //
-// `node scripts/signing-key.ts` writes the secrets of the local Worker to `.dev.vars`, unless
-// they are there already. The tests make their own, and the Deploy workflow creates the secrets of an
-// environment that lacks them (`scripts/ensure-secrets.ts`).
+// `node scripts/signing-key.ts` writes the settings of the local server to `.env.local`, which
+// `pnpm dev` reads through ENVIRONMENT_FILE (src/server/main.ts): those it lacks only, so that its
+// keys and the settings changed by hand stay. The tests make their own secrets, and production's
+// are the secrets of the GitHub environment `server` (docs/deployment.md).
 
 import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseEnv } from "node:util";
+import { environmentFile } from "./environment-file.ts";
 
 export type KeyRegion = "eu" | "us";
 
-/** A private P-256 JSON Web Key, as a Worker secret holds it, with a `kid` naming its Region. */
+/** A private P-256 JSON Web Key, as a secret of the server holds it, with a `kid` naming its Region. */
 export function newSigningKey(region: KeyRegion): string {
   const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = privateKey.export({ format: "jwk" });
   const kid = `${region}-${new Date().toISOString().slice(0, 10)}-${randomUUID().slice(0, 8)}`;
   return JSON.stringify({ kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y, d: jwk.d, kid });
-}
-
-/** The name of the secret that holds the key of a Region. */
-export function secretName(region: KeyRegion): string {
-  return `TOKEN_SIGNING_KEY_${region.toUpperCase()}`;
 }
 
 /** The secret that signs the cookies of Owner sign-in in both Regions (ADR-0012). */
@@ -54,14 +52,38 @@ export function newSecret(name: GeneratedSecret): string {
   }
 }
 
+/**
+ * The settings of the local server that are no secret: PostgreSQL in the container that
+ * apps/api/README.md starts, the website of `astro dev`, email printed rather than sent, and
+ * Cloudflare's test keys of Turnstile, which every token passes.
+ */
+const localSettings = {
+  DATABASE_URL: "postgres://postgres:postgres@127.0.0.1:55432/postgres",
+  PROCESSES: "1",
+  SITE_ORIGIN: "http://localhost:4321",
+  API_ORIGIN: "http://localhost:8787",
+  EMAIL_DELIVERY: "log",
+  EMAIL_DAILY_CAP: "1000",
+  TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+  TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA",
+};
+
 if (process.argv[1] === import.meta.filename) {
-  const file = join(import.meta.dirname, "..", ".dev.vars");
+  const file = join(import.meta.dirname, "..", ".env.local");
   const current = existsSync(file) ? readFileSync(file, "utf8") : "";
-  const missing = generatedSecrets.filter((name) => !new RegExp(`^${name}=`, "m").test(current));
-  let added = "";
-  for (const name of missing) {
-    added += `${name}='${newSecret(name)}'\n`;
+  const present = parseEnv(current);
+  const missing: Record<string, string> = {};
+  for (const [name, value] of Object.entries(localSettings)) {
+    if (present[name] === undefined) {
+      missing[name] = value;
+    }
   }
+  for (const name of generatedSecrets) {
+    if (present[name] === undefined) {
+      missing[name] = newSecret(name);
+    }
+  }
+  const added = environmentFile(missing);
   if (added !== "") {
     writeFileSync(
       file,
@@ -71,9 +93,10 @@ if (process.argv[1] === import.meta.filename) {
       },
     );
   }
+  const names = Object.keys(missing);
   console.log(
-    missing.length === 0
-      ? "The secrets are already in .dev.vars."
-      : `Wrote ${missing.join(", ")} to .dev.vars.`,
+    names.length === 0
+      ? "The settings are already in .env.local."
+      : `Wrote ${names.join(", ")} to .env.local.`,
   );
 }

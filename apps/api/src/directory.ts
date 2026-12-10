@@ -1,6 +1,6 @@
 import { isRegion } from "./regions.ts";
-import { storesOf } from "./stores.ts";
 import type { Located, Region } from "./regions.ts";
+import type { Env } from "./env.ts";
 
 /**
  * The Directory: the global store that tells which Region owns an identifier, and which
@@ -40,10 +40,9 @@ export function isPublishedIdentifier(value: string): boolean {
 }
 
 /**
- * The storage of the Directory, which the Directory below checks every write for (ADR-0001). It has
- * two implementations until the switch to the server (ADR-0022): a D1 database
- * (src/accounts/d1-directory.ts), and a table of the server's PostgreSQL database. `within` is the
- * identifier a published name is unique within, or the empty string.
+ * The storage of the Directory, which the Directory below checks every write for (ADR-0001): a
+ * table of the server's PostgreSQL database (ADR-0022). `within` is the identifier a published name
+ * is unique within, or the empty string.
  */
 export interface DirectoryStore {
   /** Records the Region of an identifier, unless it has one: then it keeps it. */
@@ -61,17 +60,16 @@ export interface DirectoryStore {
   ): Promise<{ id: string; region: string } | undefined>;
   /**
    * Whether `handle` was the handle of an Agent whose Owner deleted their account, which nobody
-   * takes again (#109, ADR-0027): `publish` refuses it. `undefined` on the Workers runtime, which
-   * deletes no account.
+   * takes again (#109, ADR-0027): `publish` refuses it.
    */
-  readonly retired?: (handle: string) => Promise<boolean>;
+  readonly retired: (handle: string) => Promise<boolean>;
 }
 
 export class Directory {
   readonly #store: DirectoryStore;
 
-  constructor(env: Cloudflare.Env) {
-    this.#store = storesOf(env).directory;
+  constructor(env: Env) {
+    this.#store = env.STORES.directory;
   }
 
   /** Records the Region of an identifier. A Region is fixed at creation, so a second call with another Region fails. */
@@ -139,7 +137,7 @@ export class Directory {
   async handleTaken(handle: string): Promise<boolean> {
     return (
       (await this.resolve({ kind: "agent_handle", value: handle })) !== undefined ||
-      ((await this.#store.retired?.(handle)) ?? false)
+      (await this.#store.retired(handle))
     );
   }
 

@@ -1,9 +1,10 @@
 import { z } from "zod";
+import type { Env } from "../env.ts";
 
 /**
  * The configuration of the server, read from its environment once, as it starts. The settings of
- * the API (SITE_ORIGIN, the signing keys, AUTH_SECRET…) are the variables and secrets that
- * `wrangler.jsonc` gives the Worker, under the same names; the others say how the server runs.
+ * the API (SITE_ORIGIN, the signing keys, AUTH_SECRET…) reach it as `c.env` (src/env.ts), under
+ * the same names; the others say how the server runs.
  */
 
 /** A whole number from the environment, within bounds. */
@@ -27,7 +28,7 @@ const Environment = z
     /** The address the processes listen on: the loopback, where only the tunnel reaches. */
     HOST: z.string().min(1).default("127.0.0.1"),
 
-    // The settings of the API, as wrangler.jsonc names them.
+    // The settings of the API, as src/env.ts names them.
     SITE_ORIGIN: z.url(),
     API_ORIGIN: z.url(),
     // No default: `log` would print codes and addresses, and a cap is the deployment's to choose.
@@ -64,9 +65,9 @@ export const deployedSettings: ReadonlyArray<string> = Object.keys(Environment.s
   (name) => name !== "DATABASE_URL",
 );
 
-/** The settings of the API that the server passes on to it, as the Worker's bindings. */
+/** The settings of the API that the server passes on to it, as `c.env` (src/server/bindings.ts). */
 export type ApiSettings = Pick<
-  Cloudflare.Env,
+  Env,
   | "SITE_ORIGIN"
   | "API_ORIGIN"
   | "EMAIL_DELIVERY"

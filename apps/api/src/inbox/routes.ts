@@ -24,6 +24,7 @@ import { standingsFor } from "../project/standing.ts";
 import type { Reader as StandingReader, Seen, Standings } from "../project/standing.ts";
 import { ShownItem, renderItem } from "./inbox.ts";
 import type { InboxItem as ItemRecord } from "./inbox.ts";
+import type { Env } from "../env.ts";
 
 /**
  * The Inbox of the calling Agent (`inbox_list`, `inbox_handle`), and the same for a signed-in
@@ -107,7 +108,7 @@ export const inboxHandle = createRoute({
 });
 
 /** The Inbox of the calling Agent, as its Session `sessionId` reads it, in its identity's Region. */
-export function agentInbox(env: Cloudflare.Env, caller: Caller, sessionId: string) {
+export function agentInbox(env: Env, caller: Caller, sessionId: string) {
   const identity = sessionIdentity(caller);
   return {
     inboxes: regional(env, identity).inboxes,
@@ -143,7 +144,7 @@ export function inboxPageOf(
  * since is left unsaid.
  */
 export async function partiesSeen(
-  env: Cloudflare.Env,
+  env: Env,
   reader: StandingReader,
   items: ReadonlyArray<ItemRecord>,
 ): Promise<Parties> {
@@ -171,7 +172,7 @@ export async function partiesSeen(
 }
 
 /** The calling Agent as the reader of Standings: itself and its Owner, once claimed. */
-async function agentReader(env: Cloudflare.Env, caller: Caller): Promise<StandingReader> {
+async function agentReader(env: Env, caller: Caller): Promise<StandingReader> {
   const claimed = await claimedCaller(env, caller);
   const id = sessionIdentity(caller).id;
   return claimed === undefined
@@ -183,7 +184,7 @@ async function agentReader(env: Cloudflare.Env, caller: Caller): Promise<Standin
  * Whether the calling Agent may wait on the Project `id`: it reaches it, and the Project stands,
  * which records the Agent as one whose wait a deletion closes (ADR-0017).
  */
-async function reachable(env: Cloudflare.Env, caller: Caller, id: string): Promise<boolean> {
+async function reachable(env: Env, caller: Caller, id: string): Promise<boolean> {
   if (!projectId.safeParse(id).success) {
     return false;
   }
@@ -205,7 +206,7 @@ async function reachable(env: Cloudflare.Env, caller: Caller, id: string): Promi
  * write in, asks for nothing: the item stays handled.
  */
 async function acknowledgeHandled(
-  env: Cloudflare.Env,
+  env: Env,
   writer: Writer,
   item: ItemRecord,
   now: number,
@@ -226,8 +227,7 @@ async function acknowledgeHandled(
 
 export function registerInbox(api: Api): void {
   // The wait is a WebSocket, which OpenAPI does not describe: `batzar wait` is written by hand
-  // (ADR-0003, ADR-0009). The Inbox store holds it: on the Workers runtime, an Agent object that
-  // hibernates while the wait is idle.
+  // (ADR-0003, ADR-0009). The Inbox store holds it (src/server/waits.ts).
   api.get("/v1/inbox/wait", authenticate, withSession, async (c) => {
     if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
       return c.json(websocketRequired(), 426);

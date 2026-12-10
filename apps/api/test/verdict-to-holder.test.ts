@@ -2,13 +2,12 @@ import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
 import { claimedAgent, fromAgent } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
-import { accept, clock, messagesThatAct } from "./harness/index.ts";
+import { accept, clock } from "./harness/index.ts";
 
 // A decisive verdict reaches the holder of the Task (ADR-0019, issue #145): the Session that holds
 // a Task in review gets a `task_reviewed` item when a review lets it pass or sends it back, which
 // wakes its wait, and which its next result, a release or the end of the Lease settles. Through
-// the HTTP API, on the server (ADR-0022); the Workers runtime tells the holder nothing until the
-// switch (#175).
+// the HTTP API, on the server (ADR-0022).
 
 const Task = z.object({
   id: z.string(),
@@ -169,7 +168,7 @@ async function waitOf(actor: Actor) {
   };
 }
 
-describe.runIf(messagesThatAct)("A decisive verdict", () => {
+describe("A decisive verdict", () => {
   test.each(["approve", "request_changes"])(
     "wakes the wait of the Session that holds the Task (%s)",
     async (verdict) => {

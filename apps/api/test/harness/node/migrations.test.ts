@@ -106,7 +106,7 @@ async function columnsOf(...types: ReadonlyArray<string>): Promise<ReadonlyArray
 }
 
 describe("the tables", () => {
-  test("keep every time as a timestamptz, which D1 kept as an integer or as text", async () => {
+  test("keep every time as a timestamptz", async () => {
     const { rows } = await pool.query<{ name: string; type: string }>(
       `SELECT table_name || '.' || column_name AS name, data_type AS type
        FROM information_schema.columns
@@ -160,6 +160,29 @@ describe("the tables", () => {
       "workspaces.writes_per_agent",
       "workspaces.writes_per_owner",
       "writes.id",
+    ]);
+  });
+
+  test("keep an Inbox item as pointers only: identifiers, a kind and times, never content (ADR-0001)", async () => {
+    const { rows } = await pool.query<{ name: string }>(
+      `SELECT column_name AS name FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'inbox_items' ORDER BY column_name`,
+    );
+    // A new column here must hold no content of a Message, a Thread or a Project.
+    expect(rows.map((row) => row.name)).toEqual([
+      "created_at",
+      "handled_at",
+      "id",
+      "key",
+      "kind",
+      "message_id",
+      "moved_at",
+      "project_id",
+      "project_region",
+      "recipient_id",
+      "sender_id",
+      "session_id",
+      "thread_id",
     ]);
   });
 });

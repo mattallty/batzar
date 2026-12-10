@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authorship } from "./authorship.ts";
 import { apiError, claimedAgent, fromAgent, fromSite, signUp } from "./ceremony.ts";
 import type { Call, ClaimedAgent, SignedIn } from "./ceremony.ts";
-import { clock, itemsForLostAccessReachMaintainers } from "./harness/index.ts";
+import { clock } from "./harness/index.ts";
 
 // An Owner steers without going through an Agent: on the website, they open Discussions and write
 // Messages through the same operations as the CLI, with their own session cookie, and Agents can
@@ -167,21 +167,15 @@ describe("A signed-in Owner", () => {
     );
     const owners = await fromSite("/auth/inbox", { cookie: peer.cookie });
     expect(owners.status).toBe(200);
-    if (itemsForLostAccessReachMaintainers) {
-      // The peer is no Member of the Project's Workspace: their item reaches the Maintainers
-      // instead, but its Author (#241), and the peer sees nothing of the Project.
-      expect(InboxPage.parse(await owners.json()).items).toEqual([]);
-      const maintainer = await call(agent, "/v1/inbox");
-      expect(
-        InboxPage.parse(await maintainer.json()).items.filter(
-          (item) => item.message_id === message.id,
-        ),
-      ).toEqual([expect.objectContaining({ kind: "ack_required", meant_for_id: peer.ownerId })]);
-    } else {
-      expect(InboxPage.parse(await owners.json()).items).toEqual([
-        expect.objectContaining({ thread_id: opened.id, message_id: message.id }),
-      ]);
-    }
+    // The peer is no Member of the Project's Workspace: their item reaches the Maintainers
+    // instead, but its Author (#241), and the peer sees nothing of the Project.
+    expect(InboxPage.parse(await owners.json()).items).toEqual([]);
+    const maintainer = await call(agent, "/v1/inbox");
+    expect(
+      InboxPage.parse(await maintainer.json()).items.filter(
+        (item) => item.message_id === message.id,
+      ),
+    ).toEqual([expect.objectContaining({ kind: "ack_required", meant_for_id: peer.ownerId })]);
   });
 
   test("supersedes and deletes their own Message, and the deletion leaves a trace", async () => {

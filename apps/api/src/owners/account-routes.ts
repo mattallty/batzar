@@ -2,7 +2,6 @@ import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { AccountDeletionPlan, WorkspaceOfDeletion } from "../accounts/store.ts";
 import type { Api, ApiEnv } from "../app.ts";
-import { notOnThisDeployment } from "../errors.ts";
 import { failure, ownerOfChange, readJson } from "../identity/claim-page.ts";
 import { accountDeletionPlan, deleteOwnerAccount } from "./account-deletion.ts";
 import { recentSignInSeconds } from "./policy.ts";
@@ -42,10 +41,6 @@ function rendered(plan: AccountDeletionPlan) {
   };
 }
 
-function notHere(c: AccountContext) {
-  return c.json(notOnThisDeployment("Deleting an account"), 400);
-}
-
 function nobody(c: AccountContext) {
   return failure(c, 401, "not_signed_in", "Nobody is signed in.", "Sign in at /sign-in.");
 }
@@ -60,9 +55,6 @@ export function registerAccount(api: Api): void {
       c.header("Set-Cookie", header, { append: true });
     }
     const plan = await accountDeletionPlan(c.env, owner.region, owner.ownerId);
-    if (plan === "not_on_this_deployment") {
-      return notHere(c);
-    }
     if (plan === undefined) {
       return nobody(c);
     }
@@ -106,8 +98,6 @@ export function registerAccount(api: Api): void {
     }
     const deleted = await deleteOwnerAccount(c.env, owner.region, owner.ownerId, "refuse");
     switch (deleted.status) {
-      case "not_on_this_deployment":
-        return notHere(c);
       case "owner_not_found":
         return nobody(c);
       case "last_owner":

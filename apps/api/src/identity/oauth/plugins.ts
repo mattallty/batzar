@@ -13,6 +13,7 @@ import { claimedRegistration } from "../registrations.ts";
 import { clientMetadataFetch } from "./client-metadata.ts";
 import { pendingChoice } from "./consent-choice.ts";
 import { jwksModel, oauthProviderModels } from "./schema.ts";
+import type { Env } from "../../env.ts";
 
 /**
  * The authorisation of MCP clients (ADR-0005, ADR-0011): Better Auth's OAuth provider, configured
@@ -32,10 +33,10 @@ import { jwksModel, oauthProviderModels } from "./schema.ts";
  */
 
 /** The configuration that tells where the API answers, for the issuer and the MCP resource. */
-export type OAuthBindings = Cloudflare.Env;
+export type OAuthBindings = Env;
 
 /** The API's origin, as configured: the instance's issuer and resource are fixed when it is made. */
-export function apiOrigin(env: Pick<Cloudflare.Env, "API_ORIGIN">): string {
+export function apiOrigin(env: Pick<Env, "API_ORIGIN">): string {
   return new URL(env.API_ORIGIN).origin;
 }
 

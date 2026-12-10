@@ -3,6 +3,7 @@ import type { CryptoKey, JWK } from "jose";
 import { z } from "zod";
 import { regions } from "../regions.ts";
 import type { Region } from "../regions.ts";
+import type { Env } from "../env.ts";
 
 /**
  * The keys that sign identity assertions and access tokens: one per Region, so one issuer per
@@ -12,10 +13,7 @@ import type { Region } from "../regions.ts";
  */
 export const signingAlgorithm = "ES256";
 
-export type SigningKeyBindings = Pick<
-  Cloudflare.Env,
-  "TOKEN_SIGNING_KEY_EU" | "TOKEN_SIGNING_KEY_US"
->;
+export type SigningKeyBindings = Pick<Env, "TOKEN_SIGNING_KEY_EU" | "TOKEN_SIGNING_KEY_US">;
 
 /** The name of the Worker secret that holds the key of a Region. */
 export function signingKeySecret(region: Region): keyof SigningKeyBindings {

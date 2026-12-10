@@ -5,10 +5,11 @@ import type { CallerVariables } from "./identity/authenticate.ts";
 import { isVouched } from "./identity/authenticate.ts";
 import { rateLimitKey } from "./identity/rate-limit.ts";
 import { findSecret } from "./secrets.ts";
+import type { Env } from "./env.ts";
 
 /**
  * The brakes at the edge of the API (ADR-0008), before any operation runs. The exact write quotas
- * are counted in each Project object instead (src/project/threads.ts).
+ * are counted in each Project's transaction instead (src/server/threads.ts).
  */
 
 /** The access token a request carries, if any. */
@@ -35,7 +36,7 @@ async function tokenKey(token: string): Promise<string> {
  * replaced by the refusal, so that a new random token on each request gains nothing.
  */
 export const edgeRateLimit = createMiddleware<{
-  Bindings: Cloudflare.Env;
+  Bindings: Env;
   Variables: Partial<CallerVariables>;
 }>(async (c, next) => {
   if (isVouched(c.req.raw)) {

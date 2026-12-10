@@ -1,9 +1,8 @@
 import type { Email } from "../../src/email.ts";
 import type { Region } from "../../src/regions.ts";
 
-// What a backend of the harness gives it, whatever runs the API: ./workers/runtime.ts in the
-// Workers runtime, ./node/runtime.ts on the server. vite.config.ts names the backend of each
-// project of tests as `#harness-backend`; the types below are the same for both.
+// The types the harness gives the tests (./index.ts), which the runtime of the server
+// (./node/runtime.ts) implements.
 
 export type { Email };
 
@@ -15,7 +14,7 @@ export interface Network {
   readonly longitude?: string;
 }
 
-/** The settings of a deployment, which `wrangler.jsonc` and its secrets give the API. */
+/** The settings of a deployment, which its environment gives the server (src/server/config.ts). */
 export interface Settings {
   readonly EMAIL_DAILY_CAP?: string;
   readonly EMAIL_DELIVERY?: string;

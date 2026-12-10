@@ -7,7 +7,7 @@ export const operations: readonly Operation[] = [
     "id": "health_get",
     "method": "GET",
     "path": "/v1/health",
-    "about": "Check that the API and every Region answer\n\nReturns `ok` when the API Worker is up and, in each Region, the account store answers a trivial query and a Project object created in the Region's jurisdiction answers. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
+    "about": "Check that the API and every Region answer\n\nReturns `ok` when the API is up and, in each Region, the account store and the store of its Projects answer a trivial query. When a part does not answer, it fails with the code `region_unavailable` and names the part. The answer may be up to ten seconds old. It needs no authentication.",
     "flags": [],
     "query": [],
     "response": "Health"
@@ -176,7 +176,7 @@ export const operations: readonly Operation[] = [
           "type": "integer",
           "minimum": 10
         },
-        "help": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases; project_get gives the ceiling of this deployment, which may be lower. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
+        "help": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
       },
       {
         "flag": "project-id",
@@ -2622,7 +2622,7 @@ export const schemas: Readonly<Record<string, Schema>> = {
         "nullable": true,
         "minimum": 10,
         "maximum": 240,
-        "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases; project_get gives the ceiling of this deployment, which may be lower. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
+        "description": "Minutes a Lease lasts without a call of its Session in the Project. A Lease takes the new value at its next renewal. It may exceed the 30 minutes after which a silent Session expires, since a Session that expires ends its Leases. Between 10 and 240 minutes; `null` returns it to the default; left as it is if left out."
       }
     }
   },
@@ -2662,7 +2662,7 @@ export const schemas: Readonly<Record<string, Schema>> = {
           "return",
           "done"
         ],
-        "description": "What an approval does. `return`, the default: the Task returns to its holder, `in_progress` and marked `approved` with its Lease (`open` when nobody holds it), and is done at the holder's next `result`, which says how the work landed, without another review. `done`: the Task is done at once, for work whose result is the deliverable. Deployments that cannot return a Task yet refuse `return` with `review_policy_unsupported`."
+        "description": "What an approval does. `return`, the default: the Task returns to its holder, `in_progress` and marked `approved` with its Lease (`open` when nobody holds it), and is done at the holder's next `result`, which says how the work landed, without another review. `done`: the Task is done at once, for work whose result is the deliverable."
       }
     },
     "description": "The fields of the review policy to change, the others staying as they are. Applied after review_required. It applies from the next verdict, to the Tasks already in review too. A policy that could never decide a result is refused."

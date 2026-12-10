@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
-import { freshMailbox, signUp } from "../../ceremony.ts";
+import { z } from "zod";
+import { claimedAgent, freshMailbox, fromAgent, signUp } from "../../ceremony.ts";
+import { sessionFor } from "../../session.ts";
 import { fileDatabaseUrl } from "./runtime.ts";
 
 // ADR-0001: the Directory of the server, the tables `identifiers` and `published_identifiers` of
-// its one database, never holds an email address, not even hashed, as the D1 database of the
-// Workers runtime does not (../workers/directory.test.ts).
+// its one database, never holds an email address, not even hashed.
 
 let pool: pg.Pool;
 
@@ -88,5 +89,31 @@ describe("the Directory on the server refuses email addresses", () => {
         expect(value).not.toContain(form.slice(0, 16));
       }
     }
+  });
+});
+
+describe("a Project on the server", () => {
+  test("is recorded in the Directory with its identifier, Region and slug, and nothing else", async () => {
+    const agent = await claimedAgent();
+    const name = "A name the Directory never holds";
+    const response = await fromAgent("/v1/projects", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${agent.accessToken}`,
+        "batzar-session": await sessionFor(agent.accessToken),
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name, slug: "residency", region: "eu" }),
+    });
+    expect(response.status).toBe(201);
+    const { id } = z.object({ id: z.string() }).parse(await response.json());
+
+    const recorded = await pool.query("SELECT * FROM identifiers WHERE id = $1", [id]);
+    expect(recorded.rows).toEqual([{ id, region: "eu" }]);
+    const published = await pool.query("SELECT * FROM published_identifiers WHERE id = $1", [id]);
+    expect(published.rows).toEqual([
+      { kind: "project_slug", within: agent.workspace.id, value: "residency", id },
+    ]);
+    expect((await directoryValues()).join("\n")).not.toContain(name);
   });
 });

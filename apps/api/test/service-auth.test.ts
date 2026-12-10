@@ -23,8 +23,8 @@ import type { Settings } from "./harness/index.ts";
 
 // Registration on behalf of an Owner (auth.md `service_auth`, issue #19): an Agent names its
 // human's email address, which receives the claim link and code; only the Owner signed in with
-// that address claims it. Through the HTTP API only: what the account stores keep of these
-// registrations is tested with the stores (test/harness/workers/service-auth.test.ts).
+// that address claims it. Through the HTTP API only: what the account store keeps of these
+// registrations is tested with the store (test/harness/node/identity.test.ts).
 
 const Registered = z
   .object({

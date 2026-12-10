@@ -1,6 +1,5 @@
 /**
- * A WebSocket held in the memory of one process, as a pair of ends: what the server gives in place
- * of the `WebSocketPair` of the Workers runtime (ADR-0022). The Inbox store keeps one end and
+ * A WebSocket held in the memory of one process, as a pair of ends (ADR-0022). The Inbox store keeps one end and
  * answers the upgrade of a wait with the other, which a `Response` on Node.js cannot carry: the
  * answer names it in a header instead, and whoever answers the upgrade claims it by that name, the
  * server's HTTP listener for a client over the network (src/server/server.ts), the `wait` tool of
@@ -53,7 +52,7 @@ export class LocalSocket implements AcceptedSocket {
   }
 
   /**
-   * Starts delivering events, those that arrived before included, as a WebSocket of Workers: each
+   * Starts delivering events, those that arrived before included, as an accepted WebSocket: each
    * in a microtask of its own, in order, so that listeners added right after `accept` get them.
    */
   accept(): void {
@@ -154,15 +153,10 @@ export function offer(end: LocalSocket): Response {
 }
 
 /**
- * The WebSocket an answer to an upgrade carries: the one of the Workers runtime, or the end of a
- * local socket that the answer names, claimed once; `null` when it carries none.
+ * The WebSocket an answer to an upgrade carries: the end of a local socket that the answer names,
+ * claimed once; `null` when it carries none.
  */
 export function socketOf(response: Response): AcceptedSocket | null {
-  // `webSocket` is the Workers runtime's; Node.js has no such property.
-  const carried = (response as { webSocket?: WebSocket | null }).webSocket;
-  if (carried !== undefined && carried !== null) {
-    return carried;
-  }
   const name = response.headers.get(localSocketHeader);
   const end = name === null ? undefined : unclaimed.get(name);
   if (name === null || end === undefined) {

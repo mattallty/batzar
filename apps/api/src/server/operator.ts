@@ -34,7 +34,7 @@ export async function deleteOwnerByEmail(
     const stores = serverStores(pool, new Waits(pool, config.databaseUrl));
     const env = serverBindings(config.settings, stores, 1);
     const accounts = stores.accounts(serverRegion);
-    const ownerId = await accounts.owners.idOf?.(email.trim().toLowerCase());
+    const ownerId = await accounts.owners.idOf(email.trim().toLowerCase());
     if (ownerId === undefined) {
       return "owner_not_found";
     }

@@ -5,7 +5,7 @@ import { newId } from "./ids.ts";
 /**
  * Everything a log line may hold: identifiers, the method, the route pattern
  * and the status. No field takes a body, a header, a query string or a free
- * text, so content cannot reach Workers Logs (ADR-0001). This module is the
+ * text, so content cannot reach the server's journal (ADR-0001). This module is the
  * only one allowed to write to the console; the lint configuration refuses
  * `console` everywhere else in the API.
  */

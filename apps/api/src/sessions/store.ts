@@ -1,5 +1,5 @@
 import type { Idempotency } from "../idempotency.ts";
-import type { AgentNamespace, Located } from "../regions.ts";
+import type { Located } from "../regions.ts";
 
 /** A Session, as its store holds it. Times are milliseconds since the epoch. */
 export interface SessionRecord {
@@ -67,21 +67,4 @@ export interface SessionStore {
     identityId: string,
     id: string,
   ): Promise<(SessionRecord & { readonly endedAt: number }) | undefined>;
-}
-
-/**
- * The Sessions of one Region on the Workers runtime: each identity's are in its Agent object
- * (ADR-0013), which also closes the waits of a Session that ends and keeps alive a Session that
- * waits.
- */
-export function agentObjectSessions(agents: AgentNamespace): SessionStore {
-  return {
-    open: async (identityId, now, idempotency) =>
-      agents.getByName(identityId).open(now, idempotency),
-    touch: async (identityId, id, now, project) =>
-      agents.getByName(identityId).touch(id, now, project),
-    end: async (identityId, id, now, idempotency) =>
-      agents.getByName(identityId).end(id, now, idempotency),
-    ended: async (identityId, id) => agents.getByName(identityId).ended(id),
-  };
 }

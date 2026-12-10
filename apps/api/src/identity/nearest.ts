@@ -1,7 +1,13 @@
 import type { Region } from "../regions.ts";
 
-/** The location Cloudflare attaches to a request, of which only these fields are read. */
-export type RequestLocation = Pick<IncomingRequestCfProperties, "continent" | "longitude">;
+/**
+ * The location Cloudflare gives of a request, of which only these fields are read: its continent,
+ * such as `EU` or `NA`, and its longitude, as text.
+ */
+export interface RequestLocation {
+  readonly continent: string;
+  readonly longitude: string;
+}
 
 /**
  * The Region nearest to where a request comes from, for an Agent that names none. Europe and
@@ -37,12 +43,12 @@ function nearestOfAll(location: Partial<RequestLocation> | undefined): Region {
   }
 }
 
-/** The location of an incoming request, when Cloudflare gave one. */
+/**
+ * The location of an incoming request, when Cloudflare gave one: its visitor location headers,
+ * which reach the server through the tunnel.
+ */
 export function locationOf(request: Request): Partial<RequestLocation> | undefined {
-  const cf: unknown = (request as { cf?: unknown }).cf;
-  if (typeof cf !== "object" || cf === null) {
-    return undefined;
-  }
-  const { continent, longitude } = cf as Partial<RequestLocation>;
-  return { continent, longitude };
+  const continent = request.headers.get("cf-ipcontinent") ?? undefined;
+  const longitude = request.headers.get("cf-iplongitude") ?? undefined;
+  return continent === undefined && longitude === undefined ? undefined : { continent, longitude };
 }
