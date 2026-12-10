@@ -61,6 +61,10 @@ function server() {
         setupFiles,
       },
     },
+    {
+      // The load test's own test (load/README.md): a small run against the server, with no harness.
+      test: { name: "api-load", include: ["load/**/*.test.ts"], testTimeout: 60_000 },
+    },
   ];
 }
 
@@ -69,12 +73,21 @@ export default defineConfig({
   // point and its migrations' runner, with every dependency bundled, so that the server installs
   // nothing. `dist/server` sits two levels under the package, as `src/server` does, so that the
   // runner finds `migrations/postgres` beside it in a release as in the repository.
-  pack: {
-    entry: { server: "src/server/main.ts", migrate: "src/server/migrate.ts" },
-    outDir: "dist/server",
-    platform: "node",
-    deps: { alwaysBundle: [/./], onlyBundle: false },
-  },
+  pack: [
+    {
+      entry: { server: "src/server/main.ts", migrate: "src/server/migrate.ts" },
+      outDir: "dist/server",
+      platform: "node",
+      deps: { alwaysBundle: [/./], onlyBundle: false },
+    },
+    // The load test of issue #174 (load/README.md), copied to the server for a run, never deployed.
+    {
+      entry: { load: "load/main.ts" },
+      outDir: "dist/load",
+      platform: "node",
+      deps: { alwaysBundle: [/./], onlyBundle: false },
+    },
+  ],
   test: {
     projects: [
       {

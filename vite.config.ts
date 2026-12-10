@@ -28,7 +28,7 @@ export default defineConfig({
         rules: { "no-console": "off" },
       },
       {
-        files: ["apps/api/scripts/**", "apps/cli/scripts/**", "scripts/**"],
+        files: ["apps/api/scripts/**", "apps/api/load/**", "apps/cli/scripts/**", "scripts/**"],
         rules: { "no-console": "off" },
       },
       {

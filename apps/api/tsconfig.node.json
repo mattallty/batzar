@@ -12,6 +12,7 @@
     "src/env.d.ts",
     "vite.config.ts",
     "scripts",
+    "load",
     "src/server",
     "test/harness/node"
   ]
