@@ -456,7 +456,7 @@ export async function scheduleLeases(transaction: ProjectTransaction): Promise<v
 }
 
 /** Lapses the Leases left without a call for longer than their timeout, at the time they lapsed. */
-export async function lapse(transaction: ProjectTransaction, now: number): Promise<void> {
+export async function lapse(transaction: ProjectTransaction, now: number): Promise<number> {
   const { client, project } = transaction;
   const { rows } = await client.query<{ task_id: string; expires_at: Date }>(
     `SELECT task_id, expires_at FROM leases WHERE project_id = $1 AND expires_at <= $2
@@ -466,6 +466,7 @@ export async function lapse(transaction: ProjectTransaction, now: number): Promi
   for (const lease of rows) {
     await reopen(transaction, lease.task_id, "expired", lease.expires_at.getTime());
   }
+  return rows.length;
 }
 
 /**
@@ -525,7 +526,7 @@ export async function renew(
   transaction: ProjectTransaction,
   sessionId: string,
   now: number,
-): Promise<void> {
+): Promise<number> {
   const { client, project } = transaction;
   const { rows } = await client.query<{
     task_id: string;
@@ -549,6 +550,7 @@ export async function renew(
       );
     }
   }
+  return rows.length;
 }
 
 /**

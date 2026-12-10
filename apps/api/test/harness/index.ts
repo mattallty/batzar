@@ -12,6 +12,7 @@ import {
   leaveWorkspace,
   accessLossRechecksReviews as backendRechecks,
   unmetStaysUntilReviewerTold as backendUnmetStays,
+  leasesRenewOncePerMinute as backendLeasesRenewOncePerMinute,
   inboxItemsNameTheirSender as backendNamesSender,
   expiredSessionsEndLeases as backendEndsLeases,
   membersDepart as backendDeparts,
@@ -84,6 +85,13 @@ export const accessLossRechecksReviews: boolean = backendRechecks;
  * the Workers runtime.
  */
 export const unmetStaysUntilReviewerTold: boolean = backendUnmetStays;
+
+/**
+ * Whether the calls of a Session renew its Leases in a Project at most once a minute, unless one
+ * was warned of its lapse (issue #244): on the server, not in the Workers runtime, where every
+ * call renews them.
+ */
+export const leasesRenewOncePerMinute: boolean = backendLeasesRenewOncePerMinute;
 
 /**
  * Whether an Inbox item names its sender, the Author of the Message it is about, with their kind

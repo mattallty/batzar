@@ -1,4 +1,6 @@
 import type { Pool, PoolClient } from "pg";
+import pg from "pg";
+import { z } from "zod";
 import { quotaWindowMs } from "../limits.ts";
 import type { LimitSettings } from "../limits.ts";
 import {
@@ -30,6 +32,7 @@ import type {
 } from "../project/threads.ts";
 import { logProjectEvent } from "../request-log.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
+import { activityGranularity } from "./sessions.ts";
 import {
   briefEntries,
   briefHistory,
@@ -309,8 +312,12 @@ export async function stored(
   id: string,
   lock: boolean,
 ): Promise<StoredProject | undefined> {
-  const { rows } = await client.query<ProjectRow>(
-    `SELECT ${projectColumns} FROM project_records p LEFT JOIN workspaces w ON w.id = p.workspace_id
+  // The Maintainers come in the same statement: one round trip per Project read (#244).
+  const { rows } = await client.query<ProjectRow & { maintainers: Array<string> }>(
+    `SELECT ${projectColumns},
+       ARRAY(SELECT m.id FROM project_maintainers m WHERE m.project_id = p.id ORDER BY m.rank)
+         AS maintainers
+     FROM project_records p LEFT JOIN workspaces w ON w.id = p.workspace_id
      WHERE p.id = $1${lock ? " FOR NO KEY UPDATE OF p" : ""}`,
     [id],
   );
@@ -318,10 +325,6 @@ export async function stored(
   if (row === undefined) {
     return undefined;
   }
-  const maintainers = await client.query<{ id: string }>(
-    "SELECT id FROM project_maintainers WHERE project_id = $1 ORDER BY rank",
-    [id],
-  );
   return {
     project: {
       id: row.id,
@@ -331,7 +334,7 @@ export async function stored(
       region: row.region,
       visibility: row.visibility,
       createdAt: row.created_at.getTime(),
-      maintainers: maintainers.rows.map((maintainer) => maintainer.id),
+      maintainers: row.maintainers,
       review: readPolicy(row.review_policy),
       limits: limits(row.writes_per_agent, row.writes_per_owner, row.lease_timeout_minutes),
       workspaceLimits: limits(
@@ -356,13 +359,13 @@ async function inProject<T>(
   mode: "read" | "write",
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
+  // The transaction opens and names its Project in one round trip (#244): a simple query of two
+  // statements, which takes no parameter, so the identifier goes in as a quoted literal.
+  const begin = mode === "read" ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN";
   return inTransaction(
     pool,
-    async (client) => {
-      await client.query("SELECT set_config('batzar.project_id', $1, true)", [id]);
-      return work(client);
-    },
-    mode === "read" ? "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY" : "BEGIN",
+    work,
+    `${begin}; SELECT set_config('batzar.project_id', ${pg.escapeLiteral(id)}, true)`,
   );
 }
 
@@ -621,27 +624,78 @@ async function taskGuardOf(
     : taskGuard(transaction, found, made.content, made.supersedes, author.sessionId);
 }
 
+/**
+ * Whether the Session `session` of `agent` is recorded in the Project `id` within the last minute
+ * of `now`, holds no Lease there that is due for renewal or warned of its lapse, and leaves no Lease
+ * of the Project past its time: then a call has nothing to write (#244). One round trip, which
+ * names the Project and reads in the same implicit transaction, so its values are quoted literals.
+ */
+async function recordedWithin(
+  pool: Pool,
+  id: string,
+  session: { readonly id: string; readonly openedAt: number },
+  agent: { readonly id: string; readonly handle: string },
+  now: number,
+): Promise<boolean> {
+  const project = pg.escapeLiteral(id);
+  const sessionId = pg.escapeLiteral(session.id);
+  // A simple query of two statements answers with the result of each.
+  const answered: unknown = await pool.query(
+    `SELECT set_config('batzar.project_id', ${project}, true);
+     SELECT EXISTS (
+         SELECT 1 FROM project_records WHERE id = ${project} AND deleted_at IS NULL
+       ) AND EXISTS (
+         SELECT 1 FROM project_sessions
+         WHERE project_id = ${project} AND id = ${sessionId} AND ended_at IS NULL
+           AND agent_id = ${pg.escapeLiteral(agent.id)} AND agent_handle = ${pg.escapeLiteral(agent.handle)}
+           AND opened_at = ${at(session.openedAt)}
+           AND last_activity_at > ${at(now - activityGranularity)}
+       ) AND NOT EXISTS (
+         SELECT 1 FROM leases
+         WHERE project_id = ${project} AND (expires_at <= ${at(now)} OR (session_id = ${sessionId}
+           AND (renewed_at <= ${at(now - activityGranularity)} OR warned_for IS NOT NULL)))
+       ) AS recorded`,
+  );
+  const results = RecordedAnswer.safeParse(answered);
+  return results.success && results.data[1].rows[0].recorded;
+}
+
+/** What `recordedWithin` reads: the result of `set_config`, then whether the Session is recorded. */
+const RecordedAnswer = z.tuple([
+  z.unknown(),
+  z.object({ rows: z.tuple([z.object({ recorded: z.boolean() })]) }),
+]);
+
+/** A time as a quoted literal of a simple query. */
+function at(ms: number): string {
+  return `${pg.escapeLiteral(new Date(ms).toISOString())}::timestamptz`;
+}
+
 function serverProject(pool: Pool, id: string): ProjectHandle {
   const read = <T>(work: (client: PoolClient) => Promise<T>) => inProject(pool, id, "read", work);
   const write = <T>(now: number, work: (transaction: ProjectTransaction) => Promise<T>) =>
     writing(pool, id, now, work);
   // A read of Tasks first lapses the Leases past their time, as a write would, so that it never
   // shows a Lease held after it lapsed while its job is still to run.
+  // The check and the read share one transaction, and a second one runs only after a lapse (#244).
   const readTasksAt = async <T>(now: number, work: (client: PoolClient) => Promise<T>) => {
-    const due = await read(async (client) => {
+    const first = await read(async (client) => {
       const { rows } = await client.query(
         "SELECT 1 FROM leases WHERE project_id = $1 AND expires_at <= $2 LIMIT 1",
         [id, new Date(now)],
       );
-      return rows.length > 0;
+      return rows.length > 0
+        ? { due: true as const }
+        : { due: false as const, read: await work(client) };
     });
-    if (due) {
-      await write(now, () => Promise.resolve()).catch((error: unknown) => {
-        if (!isProjectGone(error)) {
-          throw error;
-        }
-      });
+    if (!first.due) {
+      return first.read;
     }
+    await write(now, () => Promise.resolve()).catch((error: unknown) => {
+      if (!isProjectGone(error)) {
+        throw error;
+      }
+    });
     return read(work);
   };
   return {
@@ -773,10 +827,20 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
     // The Project reads its Workspace's limits from the Workspace's row: there is nothing to follow.
     followWorkspace: async () => {},
 
-    recordSession: (session, agent, now) =>
-      write(now, async (transaction) => {
-        const { client } = transaction;
-        await renew(transaction, session.id, now);
+    // A call records its Session in the Project, and renews its Leases, at most once a minute,
+    // as a Session records its activity (#244): most calls then write nothing.
+    recordSession: async (session, agent, now) => {
+      if (await recordedWithin(pool, id, session, agent, now)) {
+        return;
+      }
+      await inProject(pool, id, "write", async (client) => {
+        const found = await stored(client, id, true);
+        if (found === undefined || found.deleted) {
+          throw new ProjectGone(id);
+        }
+        const transaction = { client, project: found.project };
+        const changed =
+          (await lapse(transaction, now)) + (await renew(transaction, session.id, now));
         await client.query(
           `INSERT INTO project_sessions (project_id, id, agent_id, agent_handle, opened_at,
              last_activity_at)
@@ -787,7 +851,11 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
                excluded.last_activity_at)`,
           [id, session.id, agent.id, agent.handle, new Date(session.openedAt), new Date(now)],
         );
-      }),
+        if (changed > 0) {
+          await scheduleLeases(transaction);
+        }
+      });
+    },
 
     endSession: (sessionId, now) =>
       inProject(pool, id, "write", async (client) => {

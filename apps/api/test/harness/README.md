@@ -50,6 +50,9 @@ What it gives a test:
 - **`unmetStaysUntilReviewerTold`**, whether the Maintainers' `review_unmet` stays in their Inbox
   until a reviewer of the result has an unsettled `review_requested`, or the result leaves review
   (issue #231): on the server, not in the Workers runtime.
+- **`leasesRenewOncePerMinute`**, whether the calls of a Session renew its Leases in a Project at
+  most once a minute, unless one was warned of its lapse (issue #244): on the server, not in the
+  Workers runtime, where every call renews them.
 - **`membersDepart`**, whether a Member leaves a Workspace or is removed from it through the API
   (issue #95): on the server, not in the Workers runtime, which answers `not_on_this_deployment`.
 - **`openRegions`**, the Regions the API opens: both in the Workers runtime, the EU alone on the

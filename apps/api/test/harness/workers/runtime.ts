@@ -51,6 +51,9 @@ export const inboxItemsNameTheirSender = false;
 /** In the Workers runtime, the Maintainers' `review_unmet` is settled once someone may review (#231). */
 export const unmetStaysUntilReviewerTold = false;
 
+/** In the Workers runtime, every call of a Session in a Project renews its Leases there. */
+export const leasesRenewOncePerMinute = false;
+
 /** In the Workers runtime, a Session that expires leaves its Leases to lapse on their own. */
 export const expiredSessionsEndLeases = false;
 

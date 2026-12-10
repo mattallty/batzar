@@ -3,7 +3,8 @@ import type { Pool, PoolClient } from "pg";
 /**
  * Runs `work` in a transaction on one connection of `pool`: committed when it returns, rolled back
  * when it throws, with its own error thrown whatever the rollback meets. It stands where D1 runs a
- * batch of statements as one. `begin` opens it, with its isolation level if it names one.
+ * batch of statements as one. `begin` opens it, with its isolation level if it names one, and may
+ * run other statements that take no parameter in the same round trip.
  */
 export async function inTransaction<T>(
   pool: Pool,

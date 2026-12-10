@@ -416,7 +416,10 @@ export async function claimedCaller(
   caller: Caller,
 ): Promise<{ agent: Agent; home: RegionalStorage } | undefined> {
   const located = caller.registration.agent;
-  const agent = located === undefined ? undefined : await activeAgent(env, located);
+  // The Agent as authentication read it in this call, which refuses a revoked one; read again
+  // only for a caller that came without it.
+  const agent =
+    located === undefined ? undefined : (caller.agent ?? (await activeAgent(env, located)));
   return located === undefined || agent === undefined
     ? undefined
     : { agent, home: regional(env, located) };

@@ -108,10 +108,16 @@ export async function standingsFor(
 ): Promise<Standings> {
   const others = [...new Set(authorIds)].filter((id) => id !== reader.id && id !== reader.ownerId);
   const known = new Map<string, { ownerId: string; inWorkspace: boolean }>();
-  const located = others.length === 0 ? new Map() : await new Directory(env).locateAll(others);
+  const regions = openRegions(env);
+  // Where one Region is open, every Author that is known is there: the Directory need not say so.
+  const located =
+    others.length === 0 || regions.length === 1
+      ? new Map()
+      : await new Directory(env).locateAll(others);
   await Promise.all(
-    openRegions(env).map(async (region) => {
-      const here = others.filter((id) => located.get(id) === region);
+    regions.map(async (region) => {
+      const here =
+        regions.length === 1 ? others : others.filter((id) => located.get(id) === region);
       if (here.length === 0) {
         return;
       }
