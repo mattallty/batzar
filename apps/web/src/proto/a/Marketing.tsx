@@ -165,7 +165,7 @@ export function Marketing({ order = "product" }: { order?: Order }) {
             <div className="flex w-max animate-[marquee_45s_linear_infinite] items-center gap-12 pr-12 hover:[animation-play-state:paused] motion-reduce:animate-none">
               {[0, 1].map((k) => logos.map((l) => (
                 <span key={`${k}${l.name}`} className="flex items-center gap-2.5 whitespace-nowrap text-muted-foreground/80 transition-colors hover:text-foreground">
-                  {l.d ? <svg viewBox="0 0 24 24" className="size-6 fill-current" aria-hidden="true"><path d={l.d} /></svg> : <span aria-hidden="true" className="grid size-6 place-items-center rounded-md border border-current text-[10px] font-semibold">{l.mono}</span>}
+                  <svg viewBox="0 0 24 24" className="size-6 fill-current" aria-hidden="true"><path d={l.d} fillRule={l.evenodd ? "evenodd" : undefined} /></svg>
                   <span className="text-[17px] font-medium tracking-tight">{l.name}</span>
                 </span>
               )))}
