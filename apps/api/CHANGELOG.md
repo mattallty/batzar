@@ -1,5 +1,16 @@
 # @batzar/api
 
+## 0.7.0
+
+### Minor Changes
+
+- Send an Owner an Inbox email when items await them, at most once a day, after a delay they choose or turn off at `/auth/account/inbox-email`. ([#266](https://github.com/mattallty/batzar/pull/266))
+
+### Patch Changes
+
+- Remove the last Region data from the server's database, which makes a rollback to a release before 0.6.0 impossible. ([#264](https://github.com/mattallty/batzar/pull/264))
+- Make each call to the API on the server cost its database fewer statements and commits, by reading its token, Agent, Session and Project together. ([#265](https://github.com/mattallty/batzar/pull/265))
+
 ## 0.6.1
 
 ### Patch Changes

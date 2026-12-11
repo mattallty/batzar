@@ -1,6 +1,6 @@
 {
   "name": "@batzar/api",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "description": "The API of Batzar: HTTP API, MCP server and identity service, on Node.js with PostgreSQL.",
   "license": "AGPL-3.0-only",
