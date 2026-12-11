@@ -13,6 +13,7 @@ import { websocketRequired } from "../errors.ts";
 import { purgeExpiredRegistrations } from "../identity/purge.ts";
 import { sendInboxEmails } from "../inbox/email.ts";
 import { purgeExpiredSignIns } from "../owners/purge.ts";
+import { purgeWaitlist, sendAdmissionEmails } from "../owners/waitlist.ts";
 import { logServerEvent } from "../request-log.ts";
 import { serverBindings } from "./bindings.ts";
 import { runDueJobs } from "./jobs.ts";
@@ -201,7 +202,11 @@ export async function startServer(
 
   const purge = async () => {
     const now = Date.now();
-    await Promise.all([purgeExpiredRegistrations(env, now), purgeExpiredSignIns(env, now)]);
+    await Promise.all([
+      purgeExpiredRegistrations(env, now),
+      purgeExpiredSignIns(env, now),
+      purgeWaitlist(env, now),
+    ]);
   };
   const purges =
     config.purgeEveryMs === undefined
@@ -228,20 +233,43 @@ export async function startServer(
     }
   };
   /**
-   * Runs the jobs, then sends the Inbox emails that are due (#103), which the jobs may have made
-   * due, whether they failed or not: what the tests run when the clock moves.
+   * Sends the emails that are due: the Inbox emails (#103) and those of the Admissions whose email
+   * waited for the budget (#280), each whether the other failed or not, each failure logged apart.
+   * It throws the first failure, once both have run.
+   */
+  const sendDueEmails = async (now: number) => {
+    const [inbox, admissions] = await Promise.allSettled([
+      sendInboxEmails(env, now),
+      sendAdmissionEmails(env, now),
+    ]);
+    if (inbox.status === "rejected") {
+      logServerEvent({ event: "inbox_emails_failed", pid: process.pid });
+    }
+    if (admissions.status === "rejected") {
+      logServerEvent({ event: "admission_emails_failed", pid: process.pid });
+    }
+    for (const settled of [inbox, admissions]) {
+      if (settled.status === "rejected") {
+        throw settled.reason;
+      }
+    }
+  };
+  /**
+   * Runs the jobs, then sends the emails that are due, which the jobs may have made due, whether
+   * they failed or not: what the tests run when the clock moves.
    */
   const runJobs = async () => {
     const now = Date.now();
     const [ran] = await Promise.allSettled([runProjectJobs(now)]);
-    await sendInboxEmails(env, now);
+    await sendDueEmails(now);
     if (ran.status === "rejected") {
       throw ran.reason;
     }
   };
   // One run of each at a time in a process: a run that lasts longer than the interval skips the
   // next. The Inbox emails run apart, so that a slow Email Service never holds up the Leases.
-  const runner = (run: () => Promise<void>, failed: "jobs_failed" | "inbox_emails_failed") => {
+  // A run that fails is logged with `failed`, unless it logs its own failures (`undefined`).
+  const runner = (run: () => Promise<void>, failed: "jobs_failed" | undefined) => {
     let running: Promise<void> | undefined;
     return () => {
       if (running !== undefined) {
@@ -249,7 +277,9 @@ export async function startServer(
       }
       running = run()
         .catch(() => {
-          logServerEvent({ event: failed, pid: process.pid });
+          if (failed !== undefined) {
+            logServerEvent({ event: failed, pid: process.pid });
+          }
         })
         .finally(() => {
           running = undefined;
@@ -258,7 +288,7 @@ export async function startServer(
     };
   };
   const projectRun = runner(() => runProjectJobs(Date.now()), "jobs_failed");
-  const emailRun = runner(() => sendInboxEmails(env, Date.now()), "inbox_emails_failed");
+  const emailRun = runner(() => sendDueEmails(Date.now()), undefined);
   const jobRuns =
     config.jobsEveryMs === undefined
       ? undefined

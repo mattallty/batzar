@@ -2,6 +2,7 @@ import { now, shiftBy, stop } from "../../src/server/clock.ts";
 import { windowMs } from "../../src/server/rate-limits.ts";
 import {
   accept as acceptSocket,
+  admit,
   answer,
   captureLog as captureApiLog,
   inOneLimitWindow,
@@ -77,7 +78,8 @@ export const metadataConnections = connectionsOf;
 
 /**
  * Turnstile, answered by the harness in place of Cloudflare: the token `human` passes, from the
- * website; `elsewhere` passes, from another site; the secret key `downSecret` makes Cloudflare
+ * website's sign-in page, and `humanOnWaitlist` from its Waitlist's form; `elsewhere` passes, from
+ * another site; the secret key `downSecret` makes Cloudflare
  * fail; `realSecret` is a secret key Cloudflare knows, which is not one of its test keys.
  */
 export const turnstile = turnstileKeys;
@@ -145,6 +147,13 @@ export const seed = {
    * `owner` beside the creator until roles can be changed.
    */
   joinWorkspace,
+
+  /**
+   * Admits `email` from the Waitlist, as an Operator does, with its email already sent: a
+   * shortcut for the tests that need an Owner and are not about the Waitlist (ADR-0033). Nothing
+   * happens for an address that has its account.
+   */
+  admit,
 
   /**
    * Takes `owner` out of the Workspace without the API's departure (#95), and has its Projects

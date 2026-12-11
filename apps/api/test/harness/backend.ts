@@ -17,6 +17,8 @@ export interface Settings {
   readonly EMAIL_API_TOKEN?: string;
   /** The website's secret, with which the API hears the visitor's address the website passes on. */
   readonly SITE_SECRET?: string;
+  /** The Operators, by Owner identifier, separated by commas or spaces (ADR-0033). */
+  readonly OPERATOR_OWNER_IDS?: string;
   /** The email service refuses every message, as when its sending quota is spent. */
   readonly emailServiceDown?: boolean;
 }

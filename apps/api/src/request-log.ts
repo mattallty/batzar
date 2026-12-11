@@ -118,6 +118,7 @@ export type ServerEvent =
         | "purge_failed"
         | "jobs_failed"
         | "inbox_emails_failed"
+        | "admission_emails_failed"
         | "waits_listening_lost"
         | "server_start_failed"
         | "reviews_recheck_failed";
@@ -130,6 +131,14 @@ export type ServerEvent =
       event: "inbox_email_not_sent";
       pid: number;
       owner_id: string;
+      reason: "budget" | "failed";
+    }
+  | {
+      // The email of an Admission that did not go out (#280): by the Waitlist entry's identifier
+      // only.
+      event: "admission_email_not_sent";
+      pid: number;
+      entry_id: string;
       reason: "budget" | "failed";
     }
   | { event: "operator_usage"; pid: number; usage: string }

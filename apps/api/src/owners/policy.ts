@@ -40,3 +40,12 @@ export const invitationLifetimeSeconds = 7 * 24 * 60 * 60;
  */
 export const invitationsPerOwnerPerDay = 20;
 export const invitationsPerWorkspacePerDay = 50;
+
+/**
+ * A Waitlist entry is erased this many days after its Admission, if no account was created with
+ * its address (ADR-0033).
+ */
+export const waitlistRetentionDays = 90;
+
+/** The characters of the note a visitor leaves on the Waitlist on what they would use Batzar for. */
+export const waitlistNoteLength = 1000;

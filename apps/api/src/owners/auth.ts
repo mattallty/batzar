@@ -13,6 +13,7 @@ import { noticeEmail } from "./messages.ts";
 import { addToCount } from "./counters.ts";
 import { keyedHash } from "./signing.ts";
 import { ensurePersonalWorkspace } from "./workspaces.ts";
+import { mayCreateAccount } from "./waitlist.ts";
 import {
   accountModel,
   ownerModel,
@@ -50,6 +51,12 @@ export type OwnerAuthBindings = Env;
 
 /** The cookie of a pending passkey ceremony (see `routes.ts`). */
 export const passkeyChallengeCookie = "passkey-challenge";
+
+/**
+ * The code of Better Auth's error when an address neither admitted nor invited signs up, and
+ * joins the Waitlist instead (ADR-0033): `POST /auth/code/verify` answers `waitlisted`.
+ */
+export const waitlistedCode = "WAITLISTED";
 
 /** The prefix of the instance's cookies. */
 export const cookiePrefix = "batzar";
@@ -156,6 +163,29 @@ function createOwnerAuth(env: OwnerAuthBindings) {
       },
     },
     databaseHooks: {
+      user: {
+        create: {
+          // Creating an account needs an Admission or a pending Invitation (ADR-0033). Run once the
+          // code is verified, never when it is asked for, so that asking for a code answers the
+          // same for every address. Any other address joins the Waitlist, proven by its code.
+          before: async (owner) => {
+            const email = owner.email.toLowerCase();
+            const now = Date.now();
+            if (await mayCreateAccount(env, email, now)) {
+              return undefined;
+            }
+            await env.STORES.waitlist.holdSignUp(email, now);
+            throw new APIError("FORBIDDEN", {
+              message: "This address has no account, and joined the Waitlist.",
+              code: waitlistedCode,
+            });
+          },
+          // The address has its account: its Waitlist entry is erased (ADR-0033).
+          after: async (owner) => {
+            await env.STORES.waitlist.forget(owner.email.toLowerCase());
+          },
+        },
+      },
       session: {
         create: {
           // At every sign-in, the Owner is in the Directory and has a personal

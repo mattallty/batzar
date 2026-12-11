@@ -48,6 +48,11 @@ const Environment = z
     EMAIL_API_TOKEN: z.string().min(1).optional(),
     // The secret the website sends with the visitor's address (src/caller-address.ts).
     SITE_SECRET: z.string().min(32).optional(),
+    // The Operators (ADR-0033), by Owner identifier, separated by commas or spaces: empty, none.
+    OPERATOR_OWNER_IDS: z
+      .string()
+      .regex(/^[\s,]*(?:own_[0-9A-Z]{26}(?:[\s,]+own_[0-9A-Z]{26})*)?[\s,]*$/)
+      .optional(),
   })
   .superRefine((environment, context) => {
     // Where email goes out, the server has nothing else to send it through.
@@ -82,6 +87,7 @@ export type ApiSettings = Pick<
   | "EMAIL_ACCOUNT_ID"
   | "EMAIL_API_TOKEN"
   | "SITE_SECRET"
+  | "OPERATOR_OWNER_IDS"
 >;
 
 export interface ServerConfig {
@@ -132,6 +138,7 @@ export function readConfig(
       EMAIL_ACCOUNT_ID: data.EMAIL_ACCOUNT_ID,
       EMAIL_API_TOKEN: data.EMAIL_API_TOKEN,
       SITE_SECRET: data.SITE_SECRET,
+      OPERATOR_OWNER_IDS: data.OPERATOR_OWNER_IDS,
     },
   };
 }

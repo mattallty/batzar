@@ -22,6 +22,7 @@ import { registerIdentity } from "./identity/routes.ts";
 import { registerMcp } from "./mcp/routes.ts";
 import { registerOwners } from "./owners/routes.ts";
 import { registerInvitations } from "./owners/invitation-routes.ts";
+import { registerWaitlist } from "./owners/waitlist-routes.ts";
 import { registerWorkspaces } from "./owners/workspace-routes.ts";
 import { registerAccount } from "./owners/account-routes.ts";
 import { registerBrief } from "./project/brief-routes.ts";
@@ -126,6 +127,7 @@ export function createApi(): Api {
   registerOwnerAgents(api);
   registerWorkspaces(api);
   registerInvitations(api);
+  registerWaitlist(api);
   registerProjectDeletion(api);
   registerAccount(api);
   registerInboxEmail(api);

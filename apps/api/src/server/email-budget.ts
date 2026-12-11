@@ -44,5 +44,13 @@ export function serverEmailBudget(pool: Pool): EmailBudgetStore {
         return true;
       });
     },
+
+    async spent(kind) {
+      const { rows } = await pool.query<{ sent: number }>(
+        "SELECT coalesce(sum(sent), 0)::integer AS sent FROM email_budget WHERE kind = $1 AND hour >= $2",
+        [kind, hourOf(Date.now() - (windowHours - 1) * hourMs)],
+      );
+      return rows[0]?.sent ?? 0;
+    },
   };
 }
