@@ -264,7 +264,8 @@ export interface ProjectHandle {
   /**
    * Records a call that a Session made in the Project, which renews the Leases it holds there. It
    * always writes: a caller asks `reach` first and calls it only when `recorded` is `false`, so
-   * that a Session is recorded, and its Leases renewed, at most once a minute (#244, #248).
+   * that a Session is recorded, and its Leases renewed, at most once a minute (#244, #248). A
+   * write through a handle given `Writing` records its call itself, in its own transaction (#268).
    */
   recordSession(
     session: { id: string; openedAt: number },

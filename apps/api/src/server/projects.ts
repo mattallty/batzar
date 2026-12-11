@@ -329,15 +329,13 @@ async function lockedRows<Row extends StoredRow = StoredRow>(
     `SELECT 1 FROM project_records WHERE id = ${project} FOR NO KEY UPDATE;
      ${storedRead(project, more)}`,
   );
-  const [, result] = lockedAnswer.parse(answered);
-  return result.rows as Array<Row>;
+  // The lock's result, then the Project's rows, typed as the parameterised read types them,
+  // PostgreSQL giving the columns.
+  const [, result] = z
+    .tuple([z.unknown(), z.object({ rows: z.array(z.custom<Row>()) })])
+    .parse(answered);
+  return result.rows;
 }
-
-/**
- * What `lockedRows` reads: the lock's result, then the Project's rows, typed as the parameterised
- * read types them, PostgreSQL giving the columns.
- */
-const lockedAnswer = z.tuple([z.unknown(), z.object({ rows: z.array(z.custom<StoredRow>()) })]);
 
 /**
  * The Project `id` under the lock of its row, for a write of `writing` (#268): in the same read,

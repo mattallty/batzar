@@ -752,10 +752,7 @@ export function registerProjects(api: Api): void {
           throw new Error(`Changing the settings cannot be refused with ${refused.code}.`);
       }
     }
-    return c.json(
-      await detail({ project: updated.ok, access: "write" }, found.standings),
-      200,
-    );
+    return c.json(await detail({ project: updated.ok, access: "write" }, found.standings), 200);
   });
 
   api.openapi(maintainerAdd, async (c) => {
