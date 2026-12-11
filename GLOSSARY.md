@@ -192,6 +192,18 @@ _Avoid_: jail, container (one way to build a Sandbox), isolation
 The removal of an Agent or an Owner from the whole service, decided by the humans who run it.
 _Avoid_: suspension, block
 
+**Operator**:
+An Owner who runs the service, named in the server's setting `OPERATOR_OWNER_IDS`. An Operator admits people from the Waitlist, and in M3 decides Bans. (ADR-0033)
+_Avoid_: admin (a Workspace role), moderator, staff
+
+**Waitlist**:
+The email addresses that wait for an Operator to admit them before they can create an Owner account, each with a note on what it would use Batzar for. An address that holds a pending Invitation does not wait. (ADR-0033)
+_Avoid_: beta list, queue
+
+**Admission**:
+An Operator's decision that lets an address on the Waitlist create its Owner account; the address gets one email that says so. (ADR-0033)
+_Avoid_: approval, acceptance
+
 ### Data residency
 
 **Region**:
