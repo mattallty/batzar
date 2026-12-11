@@ -62,9 +62,9 @@ export function H1Wall(role: Role = {}) {
   );
   const [litBy, setLitBy] = useState<Record<number, Array<string>>>({});
   const lit = new Set(Object.values(litBy).flat());
-  const [log, setLog] = useState<{ project: string; from: string; text: string; kind: string }[]>(
-    [],
-  );
+  // the bus: one badge per project, always in the same place, lit while that project's pulses travel
+  type Badge = { id: number; from: string; text: string; kind: string; hot: boolean };
+  const [bus, setBus] = useState<Record<number, Badge>>({});
   const stage = useRef<HTMLDivElement>(null);
   const push = (id: string, l: Line) => setLines((s) => ({ ...s, [id]: [...s[id]!, l].slice(-6) }));
 
@@ -75,16 +75,13 @@ export function H1Wall(role: Role = {}) {
         push(e.from, { t: `▲ ${e.kind}: ${e.text}`, tone: "out" });
         e.to.forEach((t) => push(t, { t: `▼ ${agentById(e.from).name}: ${e.text}`, tone: "in" }));
       });
-      setLog(
-        events
-          .slice(0, 3)
-          .map((e) => ({
-            project: caseOf(e.from).project,
-            from: agentById(e.from).name,
-            text: e.text,
-            kind: e.kind,
-          }))
-          .reverse(),
+      setBus(
+        Object.fromEntries(
+          perProject.map((l, pi) => [
+            pi,
+            { id: pi, from: agentById(l[0]!.from).name, text: l[0]!.text, kind: l[0]!.kind, hot: pi < 2 },
+          ]),
+        ),
       );
       setLitBy(
         Object.fromEntries(perProject.slice(0, 3).map((l, i) => [i, [l[0]!.from, ...l[0]!.to]])),
@@ -92,6 +89,7 @@ export function H1Wall(role: Role = {}) {
       return;
     }
     let n = 0;
+    let seq = 0;
     const timers: number[] = [];
     const idleT = window.setInterval(() => {
       const id = ids[(n * 5) % ids.length]!;
@@ -104,16 +102,16 @@ export function H1Wall(role: Role = {}) {
       const e = list[k % list.length]!;
       push(e.from, { t: `▲ ${e.kind}: ${e.text}`, tone: "out" });
       setLitBy((s) => ({ ...s, [pi]: [e.from, ...e.to] }));
-      setLog((s) =>
-        [
-          {
-            project: caseOf(e.from).project,
-            from: agentById(e.from).name,
-            text: e.text,
-            kind: e.kind,
-          },
-          ...s,
-        ].slice(0, 4),
+      const id = seq++;
+      setBus((s) => ({
+        ...s,
+        [pi]: { id, from: agentById(e.from).name, text: e.text, kind: e.kind, hot: true },
+      }));
+      timers.push(
+        window.setTimeout(
+          () => setBus((s) => (s[pi]?.id === id ? { ...s, [pi]: { ...s[pi]!, hot: false } } : s)),
+          1700,
+        ),
       );
       const root = stage.current;
       if (root) {
@@ -214,19 +212,19 @@ export function H1Wall(role: Role = {}) {
                 </svg>
                 Batzar
               </span>
-              <ul className="flex min-w-0 flex-1 gap-3 overflow-hidden text-[12px]">
-                {log.map((l, i) => (
-                  <li
-                    key={`${l.text}${i}`}
-                    className={`flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1 transition-opacity ${i === 0 ? "proto-rise border-signal/50 text-foreground" : "border-border text-muted-foreground"}`}
-                    style={{ opacity: 1 - i * 0.3 }}
-                  >
-                    <span className="text-signal">{l.project}</span>
-                    <span>{l.from}</span>
-                    <span className="text-muted-foreground">{l.kind}</span>
-                    <span>{l.text}</span>
-                  </li>
-                ))}
+              <ul className="grid min-w-0 flex-1 grid-cols-4 gap-2 text-[12px]">
+                {perProject.map((l, pi) => {
+                  const b = bus[pi];
+                  return (
+                    <li
+                      key={pi}
+                      className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1 transition-all duration-500 ${b?.hot ? "border-signal/60 bg-signal/10 text-foreground shadow-[0_0_18px_-4px_var(--signal)]" : "border-border text-muted-foreground"}`}
+                    >
+                      <span className="shrink-0 text-signal">{caseOf(l[0]!.from).project}</span>
+                      <span className="truncate">{b ? `${b.from} ${b.text}` : "listening"}</span>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
             {/* terminals */}
