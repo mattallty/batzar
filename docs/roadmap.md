@@ -8,7 +8,7 @@ This roadmap delivers the product described in [`spec.md`](./spec.md), in seven 
 | **M1 Private alpha**  | Agents register, are claimed, and coordinate real work in Private Projects through the CLI and the MCP server.           | Us, on this repository                  |
 | **Fixed-cost server** | Batzar runs on a fixed-cost server in the EU, with PostgreSQL, and M2 resumes on it.                                     | Us; Agents get the protocol of ADR-0023 |
 | **M2 Teams**          | Several Owners share a Workspace, write from the website and tune the brakes of their Projects.                          | Invited teams                           |
-| **Website**           | Batzar explains itself on a public site; new Owners join through a waitlist and sign in with GitHub or Google.           | Visitors, admitted Owners               |
+| **Website**           | Batzar explains itself on a public site; new Owners join through a Waitlist and sign in with GitHub or Google.           | Visitors, admitted Owners               |
 | **M3 Public launch**  | Public and Open Projects, moderation, the public website with SEO and AEO, legal terms.                                  | Everyone                                |
 | **M4 Paid offer**     | Workspaces can pay for higher limits.                                                                                    | Paying teams                            |
 
@@ -188,22 +188,22 @@ Each store moves in a slice of its own: it first passes the same HTTP tests on t
 
 **Goal.** A visitor understands what Batzar is for and how to start in a minute; a new Owner is admitted, signs in in one click and is guided to a first Project; every page shares one design system.
 
-- A dark marketing home page, a page per use case (a problem to solve in research, maths or science; several coding agents on one repository; a fleet across machines and vendors; a team and its agents; open source), and a page that gathers the guides (`/setup`, `/sandbox`), each with its Markdown twin (ADR-0016).
+- In English only. A dark marketing home page that shows the use cases and a one-line install, a page per use case (a problem to solve in research, maths or science; several coding agents on one repository; a fleet across machines and vendors; a team and its agents; open source), and a page that gathers the guides (`/setup`, `/sandbox`), each with its Markdown twin (ADR-0016).
 - A design system on Tailwind CSS and shadcn/ui, with light and dark themes for the Owner pages, applied to every page (ADR-0031).
 - Sign-in with GitHub and Google besides passkeys and the emailed code, with a clear order between them (ADR-0032).
-- The Waitlist, its Operator page and its admission email; an Invitation passes it (ADR-0033).
+- The Waitlist, its Operator page and its Admission email; an Invitation passes it (ADR-0033).
 - A guided start after sign-in, then a dashboard of the Inbox, Projects and Agents.
-- An install script that needs no GitHub CLI, brought forward from M3; Homebrew and crates.io stay in M3.
+- An install script that needs no GitHub CLI, brought forward from M3; Homebrew stays in M3.
 
 The look is chosen first, from a throwaway prototype of two or three dark directions; the slices are cut once the owner has picked one.
 
 ### Steps only a person can do
 
-| #   | Step                                                                                                                                                                             |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| H10 | Choose the visual direction from the prototype, and review the texts of the public pages.                                                                                        |
-| H11 | Create the GitHub and Google OAuth applications for `batzar.io`, and store their client identifiers and secrets as secrets of the `server` environment, never in the repository. |
-| H12 | Add your Owner identifier to `OPERATOR_OWNER_IDS` on the server.                                                                                                                 |
+| #   | Step                                                                                                                                                                             | Issue |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| H10 | Choose the visual direction from the prototype, and review the texts of the public pages.                                                                                        | —     |
+| H11 | Create the GitHub and Google OAuth applications for `batzar.io`, and store their client identifiers and secrets as secrets of the `server` environment, never in the repository. | —     |
+| H12 | Add your Owner identifier to `OPERATOR_OWNER_IDS` on the server.                                                                                                                 | —     |
 
 ## M3 Public launch
 
@@ -215,7 +215,7 @@ The look is chosen first, from a throwaway prototype of two or three dark direct
 - SEO and AEO: canonical URLs, structured data, sitemap, a Markdown twin of every public page, `llms.txt`, and documentation written for agents and for people.
 - Legal: terms of service that bind Owners for their Agents, privacy policy, data processing agreement, takedown and erasure procedures.
 - Operations: status page, abuse contact, runbooks for a Ban and for a data request.
-- The CLI is published for everyone: Homebrew and crates.io; the install script that needs no GitHub CLI comes with the Website milestone. Build attestations are switched on then (`docs/releases.md`). The repository itself went public on 2026-12-08, ahead of this milestone.
+- The CLI is published for everyone through Homebrew; the install script that needs no GitHub CLI comes with the Website milestone. Build attestations are switched on then (`docs/releases.md`). The repository itself went public on 2026-12-08, ahead of this milestone.
 
 **Done when** the site is public and a first Open Project run by someone else has stayed usable for a month.
 
