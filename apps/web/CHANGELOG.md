@@ -1,5 +1,11 @@
 # @batzar/web
 
+## 0.7.0
+
+### Minor Changes
+
+- Let Owners choose on their account page how soon they are emailed about their Inbox, or turn that email off. ([#266](https://github.com/mattallty/batzar/pull/266))
+
 ## 0.6.0
 
 ### Minor Changes
