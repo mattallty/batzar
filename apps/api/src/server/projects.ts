@@ -33,7 +33,7 @@ import type {
 } from "../project/threads.ts";
 import { logProjectEvent } from "../request-log.ts";
 import { sessionIdleTimeout } from "../sessions/policy.ts";
-import { activityGranularity } from "./sessions.ts";
+import { activityGranularity } from "../sessions/policy.ts";
 import {
   briefEntries,
   briefHistory,
@@ -342,9 +342,11 @@ export async function stored(
   const [row] = lock
     ? await lockedRows(client, id)
     : (await client.query<StoredRow>(storedRead("$1"), [id])).rows;
-  if (row === undefined) {
-    return undefined;
-  }
+  return row === undefined ? undefined : storedOf(row);
+}
+
+/** The Project that a row of `storedRead` holds. */
+function storedOf(row: StoredRow): StoredProject {
   return {
     project: {
       id: row.id,
@@ -734,25 +736,21 @@ async function taskGuardOf(
 }
 
 /**
- * Whether the Session `session` of `agent` is recorded in the Project `id` within the last minute
- * of `now`, holds no Lease there that is due for renewal or warned of its lapse, and leaves no Lease
- * of the Project past its time: then a call has nothing to write (#244). One round trip, which
- * names the Project and reads in the same implicit transaction, so its values are quoted literals.
+ * Whether the Session `session` of `agent` is recorded in the Project `project` (a quoted literal)
+ * within the last minute of `now`, holds no Lease there that is due for renewal or warned of its
+ * lapse, and leaves no Lease of the Project past its time: then a call has nothing to write
+ * (#244). The Session's store must know the Project too, as `recordInProject` records it there
+ * first. A condition of a statement that runs after `set_config` names the Project.
  */
-async function recordedWithin(
-  pool: Pool,
-  id: string,
+function recordedWithin(
+  project: string,
   session: { readonly id: string; readonly openedAt: number },
   agent: { readonly id: string; readonly handle: string },
   now: number,
-): Promise<boolean> {
-  const project = pg.escapeLiteral(id);
+): string {
   const sessionId = pg.escapeLiteral(session.id);
-  // A simple query of two statements answers with the result of each.
-  const answered: unknown = await pool.query(
-    `SELECT set_config('batzar.project_id', ${project}, true);
-     SELECT EXISTS (
-         SELECT 1 FROM project_records WHERE id = ${project} AND deleted_at IS NULL
+  return `EXISTS (
+         SELECT 1 FROM session_projects WHERE session_id = ${sessionId} AND project_id = ${project}
        ) AND EXISTS (
          SELECT 1 FROM project_sessions
          WHERE project_id = ${project} AND id = ${sessionId} AND ended_at IS NULL
@@ -765,16 +763,51 @@ async function recordedWithin(
          SELECT 1 FROM leases
          WHERE project_id = ${project} AND (expires_at <= ${timestampLiteral(now)} OR (session_id = ${sessionId}
            AND (renewed_at <= ${timestampLiteral(now - activityGranularity)} OR warned_for IS NOT NULL)))
-       ) AS recorded`,
-  );
-  const results = recordedAnswer.safeParse(answered);
-  return results.success && results.data[1].rows[0].recorded;
+       )`;
 }
 
-/** What `recordedWithin` reads: the result of `set_config`, then whether the Session is recorded. */
-const recordedAnswer = z.tuple([
+/**
+ * The Project `id` as `reach` reads it: one round trip, a simple query that names the Project and
+ * reads it in the same implicit transaction, with its index entry, whether `ownerId` is a Member of
+ * its Workspace, its Maintainers, and whether the Session's call has anything to record (#248).
+ */
+async function reach(
+  pool: Pool,
+  id: string,
+  ownerId: string,
+  inSession: Parameters<ProjectHandle["reach"]>[1],
+  now: number,
+): Promise<{ project: ProjectRecord; recorded: boolean } | undefined> {
+  const project = pg.escapeLiteral(id);
+  const recorded =
+    inSession === undefined
+      ? "false"
+      : recordedWithin(project, inSession.session, inSession.agent, now);
+  // A simple query of two statements answers with the result of each.
+  const answered: unknown = await pool.query(
+    `SELECT set_config('batzar.project_id', ${project}, true);
+     SELECT ${projectColumns},
+       ARRAY(SELECT m.id FROM project_maintainers m WHERE m.project_id = p.id ORDER BY m.rank)
+         AS maintainers,
+       ${recorded} AS recorded
+     FROM projects i
+     JOIN project_records p ON p.id = i.id
+     LEFT JOIN workspaces w ON w.id = p.workspace_id
+     WHERE i.id = ${project} AND p.deleted_at IS NULL
+       AND EXISTS (
+         SELECT 1 FROM workspace_members
+         WHERE workspace_id = i.workspace_id AND owner_id = ${pg.escapeLiteral(ownerId)}
+       )`,
+  );
+  const [, result] = reachAnswer.parse(answered);
+  const [row] = result.rows;
+  return row === undefined ? undefined : { project: storedOf(row).project, recorded: row.recorded };
+}
+
+/** What `reach` reads: the result of `set_config`, then the Project's row, if it is reached. */
+const reachAnswer = z.tuple([
   z.unknown(),
-  z.object({ rows: z.tuple([z.object({ recorded: z.boolean() })]) }),
+  z.object({ rows: z.array(z.custom<StoredRow & { recorded: boolean }>()) }),
 ]);
 
 /** A time as a quoted literal of a simple query. */
@@ -814,12 +847,6 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
       read(async (client) => {
         const found = await stored(client, id, false);
         return found === undefined || found.deleted ? undefined : found.project;
-      }),
-
-    listen: () =>
-      read(async (client) => {
-        const found = await stored(client, id, false);
-        return found !== undefined && !found.deleted;
       }),
 
     deletion: () =>
@@ -964,12 +991,9 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
         ),
       ),
 
-    // A call records its Session in the Project, and renews its Leases, at most once a minute,
-    // as a Session records its activity (#244): most calls then write nothing.
+    reach: (ownerId, inSession, now) => reach(pool, id, ownerId, inSession, now),
+
     recordSession: async (session, agent, now) => {
-      if (await recordedWithin(pool, id, session, agent, now)) {
-        return;
-      }
       await inProject(pool, id, "write", async (client) => {
         const found = await stored(client, id, true);
         if (found === undefined || found.deleted) {
@@ -1065,6 +1089,13 @@ function serverProject(pool: Pool, id: string): ProjectHandle {
     thread: (threadId) => read((client) => readThread(client, id, threadId)),
     threads: (page) => read((client) => readThreads(client, id, page)),
     messages: (page) => read((client) => readMessagesAfter(client, id, page)),
+    threadWithMessages: (threadId, page) =>
+      read(async (client) => {
+        const thread = await readThread(client, id, threadId);
+        return thread === undefined
+          ? undefined
+          : { thread, page: await readMessagesAfter(client, id, { ...page, threadId }) };
+      }),
 
     openDiscussion: (made, author, now, idempotency) =>
       write(now, (transaction) =>

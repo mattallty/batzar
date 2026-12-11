@@ -25,7 +25,7 @@ export interface Registration {
  * Claim name none, and stop working at the Claim, as auth.md says it revokes them; tokens issued
  * since name the Agent in their `agent_id` claim.
  */
-function namesItsAgent(registration: Registration, agentId: string | undefined): boolean {
+export function namesItsAgent(registration: Registration, agentId: string | undefined): boolean {
   return registration.agentId === agentId;
 }
 
@@ -83,24 +83,6 @@ export async function liveRegistration(
 ): Promise<Registration | undefined> {
   const registration = await storage.accounts.registrations.find(assertion.registrationId, now);
   return registration && namesItsAgent(registration, assertion.agentId) ? registration : undefined;
-}
-
-/**
- * The registration behind an access token, when the token may still be used: the registration
- * has not expired, the token has not been revoked, and it names the Agent the registration is
- * claimed for, if any. One query, on every authenticated call.
- */
-export async function registrationForToken(
-  storage: Stores,
-  token: { registrationId: string; jti: string; agentId: string | undefined },
-  now: number,
-): Promise<Registration | undefined> {
-  const registration = await storage.accounts.registrations.findForToken(
-    token.registrationId,
-    token.jti,
-    now,
-  );
-  return registration && namesItsAgent(registration, token.agentId) ? registration : undefined;
 }
 
 /** Records the revocation of an access token, kept until the token would have expired. Idempotent. */

@@ -231,7 +231,7 @@ async function replayedHandoff(
   const reached =
     claimed === undefined || !projectId.safeParse(project).success
       ? undefined
-      : await projectForAgent(env, claimed.home, claimed.agent, project);
+      : await projectForAgent(claimed.home, claimed.agent, project, now);
   if (claimed === undefined || reached === undefined) {
     return undefined;
   }

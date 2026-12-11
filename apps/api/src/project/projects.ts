@@ -116,16 +116,22 @@ export async function projectsForAgent(
   };
 }
 
-/** One Project, if the Agent may reach it. */
+/**
+ * One Project, if the Agent may reach it, in one read (#248). Given the Session of the call,
+ * `recorded` says whether the call has nothing to record in the Project (`ProjectHandle.reach`).
+ */
 export async function projectForAgent(
-  env: Env,
   home: Stores,
   agent: Agent,
   id: string,
-): Promise<ReachedProject | undefined> {
-  const entries = await indexed(home, agent.ownerId, { scope: agent.scope, id, limit: 1 });
-  const [reached] = await reach(env, agent, entries);
-  return reached;
+  now: number,
+  session?: { readonly id: string; readonly openedAt: number },
+): Promise<(ReachedProject & { readonly recorded: boolean }) | undefined> {
+  const found = await home.projects
+    .of(id)
+    .reach(agent.ownerId, session === undefined ? undefined : { session, agent }, now);
+  const access = found === undefined ? undefined : accessTo(agent.scope, found.project);
+  return found === undefined || access === undefined ? undefined : { ...found, access };
 }
 
 /**
@@ -147,15 +153,14 @@ export async function projectsForOwner(
   };
 }
 
-/** One Project, if it belongs to a Workspace of the Owner. */
+/** One Project, if it belongs to a Workspace of the Owner, in one read (#248). */
 export async function projectForOwner(
-  env: Env,
   home: Stores,
   ownerId: string,
   id: string,
 ): Promise<ReachedProject | undefined> {
-  const [project] = await read(env, await indexed(home, ownerId, { id, limit: 1 }));
-  return project === undefined ? undefined : { project, access: "read" };
+  const found = await home.projects.of(id).reach(ownerId, undefined, Date.now());
+  return found === undefined ? undefined : { project: found.project, access: "read" };
 }
 
 /** The identifiers of the Projects of an Owner's Workspaces, from the index alone. */

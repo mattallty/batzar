@@ -3,7 +3,7 @@ import { sessionEnded, sessionRequired } from "../errors.ts";
 import type { CallerVariables, Caller } from "../identity/authenticate.ts";
 import type { Idempotency } from "../idempotency.ts";
 import type { EndedSession, Keyed, SessionRecord } from "./store.ts";
-import { sessionHeader } from "./policy.ts";
+import { activityGranularity, sessionHeader } from "./policy.ts";
 import type { Env } from "../env.ts";
 
 /** A Session's identifier: `ssn_`, then 26 characters of Crockford's base 32. */
@@ -71,6 +71,8 @@ export async function endSession(
  * to tell it when the Session ends, then the Project lists the Session as active. In that order,
  * and only while the Session is open, so that a Session ended meanwhile is never listed: either
  * the store already knew the Project and the end told it, or the Session is no longer open there.
+ * It writes every time: call it only when `projectForAgent` with the Session says the call is not
+ * `recorded`, or for a Project just made, so that most calls write nothing (#244, #248).
  */
 export async function recordInProject(
   env: Env,
@@ -102,9 +104,16 @@ export const withSession = createMiddleware<{
   if (id === undefined || id === "") {
     return c.json(sessionRequired(), 400);
   }
-  const session = sessionIdPattern.test(id)
-    ? await sessionsOf(c.env, c.get("caller")).touch(id, Date.now())
-    : undefined;
+  const now = Date.now();
+  // Authentication read the Session in the statement that read the token (#248): one it found ended
+  // needs no other read, and one whose activity was recorded within the minute needs no write.
+  const named = c.get("namedSession");
+  const read = named?.id === id ? named.open : "unread";
+  const session = !sessionIdPattern.test(id)
+    ? undefined
+    : read === "unread" || (read !== undefined && now - read.lastActivityAt >= activityGranularity)
+      ? await sessionsOf(c.env, c.get("caller")).touch(id, now)
+      : read;
   if (session === undefined) {
     return c.json(sessionEnded(), 410);
   }

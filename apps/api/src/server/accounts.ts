@@ -166,12 +166,61 @@ function registrations(pool: Pool): RegistrationStore {
       );
       return registrationOf(rows[0]);
     },
-    async findForToken(id, jti, now) {
-      const { rows } = await pool.query<RegistrationRow>(
-        `SELECT ${registrationColumns} FROM agent_registrations WHERE id = $1 AND expires_at > $2 AND NOT EXISTS (SELECT 1 FROM revoked_access_tokens WHERE jti = $3)`,
-        [id, at(now), jti],
+    async authenticating(id, jti, now, sessionId) {
+      const { rows } = await pool.query<AuthenticatingRow>(
+        `SELECT ${registrationColumns
+          .split(", ")
+          .map((column) => `r.${column}`)
+          .join(", ")},
+           ${agentColumns
+             .split(", ")
+             .map((column) => `a.${column} AS a_${column}`)
+             .join(", ")},
+           s.id AS session_id, s.opened_at AS session_opened_at,
+           s.last_activity_at AS session_last_activity_at
+         FROM agent_registrations r
+         LEFT JOIN agents a ON a.id = r.agent_id
+         LEFT JOIN sessions s
+           ON s.id = $4 AND s.identity_id = coalesce(r.agent_id, r.id) AND s.ended_at IS NULL
+         WHERE r.id = $1 AND r.expires_at > $2
+           AND NOT EXISTS (SELECT 1 FROM revoked_access_tokens WHERE jti = $3)`,
+        [id, at(now), jti, sessionId ?? null],
       );
-      return registrationOf(rows[0]);
+      const [row] = rows;
+      const registration = registrationOf(row);
+      if (row === undefined || registration === undefined) {
+        return undefined;
+      }
+      return {
+        registration,
+        agent:
+          row.a_id === null ||
+          row.a_owner_id === null ||
+          row.a_handle === null ||
+          row.a_created_at === null
+            ? undefined
+            : agentOf({
+                id: row.a_id,
+                owner_id: row.a_owner_id,
+                handle: row.a_handle,
+                scope: row.a_scope,
+                registration_id: row.a_registration_id,
+                created_at: row.a_created_at,
+                revoked_at: row.a_revoked_at,
+                identity_expires_at: row.a_identity_expires_at,
+                last_active_at: row.a_last_active_at,
+              }),
+        session:
+          row.session_id === null ||
+          row.session_opened_at === null ||
+          row.session_last_activity_at === null
+            ? undefined
+            : {
+                id: row.session_id,
+                openedAt: ms(row.session_opened_at),
+                lastActivityAt: ms(row.session_last_activity_at),
+              },
+      };
     },
     async findByClaimToken(hash, now) {
       const { rows } = await pool.query<RegistrationRow>(
@@ -234,6 +283,18 @@ interface AgentRow {
 
 const agentColumns =
   "id, owner_id, handle, scope, registration_id, created_at, revoked_at, identity_expires_at, last_active_at";
+
+/**
+ * A row of `authenticating`: the registration's columns, the Agent's prefixed with `a_`, null
+ * when it has none, and the Session's prefixed with `session_`, null when it is not open.
+ */
+type AuthenticatingRow = RegistrationRow & {
+  [Column in keyof AgentRow as `a_${Column}`]: AgentRow[Column] | null;
+} & {
+  session_id: string | null;
+  session_opened_at: Date | null;
+  session_last_activity_at: Date | null;
+};
 
 function agentOf(row: AgentRow): Agent {
   return {

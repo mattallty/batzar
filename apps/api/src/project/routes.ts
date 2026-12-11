@@ -544,12 +544,14 @@ export async function projectForReader(
     return undefined;
   }
   if (reader.kind === "owner") {
-    return projectForOwner(env, env.STORES, reader.ownerId, id);
+    return projectForOwner(env.STORES, reader.ownerId, id);
   }
   const caller = await claimedCaller(env, reader.caller);
   const reached =
-    caller === undefined ? undefined : await projectForAgent(env, caller.home, caller.agent, id);
-  if (caller !== undefined && reached !== undefined) {
+    caller === undefined
+      ? undefined
+      : await projectForAgent(caller.home, caller.agent, id, now, reader.session);
+  if (caller !== undefined && reached !== undefined && !reached.recorded) {
     await recordInProject(
       env,
       reader.caller,
@@ -659,18 +661,20 @@ export function registerProjects(api: Api): void {
     }
     if (made.replayed) {
       // A replay answers the Project the first call made, as the Agent may reach it now.
-      const reached = await projectForAgent(c.env, home, agent, made.project.id);
+      const reached = await projectForAgent(home, agent, made.project.id, now, c.get("session"));
       if (reached === undefined) {
         return c.json(projectNotFound(), 404);
       }
-      await recordInProject(
-        c.env,
-        c.get("caller"),
-        c.get("session"),
-        agent,
-        reached.project.id,
-        now,
-      );
+      if (!reached.recorded) {
+        await recordInProject(
+          c.env,
+          c.get("caller"),
+          c.get("session"),
+          agent,
+          reached.project.id,
+          now,
+        );
+      }
       return c.json(await detail(reached, asCreator(reached.project)), 201);
     }
     return answer(made.project);

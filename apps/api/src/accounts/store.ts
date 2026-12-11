@@ -3,6 +3,7 @@ import type { Agent, Attachment } from "../identity/agents.ts";
 import type { ClaimAttempt } from "../identity/claims.ts";
 import type { Registration, RegistrationType } from "../identity/registrations.ts";
 import type { AgentScope } from "../identity/scope.ts";
+import type { SessionRecord } from "../sessions/store.ts";
 import type { TunableLimit } from "../limits.ts";
 import type { WorkspaceLimits } from "../project/store.ts";
 
@@ -60,8 +61,18 @@ export interface RegistrationStore {
   }): Promise<void>;
   /** The registration `id`, unless it expired at `now`; given `claimed`, only a claimed one. */
   find(id: string, now: number, only?: "claimed"): Promise<Registration | undefined>;
-  /** The registration `id`, unless it expired at `now` or the token `jti` was revoked. */
-  findForToken(id: string, jti: string, now: number): Promise<Registration | undefined>;
+  /**
+   * What authenticates a call, in one statement (#248): the registration `id`, unless it expired
+   * at `now` or the token `jti` was revoked; the Agent it is claimed for, as stored now, revoked or
+   * not; and the Session `sessionId` of the registration's identity (`sessionIdentity()`), unless
+   * it has ended. `undefined` when there is no such registration.
+   */
+  authenticating(
+    id: string,
+    jti: string,
+    now: number,
+    sessionId: string | undefined,
+  ): Promise<Authenticating | undefined>;
   /** The registration whose claim token hashes to `hash`, while that token works at `now`. */
   findByClaimToken(hash: string, now: number): Promise<Registration | undefined>;
   delete(id: string): Promise<void>;
@@ -73,6 +84,15 @@ export interface RegistrationStore {
   markClaimed(id: string, agentId: string, claimedAt: number, expiresAt: number): Promise<boolean>;
   /** Deletes the registrations expired at `now` and the revoked tokens past their expiry or theirs. */
   purgeExpired(now: number): Promise<number>;
+}
+
+/** What `RegistrationStore.authenticating` reads. */
+export interface Authenticating {
+  readonly registration: Registration;
+  /** The Agent the registration is claimed for, as stored; `undefined` if unclaimed or gone. */
+  readonly agent: Agent | undefined;
+  /** The Session the call named, as stored, while it has not ended; `undefined` otherwise. */
+  readonly session: SessionRecord | undefined;
 }
 
 /** The Agents claimed by Owners. */

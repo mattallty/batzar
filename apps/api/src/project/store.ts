@@ -170,11 +170,6 @@ export interface CatchUpRecord {
 export interface ProjectHandle {
   /** The Project, if it was made and is not deleted. */
   read(): Promise<ProjectRecord | undefined>;
-  /**
-   * Records that the Agent `agentId` waits on the Project, so that a deletion closes its wait
-   * (ADR-0017). Answers whether the Project stands; a wait on a deleted one is refused.
-   */
-  listen(agentId: string): Promise<boolean>;
   /** The Project if it is deleted, with when it is erased (ADR-0017). */
   deletion(): Promise<DeletedProject | undefined>;
   /** Deletes the Project for `ownerId`, one of its Maintainers, until `eraseAt` (ADR-0017). */
@@ -201,7 +196,28 @@ export interface ProjectHandle {
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<ProjectRecord>>;
-  /** Records a call that a Session made in the Project, which renews the Leases it holds there. */
+  /**
+   * The Project, unless it is deleted, if `ownerId` is a Member of its Workspace: what an Agent of
+   * that Owner or the Owner may reach, in one read with the index of Projects (#248). Given the
+   * Session of a call and its Agent, `recorded` says whether the call has nothing to record there:
+   * the Session is known to its store in the Project, and `recordSession` was called for it within
+   * the last minute and would change nothing now; `false` otherwise.
+   */
+  reach(
+    ownerId: string,
+    inSession:
+      | {
+          readonly session: { readonly id: string; readonly openedAt: number };
+          readonly agent: { readonly id: string; readonly handle: string };
+        }
+      | undefined,
+    now: number,
+  ): Promise<{ readonly project: ProjectRecord; readonly recorded: boolean } | undefined>;
+  /**
+   * Records a call that a Session made in the Project, which renews the Leases it holds there. It
+   * always writes: a caller asks `reach` first and calls it only when `recorded` is `false`, so
+   * that a Session is recorded, and its Leases renewed, at most once a minute (#244, #248).
+   */
   recordSession(
     session: { id: string; openedAt: number },
     agent: { id: string; handle: string },
@@ -232,6 +248,19 @@ export interface ProjectHandle {
     type?: MessageType | undefined;
     latestFirst?: boolean | undefined;
   }): Promise<MessagePage>;
+  /**
+   * The Thread `threadId`, if the Project has one, and one page of its Messages as `messages`
+   * reads them: one snapshot, one transaction (#248).
+   */
+  threadWithMessages(
+    threadId: string,
+    page: {
+      after: number;
+      limit: number;
+      type?: MessageType | undefined;
+      latestFirst?: boolean | undefined;
+    },
+  ): Promise<{ thread: ThreadRecord; page: MessagePage } | undefined>;
   /** Opens a Discussion with its first Message. */
   openDiscussion(
     made: { threadId: string; messageId: string; title: string; content: MessageContent },
