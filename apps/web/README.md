@@ -13,7 +13,7 @@ Run them from this directory with `vp run <task>`, or `pnpm <task>`. Astro keeps
 | `dev`       | Serves the site locally in workerd, with hot reload and hydrated islands                   |
 | `build`     | Builds the Worker and the static files into `dist/`                                        |
 | `preview`   | Builds the site, then serves the build in workerd                                          |
-| `test`      | Builds the site and requests it in workerd, as deployed                                    |
+| `test`      | Builds the site and requests it in workerd, as deployed; renders the components in a DOM   |
 | `typecheck` | Type-checks the `.astro` files with TypeScript 7.1 and the rest with `tsc`                 |
 | `types`     | Regenerates `worker-configuration.d.ts` after a change to `wrangler.jsonc`                 |
 | `deploy`    | Deploys the build; the Deploy workflow runs it after a build for the same `CLOUDFLARE_ENV` |

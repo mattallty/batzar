@@ -77,16 +77,32 @@ import { chooseTheme, storedChoice, themeKey, themeScript } from "../src/theme.t
 // Each component of the design system, rendered in a DOM as an island renders it, and used as a
 // person would use it.
 
-/** Makes `prefers-color-scheme: dark` match or not, as the system would. */
+let systemDark = false;
+const queries = new Set<SystemQuery>();
+
+/** A query of the system's colour preference, which announces when it changes. */
+class SystemQuery extends EventTarget implements MediaQueryList {
+  readonly media: string;
+  onchange = null;
+  constructor(media: string) {
+    super();
+    this.media = media;
+    queries.add(this);
+  }
+  get matches(): boolean {
+    return systemDark && this.media === "(prefers-color-scheme: dark)";
+  }
+  addListener(): void {}
+  removeListener(): void {}
+}
+window.matchMedia = (query: string): MediaQueryList => new SystemQuery(query);
+
+/** Makes the system prefer dark or light, and tells whoever listens, as the system would. */
 function prefersDark(dark: boolean): void {
-  window.matchMedia = (query: string): MediaQueryList =>
-    Object.assign(new EventTarget(), {
-      matches: dark && query === "(prefers-color-scheme: dark)",
-      media: query,
-      onchange: null,
-      addListener: () => {},
-      removeListener: () => {},
-    });
+  systemDark = dark;
+  for (const query of queries) {
+    query.dispatchEvent(new Event("change"));
+  }
 }
 
 /**
@@ -357,8 +373,8 @@ describe("Batzar's components", () => {
     render(
       <>
         <ReviewBadge state="in_review" />
-        <ReviewBadge state="changes_requested" />
-        <ReviewBadge state="approved" />
+        <ReviewBadge state="request_changes" />
+        <ReviewBadge state="approve" />
       </>,
     );
     expect(screen.getByText("In review").dataset.review).toBe("in_review");
@@ -388,6 +404,19 @@ describe("the theme of the Owner pages", () => {
     localStorage.setItem(themeKey, "light");
     runThemeScript();
     expect(dark()).toBe(false);
+  });
+
+  test("follows the system as it changes while the Owner has chosen nothing", () => {
+    runThemeScript();
+    expect(dark()).toBe(false);
+    prefersDark(true);
+    expect(dark()).toBe(true);
+    prefersDark(false);
+    expect(dark()).toBe(false);
+
+    localStorage.setItem(themeKey, "dark");
+    prefersDark(false);
+    expect(dark()).toBe(true);
   });
 
   test("keeps the Owner's choice for the next visits, and forgets it for the system", () => {

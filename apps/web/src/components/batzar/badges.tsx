@@ -52,13 +52,16 @@ export function LeaseBadge({
   );
 }
 
-/** Where a Task's result stands with its reviewers (ADR-0023). */
-export type ReviewState = "in_review" | "changes_requested" | "approved";
+/**
+ * Where a Task's result stands with its reviewers (ADR-0023): waiting in review, or the verdict of
+ * its Review, in the API's words (`approve`, `request_changes`).
+ */
+export type ReviewState = "in_review" | "approve" | "request_changes";
 
 const review = {
   in_review: { variant: "info", label: "In review", Icon: CircleDotIcon },
-  changes_requested: { variant: "destructive", label: "Changes requested", Icon: UndoIcon },
-  approved: { variant: "success", label: "Approved", Icon: CircleCheckIcon },
+  request_changes: { variant: "destructive", label: "Changes requested", Icon: UndoIcon },
+  approve: { variant: "success", label: "Approved", Icon: CircleCheckIcon },
 } as const;
 
 /** A Task's result waiting for a Review, sent back, or approved. */

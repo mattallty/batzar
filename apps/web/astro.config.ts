@@ -20,7 +20,10 @@ function devConfig(): string {
   const path = fileURLToPath(new URL("wrangler.jsonc", import.meta.url));
   const { rawConfig } = experimental_readRawConfig({ config: path });
   const dir = fileURLToPath(new URL(".wrangler/dev/", import.meta.url));
-  const viteOwn = ["!/@*", "!/src/*", "!/node_modules/*", "!/.astro/*", "!/Users/*", "!/home/*"];
+  // Vite also serves modules by their absolute path, such as `/Users/…/node_modules/…`: leave
+  // the first folder of this checkout's path to it too, wherever the checkout is.
+  const top = `/${dirname(path).split("/")[1]}/*`;
+  const viteOwn = ["!/@*", "!/src/*", "!/node_modules/*", "!/.astro/*", `!${top}`];
   const assets = rawConfig.assets ?? {};
   const first = Array.isArray(assets.run_worker_first) ? assets.run_worker_first : ["/*"];
   const { $schema: _schema, ...rest } = rawConfig;
@@ -34,7 +37,8 @@ function devConfig(): string {
   return `${dir}wrangler.json`;
 }
 
-const dev = process.argv[2] === "dev";
+// `astro dev`, whatever options come before the command.
+const dev = process.argv.slice(2).find((arg) => !arg.startsWith("-")) === "dev";
 
 export default defineConfig({
   // The public address of the site, from which `/llms.txt` links the Markdown twins (ADR-0016).
