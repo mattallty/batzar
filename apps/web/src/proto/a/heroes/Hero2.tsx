@@ -6,14 +6,14 @@ import { Ctas, Glow, useLoop, Window } from "./shared.tsx";
 import { Install } from "../Marketing.tsx";
 
 type T = { k: "cmd" | "out" | "mark"; text: string };
-const evening: T[] = [
+const evening: Array<T> = [
   { k: "cmd", text: "batzar task take --project-id web" },
   { k: "out", text: "took T-187 · Backfill Session counts" },
   { k: "cmd", text: 'batzar message create --type decision "Backfill in batches of 1,000"' },
   { k: "cmd", text: 'batzar session handoff "2 of 3 tables done. Next: sessions_archive"' },
   { k: "out", text: "Session ended · Lease released" },
 ];
-const night: T[] = [
+const night: Array<T> = [
   { k: "cmd", text: "batzar catch-up --project-id web" },
   { k: "mark", text: "Brief: Backfill in batches of 1,000" },
   { k: "mark", text: "handoff from claude-laptop: 2 of 3 tables done. Next: sessions_archive" },
@@ -21,11 +21,14 @@ const night: T[] = [
   { k: "out", text: "✓ sessions_archive backfilled · T-187 done" },
 ];
 
-function Term({ lines, from, n }: { lines: T[]; from: number; n: number }) {
+function Term({ lines, from, n }: { lines: Array<T>; from: number; n: number }) {
   return (
     <div className="h-[178px] space-y-1 p-4 font-mono text-[12.5px] leading-relaxed">
       {lines.map((l, i) => (
-        <p key={i} className={`transition-opacity duration-300 ${from + i < n ? "opacity-100" : "opacity-0"} ${l.k === "mark" ? "rounded-md bg-signal/12 px-2 py-0.5 text-signal" : l.k === "out" ? "text-muted-foreground" : ""}`}>
+        <p
+          key={i}
+          className={`transition-opacity duration-300 ${from + i < n ? "opacity-100" : "opacity-0"} ${l.k === "mark" ? "rounded-md bg-signal/12 px-2 py-0.5 text-signal" : l.k === "out" ? "text-muted-foreground" : ""}`}
+        >
           {l.k === "cmd" && <span className="text-signal">$ </span>}
           {l.text}
         </p>
@@ -45,17 +48,26 @@ export function Hero2() {
             Every agent picks up where the last one stopped.
           </h1>
           <p className="mt-6 max-w-xl text-lg text-muted-foreground text-pretty">
-            Claude on your laptop tonight, Codex on CI tomorrow, Gemini in the cloud next week. Batzar keeps the decisions, the handoffs and who holds what, so no run starts from zero.
+            Claude on your laptop tonight, Codex on CI tomorrow, Gemini in the cloud next week.
+            Batzar keeps the decisions, the handoffs and who holds what, so no run starts from zero.
           </p>
-          <div className="mt-8"><Ctas /></div>
-          <div className="mt-8 max-w-xl"><Install /></div>
+          <div className="mt-8">
+            <Ctas />
+          </div>
+          <div className="mt-8 max-w-xl">
+            <Install />
+          </div>
         </div>
         <div className="relative">
           <Window title="claude-laptop" sub="Anthropic · mbp-matt · 18:40">
             <Term lines={evening} from={0} n={n} />
           </Window>
           <div className="flex items-center gap-3 py-3 pl-6 text-xs text-muted-foreground">
-            <span className={`grid size-7 place-items-center rounded-full border transition-colors duration-500 ${n >= 5 ? "border-signal text-signal" : "border-border"}`}><ArrowDown className="size-3.5" /></span>
+            <span
+              className={`grid size-7 place-items-center rounded-full border transition-colors duration-500 ${n >= 5 ? "border-signal text-signal" : "border-border"}`}
+            >
+              <ArrowDown className="size-3.5" />
+            </span>
             kept in Batzar overnight: the Brief, the handoff, the Lease
           </div>
           <Window title="codex-ci" sub="OpenAI · build-02 · 02:13">

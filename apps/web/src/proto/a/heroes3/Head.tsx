@@ -13,17 +13,35 @@ export type Role = {
   extra?: ReactNode;
 };
 
-export function Head({ as = "hero", title, lead, above, extra, center = true, light = false }: Role & { center?: boolean; light?: boolean }) {
+export function Head({
+  as = "hero",
+  title,
+  lead,
+  above,
+  extra,
+  center = true,
+  light = false,
+}: Role & { center?: boolean; light?: boolean }) {
   const H = as === "hero" ? "h1" : "h2";
-  const size = as === "hero"
-    ? `text-5xl tracking-[-0.05em] sm:text-[72px] sm:leading-[0.98] ${light ? "font-light" : "font-semibold"}`
-    : `text-4xl tracking-[-0.04em] sm:text-[52px] sm:leading-[1.02] ${light ? "font-light" : "font-semibold"}`;
+  const size =
+    as === "hero"
+      ? `text-5xl tracking-[-0.05em] sm:text-[72px] sm:leading-[0.98] ${light ? "font-light" : "font-semibold"}`
+      : `text-4xl tracking-[-0.04em] sm:text-[52px] sm:leading-[1.02] ${light ? "font-light" : "font-semibold"}`;
   return (
     <div className={center ? "mx-auto max-w-3xl text-center" : "max-w-3xl"}>
       {as === "hero" && above}
       <H className={`${size} text-balance ${as === "hero" && above ? "mt-7" : ""}`}>{title}</H>
-      <p className={`mt-5 max-w-2xl text-lg text-muted-foreground text-pretty ${center ? "mx-auto" : ""}`}>{lead}</p>
-      {extra ?? (as === "hero" && <div className="mt-7"><Ctas center={center} /></div>)}
+      <p
+        className={`mt-5 max-w-2xl text-lg text-muted-foreground text-pretty ${center ? "mx-auto" : ""}`}
+      >
+        {lead}
+      </p>
+      {extra ??
+        (as === "hero" && (
+          <div className="mt-7">
+            <Ctas center={center} />
+          </div>
+        ))}
     </div>
   );
 }

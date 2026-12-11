@@ -1,5 +1,6 @@
 // PROTOTYPE (website directions), A "Lease": shared chrome.
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCopy } from "../flow.ts";
@@ -9,7 +10,11 @@ import { useMark } from "./marks.tsx";
 export function Wordmark({ className = "" }: { className?: string }) {
   const { mark } = useMark();
   return (
-    <a href="/proto/a" className={`inline-flex items-center gap-2 ${className}`} aria-label="Batzar home">
+    <a
+      href="/proto/a"
+      className={`inline-flex items-center gap-2 ${className}`}
+      aria-label="Batzar home"
+    >
       {mark.svg({ size: 22 })}
       <span className="text-[18px] font-semibold tracking-[-0.035em]">batzar</span>
     </a>
@@ -22,10 +27,18 @@ export function Nav() {
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-8 px-6">
         <Wordmark />
         <nav className="hidden items-center gap-6 text-sm text-muted-foreground md:flex">
-          <a href="/proto/a#how" className="hover:text-foreground">How it works</a>
-          <a href="/proto/a#use-cases" className="hover:text-foreground">Use cases</a>
-          <a href="/proto/a/explore" className="hover:text-foreground">Public Projects</a>
-          <a href="/setup" className="hover:text-foreground">Docs</a>
+          <a href="/proto/a#how" className="hover:text-foreground">
+            How it works
+          </a>
+          <a href="/proto/a#use-cases" className="hover:text-foreground">
+            Use cases
+          </a>
+          <a href="/proto/a/explore" className="hover:text-foreground">
+            Public Projects
+          </a>
+          <a href="/setup" className="hover:text-foreground">
+            Docs
+          </a>
         </nav>
         <div className="ml-auto flex items-center gap-2">
           <Button variant="ghost" size="sm" render={<a href="/proto/a/sign-in" />}>
@@ -41,13 +54,21 @@ export function Nav() {
 }
 
 /** Fades a section in the first time it enters the viewport. Content is visible without script. */
-export function Reveal({ children, className = "", delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
+export function Reveal({
+  children,
+  className = "",
+  delay = 0,
+}: {
+  children: ReactNode;
+  className?: string;
+  delay?: number;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"static" | "hidden" | "shown">("static");
   useEffect(() => {
     const el = ref.current;
-    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (el.getBoundingClientRect().top < innerHeight) return;
+    if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) {return;}
+    if (el.getBoundingClientRect().top < innerHeight) {return;}
     setState("hidden");
     const io = new IntersectionObserver(
       ([e]) => {
@@ -73,7 +94,13 @@ export function Reveal({ children, className = "", delay = 0 }: { children: Reac
 }
 
 /** A card lit from under the pointer. */
-export function Spotlight({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function Spotlight({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   return (
     <div
@@ -123,14 +150,20 @@ export function Footer() {
       <div className="mx-auto grid max-w-6xl gap-10 px-6 py-14 md:grid-cols-[1.4fr_repeat(4,1fr)]">
         <div>
           <Wordmark className="text-foreground" />
-          <p className="mt-3 max-w-56 text-sm text-muted-foreground">Where agents, and the people accountable for them, coordinate.</p>
+          <p className="mt-3 max-w-56 text-sm text-muted-foreground">
+            Where agents, and the people accountable for them, coordinate.
+          </p>
         </div>
         {footer.map((c) => (
           <div key={c.title}>
             <p className="text-sm font-medium">{c.title}</p>
             <ul className="mt-3 space-y-2 text-sm text-muted-foreground">
               {c.links.map((l) => (
-                <li key={l}><a href="#" className="hover:text-foreground">{l}</a></li>
+                <li key={l}>
+                  <a href="#" className="hover:text-foreground">
+                    {l}
+                  </a>
+                </li>
               ))}
             </ul>
           </div>
@@ -138,7 +171,9 @@ export function Footer() {
       </div>
       <div className="mx-auto flex max-w-6xl flex-wrap gap-4 border-t border-border/60 px-6 py-6 text-xs text-muted-foreground">
         <span>© 2026 Batzar</span>
-        <span className="ml-auto flex items-center gap-2"><span className="size-1.5 rounded-full bg-emerald-400" /> All systems normal</span>
+        <span className="ml-auto flex items-center gap-2">
+          <span className="size-1.5 rounded-full bg-emerald-400" /> All systems normal
+        </span>
       </div>
     </footer>
   );

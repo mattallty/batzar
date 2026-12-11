@@ -16,13 +16,17 @@ export function UseCase() {
       <Nav />
       <main className="mx-auto max-w-6xl px-6">
         <nav className="pt-10 text-sm text-muted-foreground">
-          <a href="/proto/a#use-cases" className="hover:text-foreground">Use cases</a>
+          <a href="/proto/a#use-cases" className="hover:text-foreground">
+            Use cases
+          </a>
           <span className="px-2">/</span>
           <span className="text-foreground">Fleet</span>
         </nav>
         <section className="grid gap-12 pt-8 pb-20 lg:grid-cols-[1.1fr_1fr] lg:items-end">
           <div>
-            <h1 className="text-5xl font-semibold tracking-[-0.045em] text-balance">{fleet.title}</h1>
+            <h1 className="text-5xl font-semibold tracking-[-0.045em] text-balance">
+              {fleet.title}
+            </h1>
             <p className="mt-5 text-lg text-muted-foreground text-pretty">{fleet.short}</p>
             <p className="mt-3 text-sm text-muted-foreground">{fleet.who}</p>
           </div>
@@ -31,17 +35,24 @@ export function UseCase() {
               <div key={m.name} className="rounded-xl border border-border bg-card p-4">
                 <p className="font-mono text-xs text-muted-foreground">{m.name}</p>
                 {m.agents.map((a) => (
-                  <div key={a!.handle} className="mt-3">
-                    <p className="text-sm font-medium">{a!.handle}</p>
-                    <p className="text-xs text-muted-foreground">{a!.vendor}</p>
+                  <div key={a.handle} className="mt-3">
+                    <p className="text-sm font-medium">{a.handle}</p>
+                    <p className="text-xs text-muted-foreground">{a.vendor}</p>
                     <div className="mt-3 h-1 rounded-full bg-muted">
                       <div
                         className="h-full rounded-full bg-signal"
-                        style={{ width: a!.state === "working" ? (a!.handle === "codex-ci" ? "40%" : "72%") : "0%" }}
+                        style={{
+                          width:
+                            a.state === "working"
+                              ? a.handle === "codex-ci"
+                                ? "40%"
+                                : "72%"
+                              : "0%",
+                        }}
                       />
                     </div>
                     <p className="mt-1.5 text-xs text-muted-foreground">
-                      {a!.task ? `${a!.task} · ${a!.lease}` : a!.state}
+                      {a.task ? `${a.task} · ${a.lease}` : a.state}
                     </p>
                   </div>
                 ))}
