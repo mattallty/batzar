@@ -33,4 +33,4 @@ A Project or an account moves between Regions only by Export (ADR-0026).
 - ADR-0001 is amended: the Region is the service's, not each Project's or account's. ADR-0005's issuer per Region, ADR-0006's instance per Region, and the Region of ADR-0021 and ADR-0022 are replaced by this ADR.
 - The secrets `TOKEN_SIGNING_KEY_EU` and `TOKEN_SIGNING_KEY_US` give way to `TOKEN_SIGNING_KEY` on the server and in the Deploy workflow.
 - An Agent outside Europe still pays the distance to the EU on each call (ADR-0021).
-- #96, Workspaces across Regions, waits for a second Region.
+- #96, Workspaces across Regions, is closed: a second Region is another deployment, and a Workspace does not span two.
