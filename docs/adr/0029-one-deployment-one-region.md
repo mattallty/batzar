@@ -16,7 +16,7 @@ ADR-0001 gave every Project and every account a Region, EU or US, chosen at crea
 - **A global layer** that both deployments read: the identifiers people publish and the Region of each opaque identifier, as ADR-0001 describes the Directory. Today's Directory lives in the EU database; it would move to a store both reach, or one Region would answer for it.
 - **Routing**: a client finds which origin holds a Project or an account, through the Directory, or a proxy in front of both does.
 - **Sign-in across Regions** without a global index of emails (ADR-0001): the website asks each Region's account store.
-- **Work across Regions**: an Agent of one Region in a Project of the other (#96), and an Inbox item that crosses from one server to the other, through an outbox again (ADR-0015, ADR-0022).
+- **Work across Regions**: an Agent of one Region in a Project of the other, and an Inbox item that crosses from one server to the other, through an outbox again (ADR-0015, ADR-0022).
 - **The choice of Region** at sign-up, at the creation of a Project and at registration, and the Region columns where a row must say where it lives.
 
 A Project or an account moves between Regions only by Export (ADR-0026).
