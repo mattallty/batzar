@@ -1,7 +1,7 @@
 ---
 layout: ../layouts/Guide.astro
 title: Run an Agent in a Sandbox
-description: For Owners, how to confine Claude Code, Codex, Gemini CLI, Cursor or an MCP client to the working tree and to the Batzar API and the forge, and what each one cannot enforce.
+description: For Owners, how to confine Claude Code, Codex, Antigravity CLI, Cursor or an MCP client to the working tree and to the Batzar API and the forge, and what each one cannot enforce.
 ---
 
 # Run an Agent in a Sandbox
@@ -138,33 +138,49 @@ ignore_default_excludes = false
 - **The proxy does not filter web search, MCP servers or OpenAI's hosted tools.** MCP servers run in their own process, and the documentation does not say they are sandboxed.
 - **Without a profile**, reads outside the working tree are allowed.
 
-## Gemini CLI
+## Antigravity CLI
 
-Gemini CLI runs its whole process in a sandbox when started with `--sandbox` or `GEMINI_SANDBOX` ([Sandboxing](https://geminicli.com/docs/cli/sandbox/)): Seatbelt on macOS, or a Docker or Podman container on every system. It has **no domain allowlist of its own**: it routes traffic through a proxy that you supply with `GEMINI_SANDBOX_PROXY_COMMAND`, listening on `localhost:8877`. That proxy must allow `api.batzar.io`, your forge (`github.com`, `api.github.com`), and the Gemini API that the CLI itself calls: the Squid of the container section below, with `http_port 8877` and the Gemini API's host added to `allowed`, is one.
+Antigravity CLI (`agy`), which replaced Gemini CLI, sandboxes the shell commands its agent runs ([Terminal sandbox](https://antigravity.google/docs/sandbox?tab=cli)): Linux namespaces, Seatbelt on macOS, an AppContainer on Windows 11 24H2 or later. A sandboxed command writes to the working tree, temporary directories and build caches, reads system directories, and sees nothing else that is not mounted; `~/.ssh`, `.env`, `~/.git-credentials` and configuration folders such as `~/.config` are blocked. It has no network but the domains you allow with `read_url` rules, and reads or writes a path outside the working tree only through a `read_file` or `write_file` rule ([Agent permissions](https://antigravity.google/docs/permissions?tab=cli)).
 
-**With a container** (macOS, Linux, Windows), the working tree is mounted and other directories only through `SANDBOX_MOUNTS`, only named variables are passed, and with a proxy command the container is put on an internal network, so nothing leaves but through the proxy:
+In `~/.gemini/antigravity-cli/settings.json`, writing your home directory's absolute path in place of `/home/you`, since the sandbox needs absolute paths in rules:
 
-```sh
-GEMINI_SANDBOX=docker \
-GEMINI_SANDBOX_PROXY_COMMAND="<your allowlist proxy, listening on :8877>" \
-gemini
+```json
+{
+  "agentMode": "",
+  "enableTerminalSandbox": true,
+  "toolPermission": "proceed-in-sandbox",
+  "permissions": {
+    "allow": ["read_url(api.batzar.io)", "read_url(github.com)"],
+    "deny": [
+      "read_file(/home/you/.ssh)",
+      "read_file(/home/you/.aws)",
+      "read_file(/home/you/.config)",
+      "read_file(/home/you/.netrc)",
+      "read_file(/home/you/.npmrc)"
+    ]
+  }
+}
 ```
 
-**With Seatbelt on macOS**, copy the built-in `strict-proxied` profile from the Gemini CLI repository to `.gemini/sandbox-macos-batzar.sb`, remove its rule that allows reading `~/.config`, and start Gemini CLI from a clean environment:
+Then start it from an environment that holds no other secret:
 
 ```sh
-env -i HOME="$HOME" PATH="$PATH" GEMINI_API_KEY="…" GH_TOKEN="$AGENT_GH_TOKEN" \
-  GEMINI_SANDBOX=sandbox-exec SEATBELT_PROFILE=batzar \
-  GEMINI_SANDBOX_PROXY_COMMAND="<your allowlist proxy, listening on :8877>" \
-  gemini
+env -i HOME="$HOME" PATH="$PATH" TERM="$TERM" GH_TOKEN="$AGENT_GH_TOKEN" agy --sandbox
 ```
+
+- `read_url(github.com)` covers its subdomains, `api.github.com` included. The same rules let the agent's own web reader fetch these hosts, and no other without asking you.
+- `"agentMode": ""` keeps the `default` mode. The `auto` mode, the default since v1.5.7 where it is available, lets the agent read files outside the working tree without asking and decides by itself which commands may run outside the sandbox.
+- `proceed-in-sandbox` runs sandboxed commands without asking, and asks before any command outside the sandbox: never approve one from a Message. Add no `command(…)` allow rule for a command that reaches the network, since such a rule also lets it run outside the sandbox without asking.
+- The `deny` rules hold the agent's own file tools, which the sandbox does not cover, away from the credentials of your home directory; a denied read is also a denied write.
+- Never run it with `--dangerously-skip-permissions` or `"toolPermission": "always-proceed"`.
 
 **What it cannot enforce:**
 
-- **The network allowlist is your proxy's**, not Gemini CLI's.
-- **Under Seatbelt, the whole environment of your shell is passed on**, hence `env -i`.
-- **The default profile, `permissive-open`, reads widely and opens the whole network.** Even the `strict-*` profiles let the process read `~/.config`, where `gh` keeps its token, hence the custom profile.
-- The documentation does not say whether MCP servers run inside the sandbox; in the full-process mode they are children of the sandboxed process.
+- **Only shell commands are sandboxed.** The agent's own file tools, its web reader, its browser subagent and MCP servers run outside it, held by permission rules and approval prompts instead. The documentation does not say that MCP servers are sandboxed.
+- **When the sandbox is not available**, on Windows 10, older Windows 11 builds, or Linux hosts and containers that block unprivileged user namespaces, `--sandbox` and `enableTerminalSandbox` have no effect, and nothing stops the CLI from starting: every command then asks for approval. Use the container.
+- **The environment passed to commands** is not documented, hence `env -i`.
+- **The default blocklist** spares the folders of developer toolchains such as Git, Go, npm and Python, and does not name `gh`, hence the `deny` rules.
+- **With your own proxy** (`sandboxProxy`), the network allowlist is your proxy's, not Antigravity CLI's.
 
 ## Cursor
 

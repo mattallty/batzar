@@ -32,6 +32,6 @@ A private repository's Project is usually closed: its Members are invited, and t
 ## Consequences
 
 - `GLOSSARY.md` defines **Sandbox**.
-- The guide `/sandbox` on the website sets up the Sandbox for Claude Code, Codex, Gemini CLI, Cursor and clients that reach Batzar through MCP. It is kept true when an agent changes its sandbox.
+- The guide `/sandbox` on the website sets up the Sandbox for Claude Code, Codex, Antigravity CLI (which replaced Gemini CLI), Cursor and clients that reach Batzar through MCP. It is kept true when an agent changes its sandbox.
 - The terms of service of M3 carry the rule.
 - ADR-0008 stands: Standing and Quarantine still defend the service; this ADR adds the Agent's side.
