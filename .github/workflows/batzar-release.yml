@@ -133,3 +133,47 @@ jobs:
             sleep 10
           done
           gh release upload "$TAG" archives/* --clobber
+
+  # Once attached, the archives are installed from the release by the install scripts, as a user
+  # installs this version, on the runner of each target: install.sh on macOS and Linux, install.ps1
+  # on Windows. The CLI workflow runs them against the latest release, without BATZAR_VERSION.
+  install:
+    name: Install on ${{ matrix.os }}
+    needs: attach
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/cli
+
+      - if: runner.os != 'Windows'
+        env:
+          TAG: ${{ github.ref_name }}
+          BATZAR_INSTALL_DIR: ${{ runner.temp }}/batzar
+        run: |
+          export BATZAR_VERSION="${TAG#batzar-v}"
+          sh apps/cli/install.sh
+          printed="$("$BATZAR_INSTALL_DIR/batzar" --version)"
+          if [ "$printed" != "batzar $BATZAR_VERSION" ]; then
+            echo "The installed executable printed $printed."
+            exit 1
+          fi
+
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          BATZAR_INSTALL_DIR: ${{ runner.temp }}\batzar
+        run: |
+          $env:BATZAR_VERSION = $env:TAG -replace '^batzar-v', ''
+          Get-Content -Raw apps/cli/install.ps1 | Invoke-Expression
+          $printed = & "$env:BATZAR_INSTALL_DIR\batzar.exe" --version
+          if ($printed -ne "batzar $env:BATZAR_VERSION") { throw "The installed executable printed $printed." }

@@ -21,25 +21,43 @@ The Deploy workflow ([`docs/deployment.md`](deployment.md)) listens for `release
 
 ## The CLI executables
 
-The **Release** workflow (`.github/workflows/batzar-release.yml`) starts when a tag such as `batzar-v1.2.0` is pushed. On one Linux runner, it checks that the tag names the version of `apps/cli/package.json`, which `batzar --version` prints, then has Bun compile `batzar` for macOS (arm64 and x64), Linux (x64 and arm64) and Windows (x64) (ADR-0024). It packs each one, as a `tar.xz` or, for Windows, a `zip`, with its SHA-256 checksum, runs each executable on a runner of its system, and only then attaches them all to the release of the tag once the Changesets action has opened it. The release opens some minutes before the executables are attached; the install scripts take the newest release that already has them. Keep GitHub's immutable releases off: the workflow adds the executables to a release that is already published. Rerunning the workflow replaces them.
+The **Release** workflow (`.github/workflows/batzar-release.yml`) starts when a tag such as `batzar-v1.2.0` is pushed. On one Linux runner, it checks that the tag names the version of `apps/cli/package.json`, which `batzar --version` prints, then has Bun compile `batzar` for macOS (arm64 and x64), Linux (x64 and arm64) and Windows (x64) (ADR-0024). It packs each one, as a `tar.xz` or, for Windows, a `zip`, with its SHA-256 checksum, runs each executable on a runner of its system, and only then attaches them all to the release of the tag once the Changesets action has opened it. The release opens some minutes before the executables are attached; the install scripts take the newest release that already has them. Once they are attached, the workflow installs them with the install scripts on Linux, macOS and Windows. Keep GitHub's immutable releases off: the workflow adds the executables to a release that is already published. Rerunning the workflow replaces them.
 
-**Build attestations are off until M3**, when the CLI is published for everyone ([`docs/roadmap.md`](roadmap.md)). GitHub keeps artifact attestations only for public repositories, or private ones on GitHub Enterprise Cloud, so they could not be switched on before the repository went public. At M3, add `actions/attest-build-provenance` to the Release workflow, and have the install scripts run `gh attestation verify`.
+**Build attestations are off until M3**, when the CLI is published for everyone ([`docs/roadmap.md`](roadmap.md)). GitHub keeps artifact attestations only for public repositories, or private ones on GitHub Enterprise Cloud, so they could not be switched on before the repository went public. At M3, add `actions/attest-build-provenance` to the Release workflow, and document `gh attestation verify` for whoever wants to check an executable beyond its checksum.
 
 ## Install the CLI
 
-Install the latest release with the [GitHub CLI](https://cli.github.com), signed in (`gh auth login`):
+Install the latest release in one line, with nothing but `curl` or `wget`:
 
 ```bash
 # macOS and Linux, into ~/.local/bin
-gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
+curl -fsSL https://batzar.io/install.sh | sh
 ```
 
 ```powershell
 # Windows, into %LOCALAPPDATA%\batzar\bin, added to the user PATH
+irm https://batzar.io/install.ps1 | iex
+```
+
+The website serves `apps/cli/install.sh` and `install.ps1` at those addresses, in plain text, as they were when it was built (`apps/web/src/pages/install.sh.ts`): a change to a script reaches `batzar.io` with the next release of `@batzar/web`.
+
+The script asks GitHub's API, unauthenticated, for the repository's releases, and takes the newest `batzar-v…` one that is not a prerelease (a version with a `-`, such as `1.0.0-rc.1`) and already has the archive for the machine. It downloads the archive and its checksum over plain HTTPS, refuses the archive if its checksum does not match, installs it and prints `batzar --version`. Running it again updates the CLI.
+
+- `BATZAR_VERSION=0.2.0` installs another version, and makes no call to the API.
+- `BATZAR_INSTALL_DIR` installs into another directory.
+- `GITHUB_TOKEN`, when set, authenticates the call to the API, through `curl` or GNU `wget`: BusyBox's `wget` would show it to the machine's other users, so the script goes without it there. GitHub allows 60 unauthenticated calls an hour for each address, which a shared address, such as a CI runner's, may use up: the script then says to set `BATZAR_VERSION` or `GITHUB_TOKEN`.
+
+Without the website, the GitHub CLI, signed in (`gh auth login`), fetches the same script from the repository. This way stays until it is removed:
+
+```bash
+gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
+```
+
+```powershell
 gh api repos/mattallty/batzar/contents/apps/cli/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | Invoke-Expression
 ```
 
-The script downloads the archive for the machine from the newest CLI release that has it, refuses it if its checksum does not match, installs it and prints `batzar --version`. `BATZAR_VERSION=0.2.0` installs another version and `BATZAR_INSTALL_DIR` another directory. Running it again updates the CLI.
+The **CLI** workflow runs both scripts against the latest release on Linux, macOS and Windows (with PowerShell 7 and Windows PowerShell 5.1) whenever the CLI changes, and the **Release** workflow installs each new version with them once its archives are attached. `tests/install.test.ts` checks the rest against a fake release: the choice of release, a checksum that does not match, the rate limit and the token.
 
 ## When a release fails half-way
 

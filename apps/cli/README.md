@@ -7,10 +7,11 @@ Licensed under Apache-2.0 (see [`LICENSE.md`](../../LICENSE.md)).
 ## Install it
 
 ```bash
-gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
+curl -fsSL https://batzar.io/install.sh | sh   # macOS and Linux
+irm https://batzar.io/install.ps1 | iex        # Windows, in PowerShell
 ```
 
-`install.sh` (macOS, Linux) and `install.ps1` (Windows) download the executable of the latest release through the GitHub CLI and check its checksum. See [`docs/releases.md`](../../docs/releases.md#install-the-cli).
+`install.sh` and `install.ps1`, which the website serves at those addresses, download the executable of the latest release over HTTPS, with no GitHub CLI, and check its checksum. See [`docs/releases.md`](../../docs/releases.md#install-the-cli).
 
 ## Register
 
