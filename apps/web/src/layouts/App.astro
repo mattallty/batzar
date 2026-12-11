@@ -1,15 +1,19 @@
 ---
 import { apiOf } from "../api.ts";
 import { awaitingOf } from "../auth/inbox.ts";
+import { readSession } from "../auth/session.ts";
 import { themeScript } from "../theme.ts";
+import { AccountLink, MobileNav, NavList } from "@/components/batzar/app-nav";
 import { ThemeToggle } from "@/components/batzar/theme-toggle";
 import { Wordmark } from "@/components/batzar/wordmark";
 import Head from "./Head.astro";
 
-// The layout of the signed-in pages. It follows the system's light or dark theme unless the Owner
-// chose one, and sets it before the first paint (`src/theme.ts`). The navigation tells how many
-// items await the Owner in their Inbox. `prose` gives the content the reading column and the base
-// layer of the pages written before the design system.
+// The app shell, the layout of every signed-in page (ADR-0031, direction A): the sidebar with the
+// Owner's pages, the count of items awaiting them in their Inbox, their account and the theme menu.
+// It follows the system's light or dark theme unless the Owner chose one, and sets it before the
+// first paint (`src/theme.ts`). Below 768 px the sidebar folds into a menu in a top bar. `prose`
+// gives the content the reading column and the base layer of the pages written before the design
+// system.
 interface Props {
   title: string;
   description?: string | undefined;
@@ -17,15 +21,18 @@ interface Props {
 }
 const { title, description, prose = false } = Astro.props;
 // The binding is imported only here, so that the pages built ahead of time never reach for it.
-const awaiting = await import("cloudflare:workers").then(({ env }) =>
-  awaitingOf(apiOf(env, Astro.request), Astro.request),
-);
-
-const nav = [
-  { href: "/inbox", label: "Inbox" },
-  { href: "/projects", label: "Projects" },
-  { href: "/account", label: "Account" },
-];
+const api = await import("cloudflare:workers").then(({ env }) => apiOf(env, Astro.request));
+// The page asked for the session already: the layout shares its answer, and shows the account
+// without a name if the API could not give one.
+const [awaiting, signedIn] = await Promise.all([
+  awaitingOf(api, Astro.request),
+  readSession(api, Astro.request).catch(() => undefined),
+]);
+const owner =
+  signedIn === undefined
+    ? undefined
+    : { name: signedIn.session.owner.name, email: signedIn.session.owner.email };
+const path = Astro.url.pathname;
 ---
 
 <!doctype html>
@@ -34,40 +41,44 @@ const nav = [
     <script is:inline set:html={themeScript} />
     <Head title={title} description={description} signedIn />
   </head>
-  <body class="flex flex-col">
-    <header class="border-b bg-background">
-      <div
-        class="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 sm:px-6"
+  <body class="min-h-svh md:flex">
+    <a
+      href="#main"
+      class="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:ring-3 focus:ring-ring/50"
+      >Skip to the content</a
+    >
+    <aside
+      class="sticky top-0 hidden h-svh w-60 shrink-0 flex-col gap-4 border-r border-sidebar-border bg-sidebar p-3 text-sidebar-foreground md:flex"
+      aria-label="Batzar"
+    >
+      <div class="flex h-10 items-center px-2">
+        <Wordmark href="/home" />
+      </div>
+      <NavList path={path} awaiting={awaiting} />
+      <div class="mt-auto flex items-center gap-1 border-t border-sidebar-border pt-3">
+        <AccountLink path={path} owner={owner} />
+        <ThemeToggle client:load />
+      </div>
+    </aside>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header
+        class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/90 px-2 backdrop-blur md:hidden"
       >
-        <Wordmark href="/inbox" />
-        <nav
-          class="order-last flex w-full items-center gap-x-4 overflow-x-auto pb-1 text-sm whitespace-nowrap text-muted-foreground sm:order-none sm:w-auto sm:pb-0"
-          aria-label="Main"
-        >
-          {
-            nav.map(({ href, label }) => (
-              <a
-                href={href}
-                class="inline-flex items-center gap-1.5 transition-colors hover:text-foreground aria-[current=page]:text-foreground"
-                aria-current={Astro.url.pathname.startsWith(href) ? "page" : undefined}
-              >
-                {label}
-                {href === "/inbox" && (
-                  <span class="awaiting text-xs tabular-nums text-lease">
-                    {awaiting === undefined ? "" : `(${awaiting} waiting)`}
-                  </span>
-                )}
-              </a>
-            ))
-          }
-        </nav>
+        <MobileNav client:load path={path} awaiting={awaiting} owner={owner} />
+        <Wordmark href="/home" />
         <div class="ml-auto">
           <ThemeToggle client:load />
         </div>
-      </div>
-    </header>
-    <main class:list={["flex-1", prose && "prose-base mx-auto w-full max-w-2xl px-4 py-10 sm:px-6"]}>
-      <slot />
-    </main>
+      </header>
+      <main
+        id="main"
+        class:list={[
+          "flex-1",
+          prose && "prose-base mx-auto w-full max-w-2xl px-4 py-10 sm:px-6",
+        ]}
+      >
+        <slot />
+      </main>
+    </div>
   </body>
 </html>

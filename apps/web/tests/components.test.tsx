@@ -10,6 +10,8 @@ import {
   ReviewBadge,
   StandingBadge,
 } from "../src/components/batzar/badges.tsx";
+import { isCurrent, MobileNav, NavList } from "../src/components/batzar/app-nav.tsx";
+import { CopyCommand } from "../src/components/batzar/copy-command.tsx";
 import { EmptyState } from "../src/components/batzar/empty-state.tsx";
 import { ThemeToggle } from "../src/components/batzar/theme-toggle.tsx";
 import { Mark, Wordmark } from "../src/components/batzar/wordmark.tsx";
@@ -440,5 +442,62 @@ describe("the theme of the Owner pages", () => {
     await userEvent.click(screen.getByRole("menuitemradio", { name: "Dark" }));
     expect(dark()).toBe(true);
     expect(localStorage.getItem(themeKey)).toBe("dark");
+  });
+});
+
+describe("the app shell", () => {
+  const owner = { name: "Ada", email: "ada@example.test" };
+
+  test("the navigation lists the Owner's pages, marks the current one and counts the Inbox", () => {
+    render(<NavList path="/projects/prj_1/threads/thr_1" awaiting={3} />);
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const links = [...nav.querySelectorAll("a")];
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/home",
+      "/inbox",
+      "/projects",
+      "/agents",
+      "/workspaces",
+    ]);
+    expect(screen.getByRole("link", { name: "Inbox 3 waiting" })).toBeTruthy();
+    expect(links.filter((link) => link.getAttribute("aria-current") === "page")).toEqual([
+      screen.getByRole("link", { name: "Projects" }),
+    ]);
+  });
+
+  test("the navigation shows no count when nothing awaits, or the API cannot say", () => {
+    const { rerender } = render(<NavList path="/home" awaiting={0} />);
+    expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+    rerender(<NavList path="/home" awaiting={undefined} />);
+    expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  });
+
+  test("a page belongs to its destination and the paths under it, not to a name that starts alike", () => {
+    expect(isCurrent("/home", "/home")).toBe(true);
+    expect(isCurrent("/homework", "/home")).toBe(false);
+    expect(isCurrent("/claim", "/agents", ["/claim"])).toBe(true);
+    expect(isCurrent("/account/delete", "/account")).toBe(true);
+  });
+
+  test("on a phone, the menu opens the navigation and the account in a sheet, from the keyboard", async () => {
+    render(<MobileNav path="/inbox" awaiting={6} owner={owner} />);
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    screen.getByRole("button", { name: "Open the menu, 6 waiting in your Inbox" }).focus();
+    await userEvent.keyboard("{Enter}");
+    const sheet = await screen.findByRole("dialog", { name: "Menu" });
+    expect(sheet.querySelector('a[aria-current="page"]')?.getAttribute("href")).toBe("/inbox");
+    expect(screen.getByRole("link", { name: "Inbox 6 waiting" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Ada.*ada@example\.test/ })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+  });
+
+  test("a command to copy shows its text, and its button copies it and says so", async () => {
+    const user = userEvent.setup();
+    render(<CopyCommand command="batzar auth claim" />);
+    expect(screen.getByText("batzar auth claim").tagName).toBe("CODE");
+    await user.click(screen.getByRole("button", { name: "Copy the command" }));
+    expect(await navigator.clipboard.readText()).toBe("batzar auth claim");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   });
 });
