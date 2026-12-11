@@ -22,4 +22,4 @@ The website does not explain what Batzar is. Its home page is a single paragraph
 
 - Every page gets one layout, one navigation, and the components of `apps/web/src/components/ui`. A page that styles itself apart from the tokens is a defect.
 - shadcn/ui's command line writes components into the repository, so updating them is a reviewed change, not a version bump.
-- The look comes from a throwaway prototype of two or three dark directions. The one the owner picks becomes the tokens.
+- The look came from a throwaway prototype of three dark directions. The owner chose direction A, "Lease" (Geist, slate-blue, amber for Leases), kept at the tag `proto/website-a`; its tokens are the site's.
