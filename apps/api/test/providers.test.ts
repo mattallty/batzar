@@ -224,6 +224,19 @@ describe.each(both)("a new address, signing in with %s", (provider) => {
     const cookie = signedIn(await signInWith(provider, { ...unverified, verified: true }));
     expect((await sessionOf(cookie)).email).toBe(email);
   });
+
+  test("stays off the Waitlist when the provider did not verify it", async () => {
+    const email = freshMailbox();
+    const operator = await signUp();
+    expect(refused(await signInWith(provider, person(email, false)))).toBe("email_not_verified");
+    const listed = await fromSiteWith(
+      { OPERATOR_OWNER_IDS: operator.ownerId },
+      "/auth/operator/waitlist?limit=200",
+      { cookie: operator.cookie },
+    );
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(await listed.json())).not.toContain(email);
+  });
 });
 
 describe.each(both)("an address that has an account, signing in with %s", (provider) => {

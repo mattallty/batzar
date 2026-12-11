@@ -1,7 +1,7 @@
 import { z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import type { Api, ApiEnv } from "../app.ts";
-import { failure, ownerOfChange } from "../identity/claim-page.ts";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ownerAuth, providerErrorURL, siteOrigin } from "./auth.ts";
 import { recentSignInSeconds } from "./policy.ts";
 import { isProviderId, offeredProviders, providerIds, providerNames } from "./providers.ts";
@@ -60,6 +60,17 @@ function parseSignInRequest(text: string): z.infer<typeof SignInRequest> | undef
   } catch {
     return undefined;
   }
+}
+
+function failure(
+  c: ProviderContext,
+  status: ContentfulStatusCode,
+  code: string,
+  message: string,
+  hint: string,
+) {
+  c.header("Cache-Control", "no-store");
+  return c.json({ code, message, hint }, status);
 }
 
 function notOffered(c: ProviderContext) {
@@ -204,11 +215,19 @@ export function registerProviders(api: Api): void {
   });
 
   api.post("/auth/account/providers/:provider/unlink", async (c) => {
-    const signedIn = await ownerOfChange(c);
-    if (!signedIn.ok) {
-      return signedIn.refusal;
+    if (c.req.header("origin") !== siteOrigin(c.env)) {
+      return failure(
+        c,
+        403,
+        "forbidden_origin",
+        "This operation answers the website only.",
+        "Unlink the provider from the account page of the website.",
+      );
     }
-    const owner = signedIn.value;
+    const owner = await currentOwner(c);
+    if (owner === undefined) {
+      return failure(c, 401, "not_signed_in", "Nobody is signed in.", "Sign in at /sign-in.");
+    }
     if (Date.now() - owner.signedInAt > recentSignInSeconds * 1000) {
       return failure(
         c,

@@ -36,25 +36,33 @@ export function isProviderId(value: string): value is ProviderId {
   return (providerIds as ReadonlyArray<string>).includes(value);
 }
 
-/** A setting's value, or `undefined` where it is unset or empty. */
-function set(value: string | undefined): string | undefined {
+/** A setting's value, or `undefined` where it is unset or blank. */
+function nonBlank(value: string | undefined): string | undefined {
   return value === undefined || value.trim() === "" ? undefined : value;
 }
 
+/** The names of each provider's two settings. */
+const settingNames = {
+  github: ["OAUTH_GITHUB_CLIENT_ID", "OAUTH_GITHUB_CLIENT_SECRET"],
+  google: ["OAUTH_GOOGLE_CLIENT_ID", "OAUTH_GOOGLE_CLIENT_SECRET"],
+} as const satisfies Record<ProviderId, readonly [keyof ProviderSettings, keyof ProviderSettings]>;
+
+/** A provider's OAuth application. */
+interface Credentials {
+  readonly clientId: string;
+  readonly clientSecret: string;
+}
+
 /** The client identifier and secret of each provider whose settings are both set. */
-function credentials(
-  env: ProviderSettings,
-): Partial<Record<ProviderId, { clientId: string; clientSecret: string }>> {
-  const found: Partial<Record<ProviderId, { clientId: string; clientSecret: string }>> = {};
-  const githubId = set(env.OAUTH_GITHUB_CLIENT_ID);
-  const githubSecret = set(env.OAUTH_GITHUB_CLIENT_SECRET);
-  if (githubId !== undefined && githubSecret !== undefined) {
-    found.github = { clientId: githubId, clientSecret: githubSecret };
-  }
-  const googleId = set(env.OAUTH_GOOGLE_CLIENT_ID);
-  const googleSecret = set(env.OAUTH_GOOGLE_CLIENT_SECRET);
-  if (googleId !== undefined && googleSecret !== undefined) {
-    found.google = { clientId: googleId, clientSecret: googleSecret };
+function credentials(env: ProviderSettings): Partial<Record<ProviderId, Credentials>> {
+  const found: Partial<Record<ProviderId, Credentials>> = {};
+  for (const id of providerIds) {
+    const [idName, secretName] = settingNames[id];
+    const clientId = nonBlank(env[idName]);
+    const clientSecret = nonBlank(env[secretName]);
+    if (clientId !== undefined && clientSecret !== undefined) {
+      found[id] = { clientId, clientSecret };
+    }
   }
   return found;
 }

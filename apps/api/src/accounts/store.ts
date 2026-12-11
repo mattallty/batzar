@@ -6,6 +6,7 @@ import type { AgentScope } from "../identity/scope.ts";
 import type { SessionRecord } from "../sessions/store.ts";
 import type { TunableLimit } from "../limits.ts";
 import type { WorkspaceLimits } from "../project/store.ts";
+import type { ProviderId } from "../owners/providers.ts";
 
 /**
  * The account store (docs/spec.md, "Modules"): its registrations, Agents, claim
@@ -303,10 +304,10 @@ export interface ProviderLinkStore {
   /** The links of an Owner among `providers`, oldest first; when each was made, as ISO 8601. */
   ofOwner(
     ownerId: string,
-    providers: ReadonlyArray<string>,
+    providers: ReadonlyArray<ProviderId>,
   ): Promise<Array<{ providerId: string; linkedAt: string }>>;
   /** Removes the Owner's link to the provider; whether there was one. */
-  unlink(ownerId: string, providerId: string): Promise<boolean>;
+  unlink(ownerId: string, providerId: ProviderId): Promise<boolean>;
 }
 
 /** The tables of Better Auth's OAuth provider. */

@@ -69,7 +69,9 @@ export const basePath = "/auth";
 
 /**
  * Where a sign-in with GitHub or Google that failed sends the browser back, with an `error`: the
- * website's sign-in page. `provider-routes.ts` replaces Better Auth's codes with the API's.
+ * website's sign-in page, given with each sign-in rather than as Better Auth's `onAPIError`, which
+ * the MCP authorization server also reads. `provider-routes.ts` replaces Better Auth's codes with
+ * the API's, wherever Better Auth sent the browser.
  */
 export function providerErrorURL(env: Pick<Env, "SITE_ORIGIN">): string {
   return `${siteOrigin(env)}/sign-in`;
@@ -190,9 +192,6 @@ function createOwnerAuth(env: OwnerAuthBindings) {
     },
     verification: verificationModel,
     socialProviders: socialProviders(env),
-    // A sign-in with a provider that fails returns to the sign-in page, never to a page of Better
-    // Auth's own.
-    onAPIError: { errorURL: providerErrorURL(env) },
     // Codes are rate-limited before they reach Better Auth, with Cloudflare's rate limiter,
     // whose counts hold across isolates (`routes.ts`); Better Auth's own counts would not.
     rateLimit: { enabled: false },
