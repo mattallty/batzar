@@ -117,6 +117,7 @@ export type ServerEvent =
         | "database_connection_lost"
         | "purge_failed"
         | "jobs_failed"
+        | "inbox_emails_failed"
         | "waits_listening_lost"
         | "server_start_failed"
         | "reviews_recheck_failed";
@@ -124,6 +125,13 @@ export type ServerEvent =
     }
   | { event: "account_not_found"; pid: number }
   | { event: "deletion_notice_not_sent"; pid: number; reason: "budget" | "failed" }
+  | {
+      // An Owner's Inbox email that did not go out (#103): by the Owner's identifier only.
+      event: "inbox_email_not_sent";
+      pid: number;
+      owner_id: string;
+      reason: "budget" | "failed";
+    }
   | { event: "operator_usage"; pid: number; usage: string }
   | {
       // An Owner's account deleted (#109): by identifiers and counts only.

@@ -1,5 +1,6 @@
 import type { AccountStore } from "./accounts/store.ts";
 import type { DirectoryStore } from "./directory.ts";
+import type { InboxEmailStore } from "./inbox/email.ts";
 import type { InboxStore } from "./inbox/store.ts";
 import type { EmailKind } from "./email.ts";
 import type { ProjectStore } from "./project/store.ts";
@@ -21,6 +22,8 @@ export interface Stores {
   readonly sessions: SessionStore;
   /** The Inboxes of the Agents and the Owners, and the waits on them. */
   readonly inboxes: InboxStore;
+  /** The Inbox emails of the Owners: their settings, and when each went out (src/inbox/email.ts). */
+  readonly inboxEmails: InboxEmailStore;
   /** The emails sent over the last 24 hours, for the whole deployment (src/email.ts). */
   readonly emailBudget: EmailBudgetStore;
 }

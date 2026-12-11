@@ -13,7 +13,9 @@ What it gives a test:
   runs with, such as the site key of Turnstile.
 - **`clock`**, the time the API reads. `clock.advance(ms)` moves it forward and runs what came
   due on the way, once, at the new time, as after a pause of the server; `clock.runDue()` runs
-  what is due without moving it, such as what a write left for the Inboxes; `clock.stop()` holds
+  what is due without moving it, such as what a write left for the Inboxes; `clock.advanceWith(ms,
+  settings)` moves it and runs what came due as a process run with other settings, such as a lower
+  daily cap of emails; `clock.stop()` holds
   it still so that a test can check times to the millisecond. The clock never goes back: each
   test starts where the last one of its file left it, so that nothing a test left in storage is
   ahead of the next.

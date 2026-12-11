@@ -1,7 +1,9 @@
 ---
 import { env } from "cloudflare:workers";
 import { apiOf } from "../api.ts";
+import { readInboxEmail } from "../auth/account.ts";
 import { Account } from "../components/Account.tsx";
+import { InboxEmail } from "../components/InboxEmail.tsx";
 import { readSession } from "../auth/session.ts";
 import Page from "../layouts/Page.astro";
 
@@ -17,6 +19,7 @@ for (const cookie of setCookies) {
   Astro.response.headers.append("Set-Cookie", cookie);
 }
 Astro.response.headers.set("Cache-Control", "no-store");
+const inboxEmail = await readInboxEmail(apiOf(env, Astro.request), Astro.request);
 ---
 
 <Page title="Your account" signedIn>
@@ -26,5 +29,6 @@ Astro.response.headers.set("Cache-Control", "no-store");
     <a href="/agents">Your Agents</a> · <a href="/invitations">Your invitations</a>
   </p>
   <Account client:load session={session} />
+  <InboxEmail client:load settings={inboxEmail} />
   <p><a href="/account/delete">Delete your account</a></p>
 </Page>

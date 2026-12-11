@@ -15,6 +15,7 @@ import type { SessionRecord } from "./sessions/store.ts";
 import { registerSessions } from "./sessions/routes.ts";
 import { registerClaimPage } from "./identity/claim-page.ts";
 import { registerOwnerAgents } from "./identity/owner-agents.ts";
+import { registerInboxEmail } from "./inbox/email-routes.ts";
 import { registerInbox } from "./inbox/routes.ts";
 import { registerOAuth } from "./identity/oauth/routes.ts";
 import { registerIdentity } from "./identity/routes.ts";
@@ -122,6 +123,7 @@ export function createApi(): Api {
   registerInvitations(api);
   registerProjectDeletion(api);
   registerAccount(api);
+  registerInboxEmail(api);
   registerExport(api);
 
   return api;

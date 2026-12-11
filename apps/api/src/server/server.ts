@@ -11,6 +11,7 @@ import type { AcceptedSocket } from "../local-socket.ts";
 import { createApi } from "../app.ts";
 import { websocketRequired } from "../errors.ts";
 import { purgeExpiredRegistrations } from "../identity/purge.ts";
+import { sendInboxEmails } from "../inbox/email.ts";
 import { purgeExpiredSignIns } from "../owners/purge.ts";
 import { logServerEvent } from "../request-log.ts";
 import { serverBindings } from "./bindings.ts";
@@ -214,8 +215,7 @@ export async function startServer(
         }, config.purgeEveryMs).unref();
 
   const jobs = projectJobs();
-  const runJobs = async () => {
-    const now = Date.now();
+  const runProjectJobs = async (now: number) => {
     // The waits keep their Sessions alive whether the jobs fail or not, and the reverse.
     const [kept, ran] = await Promise.allSettled([
       waits.keepAlive(now),
@@ -227,23 +227,44 @@ export async function startServer(
       }
     }
   };
-  // One run at a time in a process: a run that lasts longer than the interval skips the next.
-  let running: Promise<void> | undefined;
+  /**
+   * Runs the jobs, then sends the Inbox emails that are due (#103), which the jobs may have made
+   * due, whether they failed or not: what the tests run when the clock moves.
+   */
+  const runJobs = async () => {
+    const now = Date.now();
+    const [ran] = await Promise.allSettled([runProjectJobs(now)]);
+    await sendInboxEmails(env, now);
+    if (ran.status === "rejected") {
+      throw ran.reason;
+    }
+  };
+  // One run of each at a time in a process: a run that lasts longer than the interval skips the
+  // next. The Inbox emails run apart, so that a slow Email Service never holds up the Leases.
+  const runner = (run: () => Promise<void>, failed: "jobs_failed" | "inbox_emails_failed") => {
+    let running: Promise<void> | undefined;
+    return () => {
+      if (running !== undefined) {
+        return;
+      }
+      running = run()
+        .catch(() => {
+          logServerEvent({ event: failed, pid: process.pid });
+        })
+        .finally(() => {
+          running = undefined;
+        });
+      after.waitUntil(running);
+    };
+  };
+  const projectRun = runner(() => runProjectJobs(Date.now()), "jobs_failed");
+  const emailRun = runner(() => sendInboxEmails(env, Date.now()), "inbox_emails_failed");
   const jobRuns =
     config.jobsEveryMs === undefined
       ? undefined
       : setInterval(() => {
-          if (running !== undefined) {
-            return;
-          }
-          running = runJobs()
-            .catch(() => {
-              logServerEvent({ event: "jobs_failed", pid: process.pid });
-            })
-            .finally(() => {
-              running = undefined;
-            });
-          after.waitUntil(running);
+          projectRun();
+          emailRun();
         }, config.jobsEveryMs).unref();
 
   let stopped: Promise<void> | undefined;

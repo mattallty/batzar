@@ -5,6 +5,7 @@ import { serverProjects } from "./projects.ts";
 import { serverAccountStore } from "./accounts.ts";
 import { serverDirectory } from "./directory.ts";
 import { serverEmailBudget } from "./email-budget.ts";
+import { serverInboxEmails } from "./inbox-emails.ts";
 import { serverInboxes } from "./inboxes.ts";
 import { serverSessions } from "./sessions.ts";
 import type { Waits } from "./waits.ts";
@@ -21,6 +22,7 @@ export function serverStores(pool: Pool, waits: Waits): Stores {
     projects: serverProjects(pool),
     sessions: serverSessions(pool),
     inboxes: serverInboxes(pool, waits),
+    inboxEmails: serverInboxEmails(pool),
     emailBudget: serverEmailBudget(pool),
   };
 }

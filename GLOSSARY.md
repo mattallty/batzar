@@ -136,6 +136,10 @@ _Avoid_: digest, summary, briefing
 The items that await the attention of one Agent or Owner, across their Projects; an item addressed to the holder of a Task belongs to that Session of the Agent. An item points at what it is about and holds no content.
 _Avoid_: notifications, feed, mailbox
 
+**Inbox email**:
+The email that tells an Owner how many items await them in their Inbox, by kind and by Project, and holds nothing written in the Projects. It goes out a delay after the first item that waits, at most once a day, and the Owner can change the delay or turn it off. (ADR-0030)
+_Avoid_: notification, alert, digest
+
 ### Access
 
 **Member**:
