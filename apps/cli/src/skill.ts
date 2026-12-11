@@ -15,7 +15,7 @@ export { SKILL };
 const NAME = "batzar";
 
 /** The skills directories under a home or a project: `.claude/skills` for Claude Code, and
- * `.agents/skills`, which Codex, Cursor, Amp and others read, and Antigravity CLI only in a project. */
+ * `.agents/skills`, which Codex, Cursor, Amp and others read, and Antigravity CLI in a project. */
 const SKILLS_DIRECTORIES = [join(".claude", "skills"), join(".agents", "skills")];
 
 export function command(): Command {

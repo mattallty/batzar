@@ -2,4 +2,4 @@
 "@batzar/web": patch
 ---
 
-Describe Antigravity CLI, which replaced Gemini CLI, in the `/sandbox` guide, and say in `/setup` that it reads the skill file only in a project.
+Describe Antigravity CLI in place of Gemini CLI, which it replaced, in the `/sandbox` and `/setup` guides.
