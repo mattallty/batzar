@@ -100,7 +100,7 @@ const KEY = "proto-a-logo";
 
 /** The mark chosen on /proto/a/logos, kept in this browser; `?logo=` overrides it. */
 export function useMark() {
-  const [key, setKey] = useState("b-ring");
+  const [key, setKey] = useState("relay");
   useEffect(() => {
     const k = new URLSearchParams(location.search).get("logo") ?? localStorage.getItem(KEY);
     if (k && marks.some((m) => m.key === k)) setKey(k);

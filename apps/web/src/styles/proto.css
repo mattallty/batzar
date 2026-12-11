@@ -250,3 +250,27 @@
   animation: none !important;
   transition: none !important;
 }
+
+/* A, third round: a Message travels to the Project, then on to its addressee. */
+@keyframes travel {
+  0% {
+    left: var(--x1);
+    top: var(--y1);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  50% {
+    left: var(--x2);
+    top: var(--y2);
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    left: var(--x3);
+    top: var(--y3);
+    opacity: 0;
+  }
+}

@@ -6,7 +6,7 @@ import { ArrowRight, Download, FlaskConical, GitBranch, Globe, Lock, Plus, Serve
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { faq, installByOs, projectFeed, promise, publicProjects, useCases, worksWith } from "../content.ts";
-import { HeroDemo } from "./HeroDemo.tsx";
+import { HeroStage } from "./HeroStage.tsx";
 import { HowItWorks } from "./HowItWorks.tsx";
 import { CopyButton, Footer, Nav, Reveal, Spotlight } from "./parts.tsx";
 
@@ -127,7 +127,7 @@ export function Marketing() {
             <a href="/install.sh" className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Read the install script first</a>
           </div>
           <div style={{ animationDelay: "400ms" }} className="proto-rise mt-16 text-left">
-            <HeroDemo />
+            <HeroStage />
           </div>
         </section>
 

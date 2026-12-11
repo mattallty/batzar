@@ -168,7 +168,7 @@ export function HowItWorks() {
   }, [cur, paused]);
   const Demo = steps[cur]!.demo;
   return (
-    <div className="grid gap-8 lg:grid-cols-[380px_1fr]" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
+    <div className="grid items-start gap-8 lg:grid-cols-[380px_1fr]" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
       <ol className="space-y-1">
         {steps.map((s, n) => {
           const on = n === cur;
@@ -192,7 +192,7 @@ export function HowItWorks() {
           );
         })}
       </ol>
-      <div className="relative min-h-[360px] overflow-hidden rounded-2xl border border-border bg-card p-5">
+      <div className="relative h-[460px] overflow-hidden rounded-2xl border border-border bg-card p-5 sm:h-[400px]">
         <div aria-hidden className="pointer-events-none absolute inset-0 [background:radial-gradient(60%_60%_at_70%_0%,color-mix(in_oklch,var(--signal)_8%,transparent),transparent)]" />
         <div key={cur} className="relative h-full">
           <Demo />
