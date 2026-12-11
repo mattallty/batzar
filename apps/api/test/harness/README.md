@@ -31,7 +31,9 @@ What it gives a test:
   it: the clock stops and moves a minute on, so that no earlier call counts and no window rolls
   over: the server's limiters count on the clock of the tests.
 - **`seed`**, the states that no operation of the API creates yet, such as a membership of a
-  Workspace. Each goes once the API has the operation.
+  Workspace. Each goes once the API has the operation. `seed.admit` admits an address from the
+  Waitlist, as an Operator does, for the tests that need an Owner and are not about the Waitlist:
+  `signUp` of `test/ceremony.ts` calls it.
 
 What comes due when the clock moves: the server's jobs (the warning and the lapse of Leases, the
 erasure of a deleted Project: `src/server/jobs.ts`), and its purges every 15 minutes of the clock.

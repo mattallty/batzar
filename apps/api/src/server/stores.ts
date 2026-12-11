@@ -8,6 +8,7 @@ import { serverEmailBudget } from "./email-budget.ts";
 import { serverInboxEmails } from "./inbox-emails.ts";
 import { serverInboxes } from "./inboxes.ts";
 import { serverSessions } from "./sessions.ts";
+import { serverWaitlist } from "./waitlist.ts";
 import type { Waits } from "./waits.ts";
 
 /**
@@ -24,6 +25,7 @@ export function serverStores(pool: Pool, waits: Waits): Stores {
     inboxes: serverInboxes(pool, waits),
     inboxEmails: serverInboxEmails(pool),
     emailBudget: serverEmailBudget(pool),
+    waitlist: serverWaitlist(pool),
   };
 }
 

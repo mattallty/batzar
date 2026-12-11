@@ -320,6 +320,18 @@ export async function joinWorkspace(
   );
 }
 
+export async function admit(email: string): Promise<void> {
+  // Admitted, with its email sent, as before the account is created; nothing for an address that
+  // has its account, whose entry the account's creation would have erased.
+  await seedPool().query(
+    `INSERT INTO waitlist_entries (id, email, joined_by, joined_at, admitted_at, email_sent_at)
+     SELECT $1, $2, 'form', $3, $3, $3 WHERE NOT EXISTS (SELECT 1 FROM owners WHERE email = $2)
+     ON CONFLICT (email) DO UPDATE SET admitted_at = coalesce(waitlist_entries.admitted_at, $3),
+       email_sent_at = coalesce(waitlist_entries.email_sent_at, $3)`,
+    [newId("wle"), email.toLowerCase(), new Date()],
+  );
+}
+
 export async function leaveWorkspace(owner: Owner, workspaceId: string): Promise<void> {
   await seedPool().query(
     "DELETE FROM workspace_members WHERE workspace_id = $1 AND owner_id = $2",

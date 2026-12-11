@@ -10,8 +10,15 @@ import type { Env } from "../env.ts";
 
 const siteverify = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
-/** The action the sign-in page gives the widget, checked with the token. */
-export const turnstileAction = "sign-in-code";
+/**
+ * The action each page gives the widget, checked with the token, so that a token solved for one
+ * cannot be spent on the other: the sign-in page asking for a code, and the Waitlist's form
+ * (ADR-0033).
+ */
+export const turnstileActions = { code: "sign-in-code", waitlist: "waitlist" } as const;
+
+/** What a token of the widget is spent on. */
+export type TurnstilePurpose = keyof typeof turnstileActions;
 
 /** Cloudflare's Turnstile test keys, site and secret, which pass (or fail) every check. */
 const testKey = /^[1-3]x0+[A-F]{2}$/;
@@ -48,11 +55,12 @@ const Verdict = z.object({
  * Cloudflare's verdict on a token of the widget: `passed`, `failed`, or `unavailable` when
  * Cloudflare does not answer in time. The network address of the request is not sent: the token
  * is enough, and the address stays with the rate limiter only (ADR-0001). The token must come
- * from the website's hostname and the sign-in action; the test keys answer for any hostname.
+ * from the website's hostname and the action of its page; the test keys answer for any hostname.
  */
 export async function checkTurnstile(
   env: Env,
   token: string,
+  purpose: TurnstilePurpose,
 ): Promise<"passed" | "failed" | "unavailable"> {
   const secret = env.TURNSTILE_SECRET_KEY;
   if (secret === undefined || secret === "") {
@@ -81,7 +89,7 @@ export async function checkTurnstile(
     return "passed";
   }
   const { hostname, action } = verdict.data;
-  return hostname === new URL(env.SITE_ORIGIN).hostname && action === turnstileAction
+  return hostname === new URL(env.SITE_ORIGIN).hostname && action === turnstileActions[purpose]
     ? "passed"
     : "failed";
 }

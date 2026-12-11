@@ -5,13 +5,21 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
 import { rateLimitKey } from "../identity/rate-limit.ts";
 import { sendEmail, takeFromBudget } from "../email.ts";
-import { basePath, cookiePrefix, ownerAuth, passkeyChallengeCookie, siteOrigin } from "./auth.ts";
+import {
+  basePath,
+  cookiePrefix,
+  ownerAuth,
+  passkeyChallengeCookie,
+  siteOrigin,
+  waitlistedCode,
+} from "./auth.ts";
 import { addToCount, takeFromCount } from "./counters.ts";
 import { codeEmail } from "./messages.ts";
 import { personalWorkspace } from "./workspaces.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
 import { authSecret, emailKey, signedCookieValue } from "./signing.ts";
 import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
+import type { TurnstilePurpose } from "./turnstile.ts";
 import type { Env } from "../env.ts";
 
 /**
@@ -20,7 +28,8 @@ import type { Env } from "../env.ts";
  * to them, not Agents.
  *
  * - `POST /auth/code` sends a code to the email address;
- * - `POST /auth/code/verify` signs in with it;
+ * - `POST /auth/code/verify` signs in with it, or, for an address with no account that may not
+ *   create one yet, puts it on the Waitlist (ADR-0033);
  * - `GET /auth/passkey/options` starts a passkey ceremony;
  * - `POST /auth/passkey/verify` finishes it;
  * - `GET /auth/session` says who is signed in;
@@ -188,6 +197,40 @@ async function forgetChallenge(env: Env, token: string | undefined): Promise<voi
   }
 }
 
+/** What stands before a sign-in code or a Waitlist entry, and how it went. */
+export type HumanCheck = "passed" | "not_set_up" | "unavailable" | "failed" | "rate_limited";
+
+/**
+ * Checks the Turnstile token of a request for a sign-in code or to join the Waitlist, each with the
+ * action of its page, then counts
+ * it against the limits of sign-in codes, per network address and per email address. Turnstile
+ * comes first, so that a script cannot spend someone else's share of the limits. Joining the
+ * Waitlist is counted apart from codes, under the same limits, so that it never holds up a
+ * sign-in.
+ */
+export async function checkHumanWithinLimits(
+  c: OwnerContext,
+  token: string,
+  email: string,
+  purpose: TurnstilePurpose,
+): Promise<HumanCheck> {
+  if (turnstileSiteKey(c.env) === undefined) {
+    return "not_set_up";
+  }
+  const turnstile = await checkTurnstile(c.env, token, purpose);
+  if (turnstile !== "passed") {
+    return turnstile;
+  }
+  const prefix = purpose === "code" ? "" : `${purpose}:`;
+  const network = await c.env.CODE_NETWORK_RATE_LIMIT.limit({
+    key: `${prefix}${rateLimitKey(callerAddress(c.env, c.req.raw))}`,
+  });
+  const address = await c.env.CODE_EMAIL_RATE_LIMIT.limit({
+    key: `${prefix}${await emailKey(c.env, email)}`,
+  });
+  return network.success && address.success ? "passed" : "rate_limited";
+}
+
 export function registerOwners(api: Api): void {
   api.post("/auth/code", async (c) => {
     const body = await readJson(c, CodeRequest);
@@ -201,7 +244,8 @@ export function registerOwners(api: Api): void {
       );
     }
     const email = body.email.toLowerCase();
-    if (turnstileSiteKey(c.env) === undefined) {
+    const checked = await checkHumanWithinLimits(c, body.turnstile_token, email, "code");
+    if (checked === "not_set_up") {
       return failure(
         c,
         503,
@@ -210,9 +254,7 @@ export function registerOwners(api: Api): void {
         "Sign in with a passkey.",
       );
     }
-    // Before the rate limits, so that a script cannot spend someone else's share of them.
-    const turnstile = await checkTurnstile(c.env, body.turnstile_token);
-    if (turnstile === "unavailable") {
+    if (checked === "unavailable") {
       c.header("Retry-After", "60");
       return failure(
         c,
@@ -222,7 +264,7 @@ export function registerOwners(api: Api): void {
         "Try again in a minute, or sign in with a passkey.",
       );
     }
-    if (turnstile === "failed") {
+    if (checked === "failed") {
       return failure(
         c,
         403,
@@ -231,11 +273,7 @@ export function registerOwners(api: Api): void {
         "Reload the page and try again.",
       );
     }
-    const network = await c.env.CODE_NETWORK_RATE_LIMIT.limit({
-      key: rateLimitKey(callerAddress(c.env, c.req.raw)),
-    });
-    const address = await c.env.CODE_EMAIL_RATE_LIMIT.limit({ key: await emailKey(c.env, email) });
-    if (!network.success || !address.success) {
+    if (checked === "rate_limited") {
       c.header("Retry-After", "60");
       return failure(
         c,
@@ -322,8 +360,19 @@ export function registerOwners(api: Api): void {
       method: "POST",
       body: JSON.stringify({ email, otp: body.code }),
     });
-    if (signedIn.ok || signedIn.status >= 500) {
+    // The code was right, but the address may not create an account yet (ADR-0033).
+    const waitlisted = signedIn.status === 403 && (await errorCodeOf(signedIn)) === waitlistedCode;
+    if (signedIn.ok || signedIn.status >= 500 || waitlisted) {
       await takeBackAttempt(c.env, email);
+    }
+    if (waitlisted) {
+      return failure(
+        c,
+        403,
+        "waitlisted",
+        "This address has no account yet, and is now on the Waitlist: creating an account needs an Operator's Admission or an invitation to a Workspace.",
+        "Wait for the email that tells you that you can create your account, then sign up again.",
+      );
     }
     if (signedIn.status >= 500) {
       return failure(c, 500, "internal_error", "The sign-in failed on our side.", "Try again.");
@@ -507,6 +556,17 @@ async function signedInOwner(c: OwnerRequest) {
   return session.success && session.data !== null
     ? { session: session.data, setCookies: answer.headers.getSetCookie() }
     : undefined;
+}
+
+/** The `code` of an error that Better Auth answered, if any. */
+async function errorCodeOf(response: Response): Promise<string | undefined> {
+  const body = z.object({ code: z.string() }).safeParse(
+    await response
+      .clone()
+      .json()
+      .catch(() => undefined),
+  );
+  return body.success ? body.data.code : undefined;
 }
 
 /** A sign-in's answer. */

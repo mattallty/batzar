@@ -13,7 +13,8 @@ import type { Env } from "./env.ts";
 
 /**
  * A sign-in code, a claim link and code sent to the address an Agent named (`service_auth`), an
- * invitation to a Workspace sent to the address a Member named, the Inbox email that tells an
+ * invitation to a Workspace sent to the address a Member named or the email of an Admission from
+ * the Waitlist (#280), both counted as `invitation`, the Inbox email that tells an
  * Owner what awaits them (#103), or a notice about the account.
  */
 export type EmailKind = "code" | "claim" | "invitation" | "inbox" | "notice";
@@ -50,6 +51,20 @@ export async function takeFromBudget(env: Env, kind: EmailKind): Promise<boolean
   if (cap === undefined) {
     return false;
   }
+  return env.STORES.emailBudget.take(kind, shareOf(cap, kind));
+}
+
+/** The emails of a kind that its share of the budget still allows over the last 24 hours. */
+export async function budgetLeft(env: Env, kind: EmailKind): Promise<number> {
+  const cap = emailCap(env);
+  if (cap === undefined) {
+    return 0;
+  }
+  return Math.max(0, shareOf(cap, kind) - (await env.STORES.emailBudget.spent(kind)));
+}
+
+/** The emails of a kind that `cap` allows in 24 hours. */
+function shareOf(cap: number, kind: EmailKind): number {
   const codes = Math.floor(cap * shares.code);
   const claims = Math.floor(cap * shares.claim);
   const invitations = Math.floor(cap * shares.invitation);
@@ -61,8 +76,7 @@ export async function takeFromBudget(env: Env, kind: EmailKind): Promise<boolean
     inbox: inboxes,
     notice: cap - codes - claims - invitations - inboxes,
   };
-  const limit = limits[kind];
-  return env.STORES.emailBudget.take(kind, limit);
+  return limits[kind];
 }
 
 export interface Email {

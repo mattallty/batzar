@@ -131,6 +131,7 @@ describe("the tables", () => {
       "oauth_resources.dpop_bound_access_tokens_required",
       "owners.email_verified",
       "passkeys.backed_up",
+      "waitlist_entries.verified",
     ]);
     // A time or a flag kept as a number would appear here.
     expect(await columnsOf("smallint", "integer", "bigint")).toEqual([

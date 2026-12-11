@@ -32,6 +32,11 @@ export interface Env {
    * address the website passes on (src/caller-address.ts). Unset, no call is trusted so.
    */
   readonly SITE_SECRET?: string;
+  /**
+   * The Owners who run the service, the Operators (ADR-0033): their identifiers, separated by
+   * commas or spaces (src/owners/waitlist.ts). Empty or unset, there is none.
+   */
+  readonly OPERATOR_OWNER_IDS?: string;
   /** The stores of the server, on PostgreSQL (src/server/stores.ts). */
   readonly STORES: Stores;
   /** The coarse limits on calls, per access token and per network address (src/limits.ts). */

@@ -9,6 +9,7 @@ import {
   answerFromTheInternet,
   clock,
   emailsTo,
+  seed,
   send,
   sendWith,
   setting,
@@ -103,8 +104,9 @@ function wrongFor(code: string): string {
   return code === "000000" ? "111111" : "000000";
 }
 
-/** Asks for a code for `email`. */
+/** Asks for a code for `email`, admitted from the Waitlist first. */
 async function askForCode(email: string): Promise<void> {
+  await seed.admit(email);
   const sent = await post("/auth/code", { turnstile_token: human, email });
   expect(sent.status).toBe(200);
 }
@@ -137,11 +139,15 @@ async function enterWrongCodes(email: string, count: number): Promise<Array<stri
   return errors;
 }
 
-/** Signs up (or in) with an emailed code, and returns the session cookie. */
+/**
+ * Signs up (or in) with an emailed code, admitted from the Waitlist first, and returns the session
+ * cookie.
+ */
 async function signIn(
   email: string,
   settings?: Settings,
 ): Promise<{ cookie: string; ownerId: string }> {
+  await seed.admit(email);
   const sent = await post("/auth/code", { email, turnstile_token: human }, { settings });
   expect(sent.status).toBe(200);
   const signedIn = await post("/auth/code/verify", { email, code: lastCode(email) }, { settings });
@@ -305,7 +311,7 @@ describe("sign-up with an emailed code", () => {
 describe("the emailed code", () => {
   test("is six digits, works once, and is refused when wrong", async () => {
     const email = freshEmail();
-    await post("/auth/code", { turnstile_token: human, email });
+    await askForCode(email);
     const code = lastCode(email);
     const wrong = wrongFor(code);
     expect(await errorCode(await post("/auth/code/verify", { email, code: wrong }))).toBe(
@@ -682,7 +688,7 @@ describe("guessing codes", () => {
     const owner = await signIn(freshEmail());
     const authenticator = await addPasskey(owner.cookie);
     const victim = freshEmail();
-    await post("/auth/code", { turnstile_token: human, email: victim });
+    await askForCode(victim);
     const options = await call("/auth/passkey/options");
     const assertion = await authenticator.get(AuthenticationOptions.parse(await options.json()));
     await post(

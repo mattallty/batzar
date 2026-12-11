@@ -138,6 +138,7 @@ describe("a deleted account on the server", () => {
     // address that contains this one, which the deletion leaves alone.
     await postFromSite("/auth/code/verify", { email, code: "000000" });
     const neighbour = `jo${email}`;
+    await seed.admit(neighbour);
     for (const address of [email, neighbour]) {
       const sent = await postFromSite("/auth/code", {
         email: address,

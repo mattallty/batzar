@@ -10,7 +10,7 @@ const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
  * for the Claim, `cla` a claim ceremony and `agt` an Agent; `prj` a Project; `ssn` a Session, one
  * execution of an Agent (`ses` is the website's sign-in session of an Owner, not a Session); `thr`
  * a Thread and `msg` a Message; `brf` an entry of a Project's Brief; `oau` a record of the OAuth
- * authorisation of MCP clients.
+ * authorisation of MCP clients; `wle` an entry of the Waitlist.
  */
 export type IdKind =
   | "req"
@@ -32,7 +32,8 @@ export type IdKind =
   | "msg"
   | "brf"
   | "itm"
-  | "oau";
+  | "oau"
+  | "wle";
 
 export function newId(kind: IdKind, now: number = Date.now()): string {
   let time = "";

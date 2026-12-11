@@ -132,6 +132,14 @@ export type ServerEvent =
       owner_id: string;
       reason: "budget" | "failed";
     }
+  | {
+      // The email of an Admission that did not go out (#280): by the Waitlist entry's identifier
+      // only.
+      event: "admission_email_not_sent";
+      pid: number;
+      entry_id: string;
+      reason: "budget" | "failed";
+    }
   | { event: "operator_usage"; pid: number; usage: string }
   | {
       // An Owner's account deleted (#109): by identifiers and counts only.

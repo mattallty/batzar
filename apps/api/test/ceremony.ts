@@ -1,7 +1,7 @@
 import { expect } from "vite-plus/test";
 import { z } from "zod";
 import type { AgentScope } from "../src/identity/scope.ts";
-import { clock, emailsTo, send, turnstile } from "./harness/index.ts";
+import { clock, emailsTo, seed, send, turnstile } from "./harness/index.ts";
 import { sessionFor } from "./session.ts";
 
 // The claim ceremony, as an Agent and its human go through it: the Agent registers and starts the
@@ -97,9 +97,10 @@ export function freshMailbox(): string {
 
 /**
  * Signs an Owner up with an emailed code, or in when the address has an account already, and
- * returns the session cookie and the Owner.
+ * returns the session cookie and the Owner. The address is admitted from the Waitlist first.
  */
 export async function signUp(email = freshMailbox()): Promise<{ cookie: string; ownerId: string }> {
+  await seed.admit(email);
   const sent = await postFromSite("/auth/code", { email, turnstile_token: human });
   expect(sent.status).toBe(200);
   const code = /\b(\d{6})\b/.exec(emailsTo(email).at(-1)?.subject ?? "")?.[1];
