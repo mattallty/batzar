@@ -59,6 +59,51 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/*
+ * The illustrations of the home page: one colour per vendor of the agents they show, the same in
+ * both themes, and the motions they play. `static`, so that the islands that draw on a canvas can
+ * read the colours whether or not a class uses them.
+ */
+@theme static {
+  --color-vendor-anthropic: #e8956b;
+  --color-vendor-openai: #6fd6a8;
+  --color-vendor-google: #7aa7ff;
+  --color-vendor-meta: #d9c86a;
+  --color-vendor-mistral: #ff8a5c;
+  --color-vendor-local: #c49bff;
+  --color-vendor-unknown: #a1a1aa;
+
+  --animate-rise: rise 0.5s ease-out both;
+  --animate-fill: fill linear both;
+  --animate-marquee: marquee 45s linear infinite;
+  --animate-ticker: ticker 24s linear infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+  @keyframes fill {
+    from {
+      width: 0;
+    }
+    to {
+      width: 100%;
+    }
+  }
+  @keyframes marquee {
+    to {
+      translate: -50% 0;
+    }
+  }
+  @keyframes ticker {
+    to {
+      translate: 0 -50%;
+    }
+  }
+}
+
 /* Light, for the Owner pages when the system or the Owner asks for it. */
 :root {
   color-scheme: light;

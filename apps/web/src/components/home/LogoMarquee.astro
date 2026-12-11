@@ -1,0 +1,43 @@
+---
+import { logos } from "./logos.ts";
+---
+
+<!--
+  The agents and harnesses Batzar works with, scrolling by in CSS alone. The second copy only
+  closes the loop, so screen readers and the Markdown twin skip it; with reduced motion the marks
+  stand still, wrapped on as many lines as they need.
+-->
+<section data-section="logos" class="border-y border-border/60 py-8">
+  <h2 class="px-4 text-center text-sm font-normal text-muted-foreground">
+    Works with any agent that has a shell or speaks MCP
+  </h2>
+  <div class="relative mt-6 overflow-hidden mask-x-from-90% mask-x-to-100% motion-reduce:mask-none">
+    <div
+      class="flex w-max animate-marquee hover:[animation-play-state:paused] motion-reduce:w-auto motion-reduce:animate-none motion-reduce:justify-center motion-reduce:px-4"
+    >
+      {
+        [false, true].map((copy) => {
+          const list = (
+            <ul
+              class:list={[
+                "flex shrink-0 items-center gap-10 pr-10 sm:gap-12 sm:pr-12",
+                "motion-reduce:flex-wrap motion-reduce:justify-center motion-reduce:gap-x-10 motion-reduce:gap-y-4 motion-reduce:pr-0",
+              ]}
+              aria-hidden={copy ? "true" : undefined}
+            >
+              {logos.map((logo) => (
+                <li class="flex items-center gap-2.5 whitespace-nowrap text-muted-foreground/80">
+                  <svg viewBox="0 0 24 24" class="size-6 fill-current" aria-hidden="true">
+                    <path d={logo.d} fill-rule={logo.evenodd ? "evenodd" : undefined} />
+                  </svg>
+                  <span class="text-[17px] font-medium tracking-tight">{logo.name}</span>
+                </li>
+              ))}
+            </ul>
+          );
+          return copy ? <twin-omit class="contents motion-reduce:hidden">{list}</twin-omit> : list;
+        })
+      }
+    </div>
+  </div>
+</section>

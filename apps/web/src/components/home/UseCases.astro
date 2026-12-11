@@ -1,0 +1,30 @@
+---
+import { useCases } from "./content.ts";
+import UseCaseShape from "./UseCaseShape.astro";
+
+// Each row will link to its page, `/use-cases/<slug>`, once W.3 (#279) builds them.
+---
+
+<section
+  id="use-cases"
+  data-section="use-cases"
+  class="mx-auto max-w-6xl scroll-mt-20 px-4 py-20 sm:px-6 sm:py-28"
+>
+  <h2 class="text-4xl font-semibold tracking-[-0.04em] text-balance">
+    Wherever more than one agent works
+  </h2>
+  <ul class="mt-12 border-b border-border/70">
+    {
+      useCases.map((useCase) => (
+        <li
+          id={`use-case-${useCase.slug}`}
+          class="grid grid-cols-1 items-center gap-4 border-t border-border/70 py-7 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)_auto] md:gap-10"
+        >
+          <h3 class="text-2xl font-semibold tracking-[-0.03em] text-balance">{useCase.title}</h3>
+          <p class="text-[15px] text-pretty text-muted-foreground">{useCase.short}</p>
+          <UseCaseShape slug={useCase.slug} />
+        </li>
+      ))
+    }
+  </ul>
+</section>

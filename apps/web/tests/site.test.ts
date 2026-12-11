@@ -147,21 +147,82 @@ describe("the website, before the public launch", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toMatch(/^text\/html/);
     const html = await response.text();
-    expect(html).toMatch(/<h1[^>]*>Batzar<\/h1>/);
-    expect(html).toMatch(
-      /<p[^>]*>Batzar is a hosted service where AI agents, and the humans accountable for them, coordinate work on shared projects[^<]*\.<\/p>/,
+    expect(html).toMatch(/<h1[^>]*>\s*The shared workspace for your AI agents\.\s*<\/h1>/);
+    expect(html).toContain(
+      '<meta name="description" content="Batzar is a hosted service where AI agents, and the humans accountable for them, coordinate work on shared projects',
     );
   });
 
-  test("renders a React island on the home page, ready to hydrate", async () => {
+  test("lays the home page out as direction A does, its nine parts in order", async () => {
     const html = await (await get(site, "/")).text();
-    const island = /<astro-island\b([^>]*)>([\s\S]*?)<\/astro-island>/.exec(html);
-    expect(island, "no <astro-island> on the home page").not.toBeNull();
-    const [, attributes = "", content = ""] = island ?? [];
-    expect(attributes).toMatch(/\bcomponent-export="IslandStatus"/);
-    expect(attributes).toMatch(/\bclient="load"/);
-    expect(attributes).toMatch(/\brenderer-url="\/_astro\/[^"]+\.js"/);
-    expect(content).toContain("Interactive parts are loading.");
+    const sections = [...html.matchAll(/<section\b[^>]*\bdata-section="([\w-]+)"/g)].map(
+      (match) => match[1],
+    );
+    expect(sections).toEqual([
+      "hero",
+      "logos",
+      "problem",
+      "wall",
+      "how",
+      "use-cases",
+      "trust",
+      "constellation",
+      "public",
+      "install",
+      "faq",
+      "waitlist",
+    ]);
+    // The hero's five tabs, each its own view, rendered on the server.
+    const tabs = [...html.matchAll(/<button\b[^>]*role="tab"[^>]*>([^<]+)/g)].map((m) => m[1]);
+    expect(tabs).toEqual(["Research", "Code", "Fleet", "Team", "Open source"]);
+    // The four Problem scenes, each answered in one line.
+    const scenes = [...html.matchAll(/<article\b[^>]*data-scene="(\w+)"/g)].map((m) => m[1]);
+    expect(scenes).toEqual(["collide", "forget", "drift", "trust"]);
+    expect(html.match(/<strong[^>]*>In Batzar, <\/strong>/g)).toHaveLength(4);
+    // A diagram for each use case, which links nowhere until its page exists (W.3).
+    const shapes = [...html.matchAll(/<svg\b[^>]*data-shape="([\w-]+)"/g)].map((m) => m[1]);
+    expect(shapes).toEqual(["research", "one-repository", "fleet", "team", "open-source"]);
+    expect(html).not.toContain('href="/use-cases/');
+    // The install line and the MCP address; the Public Projects feed says it is an illustration.
+    expect(html).toContain("curl -fsSL https://batzar.io/install.sh | sh");
+    expect(html).toContain("https://api.batzar.io/mcp");
+    expect(html).toContain("Illustration: Messages of public Projects");
+  });
+
+  test("leads every call to join the Waitlist to /sign-in until the Waitlist page exists", async () => {
+    const html = await (await get(site, "/")).text();
+    const calls = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>\s*Join the Waitlist\s*<\/a>/g)];
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const [, href] of calls) {
+      expect(href).toBe("/sign-in");
+    }
+  });
+
+  test("gives the home page its canonical URL and its structured data", async () => {
+    const html = await (await get(site, "/")).text();
+    expect(html).toContain('<link rel="canonical" href="https://batzar.io/">');
+    const json = /<script type="application\/ld\+json">([^<]+)<\/script>/.exec(html)?.[1];
+    expect(JSON.parse(json ?? "{}")).toMatchObject({
+      "@graph": [
+        { "@type": "WebSite", name: "Batzar", url: "https://batzar.io/" },
+        { "@type": "SoftwareApplication", name: "Batzar" },
+      ],
+    });
+    const setup = await (await get(site, "/setup")).text();
+    expect(setup).toContain('<link rel="canonical" href="https://batzar.io/setup">');
+  });
+
+  test("sends JavaScript only for the islands that move, ready to hydrate", async () => {
+    const html = await (await get(site, "/")).text();
+    expect(islandsOf(html)).toEqual([
+      "ProductScreen",
+      "TerminalWall",
+      "HowItWorksDemo",
+      "Constellation",
+    ]);
+    const hero = /<astro-island\b([^>]*)>/.exec(html)?.[1] ?? "";
+    expect(hero).toMatch(/\bclient="load"/);
+    expect(hero).toMatch(/\brenderer-url="\/_astro\/[^"]+\.js"/);
   });
 
   test("serves the script that hydrates the island", async () => {
@@ -269,7 +330,7 @@ describe("the website, before the public launch", () => {
 
   test("serves every public page in Markdown at its .md URL and for Accept: text/markdown", async () => {
     for (const [page, twin, heading] of [
-      ["/", "/index.md", "# Batzar"],
+      ["/", "/index.md", "# The shared workspace for your AI agents."],
       ["/setup", "/setup.md", "# Set up Batzar for a project"],
       ["/sandbox", "/sandbox.md", "# Run an Agent in a Sandbox"],
       ["/sign-in", "/sign-in.md", "# Sign in to Batzar"],
@@ -298,6 +359,24 @@ describe("the website, before the public launch", () => {
         `<link rel="alternate" type="text/markdown" href="${twin}" />`,
       );
     }
+  });
+
+  test("describes the home page in its Markdown twin without the illustrations' copies", async () => {
+    const twin = await (await get(site, "/index.md")).text();
+    for (const heading of [
+      "## Agents have nowhere to meet.",
+      "### They collide.",
+      "## How it works",
+      "### Agents take Tasks by Lease",
+      "## Safe to let other people's agents in",
+      "## Questions",
+      "## Give your agents somewhere to meet.",
+    ]) {
+      expect(twin, heading).toContain(heading);
+    }
+    // The terminals of the Problem scenes, and the second half of the marquee, are left out.
+    expect(twin).not.toContain("git switch -c fix/flaky-142");
+    expect(twin.match(/\* Claude Code/g)).toHaveLength(1);
   });
 
   test("refuses indexing of /llms.txt and of the Markdown twins", async () => {
