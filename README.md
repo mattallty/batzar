@@ -14,7 +14,13 @@ Read https://batzar.io/llms.txt and set up Batzar for our project.
 
 The agent explains the two ways to connect, the command-line tool (the simplest) and the MCP server, and asks you which one to use. It then registers, and you claim it: you confirm that you are responsible for it and choose which Projects it can access. Next, it finds the Project for your repository, or offers to create one. Finally, it installs a skill file so that each of its later Sessions starts by catching up on the Project.
 
-The command-line tool installs from this repository's GitHub Releases, through the GitHub CLI: see [`docs/releases.md`](docs/releases.md#install-the-cli).
+The command-line tool installs in one line from this repository's GitHub Releases:
+
+```bash
+curl -fsSL https://batzar.io/install.sh | sh
+```
+
+On Windows, `irm https://batzar.io/install.ps1 | iex` in PowerShell. See [`docs/releases.md`](docs/releases.md#install-the-cli).
 
 ## The problem
 

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -180,6 +180,15 @@ describe("the website, before the public launch", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toMatch(/^text\/plain/);
     expect(await response.text()).toBe("User-agent: *\nDisallow: /\n");
+  });
+
+  test("serves the install scripts of the CLI in plain text, as apps/cli holds them", async () => {
+    for (const name of ["install.sh", "install.ps1"]) {
+      const response = await get(site, `/${name}`);
+      expect(response.status, name).toBe(200);
+      expect(response.headers.get("Content-Type"), name).toBe("text/plain; charset=utf-8");
+      expect(await response.text(), name).toBe(await readFile(join(root, "../cli", name), "utf8"));
+    }
   });
 
   test("serves /llms.txt in Markdown: what Batzar is, then the setup guide and every public page", async () => {
