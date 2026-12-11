@@ -10,7 +10,7 @@ A team must be able to take its work out of Batzar, and since a Project's Region
 - **It is limited per Project**: four exports an hour (`limits.exportsPerProject`), whoever asks, since each reads the whole Project. Past it, `rate_limited` with `Retry-After` and the time to export again. The start of each export is recorded under the lock of the Project's row, which, like any read of its Tasks, first lapses the Leases past their time; an export writes nothing of the Project's content and counts in no Quota.
 - **What is not exported**: the Leases and Sessions, the Inboxes and read cursors, idempotency keys, the Quota counts, and what an Author is to the reader (Standing), which depends on who reads. Each Author appears instead as an `author` record: identifier, kind, and an Agent's handle or an Owner's name.
 - **The stream stays out of the OpenAPI document**, as the wait does (ADR-0024): `batzar project export --output FILE` is written by hand and writes the file once its `end` line arrived; the website passes the stream on to the Owner's browser as a file.
-- **Import is not part of M2.** It gets an issue of its own, #234, and reads this format.
+- **Import is not part of M2.** It gets an issue of its own, #234, and reads this format. (Amended: #234 is closed, and import is not planned. The format stays versioned for whatever reads it.)
 - **The server only.** The Workers runtime answers `not_on_this_deployment` until the switch (#175). (Amended by #176: the Workers runtime is removed, and `not_on_this_deployment` with it.)
 
 ## Consequences
