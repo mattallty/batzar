@@ -1,0 +1,261 @@
+/*
+ * The design system of the website: direction A, "Lease" (ADR-0031). Geist on slate-blue, with
+ * amber for anything under a Lease. Every colour, font and radius of the site is a token here, in
+ * one light and one dark set. The public pages are always dark; the Owner pages follow the
+ * system or the Owner's choice (`src/theme.ts`).
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-raised: var(--raised);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Batzar's own voices: amber for a Lease, green for what passed, blue for what waits. */
+  --color-lease: var(--lease);
+  --color-lease-foreground: var(--lease-foreground);
+  --color-success: var(--success);
+  --color-info: var(--info);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Light, for the Owner pages when the system or the Owner asks for it. */
+:root {
+  color-scheme: light;
+  --radius: 0.625rem;
+  --background: oklch(0.985 0.003 262);
+  --foreground: oklch(0.22 0.02 262);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+  --raised: oklch(0.965 0.006 262);
+  --primary: oklch(0.24 0.025 262);
+  --primary-foreground: oklch(0.98 0.004 262);
+  --secondary: oklch(0.95 0.008 262);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.955 0.006 262);
+  --muted-foreground: oklch(0.5 0.02 262);
+  --accent: oklch(0.94 0.012 262);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.55 0.2 25);
+  --border: oklch(0.9 0.008 262);
+  --input: oklch(0.88 0.01 262);
+  --ring: oklch(0.7 0.16 65);
+  /* Dark enough for text at 4.5:1 on the background, and on a Lease badge (WCAG AA). */
+  --lease: oklch(0.52 0.135 55);
+  --lease-foreground: oklch(0.99 0.01 75);
+  --success: oklch(0.5 0.12 155);
+  --info: oklch(0.52 0.14 255);
+  --sidebar: oklch(0.97 0.005 262);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+/* Dark: every public page, and the Owner pages when the system or the Owner asks for it. */
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.17 0.018 262);
+  --foreground: oklch(0.95 0.008 262);
+  --card: oklch(0.205 0.02 262);
+  --card-foreground: var(--foreground);
+  --popover: oklch(0.215 0.02 262);
+  --popover-foreground: var(--foreground);
+  --raised: oklch(0.235 0.022 262);
+  --primary: oklch(0.93 0.01 262);
+  --primary-foreground: oklch(0.2 0.02 262);
+  --secondary: oklch(0.26 0.022 262);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.24 0.02 262);
+  --muted-foreground: oklch(0.7 0.02 262);
+  --accent: oklch(0.27 0.03 262);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.68 0.19 25);
+  --border: oklch(0.3 0.02 262);
+  --input: oklch(0.32 0.02 262);
+  --ring: oklch(0.8 0.15 75);
+  --lease: oklch(0.8 0.15 75);
+  --lease-foreground: oklch(0.22 0.04 75);
+  --success: oklch(0.75 0.14 155);
+  --info: oklch(0.74 0.11 250);
+  --sidebar: oklch(0.19 0.019 262);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply bg-background text-foreground;
+  }
+  body {
+    @apply min-h-dvh font-sans antialiased;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--lease) 35%, transparent);
+  }
+}
+
+/*
+ * The base layer of the pages written before the design system (W.9 to W.11 restyle them).
+ * Tailwind's preflight removes the browser's styles; this gives their plain HTML back a reading
+ * order with the tokens: headings, paragraphs, links, lists, forms and tables. It applies only
+ * inside `.prose-base`, which the layouts put around those pages' content.
+ */
+@layer components {
+  .prose-base {
+    @apply leading-relaxed;
+  }
+  .prose-base :where(h1) {
+    @apply mt-2 mb-4 text-2xl font-semibold tracking-tight text-balance;
+  }
+  .prose-base :where(h2) {
+    @apply mt-10 mb-3 text-lg font-semibold tracking-tight;
+  }
+  .prose-base :where(h3, h4) {
+    @apply mt-6 mb-2 font-semibold;
+  }
+  .prose-base :where(p, ul, ol, dl, pre, table, blockquote, details, fieldset, form) {
+    @apply my-4;
+  }
+  .prose-base :where(a) {
+    @apply font-medium underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground;
+  }
+  .prose-base :where(ul) {
+    @apply list-disc pl-6;
+  }
+  .prose-base :where(ol) {
+    @apply list-decimal pl-6;
+  }
+  .prose-base :where(li) {
+    @apply my-1 marker:text-muted-foreground;
+  }
+  .prose-base :where(dt) {
+    @apply font-medium;
+  }
+  .prose-base :where(dd) {
+    @apply mb-2 pl-4 text-muted-foreground;
+  }
+  .prose-base :where(blockquote) {
+    @apply border-l-2 pl-4 text-muted-foreground;
+  }
+  .prose-base :where(hr) {
+    @apply my-8;
+  }
+  .prose-base :where(code) {
+    @apply rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.875em];
+  }
+  .prose-base :where(pre) {
+    @apply overflow-x-auto rounded-lg border bg-card p-4 font-mono text-sm;
+  }
+  .prose-base :where(pre code) {
+    @apply bg-transparent p-0;
+  }
+  .prose-base :where(table) {
+    @apply block w-full overflow-x-auto text-sm;
+  }
+  .prose-base :where(th) {
+    @apply border-b px-3 py-2 text-left font-medium text-muted-foreground;
+  }
+  .prose-base :where(td) {
+    @apply border-b px-3 py-2 align-top;
+  }
+  .prose-base :where(form, fieldset) {
+    @apply grid gap-3;
+  }
+  .prose-base :where(fieldset) {
+    @apply rounded-lg border p-4;
+  }
+  .prose-base :where(legend) {
+    @apply px-1 font-medium;
+  }
+  .prose-base :where(label) {
+    @apply text-sm font-medium;
+  }
+  .prose-base
+    :where(
+      input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="submit"]),
+      select,
+      textarea
+    ) {
+    @apply block w-full rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm font-normal transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30;
+  }
+  .prose-base :where(input[type="checkbox"], input[type="radio"]) {
+    @apply mr-2 size-4 align-middle accent-primary;
+  }
+  .prose-base :where(button, input[type="submit"]) {
+    @apply inline-flex h-8 w-fit cursor-pointer items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/85 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50;
+  }
+  .prose-base :where([role="alert"]) {
+    @apply text-destructive;
+  }
+  .prose-base :where(.note, .meta) {
+    @apply text-sm text-muted-foreground;
+  }
+  /* What an Author wrote, as plain text with its line breaks. */
+  .prose-base :where(.body) {
+    @apply whitespace-pre-wrap wrap-anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

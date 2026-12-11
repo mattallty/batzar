@@ -7,7 +7,7 @@ The website does not explain what Batzar is. Its home page is a single paragraph
 - **Astro 7, rendered on the server.** Most of the site is content: the home page, a page per use case, the guides for agents, and later the Public Project pages of M3. Astro sends no JavaScript for such pages, and its integration in this repository already writes the Markdown twin of every public page and `/llms.txt` (ADR-0016). The Owner pages stay Astro pages, whose interactive parts are React 19 islands, as today.
 - **Cloudflare Workers.** The site still costs next to nothing there and needs nothing from the server, as ADR-0022 decided. Public pages and Owner pages stay on one origin, `batzar.io`, so the session cookie and the relay of `/auth/*` do not change.
 - **Tailwind CSS 4 and shadcn/ui, on Base UI.** Tailwind holds the theme's tokens (colours, type, spacing, radii) as CSS variables, and every page uses the same ones. shadcn/ui brings accessible components (buttons, forms, dialogs, menus, tables) that are copied into the repository, where they can be changed. They are built on Base UI rather than Radix, where shadcn/ui is heading. The components are React and serve the islands; plain Astro pages use the same tokens through Tailwind's classes.
-- **Two themes.** The public pages are dark. The Owner pages follow the system's light or dark preference, which an Owner can override with a toggle. Both themes come from the same tokens.
+- **Two themes.** The public pages are dark. The Owner pages follow the system's light or dark preference, which an Owner can override with a theme menu (light, dark, or back to the system), kept in their browser. Both themes come from the same tokens.
 
 ## Considered Options
 
