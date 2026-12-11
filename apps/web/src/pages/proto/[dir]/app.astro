@@ -1,0 +1,23 @@
+---
+// PROTOTYPE (website directions): the Owner's home after sign-in, guided while the account is empty.
+import Proto from "../../../layouts/Proto.astro";
+import { OwnerHome as A } from "../../../proto/a/OwnerHome.tsx";
+import { OwnerHome as B } from "../../../proto/b/OwnerHome.tsx";
+import { OwnerHome as C } from "../../../proto/c/OwnerHome.tsx";
+
+export const prerender = false;
+const { dir = "" } = Astro.params;
+if (!["a", "b", "c"].includes(dir)) return Astro.redirect("/proto");
+const empty = Astro.url.searchParams.get("state") === "empty";
+const invited = Astro.url.searchParams.get("invited") === "1";
+const states = [
+  { param: "state", value: "dashboard", label: "With data" },
+  { param: "state", value: "empty", label: "Empty account" },
+];
+---
+
+<Proto dir={dir} title="Home" page="/app" states={states} themed>
+  {dir === "a" && <A client:load empty={empty} invited={invited} />}
+  {dir === "b" && <B client:load empty={empty} invited={invited} />}
+  {dir === "c" && <C client:load empty={empty} invited={invited} />}
+</Proto>

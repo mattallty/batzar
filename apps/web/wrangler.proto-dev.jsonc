@@ -1,0 +1,49 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // PROTOTYPE: a copy of wrangler.jsonc for `astro dev` only, so that Vite serves its own
+  // `/@vite`, `/src`, `/node_modules` and absolute file paths and the islands hydrate. Never deployed.
+  // The top level is the local Worker of `astro dev` and the tests. The deployed Worker is the
+  // `production` environment below, chosen at build time with `CLOUDFLARE_ENV`, and only the Deploy
+  // workflow deploys it (docs/deployment.md).
+  "name": "batzar-web",
+  "main": "./src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "binding": "ASSETS",
+    // The Worker runs before the static files, so that a request for Markdown gets a page's
+    // Markdown twin (ADR-0016). The bundles under /_astro/ are served without it.
+    "run_worker_first": ["/*", "!/_astro/*", "!/@*", "!/src/*", "!/node_modules/*", "!/Users/*", "!/home/*"],
+  },
+  "vars": {
+    // The one setting that opens the site to search engines at the public launch: "allowed".
+    // Anything else, or nothing, refuses indexing. Static files read it when the site is built,
+    // pages rendered by the Worker when they are requested.
+    "INDEXING": "refused",
+    // The address of the API, to which the website forwards `/auth/*`, so that Owner sign-in runs
+    // on the website's origin with its cookies (ADR-0012), and which its pages read on the server
+    // side (ADR-0022). Locally, the API's server on Node.js.
+    "API_ORIGIN": "http://localhost:8787",
+  },
+
+  // Variables are not inherited by an environment, so production sets `INDEXING` and `API_ORIGIN`
+  // again.
+  "env": {
+    "production": {
+      "name": "batzar-web-production",
+      "routes": [{ "pattern": "batzar.io", "custom_domain": true }],
+      // Reachable on its own hostname only: no workers.dev address, no preview URLs.
+      "workers_dev": false,
+      "preview_urls": false,
+      // Logs are kept for errors only: no invocation log, which records the URL and headers of
+      // every request, and no traces (ADR-0001).
+      "observability": {
+        "enabled": true,
+        "redact_query_string": true,
+        "logs": { "enabled": true, "invocation_logs": false },
+        "traces": { "enabled": false },
+      },
+      // "allowed" at the public launch (M3), not before.
+      "vars": { "INDEXING": "refused", "API_ORIGIN": "https://api.batzar.io" },
+    },
+  },
+}

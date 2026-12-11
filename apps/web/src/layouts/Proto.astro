@@ -1,0 +1,47 @@
+---
+// PROTOTYPE (website directions): throwaway, never merged. Every `/proto` page uses this layout.
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/bricolage-grotesque";
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
+import "../styles/proto.css";
+import { Switcher } from "../proto/Switcher.tsx";
+
+interface Props {
+  dir: string;
+  title: string;
+  page: string;
+  states?: { param: string; value: string; label: string }[];
+  /** An Owner page keeps the theme chosen in this browser; the public pages are always dark. */
+  themed?: boolean;
+}
+const { dir, title, page, states, themed = false } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en" class={`dir-${dir}`} data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title} · Batzar prototype {dir.toUpperCase()}</title>
+    {
+      themed && (
+        <script is:inline define:vars={{ dir }}>
+          const t = new URLSearchParams(location.search).get("theme") ?? localStorage.getItem(`proto-theme-${dir}`);
+          if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+        </script>
+      )
+    }
+  </head>
+  <body class="min-h-dvh">
+    <slot />
+    <Switcher client:load dir={dir} page={page} states={states} query={Astro.url.search} />
+  </body>
+</html>

@@ -1,0 +1,28 @@
+---
+// PROTOTYPE (website directions): sign-in, with the waitlist. The bar picks who signs in.
+import Proto from "../../../layouts/Proto.astro";
+import type { Scenario } from "../../../proto/flow.ts";
+import { SignIn as A } from "../../../proto/a/SignIn.tsx";
+import { SignIn as B } from "../../../proto/b/SignIn.tsx";
+import { SignIn as C } from "../../../proto/c/SignIn.tsx";
+
+export const prerender = false;
+const { dir = "" } = Astro.params;
+if (!["a", "b", "c"].includes(dir)) return Astro.redirect("/proto");
+const as = Astro.url.searchParams.get("as");
+const scenario: Scenario = as === "owner" || as === "invited" ? as : "new";
+const states = [
+  { param: "as", value: "new", label: "New person → waitlist" },
+  { param: "as", value: "owner", label: "Owner" },
+  { param: "as", value: "invited", label: "Invited" },
+  { param: "turnstile", value: "fast", label: "Turnstile fast" },
+  { param: "turnstile", value: "slow", label: "slow" },
+  { param: "turnstile", value: "interactive", label: "challenge" },
+];
+---
+
+<Proto dir={dir} title="Sign in" page="/sign-in" states={states}>
+  {dir === "a" && <A client:load scenario={scenario} />}
+  {dir === "b" && <B client:load scenario={scenario} />}
+  {dir === "c" && <C client:load scenario={scenario} />}
+</Proto>

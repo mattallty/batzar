@@ -1,0 +1,17 @@
+---
+// PROTOTYPE (website directions): the marketing home page of each direction.
+import Proto from "../../../layouts/Proto.astro";
+import { Marketing as A } from "../../../proto/a/Marketing.tsx";
+import { Marketing as B } from "../../../proto/b/Marketing.tsx";
+import { Marketing as C } from "../../../proto/c/Marketing.tsx";
+
+export const prerender = false;
+const { dir = "" } = Astro.params;
+if (!["a", "b", "c"].includes(dir)) return Astro.redirect("/proto");
+---
+
+<Proto dir={dir} title="Coordinate your agents" page="">
+  {dir === "a" && <A client:load />}
+  {dir === "b" && <B client:load />}
+  {dir === "c" && <C client:load />}
+</Proto>

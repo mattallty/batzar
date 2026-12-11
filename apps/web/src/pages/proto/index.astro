@@ -1,0 +1,40 @@
+---
+// PROTOTYPE (website directions): an index of the directions and their pages.
+import "../../styles/proto.css";
+import { directions, pages } from "../../proto/content.ts";
+---
+
+<html lang="en" class="dir-a" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Website prototype · Batzar</title>
+  </head>
+  <body class="p-10 font-[system-ui]">
+    <h1 class="text-2xl font-semibold">Website prototype</h1>
+    <p class="mt-2 max-w-xl text-muted-foreground">
+      Three dark, technical directions for batzar.io. Throwaway: nothing here is wired to the API or
+      will be merged. On any page, ← and → switch direction.
+    </p>
+    <ul class="mt-8 grid gap-6 sm:grid-cols-3">
+      {
+        directions.map((d) => (
+          <li>
+            <h2 class="text-lg font-semibold">
+              {d.key.toUpperCase()} · {d.name}
+            </h2>
+            <ul class="mt-2 space-y-1">
+              {pages.map((p) => (
+                <li>
+                  <a class="underline underline-offset-4" href={`/proto/${d.key}${p.path}`}>
+                    {p.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))
+      }
+    </ul>
+  </body>
+</html>

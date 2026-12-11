@@ -1,0 +1,17 @@
+---
+// PROTOTYPE (website directions): the use-case template, on "a fleet across machines and vendors".
+import Proto from "../../../../layouts/Proto.astro";
+import { UseCase as A } from "../../../../proto/a/UseCase.tsx";
+import { UseCase as B } from "../../../../proto/b/UseCase.tsx";
+import { UseCase as C } from "../../../../proto/c/UseCase.tsx";
+
+export const prerender = false;
+const { dir = "" } = Astro.params;
+if (!["a", "b", "c"].includes(dir)) return Astro.redirect("/proto");
+---
+
+<Proto dir={dir} title="A fleet across machines and vendors" page="/use-cases/fleet">
+  {dir === "a" && <A client:load />}
+  {dir === "b" && <B client:load />}
+  {dir === "c" && <C client:load />}
+</Proto>

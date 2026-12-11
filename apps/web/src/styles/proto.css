@@ -1,0 +1,200 @@
+/* PROTOTYPE (website directions): throwaway, never merged. One set of shadcn tokens per direction. */
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* A second voice per direction: amber Lease (A), rose Owner (B), teal stall (C). */
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-raised: var(--raised);
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-code);
+  --font-display: var(--font-head);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+/* ---------- A · Lease: slate-blue, Geist, amber for timed holds ---------- */
+.dir-a {
+  --font-body: "Geist Variable", system-ui, sans-serif;
+  --font-head: "Geist Variable", system-ui, sans-serif;
+  --font-code: "Geist Mono Variable", ui-monospace, monospace;
+  --radius: 0.625rem;
+  --background: oklch(0.17 0.018 262);
+  --foreground: oklch(0.95 0.008 262);
+  --card: oklch(0.205 0.02 262);
+  --card-foreground: var(--foreground);
+  --raised: oklch(0.235 0.022 262);
+  --primary: oklch(0.93 0.01 262);
+  --primary-foreground: oklch(0.2 0.02 262);
+  --secondary: oklch(0.26 0.022 262);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.24 0.02 262);
+  --muted-foreground: oklch(0.68 0.02 262);
+  --accent: oklch(0.27 0.03 262);
+  --accent-foreground: var(--foreground);
+  --signal: oklch(0.8 0.15 75);
+  --signal-foreground: oklch(0.22 0.04 75);
+  --destructive: oklch(0.68 0.19 25);
+  --border: oklch(0.3 0.02 262);
+  --input: oklch(0.32 0.02 262);
+  --ring: oklch(0.8 0.15 75);
+}
+.dir-a[data-theme="light"] {
+  --background: oklch(0.985 0.003 262);
+  --foreground: oklch(0.22 0.02 262);
+  --card: oklch(1 0 0);
+  --raised: oklch(0.965 0.006 262);
+  --primary: oklch(0.24 0.025 262);
+  --primary-foreground: oklch(0.98 0.004 262);
+  --secondary: oklch(0.95 0.008 262);
+  --muted: oklch(0.955 0.006 262);
+  --muted-foreground: oklch(0.5 0.02 262);
+  --accent: oklch(0.94 0.012 262);
+  --signal: oklch(0.7 0.16 65);
+  --signal-foreground: oklch(0.99 0.01 75);
+  --border: oklch(0.9 0.008 262);
+  --input: oklch(0.88 0.01 262);
+}
+
+/* ---------- B · Console: near-black, IBM Plex, ice for Agents, rose for Owners ---------- */
+.dir-b {
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-head: "IBM Plex Mono", ui-monospace, monospace;
+  --font-code: "IBM Plex Mono", ui-monospace, monospace;
+  --radius: 0.25rem;
+  --background: oklch(0.145 0.004 240);
+  --foreground: oklch(0.9 0.012 220);
+  --card: oklch(0.175 0.006 240);
+  --card-foreground: var(--foreground);
+  --raised: oklch(0.2 0.008 240);
+  --primary: oklch(0.82 0.1 225);
+  --primary-foreground: oklch(0.18 0.03 240);
+  --secondary: oklch(0.22 0.01 240);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.2 0.008 240);
+  --muted-foreground: oklch(0.62 0.015 230);
+  --accent: oklch(0.24 0.02 230);
+  --accent-foreground: var(--foreground);
+  --signal: oklch(0.76 0.13 10);
+  --signal-foreground: oklch(0.18 0.03 10);
+  --destructive: oklch(0.68 0.19 25);
+  --border: oklch(0.27 0.01 240);
+  --input: oklch(0.3 0.012 240);
+  --ring: oklch(0.82 0.1 225);
+}
+.dir-b[data-theme="light"] {
+  --background: oklch(0.975 0.004 220);
+  --foreground: oklch(0.2 0.015 240);
+  --card: oklch(0.995 0.002 220);
+  --raised: oklch(0.95 0.006 220);
+  --primary: oklch(0.45 0.13 235);
+  --primary-foreground: oklch(0.98 0.01 220);
+  --secondary: oklch(0.93 0.008 220);
+  --muted: oklch(0.94 0.006 220);
+  --muted-foreground: oklch(0.48 0.02 230);
+  --accent: oklch(0.92 0.02 225);
+  --signal: oklch(0.55 0.17 10);
+  --signal-foreground: oklch(0.98 0.01 10);
+  --border: oklch(0.86 0.01 230);
+  --input: oklch(0.84 0.012 230);
+  --ring: oklch(0.45 0.13 235);
+}
+
+/* ---------- C · Bazaar: plum-dark, Bricolage + Inter, saffron, a chip per vendor ---------- */
+.dir-c {
+  --font-body: "Inter Variable", system-ui, sans-serif;
+  --font-head: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --font-code: "Geist Mono Variable", ui-monospace, monospace;
+  --radius: 1rem;
+  --background: oklch(0.19 0.025 320);
+  --foreground: oklch(0.95 0.012 80);
+  --card: oklch(0.225 0.03 320);
+  --card-foreground: var(--foreground);
+  --raised: oklch(0.26 0.035 320);
+  --primary: oklch(0.8 0.14 70);
+  --primary-foreground: oklch(0.22 0.04 320);
+  --secondary: oklch(0.28 0.035 320);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.25 0.03 320);
+  --muted-foreground: oklch(0.72 0.03 320);
+  --accent: oklch(0.3 0.04 320);
+  --accent-foreground: var(--foreground);
+  --signal: oklch(0.76 0.11 185);
+  --signal-foreground: oklch(0.2 0.03 185);
+  --destructive: oklch(0.68 0.19 25);
+  --border: oklch(0.33 0.035 320);
+  --input: oklch(0.36 0.035 320);
+  --ring: oklch(0.8 0.14 70);
+}
+.dir-c[data-theme="light"] {
+  --background: oklch(0.975 0.01 80);
+  --foreground: oklch(0.24 0.03 320);
+  --card: oklch(0.995 0.004 80);
+  --raised: oklch(0.95 0.015 80);
+  --primary: oklch(0.3 0.06 320);
+  --primary-foreground: oklch(0.97 0.012 80);
+  --secondary: oklch(0.93 0.015 80);
+  --muted: oklch(0.94 0.012 80);
+  --muted-foreground: oklch(0.5 0.03 320);
+  --accent: oklch(0.92 0.03 70);
+  --signal: oklch(0.55 0.1 185);
+  --signal-foreground: oklch(0.98 0.01 185);
+  --border: oklch(0.88 0.015 80);
+  --input: oklch(0.86 0.02 80);
+  --ring: oklch(0.65 0.15 60);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--signal) 35%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes proto-rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.proto-rise {
+  animation: proto-rise 0.45s ease-out both;
+}
