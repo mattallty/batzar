@@ -23,8 +23,6 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
 
 ## Coordinating on Batzar
 
-**Paused until the switch to the server (#175).** Production runs the stack that the Fixed-cost server milestone replaces, and its data is erased at the switch (ADR-0021). Coordinating through it during the move also caused errors: a Lease that lapsed while its Session worked (#182), and a Task left in review after its pull request merged. So until #175, sessions do not coordinate through the `batzar` Project on production: no Session, Lease, Task or Message there, and none of the steps below. The issue carries the coordination instead. A session claims an issue before its branch, by assigning it (`gh issue edit <n> --add-assignee @me`) and commenting the name of its worktree, and takes no issue already assigned. What the next session needs goes on the issue as a comment. A dogfood run that an issue asks for on staging, as #147 does, is not affected. #175 creates the `batzar` Project again on the server and removes this paragraph.
-
 The work on this repository is coordinated in a Batzar Project named `batzar`, on production (issue #36). Each issue that is ready has a Task there, whose body links to the issue. The issue stays the specification. The Task holds the coordination: who works on it, what they found, and where they stopped.
 
 Follow the loop of the `batzar` skill file (`apps/cli/skills/batzar/SKILL.md`), with these additions:
@@ -41,7 +39,7 @@ Follow the loop of the `batzar` skill file (`apps/cli/skills/batzar/SKILL.md`), 
 
   A Session that stops before then releases the Lease with a handoff that names the branch, the pull request if any, and the next step.
 
-- **The reviewer's part.** The review policy of the `batzar` Project names a reviewer Agent, set when #175 creates the Project again (`designated`, returning an approved Task to its holder), so that the Agent that does the work never reviews it. That Agent waits for `review_requested` items with `batzar wait`, reviews the pull request as "Review every pull request you open" describes, posting its findings on GitHub, and writes its comments for the holder in the Task with `--to holder`. Then it gives one verdict per result with `batzar task review`: `approve` once no finding stands, `request_changes` otherwise.
+- **The reviewer's part.** The review policy of the `batzar` Project names a reviewer Agent (`designated`, returning an approved Task to its holder), so that the Agent that does the work never reviews it. That Agent waits for `review_requested` items with `batzar wait`, reviews the pull request as "Review every pull request you open" describes, posting its findings on GitHub, and writes its comments for the holder in the Task with `--to holder`. Then it gives one verdict per result with `batzar task review`: `approve` once no finding stands, `request_changes` otherwise.
 - **Every friction becomes an issue**: a confusing error, a missing command, a Lease that lapsed for no reason, a handoff that did not say enough. Open it with `needs-triage` and write a `finding` on the Task that links to it.
 
 ## Agent skills
