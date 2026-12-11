@@ -274,3 +274,20 @@
     opacity: 0;
   }
 }
+
+/* A heroes, round 2: the robots blink. */
+@keyframes blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes bob {
+  50% {
+    translate: 0 -4px;
+  }
+}

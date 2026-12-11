@@ -6,6 +6,7 @@ import { directions, pages as common } from "./content.ts";
 // Direction A has more pages since the second round.
 const onlyA = [
   { path: "/heroes", name: "Heroes" },
+  { path: "/heroes-b", name: "Heroes 2" },
   { path: "/explore", name: "Public Projects" },
   { path: "/p/batzar", name: "A Project" },
   { path: "/logos", name: "Logos" },

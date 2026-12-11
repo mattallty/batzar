@@ -1,0 +1,31 @@
+---
+// PROTOTYPE (website directions), A only: hero alternatives, round 2. Graphic first, plain words.
+import Proto from "../../../layouts/Proto.astro";
+import { Nav } from "../../../proto/a/parts.tsx";
+import { P1Chaos } from "../../../proto/a/heroes2/P1Chaos.tsx";
+import { P2Table } from "../../../proto/a/heroes2/P2Table.tsx";
+import { P3Relay } from "../../../proto/a/heroes2/P3Relay.tsx";
+import { P4Inbox } from "../../../proto/a/heroes2/P4Inbox.tsx";
+import { P5Comic } from "../../../proto/a/heroes2/P5Comic.tsx";
+
+export const prerender = false;
+const v = Astro.url.searchParams.get("v") ?? "1";
+const states = [
+  { param: "v", value: "1", label: "1 · Chaos, then order" },
+  { param: "v", value: "2", label: "2 · The table" },
+  { param: "v", value: "3", label: "3 · The relay" },
+  { param: "v", value: "4", label: "4 · One inbox" },
+  { param: "v", value: "5", label: "5 · The comic strip" },
+];
+---
+
+<Proto dir="a" title="Hero alternatives, round 2" page="/heroes-b" states={states}>
+  <div class="relative overflow-x-clip">
+    <Nav client:load />
+    {v === "1" && <P1Chaos client:load />}
+    {v === "2" && <P2Table client:load />}
+    {v === "3" && <P3Relay client:load />}
+    {v === "4" && <P4Inbox client:load />}
+    {v === "5" && <P5Comic client:load />}
+  </div>
+</Proto>
