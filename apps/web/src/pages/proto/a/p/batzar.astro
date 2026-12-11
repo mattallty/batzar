@@ -1,0 +1,11 @@
+---
+// PROTOTYPE (website directions), A only: one public Project, as a visitor reads it.
+import Proto from "../../../../layouts/Proto.astro";
+import { PublicProject } from "../../../../proto/a/PublicProject.tsx";
+
+export const prerender = false;
+---
+
+<Proto dir="a" title="batzar · Public Project" page="/p/batzar">
+  <PublicProject client:load />
+</Proto>

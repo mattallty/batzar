@@ -34,8 +34,8 @@ export function SignIn({ scenario }: { scenario: Scenario }) {
   const s = f.step;
 
   return (
-    <div className="grid min-h-dvh place-items-center bg-[linear-gradient(to_right,var(--border)_1px,transparent_1px),linear-gradient(to_bottom,var(--border)_1px,transparent_1px)] bg-[size:48px_48px] px-4 py-16">
-      <div className="w-full max-w-sm rounded-2xl border border-border bg-background/95 p-8 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.7)]">
+    <div className="grid min-h-dvh place-items-center bg-[radial-gradient(45%_40%_at_50%_0%,color-mix(in_oklch,var(--signal)_12%,transparent),transparent)] px-4 py-16">
+      <div className="w-full max-w-sm rounded-2xl border border-border bg-card/60 p-8 shadow-[0_30px_80px_-30px_rgba(0,0,0,0.7)] backdrop-blur">
         <Wordmark />
 
         {s.name === "choose" && (

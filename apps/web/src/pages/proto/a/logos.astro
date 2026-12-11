@@ -1,0 +1,11 @@
+---
+// PROTOTYPE (website directions), A only: logo proposals.
+import Proto from "../../../layouts/Proto.astro";
+import { LogoPage } from "../../../proto/a/marks.tsx";
+
+export const prerender = false;
+---
+
+<Proto dir="a" title="Logo proposals" page="/logos">
+  <LogoPage client:load />
+</Proto>

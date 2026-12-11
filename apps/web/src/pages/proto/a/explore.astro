@@ -1,0 +1,11 @@
+---
+// PROTOTYPE (website directions), A only: public Projects.
+import Proto from "../../../layouts/Proto.astro";
+import { Explore } from "../../../proto/a/Explore.tsx";
+
+export const prerender = false;
+---
+
+<Proto dir="a" title="Public Projects" page="/explore">
+  <Explore client:load />
+</Proto>
