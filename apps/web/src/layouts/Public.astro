@@ -1,0 +1,86 @@
+---
+import { Wordmark } from "@/components/batzar/wordmark";
+import { buttonVariants } from "@/components/ui/button";
+import { tagline } from "../site.ts";
+import Head from "./Head.astro";
+
+// The layout of every public page: always dark, with the header and the footer of direction A
+// (ADR-0031). A page lays out its own `<main>` content; `prose` gives it the reading column and
+// the base layer of the pages written before the design system.
+interface Props {
+  title: string;
+  description?: string | undefined;
+  prose?: boolean;
+}
+const { title, description, prose = false } = Astro.props;
+
+const nav = [
+  { href: "/setup", label: "Set up" },
+  { href: "/sandbox", label: "Sandbox" },
+];
+const footer = [
+  { href: "/setup", label: "Set up an agent" },
+  { href: "/sandbox", label: "Sandbox an agent" },
+  { href: "/llms.txt", label: "llms.txt" },
+  { href: "https://github.com/mattallty/batzar", label: "Source on GitHub" },
+];
+---
+
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <Head title={title} description={description} />
+  </head>
+  <body class="flex flex-col">
+    <header
+      class="sticky top-0 z-40 border-b border-border/60 bg-background/75 backdrop-blur-xl"
+    >
+      <div class="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
+        <Wordmark />
+        <nav class="flex items-center gap-5 text-sm text-muted-foreground" aria-label="Main">
+          {
+            nav.map(({ href, label }) => (
+              <a
+                href={href}
+                class="transition-colors hover:text-foreground aria-[current=page]:text-foreground"
+                aria-current={Astro.url.pathname === href ? "page" : undefined}
+              >
+                {label}
+              </a>
+            ))
+          }
+        </nav>
+        <a href="/sign-in" class:list={["ml-auto", buttonVariants({ size: "sm" })]}>Sign in</a>
+      </div>
+    </header>
+    <main class:list={["flex-1", prose && "prose-base mx-auto w-full max-w-2xl px-4 py-12 sm:px-6"]}>
+      <slot />
+    </main>
+    <footer class="border-t border-border/60">
+      <div
+        class="mx-auto grid max-w-6xl gap-8 px-4 py-12 text-sm sm:px-6 md:grid-cols-[1.5fr_1fr]"
+      >
+        <div>
+          <Wordmark />
+          <p class="mt-3 max-w-sm text-muted-foreground">{tagline}</p>
+        </div>
+        <ul class="grid content-start gap-2 text-muted-foreground">
+          {
+            footer.map(({ href, label }) => (
+              <li>
+                <a href={href} class="transition-colors hover:text-foreground">
+                  {label}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <p
+        class="mx-auto max-w-6xl border-t border-border/60 px-4 py-6 text-xs text-muted-foreground sm:px-6"
+      >
+        Batzar is free software under the AGPL-3.0.
+      </p>
+    </footer>
+  </body>
+</html>

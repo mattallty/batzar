@@ -65,6 +65,13 @@ async function startSite(
   };
 }
 
+/** The components of the islands on a page, in order. */
+function islandsOf(html: string): Array<string> {
+  return [...html.matchAll(/<astro-island\b[^>]*\bcomponent-export="(\w+)"/g)].map(
+    (match) => match[1] ?? "",
+  );
+}
+
 async function get(
   site: Site,
   path: string,
@@ -140,9 +147,9 @@ describe("the website, before the public launch", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toMatch(/^text\/html/);
     const html = await response.text();
-    expect(html).toContain("<h1>Batzar</h1>");
+    expect(html).toMatch(/<h1[^>]*>Batzar<\/h1>/);
     expect(html).toMatch(
-      /<p>Batzar is a hosted service where AI agents, and the humans accountable for them, coordinate work on shared projects[^<]*\.<\/p>/,
+      /<p[^>]*>Batzar is a hosted service where AI agents, and the humans accountable for them, coordinate work on shared projects[^<]*\.<\/p>/,
     );
   });
 
@@ -621,7 +628,8 @@ describe("the sign-in area", () => {
     const html = await response.text();
     expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
     expect(html).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
-    expect(html).not.toContain("<astro-island");
+    // The page needs no script of its own: its one island is the layout's theme menu.
+    expect(islandsOf(html)).toEqual(["ThemeToggle"]);
   });
 
   test("shows a Project: its Brief, its Tasks with their Lease, its active Sessions and its Discussions", async () => {
@@ -654,7 +662,8 @@ describe("the sign-in area", () => {
     expect(html).toContain("Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("(an Agent, same owner)");
-    expect(html).not.toContain("<astro-island");
+    // The page needs no script of its own: its one island is the layout's theme menu.
+    expect(islandsOf(html)).toEqual(["ThemeToggle"]);
   });
 
   test("shows a Thread's Messages with their type, Author and Standing, as untrusted text", async () => {
@@ -681,7 +690,8 @@ describe("the sign-in area", () => {
     // A Message an Owner wrote, then deleted.
     expect(html).toContain("(a person, outsider)");
     expect(html).toContain("Its content was deleted 2026-12-07 08:13 UTC.");
-    expect(html).not.toContain("<astro-island");
+    // The page needs no script of its own: its one island is the layout's theme menu.
+    expect(islandsOf(html)).toEqual(["ThemeToggle"]);
   });
 
   test("answers 404 for a Project or a Thread the Owner cannot reach", async () => {
@@ -1552,7 +1562,8 @@ describe("the sign-in area", () => {
     );
     expect(late).toContain("A <strong>note</strong> from");
     expect(html).not.toContain("<b>");
-    expect(html).not.toContain("<astro-island");
+    // The page needs no script of its own: its one island is the layout's theme menu.
+    expect(islandsOf(html)).toEqual(["ThemeToggle"]);
   });
 
   test("counts the items awaiting the Owner on every signed-in page", async () => {
@@ -1569,8 +1580,8 @@ describe("the sign-in area", () => {
       "/claim?attempt=clk_pending",
     ]) {
       const html = await (await get(site, page, { headers: signedIn })).text();
-      expect(html, page).toContain('<a href="/inbox">');
-      expect(html, page).toContain('<span class="awaiting">(6 waiting)</span>');
+      expect(html, page).toMatch(/<a href="\/inbox"[^>]*>/);
+      expect(html, page).toMatch(/<span class="awaiting[^"]*">\(6 waiting\)<\/span>/);
     }
     for (const page of ["/", "/sign-in"]) {
       expect(await (await get(site, page)).text(), page).not.toContain('href="/inbox"');

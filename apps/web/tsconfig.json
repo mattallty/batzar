@@ -3,6 +3,7 @@
   "compilerOptions": {
     "lib": ["esnext", "dom", "dom.iterable"],
     "jsx": "react-jsx",
+    "paths": { "@/*": ["./src/*"] },
     "types": ["./worker-configuration.d.ts"]
   },
   "include": ["src"]

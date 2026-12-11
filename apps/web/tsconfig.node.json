@@ -5,7 +5,14 @@
   "compilerOptions": {
     "lib": ["esnext", "dom"],
     "jsx": "react-jsx",
+    "paths": { "@/*": ["./src/*"] },
     "types": ["node"]
   },
-  "include": ["astro.config.ts", "integrations", "tests"]
+  "include": [
+    "astro.config.ts",
+    "vite.config.ts",
+    "integrations",
+    "tests",
+    "src/css-variables.d.ts"
+  ]
 }

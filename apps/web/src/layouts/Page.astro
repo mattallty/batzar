@@ -1,7 +1,10 @@
 ---
-import { apiOf } from "../api.ts";
-import { awaitingOf } from "../auth/inbox.ts";
+import App from "./App.astro";
+import Public from "./Public.astro";
 
+// The layout of the pages written before the design system: the app layout for a signed-in page,
+// the public one otherwise, both with the base layer that keeps their plain HTML readable until
+// their slice restyles them (W.9 to W.11).
 interface Props {
   title: string;
   /** What the page is about, in one sentence, for search engines and `/llms.txt`. */
@@ -10,79 +13,16 @@ interface Props {
   signedIn?: boolean;
 }
 const { title, description, signedIn = false } = Astro.props;
-// A page of the signed-in area tells how many items await the Owner in their Inbox. The binding
-// is imported only then, so that the pages built ahead of time never reach for it.
-const awaiting = signedIn
-  ? await import("cloudflare:workers").then(({ env }) => awaitingOf(apiOf(env, Astro.request), Astro.request))
-  : undefined;
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    {description !== undefined && <meta name="description" content={description} />}
-    <title>{title} · Batzar</title>
-    {signedIn && <meta name="robots" content="noindex, nofollow" />}
-    <style is:global>
-      body {
-        font-family: system-ui, sans-serif;
-        line-height: 1.5;
-        margin: 0 auto;
-        max-width: 36rem;
-        padding: 2rem 1rem;
-      }
-      form,
-      fieldset {
-        display: grid;
-        gap: 0.75rem;
-      }
-      input,
-      button,
-      select {
-        font: inherit;
-        padding: 0.4rem 0.6rem;
-      }
-      header {
-        margin-bottom: 1rem;
-      }
-      [role="alert"] {
-        color: #b00020;
-      }
-      .note,
-      .meta {
-        color: #555;
-        font-size: 0.9rem;
-      }
-      /* What an Author wrote, as plain text with its line breaks. */
-      pre {
-        overflow-x: auto;
-      }
-      .body {
-        white-space: pre-wrap;
-        overflow-wrap: anywhere;
-      }
-    </style>
-  </head>
-  <body>
-    {
-      signedIn && (
-        <header>
-          <nav>
-            <a href="/inbox">
-              Inbox{" "}
-              <span class="awaiting">
-                {awaiting === undefined ? "" : `(${awaiting} waiting)`}
-              </span>
-            </a>{" "}
-            · <a href="/projects">Projects</a> · <a href="/account">Account</a>
-          </nav>
-        </header>
-      )
-    }
-    <main>
+{
+  signedIn ? (
+    <App title={title} description={description} prose>
       <slot />
-    </main>
-  </body>
-</html>
+    </App>
+  ) : (
+    <Public title={title} description={description} prose>
+      <slot />
+    </Public>
+  )
+}

@@ -1,0 +1,20 @@
+---
+import "../styles/global.css";
+
+// What every page puts in `<head>`, whichever layout it uses.
+interface Props {
+  title: string;
+  /** What the page is about, in one sentence, for search engines and `/llms.txt`. */
+  description?: string | undefined;
+  /** A page of the signed-in area, which no search engine indexes, whatever `INDEXING` says. */
+  signedIn?: boolean;
+}
+const { title, description, signedIn = false } = Astro.props;
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+{description !== undefined && <meta name="description" content={description} />}
+<title>{title === "Batzar" ? title : `${title} · Batzar`}</title>
+{signedIn && <meta name="robots" content="noindex, nofollow" />}
+<slot />
