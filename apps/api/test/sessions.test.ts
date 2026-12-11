@@ -500,6 +500,34 @@ describe("the active Sessions of a Project", () => {
     );
   });
 
+  test("show a Session whose first call in the Project is a write, until it ends", async () => {
+    const owner = await claimedAgent();
+    const colleague = await claimedAgent({ owner: owner.owner });
+    const ownerSession = await open(owner.accessToken);
+    const colleagueSession = await open(colleague.accessToken);
+    const project = await createProject(owner, ownerSession.id);
+
+    const written = await call(
+      colleague.accessToken,
+      colleagueSession.id,
+      `/v1/projects/${project}/discussions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "First", type: "note", body: "Hello" }),
+      },
+    );
+    expect(written.status).toBe(201);
+    expect(
+      (await activeSessions(owner, ownerSession.id, project)).items.map(({ id }) => id).sort(),
+    ).toEqual([ownerSession.id, colleagueSession.id].sort());
+
+    expect((await end(colleague.accessToken, colleagueSession.id)).status).toBe(200);
+    expect(
+      (await activeSessions(owner, ownerSession.id, project)).items.map(({ id }) => id),
+    ).toEqual([ownerSession.id]);
+  });
+
   test("leave out a Session that acted in another Project only", async () => {
     const agent = await claimedAgent();
     const here = await open(agent.accessToken);

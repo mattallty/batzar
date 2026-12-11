@@ -10,6 +10,7 @@ import { tokenScope } from "../identity/scope.ts";
 import { verifyMcpAccessToken } from "../identity/tokens.ts";
 import { sessionIdPattern } from "../sessions/sessions.ts";
 import { Operations } from "./operations.ts";
+import type { OneRead } from "./operations.ts";
 import type { ApiFetch } from "./operations.ts";
 import { tools } from "./tools.ts";
 
@@ -31,7 +32,7 @@ const serverInfo = { name: "batzar", version: "0.1.0" };
 interface Bound {
   readonly caller: Caller;
   /** The Session that the request's tool call names, as the door read it with the token. */
-  readonly namedSession: NamedSession | undefined;
+  readonly namedSession: OneRead;
   readonly origin: string;
   readonly fetch: ApiFetch;
 }
@@ -193,7 +194,7 @@ export function registerMcp(api: Api): void {
     const extra = {};
     bound.set(extra, {
       caller,
-      namedSession,
+      namedSession: { read: namedSession },
       origin: new URL(c.req.url).origin,
       fetch: apiFetch(c),
     });

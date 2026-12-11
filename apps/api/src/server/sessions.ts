@@ -162,10 +162,6 @@ async function openSession(
 }
 
 /**
- * Records a call of the Session `id` of `identityId`, at most once a minute, and returns the
- * Session while it is open. With `lock`, its row stays locked for the rest of the transaction.
- */
-/**
  * Records the activity of the Session `id` of `identityId`, if it is open, and that it acted in
  * the Project `projectId`, with `client` in a transaction: one of its own, or that of a write of
  * the Project, which records its call there (#268). The Session's row stays locked until the
@@ -189,6 +185,10 @@ export async function touchInProject(
   return session;
 }
 
+/**
+ * Records a call of the Session `id` of `identityId`, at most once a minute, and returns the
+ * Session while it is open. With `lock`, its row stays locked for the rest of the transaction.
+ */
 async function touched(
   db: Queryable,
   identityId: string,

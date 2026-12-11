@@ -9,6 +9,7 @@ import {
   refusal as policyRefusal,
   storedPolicy,
 } from "../project/review-policy.ts";
+import type { Reviewer } from "../project/review-policy.ts";
 import { idempotencyWindow } from "../idempotency.ts";
 import { changedMaintainers } from "../project/maintainers.ts";
 import type { Idempotency } from "../idempotency.ts";
@@ -459,18 +460,16 @@ function writing<T>(
   writer?: Writing,
 ): Promise<T> {
   return inProject(pool, id, "write", async (client) => {
-    const found =
-      writer === undefined
-        ? await stored(client, id, true)
-        : { ...(await lockedFor(client, id, writer, now)), deleted: false };
-    if (found === undefined || found.deleted) {
+    const locked = writer === undefined ? undefined : await lockedFor(client, id, writer, now);
+    const found = locked ?? (await stored(client, id, true));
+    if (found === undefined || ("deleted" in found && found.deleted)) {
       throw new ProjectGone(id);
     }
     const transaction = { client, project: found.project };
     await lapse(transaction, now);
     // The call of the Session is recorded in the write's own transaction, under the lock (#268).
     const inSession = writer?.inSession;
-    if (inSession !== undefined && "recorded" in found && !found.recorded) {
+    if (inSession !== undefined && locked?.recorded === false) {
       const { identityId, session, agent } = inSession;
       if ((await touchInProject(client, identityId, session.id, now, id)) !== undefined) {
         await listSession(transaction, session, agent, now);
@@ -481,6 +480,15 @@ function writing<T>(
     await scheduleLeases(transaction);
     return result;
   });
+}
+
+/**
+ * Who may write in the Project of `transaction`, read under its lock: a review, a change of its
+ * review policy and one of its Maintainers decide on it (#268).
+ */
+function writersOf(transaction: ProjectTransaction): Promise<Array<Reviewer>> {
+  const { client, project } = transaction;
+  return writersIn(client, project.workspaceId, project.id);
 }
 
 /**
@@ -1031,8 +1039,7 @@ function serverProject(pool: Pool, id: string, writer?: Writing): ProjectHandle 
                 return { error: { code: "not_maintainer" } };
               }
               if (settings.review !== undefined) {
-                // Who may review, read under the lock with the policy it changes (#268).
-                const writers = await writersIn(client, project.workspaceId, id);
+                const writers = await writersOf(transaction);
                 const review = changed(project.review, settings.review(project.review));
                 const refused = policyRefusal(review, project.maintainers, writers);
                 if (refused !== undefined) {
@@ -1075,8 +1082,7 @@ function serverProject(pool: Pool, id: string, writer?: Writing): ProjectHandle 
           async (replay) => {
             const { client, project } = transaction;
             if (replay === undefined) {
-              // Who may write, read under the lock with the Maintainers it changes (#268).
-              const writers = await writersIn(client, project.workspaceId, id);
+              const writers = await writersOf(transaction);
               const maintainers = changedMaintainers(project.maintainers, change, writer, writers);
               if ("code" in maintainers) {
                 return { error: maintainers };
@@ -1290,7 +1296,6 @@ function serverProject(pool: Pool, id: string, writer?: Writing): ProjectHandle 
       write(now, (transaction) =>
         releaseLease(transaction, taskId, handoff, actor, now, idempotency, gates),
       ),
-    // Who may write in the Project, which a review decides on, is read under the lock (#268).
     closeTask: (taskId, result, actor, now, idempotency, reviewAgain) =>
       write(now, async (transaction) =>
         closeTask(
@@ -1298,7 +1303,7 @@ function serverProject(pool: Pool, id: string, writer?: Writing): ProjectHandle 
           taskId,
           result,
           actor,
-          await writersIn(transaction.client, transaction.project.workspaceId, id),
+          await writersOf(transaction),
           now,
           idempotency,
           reviewAgain,
@@ -1311,7 +1316,7 @@ function serverProject(pool: Pool, id: string, writer?: Writing): ProjectHandle 
           taskId,
           review,
           actor,
-          await writersIn(transaction.client, transaction.project.workspaceId, id),
+          await writersOf(transaction),
           now,
           idempotency,
         ),

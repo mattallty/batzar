@@ -38,6 +38,14 @@ export function operation<Answer extends z.ZodType>(
 /** A value of a path or a query: what a tool sends as it is. */
 type Scalar = string | number | boolean | ReadonlyArray<string> | undefined;
 
+/**
+ * The Session that an MCP request names, as its door read it, until a request of one of its tools
+ * takes it: one MCP request may call several tools, which must not each reuse the same read.
+ */
+export interface OneRead {
+  read: NamedSession | undefined;
+}
+
 /** What a call to an operation carries. */
 export interface Call {
   readonly params?: Readonly<Record<string, string>>;
@@ -65,12 +73,13 @@ export class Operations {
   readonly #caller: Caller;
   readonly #declared: ReadonlySet<string>;
   readonly #key: string | undefined;
-  #namedSession: NamedSession | undefined;
+  readonly #namedSession: OneRead | undefined;
 
   /**
-   * `key`, if given, goes with every write as its idempotency key. `namedSession` is the Session
-   * that the MCP door read with the token (#268): it goes with the first request that names it, so
-   * that the API reads it no more; a later request of the same tool reads the Session again.
+   * `key`, if given, goes with every write as its idempotency key. `namedSession` holds the Session
+   * that the MCP door read with the token (#268): it goes with the first request of the MCP request
+   * that names it, whichever tool sends it, so that the API reads it no more; every later request
+   * reads the Session again, so that one that follows an end of the Session finds it ended.
    */
   constructor(
     fetch: ApiFetch,
@@ -78,7 +87,7 @@ export class Operations {
     caller: Caller,
     declared: ReadonlyArray<Operation>,
     key?: string,
-    namedSession?: NamedSession,
+    namedSession?: OneRead,
   ) {
     this.#fetch = fetch;
     this.#origin = origin;
@@ -90,11 +99,12 @@ export class Operations {
 
   /** Vouches for `request`, which names the Session `session`, if any, as the caller. */
   #vouch(request: Request, session: string | undefined): Request {
-    const named = this.#namedSession;
-    if (named === undefined || named.id !== session) {
+    const held = this.#namedSession;
+    const named = held?.read;
+    if (held === undefined || named === undefined || named.id !== session) {
       return vouch(request, this.#caller);
     }
-    this.#namedSession = undefined;
+    held.read = undefined;
     return vouch(request, this.#caller, named);
   }
 

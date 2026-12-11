@@ -154,6 +154,14 @@ export function shownPolicy(policy: ReviewPolicy) {
   };
 }
 
+/**
+ * The access a write's answer shows: an Agent's, which the write found to be `write`; an Owner's
+ * shows `read`, as a read of the Project does, their writes needing no scope.
+ */
+function accessShown(found: { readonly byOwner: boolean }): "read" | "write" {
+  return found.byOwner ? "read" : "write";
+}
+
 /** The change of the policy `current` that `review_required` and `review` ask for. */
 function policyChange(
   current: ReviewPolicy,
@@ -752,7 +760,10 @@ export function registerProjects(api: Api): void {
           throw new Error(`Changing the settings cannot be refused with ${refused.code}.`);
       }
     }
-    return c.json(await detail({ project: updated.ok, access: "write" }, found.standings), 200);
+    return c.json(
+      await detail({ project: updated.ok, access: accessShown(found) }, found.standings),
+      200,
+    );
   });
 
   api.openapi(maintainerAdd, async (c) => {
@@ -821,6 +832,6 @@ async function changeMaintainers(
     return refusal(changed.error);
   }
   return {
-    project: await detail({ project: changed.ok, access: "write" }, found.standings),
+    project: await detail({ project: changed.ok, access: accessShown(found) }, found.standings),
   };
 }
