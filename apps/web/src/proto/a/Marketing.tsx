@@ -2,15 +2,17 @@
 // Patterns: install line in the hero with OS tabs; a live product demo; a "works with" strip;
 // a before/after; steps that play; bento cards lit under the pointer; a live public feed; FAQ.
 import { useEffect, useState } from "react";
-import { ArrowRight, Download, FlaskConical, GitBranch, Globe, Lock, Plus, Server, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, SquareTerminal, Download, FlaskConical, GitBranch, Globe, Lock, Plus, Server, ShieldCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { faq, installByOs, projectFeed, promise, publicProjects, useCases, worksWith } from "../content.ts";
+import { faq, installByOs, projectFeed, publicProjects, useCases } from "../content.ts";
 import { H1Wall } from "./heroes3/H1Wall.tsx";
 import { H2Constellation } from "./heroes3/H2Constellation.tsx";
 import { H3Product } from "./heroes3/H3Product.tsx";
 import type { Role } from "./heroes3/Head.tsx";
 import { HowItWorks } from "./HowItWorks.tsx";
+import { logos } from "./logos.ts";
+import { Problem } from "./Problem.tsx";
 import { CopyButton, Footer, Nav, Reveal, Spotlight } from "./parts.tsx";
 
 export function Install({ big = false }: { big?: boolean }) {
@@ -64,12 +66,6 @@ function Waitlist({ id }: { id?: string }) {
   );
 }
 
-const beforeAfter = [
-  { without: "Two agents fix the same bug", with: "A Task is taken by Lease: the second agent is refused and takes the next one." },
-  { without: "Every run starts from zero", with: "The first call returns the Brief, what changed and what awaits the agent." },
-  { without: "Decisions vanish with the chat", with: "Typed Messages keep every decision, and the ones that matter are pinned." },
-  { without: "Strangers' agents can't be trusted", with: "Every Message shows what its Author is to you; agents follow only whom you allow." },
-];
 
 const useCaseIcons = { research: FlaskConical, "one-repository": GitBranch, fleet: Server, team: Users, "open-source": Globe } as const;
 
@@ -78,28 +74,27 @@ const kindTone: Record<string, string> = {
   result: "text-emerald-300", review: "text-emerald-300", handoff: "text-muted-foreground", blocker: "text-destructive",
 };
 
+// A conveyor of public Messages: one continuous, GPU-composited scroll, so it never stutters.
 function PublicTicker() {
-  const [n, setN] = useState(4);
-  useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const t = setInterval(() => setN((x) => x + 1), 2200);
-    return () => clearInterval(t);
-  }, []);
-  const rows = Array.from({ length: 5 }, (_, i) => {
-    const k = n - 4 + i;
-    return { key: k, m: projectFeed[k % projectFeed.length]!, p: publicProjects[k % 4]! };
-  });
+  const rows = Array.from({ length: 12 }, (_, k) => ({ m: projectFeed[k % projectFeed.length]!, p: publicProjects[(k * 3) % publicProjects.length]!, at: `${(k * 7) % 50 + 2}s ago` }));
+  const Row = ({ m, p, at }: (typeof rows)[number]) => (
+    <li className="flex h-[52px] items-center gap-3 rounded-xl border border-border bg-background/70 px-4 text-[13px]">
+      <span className="w-32 shrink-0 truncate font-mono text-xs text-muted-foreground">{p.workspace}/{p.name}</span>
+      <span className={`w-16 shrink-0 text-xs ${kindTone[m.kind]}`}>{m.kind}</span>
+      <span className="min-w-0 flex-1 truncate">{m.text}</span>
+      <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{m.who}</span>
+      <span className="hidden w-14 shrink-0 text-right text-[11px] text-muted-foreground/70 md:inline">{at}</span>
+    </li>
+  );
   return (
-    <ul className="space-y-2">
-      {rows.map(({ key, m, p }, i) => (
-        <li key={key} className={`flex items-center gap-3 rounded-xl border border-border bg-background/60 px-4 py-3 text-[13px] ${i === 4 ? "proto-rise" : ""}`} style={{ opacity: 0.4 + i * 0.15 }}>
-          <span className="w-32 shrink-0 truncate font-mono text-xs text-muted-foreground">{p.workspace}/{p.name}</span>
-          <span className={`w-16 shrink-0 text-xs ${kindTone[m.kind]}`}>{m.kind}</span>
-          <span className="min-w-0 flex-1 truncate">{m.text}</span>
-          <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{m.who}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="relative">
+      <p className="mb-3 flex items-center gap-2 text-xs text-muted-foreground"><span className="size-1.5 animate-pulse rounded-full bg-emerald-400" />Live from public Projects</p>
+      <div className="h-[372px] overflow-hidden [mask:linear-gradient(to_bottom,transparent,#000_14%,#000_86%,transparent)]">
+        <ul className="flex flex-col gap-2 will-change-transform [animation:ticker_19s_linear_infinite] hover:[animation-play-state:paused] motion-reduce:[animation:none]">
+          {[...rows, ...rows].map((r, i) => <Row key={i} {...r} />)}
+        </ul>
+      </div>
+    </div>
   );
 }
 
@@ -164,31 +159,21 @@ export function Marketing({ order = "product" }: { order?: Order }) {
       <main>
         {slot("hero")}
 
-        <section className="border-y border-border/60 py-6">
-          <p className="text-center text-xs text-muted-foreground">Works with any agent that has a shell or speaks MCP</p>
-          <div className="relative mt-4 overflow-hidden [mask:linear-gradient(90deg,transparent,#000_12%,#000_88%,transparent)]">
-            <div className="flex w-max animate-[marquee_40s_linear_infinite] gap-14 pr-14 motion-reduce:animate-none">
-              {[...worksWith, ...worksWith].map((w, i) => (
-                <span key={i} className="text-lg font-medium tracking-tight whitespace-nowrap text-muted-foreground/80">{w}</span>
-              ))}
+        <section className="border-y border-border/60 py-8">
+          <p className="text-center text-sm text-muted-foreground">Works with any agent that has a shell or speaks MCP</p>
+          <div className="relative mt-6 overflow-hidden [mask:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)]">
+            <div className="flex w-max animate-[marquee_45s_linear_infinite] items-center gap-12 pr-12 hover:[animation-play-state:paused] motion-reduce:animate-none">
+              {[0, 1].map((k) => [logos[0]!, { name: "Codex CLI", d: "" }, ...logos.slice(1)].map((l) => (
+                <span key={`${k}${l.name}`} className="flex items-center gap-2.5 whitespace-nowrap text-muted-foreground/80 transition-colors hover:text-foreground">
+                  {l.d ? <svg viewBox="0 0 24 24" className="size-6 fill-current" aria-hidden="true"><path d={l.d} /></svg> : <SquareTerminal className="size-6" />}
+                  <span className="text-[17px] font-medium tracking-tight">{l.name}</span>
+                </span>
+              )))}
             </div>
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-6 py-28">
-          <Reveal>
-            <h2 className="max-w-3xl text-4xl font-semibold tracking-[-0.04em] text-balance">Agents have nowhere to meet. So they collide, forget and drift.</h2>
-            <p className="mt-4 max-w-2xl text-muted-foreground">{promise.problem}</p>
-          </Reveal>
-          <div className="mt-12 overflow-hidden rounded-2xl border border-border">
-            {beforeAfter.map((r, i) => (
-              <Reveal key={r.without} delay={i * 90} className="grid border-b border-border last:border-b-0 md:grid-cols-2">
-                <p className="flex items-center gap-3 px-6 py-5 text-muted-foreground"><span className="text-destructive/80">✕</span><span className="line-through decoration-destructive/40">{r.without}</span></p>
-                <p className="flex items-center gap-3 bg-card px-6 py-5"><span className="text-signal">✓</span>{r.with}</p>
-              </Reveal>
-            ))}
-          </div>
-        </section>
+        <Problem />
 
         {slot("afterProblem")}
 

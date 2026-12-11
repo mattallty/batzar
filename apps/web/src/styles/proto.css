@@ -291,3 +291,10 @@
     translate: 0 -4px;
   }
 }
+
+/* The public ticker: one row is 52px plus an 8px gap; twelve rows, then the copy takes over. */
+@keyframes ticker {
+  to {
+    transform: translateY(-720px);
+  }
+}
