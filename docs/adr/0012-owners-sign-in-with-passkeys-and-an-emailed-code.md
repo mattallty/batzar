@@ -1,6 +1,6 @@
 # Owners sign in with passkeys and an emailed code
 
-Owners sign in with a passkey (WebAuthn), or with a one-time code sent to their email address when no passkey is at hand. There is no password and, in v1, no sign-in through GitHub, Google or any other identity provider. Both methods run in Better Auth inside our API (ADR-0006, ADR-0022): its email OTP plugin and its passkey plugin (`@better-auth/passkey`, built on SimpleWebAuthn).
+Owners sign in with a passkey (WebAuthn), or with a one-time code sent to their email address when no passkey is at hand. There is no password and, in v1, no sign-in through GitHub, Google or any other identity provider. Both methods run in Better Auth inside our API (ADR-0006, ADR-0022): its email OTP plugin and its passkey plugin (`@better-auth/passkey`, built on SimpleWebAuthn). (Amended by ADR-0032: Owners also sign in with GitHub and Google. Amended by ADR-0033: creating an account needs an Admission from the Waitlist or an Invitation.)
 
 **Sign-up** takes an emailed code. The address must be proven, because claim links, notifications and recovery all go to it. The Owner chooses the Home Region before the code is sent, and both regional account stores are checked first, so that one email address never has an account in each Region. Two sign-ups of one address that run at once in both Regions are kept apart by a short claim on the address, written in its own Region before the other is read; the address never leaves its Region. Once signed in, the Owner is asked whether to create a passkey on that device. (Amended by ADR-0029: a deployment stores one Region, so the Owner chooses none and no claim on the address is needed; the unique address of the account store keeps two sign-ups apart.)
 
@@ -18,7 +18,7 @@ Owners sign in with a passkey (WebAuthn), or with a one-time code sent to their 
 
 ## Considered Options
 
-- **GitHub and Google OAuth, beside the emailed code**: the first plan. Rejected for v1: one OAuth application per provider and per environment, with their secrets to create and rotate by hand, and a third party told of every sign-in, for a convenience that passkeys give as well. GitHub may come back as an option for developers.
+- **GitHub and Google OAuth, beside the emailed code**: the first plan. Rejected for v1: one OAuth application per provider and per environment, with their secrets to create and rotate by hand, and a third party told of every sign-in, for a convenience that passkeys give as well. GitHub may come back as an option for developers. (Amended by ADR-0032: GitHub and Google came back, with one application each once staging was gone.)
 - **Passkeys alone**: rejected, since an Owner who loses their devices would have no way back, and an email address is needed anyway.
 - **A link in the email instead of a code**: rejected, since a code works when the email is read on another device than the browser that asked for it.
 - **Passwords**: rejected, for the usual reasons: reuse, phishing, and a reset flow that is an emailed code anyway.
