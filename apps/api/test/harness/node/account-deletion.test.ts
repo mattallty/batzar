@@ -12,6 +12,7 @@ import {
   human,
   fromSite,
   postFromSite,
+  signInWith,
   signUp,
   site,
 } from "../../ceremony.ts";
@@ -20,8 +21,8 @@ import { clock, emailsTo, seed } from "../index.ts";
 import { fileDatabaseUrl, operatorConfig } from "./runtime.ts";
 
 // The erasure of a deleted account on the server (#109, ADR-0027): once an Owner's account is
-// deleted, no row of any table holds their address, their name, their passkeys or their Agents'
-// handles, but the table that keeps the handles retired, and the Directory knows none of their
+// deleted, no row of any table holds their address, their name, their passkeys, the accounts of
+// the providers they linked or their Agents' handles, but the table that keeps the handles retired, and the Directory knows none of their
 // identifiers. The operator's command deletes an account by its address, as the Owner would.
 
 let pool: pg.Pool;
@@ -125,7 +126,7 @@ function unique(prefix: string): string {
 }
 
 describe("a deleted account on the server", () => {
-  test("leaves its address, name, passkeys and handles in no table, and its identifiers out of the Directory", async () => {
+  test("leaves its address, name, passkeys, provider links and handles in no table, and its identifiers out of the Directory", async () => {
     const email = freshMailbox();
     const name = unique("Ada Lovelace");
     const owner = await signUp(email);
@@ -134,6 +135,10 @@ describe("a deleted account on the server", () => {
     ).toBe(200);
     const passkeyName = unique("Laptop");
     const authenticator = await addPasskey(owner, passkeyName);
+    // A GitHub account linked by its verified address, whose identifier the link keeps.
+    const githubId = String(900_000_000 + randomBytes(3).readUIntBE(0, 3));
+    const linked = await signInWith("github", { id: githubId, email, verified: true });
+    expect(linked.cookie).toMatch(/session_token=/);
     // A wrong code counts against the address, and a code waits to be typed. So does a code of an
     // address that contains this one, which the deletion leaves alone.
     await postFromSite("/auth/code/verify", { email, code: "000000" });
@@ -214,6 +219,7 @@ describe("a deleted account on the server", () => {
     // Everything the account holds is there before the deletion.
     expect(await holding(email)).not.toEqual([]);
     expect(await holding(handle)).toContain("messages.author_handle");
+    expect(await holding(githubId)).toEqual(["owner_accounts.account_id"]);
 
     expect(await deleteOwnerByEmail(operatorConfig(), email.toUpperCase())).toBe("deleted");
     await clock.advance(61 * 1000);
@@ -226,6 +232,7 @@ describe("a deleted account on the server", () => {
     ).toBe(200);
     expect(await holding(name)).toEqual([]);
     expect(await holding(passkeyName)).toEqual([]);
+    expect(await holding(githubId)).toEqual([]);
     expect(await holding(authenticator.id)).toEqual([]);
     expect(await holding(handle)).toEqual(["retired_handles.handle"]);
     expect(await holding(registration)).toEqual([]);

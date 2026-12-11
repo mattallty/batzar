@@ -53,6 +53,12 @@ const Environment = z
       .string()
       .regex(/^[\s,]*(?:own_[0-9A-Z]{26}(?:[\s,]+own_[0-9A-Z]{26})*)?[\s,]*$/)
       .optional(),
+    // The OAuth applications of GitHub and Google sign-in (ADR-0032). A provider whose two
+    // settings are not both set is not offered, and the server starts without it.
+    OAUTH_GITHUB_CLIENT_ID: z.string().min(1).optional(),
+    OAUTH_GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
+    OAUTH_GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+    OAUTH_GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
   })
   .superRefine((environment, context) => {
     // Where email goes out, the server has nothing else to send it through.
@@ -88,6 +94,10 @@ export type ApiSettings = Pick<
   | "EMAIL_API_TOKEN"
   | "SITE_SECRET"
   | "OPERATOR_OWNER_IDS"
+  | "OAUTH_GITHUB_CLIENT_ID"
+  | "OAUTH_GITHUB_CLIENT_SECRET"
+  | "OAUTH_GOOGLE_CLIENT_ID"
+  | "OAUTH_GOOGLE_CLIENT_SECRET"
 >;
 
 export interface ServerConfig {
@@ -139,6 +149,10 @@ export function readConfig(
       EMAIL_API_TOKEN: data.EMAIL_API_TOKEN,
       SITE_SECRET: data.SITE_SECRET,
       OPERATOR_OWNER_IDS: data.OPERATOR_OWNER_IDS,
+      OAUTH_GITHUB_CLIENT_ID: data.OAUTH_GITHUB_CLIENT_ID,
+      OAUTH_GITHUB_CLIENT_SECRET: data.OAUTH_GITHUB_CLIENT_SECRET,
+      OAUTH_GOOGLE_CLIENT_ID: data.OAUTH_GOOGLE_CLIENT_ID,
+      OAUTH_GOOGLE_CLIENT_SECRET: data.OAUTH_GOOGLE_CLIENT_SECRET,
     },
   };
 }

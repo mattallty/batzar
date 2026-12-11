@@ -21,6 +21,7 @@ import {
   turnstile,
 } from "../internet.ts";
 import { captureLog, releaseLog } from "../log.ts";
+import { providerApps } from "../providers.ts";
 import { copyDatabase, databaseName, databaseUrl, dropDatabase } from "./database.ts";
 
 // The API on the server (ADR-0022), as the tests of `vite.config.ts`'s project `api-server` reach
@@ -43,6 +44,11 @@ const settings: ApiSettings = {
   // Fresh keys for every run: the tests never see a key that is used anywhere else.
   TOKEN_SIGNING_KEY: newSigningKey(),
   AUTH_SECRET: randomBytes(32).toString("base64url"),
+  // The OAuth applications that the stand-ins of GitHub and Google know (../providers.ts).
+  OAUTH_GITHUB_CLIENT_ID: providerApps.github.clientId,
+  OAUTH_GITHUB_CLIENT_SECRET: providerApps.github.clientSecret,
+  OAUTH_GOOGLE_CLIENT_ID: providerApps.google.clientId,
+  OAUTH_GOOGLE_CLIENT_SECRET: providerApps.google.clientSecret,
 };
 
 /** The database of this test file, the server that serves the API over it, and a pool for seeds. */

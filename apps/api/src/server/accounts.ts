@@ -12,6 +12,7 @@ import type {
   OAuthStore,
   OwnerStore,
   PasskeyStore,
+  ProviderLinkStore,
   ProjectIndexStore,
   RegistrationStore,
   VerificationStore,
@@ -47,6 +48,7 @@ export function serverAccountStore(pool: Pool): AccountStore {
     owners: owners(pool),
     verifications: verifications(pool),
     passkeys: passkeys(pool),
+    providerLinks: providerLinks(pool),
     oauth: oauth(pool),
     workspaces: workspaces(pool),
     invitations: invitations(pool),
@@ -696,6 +698,31 @@ function passkeys(pool: Pool): PasskeyStore {
         at(time),
         credentialId,
       ]);
+    },
+  };
+}
+
+function providerLinks(pool: Pool): ProviderLinkStore {
+  return {
+    async ofOwner(ownerId, providers) {
+      const { rows } = await pool.query<{ provider_id: string; created_at: Date }>(
+        `SELECT provider_id, created_at FROM owner_accounts
+         WHERE owner_id = $1 AND provider_id = ANY($2::text[])
+         ORDER BY created_at, id`,
+        [ownerId, providers],
+      );
+      return rows.map((row) => ({
+        providerId: row.provider_id,
+        linkedAt: row.created_at.toISOString(),
+      }));
+    },
+    async unlink(ownerId, providerId) {
+      // Every account of that provider: two of its accounts may share the Owner's address.
+      const { rowCount } = await pool.query(
+        "DELETE FROM owner_accounts WHERE owner_id = $1 AND provider_id = $2",
+        [ownerId, providerId],
+      );
+      return (rowCount ?? 0) > 0;
     },
   };
 }

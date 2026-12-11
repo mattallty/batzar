@@ -17,8 +17,14 @@ import type { Email } from "../email.ts";
 import { logServerEvent } from "../request-log.ts";
 import { waitlistRetentionDays } from "./policy.ts";
 
-/** How an entry joined: by the Waitlist's form, or by a sign-up with an emailed code. */
-export type JoinedBy = "form" | "code";
+/**
+ * How an entry joined: by the Waitlist's form, or by a sign-up with an emailed code, GitHub or
+ * Google (ADR-0032).
+ */
+export type JoinedBy = "form" | "code" | "github" | "google";
+
+/** How an entry joins by signing up, which proves its address. */
+export type SignUpMethod = Exclude<JoinedBy, "form">;
 
 /** An entry of the Waitlist, as an Operator reads it. */
 export interface WaitlistEntry {
@@ -28,7 +34,7 @@ export interface WaitlistEntry {
   /** What the address would use Batzar for; `null` for an entry that joined by signing up. */
   readonly note: string | null;
   readonly joinedBy: JoinedBy;
-  /** Whether the address was proven, by a sign-up's code. */
+  /** Whether the address was proven, by a sign-up's code or a provider that verified it. */
   readonly verified: boolean;
   readonly joinedAt: number;
   readonly admittedAt: number | undefined;
@@ -45,10 +51,10 @@ export interface WaitlistStore {
   join(email: string, note: string, now: number): Promise<void>;
 
   /**
-   * Adds the address as proven, having joined by signing up, or marks its entry proven: the
-   * sign-up of an address neither admitted nor invited.
+   * Adds the address as proven, having joined by signing up with `method`, or marks its entry
+   * proven: the sign-up of an address neither admitted nor invited.
    */
-  holdSignUp(email: string, now: number): Promise<void>;
+  holdSignUp(email: string, now: number, method: SignUpMethod): Promise<void>;
 
   /** Whether an Operator admitted the address. */
   isAdmitted(email: string): Promise<boolean>;

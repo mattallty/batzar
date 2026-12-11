@@ -14,6 +14,8 @@ import { addToCount } from "./counters.ts";
 import { keyedHash } from "./signing.ts";
 import { ensurePersonalWorkspace } from "./workspaces.ts";
 import { mayCreateAccount } from "./waitlist.ts";
+import type { SignUpMethod } from "./waitlist.ts";
+import { isProviderId, socialProviders } from "./providers.ts";
 import {
   accountModel,
   ownerModel,
@@ -34,7 +36,8 @@ import type { Env } from "../env.ts";
 
 /**
  * Owner sign-in (ADR-0006, ADR-0012): one Better Auth instance, bound to the account store, with
- * the email OTP and passkey plugins, and Workspaces through the organization plugin. Its endpoints
+ * the email OTP and passkey plugins, GitHub and Google as social providers where they are set up
+ * (ADR-0032, `providers.ts`), and Workspaces through the organization plugin. Its endpoints
  * live under `/auth`; the website forwards `/auth/*` to the API, so that, for the browser, they
  * are on the website's origin.
  *
@@ -63,6 +66,29 @@ export const cookiePrefix = "batzar";
 
 /** The path under which the instance answers. */
 export const basePath = "/auth";
+
+/**
+ * Where a sign-in with GitHub or Google that failed sends the browser back, with an `error`: the
+ * website's sign-in page. `provider-routes.ts` replaces Better Auth's codes with the API's.
+ */
+export function providerErrorURL(env: Pick<Env, "SITE_ORIGIN">): string {
+  return `${siteOrigin(env)}/sign-in`;
+}
+
+/**
+ * How an address that creates its account proved it: the provider whose callback creates it, or
+ * an emailed code.
+ */
+function signUpMethod(context: { path?: string; params?: unknown } | null): SignUpMethod {
+  const params = context?.params;
+  const provider =
+    typeof params === "object" && params !== null && "id" in params ? params.id : undefined;
+  return context?.path?.startsWith("/callback/") === true &&
+    typeof provider === "string" &&
+    isProviderId(provider)
+    ? provider
+    : "code";
+}
 
 /** The website's origin: the relying party of passkeys and the only trusted origin. */
 export function siteOrigin(env: Pick<Env, "SITE_ORIGIN">): string {
@@ -145,8 +171,28 @@ function createOwnerAuth(env: OwnerAuthBindings) {
       // Adding a passkey, and removing one (below), needs a sign-in this recent.
       freshAge: recentSignInSeconds,
     },
-    account: accountModel,
+    account: {
+      ...accountModel,
+      // A provider's verified address that matches an account signs in to it and links the
+      // provider (ADR-0032). No provider is trusted: an address it does not mark verified is
+      // dropped first (`providers.ts`), so it links nothing. An Owner may unlink every provider,
+      // since the emailed code always remains.
+      accountLinking: {
+        enabled: true,
+        trustedProviders: [],
+        allowDifferentEmails: false,
+        allowUnlinkingAll: true,
+        updateUserInfoOnLink: false,
+      },
+      // A link keeps the provider's account identifier and nothing it does not need: no token
+      // (`databaseHooks.account` below), refreshed by no sign-in.
+      updateAccountOnSignIn: false,
+    },
     verification: verificationModel,
+    socialProviders: socialProviders(env),
+    // A sign-in with a provider that fails returns to the sign-in page, never to a page of Better
+    // Auth's own.
+    onAPIError: { errorURL: providerErrorURL(env) },
     // Codes are rate-limited before they reach Better Auth, with Cloudflare's rate limiter,
     // whose counts hold across isolates (`routes.ts`); Better Auth's own counts would not.
     rateLimit: { enabled: false },
@@ -168,13 +214,13 @@ function createOwnerAuth(env: OwnerAuthBindings) {
           // Creating an account needs an Admission or a pending Invitation (ADR-0033). Run once the
           // code is verified, never when it is asked for, so that asking for a code answers the
           // same for every address. Any other address joins the Waitlist, proven by its code.
-          before: async (owner) => {
+          before: async (owner, context) => {
             const email = owner.email.toLowerCase();
             const now = Date.now();
             if (await mayCreateAccount(env, email, now)) {
               return undefined;
             }
-            await env.STORES.waitlist.holdSignUp(email, now);
+            await env.STORES.waitlist.holdSignUp(email, now, signUpMethod(context));
             throw new APIError("FORBIDDEN", {
               message: "This address has no account, and joined the Waitlist.",
               code: waitlistedCode,
@@ -184,6 +230,22 @@ function createOwnerAuth(env: OwnerAuthBindings) {
           after: async (owner) => {
             await env.STORES.waitlist.forget(owner.email.toLowerCase());
           },
+        },
+      },
+      account: {
+        create: {
+          // A provider's tokens are of no use to Batzar, which asks it for nothing after the
+          // sign-in: the link keeps the provider's account identifier only (ADR-0032).
+          before: async (account) => ({
+            data: {
+              ...account,
+              accessToken: undefined,
+              refreshToken: undefined,
+              idToken: undefined,
+              accessTokenExpiresAt: undefined,
+              refreshTokenExpiresAt: undefined,
+            },
+          }),
         },
       },
       session: {

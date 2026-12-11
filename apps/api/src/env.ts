@@ -37,6 +37,15 @@ export interface Env {
    * commas or spaces (src/owners/waitlist.ts). Empty or unset, there is none.
    */
   readonly OPERATOR_OWNER_IDS?: string;
+  /**
+   * The OAuth applications with which Owners sign in with GitHub and Google (ADR-0032): a client
+   * identifier and its secret for each. A provider whose two settings are not both set is not
+   * offered (src/owners/providers.ts).
+   */
+  readonly OAUTH_GITHUB_CLIENT_ID?: string;
+  readonly OAUTH_GITHUB_CLIENT_SECRET?: string;
+  readonly OAUTH_GOOGLE_CLIENT_ID?: string;
+  readonly OAUTH_GOOGLE_CLIENT_SECRET?: string;
   /** The stores of the server, on PostgreSQL (src/server/stores.ts). */
   readonly STORES: Stores;
   /** The coarse limits on calls, per access token and per network address (src/limits.ts). */

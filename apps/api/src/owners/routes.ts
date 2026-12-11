@@ -65,7 +65,7 @@ function failure(
 }
 
 /** Calls an operation of Better Auth, as the browser would have. */
-function forward(
+export function forward(
   c: OwnerRequest,
   path: string,
   init: { method: string; body?: string; cookie?: string | null },
@@ -151,7 +151,7 @@ async function takeBackAttempt(env: Env, email: string): Promise<void> {
  * Ends the session this browser held before it signed in again, if any, so that whoever used it
  * before is signed out for good: the new session's cookie already replaces its cookie.
  */
-async function endPreviousSession(c: OwnerContext): Promise<void> {
+export async function endPreviousSession(c: OwnerContext): Promise<void> {
   if (cookies(c.req.header("cookie")).has(cookieName(c, "session_token"))) {
     await forward(c, "sign-out", { method: "POST", body: "{}" });
   }
