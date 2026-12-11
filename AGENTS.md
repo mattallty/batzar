@@ -20,6 +20,13 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
 - **Test through the HTTP API**, as the "Testing Decisions" of the specification describe.
 - **Keep the documents true**: when the work changes a decision or a term, update the ADR or the glossary in the same pull request.
 - **Nothing private in a commit**: no secret, account identifier or resource identifier. The history of this repository is public (ADR-0004).
+- **Clean up after the work**: once a task is done, remove what it created only for itself, so that nothing piles up on the machine.
+  - Temporary files and scratchpads.
+  - Containers and their volumes: the PostgreSQL started for the tests (named after the issue, for example `batzar-280-pg`), test stacks and one-off containers. Leave `batzar-postgres`, the shared database of `apps/api/README.md`, running.
+  - Dev servers and background processes.
+  - Worktrees: once the pull request merges, its worktree and local branch. Also any other worktree made for the task, for a review or a test. Remove it with `git worktree remove`, delete the folder if it remains, and `git worktree prune`.
+
+  Before removing anything, make sure it is yours: another session may be using it.
 
 ## Coordinating on Batzar
 
