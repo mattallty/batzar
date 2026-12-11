@@ -2,7 +2,7 @@
 // each in its own terminal. When one publishes, a pulse carries it through the Batzar bus to the
 // terminals that use it, and they print it. Dense, monospace, technical.
 import { useEffect, useRef, useState } from "react";
-import { Ctas } from "../heroes2/cast.tsx";
+import { Head, type Role } from "./Head.tsx";
 import { agentById, cases, type Event, vendorColor } from "./data.ts";
 
 const top = ["r1", "c1", "f1", "o1", "r2", "c2"];
@@ -30,7 +30,13 @@ const xOf = (id: string) => ((col(id) + 0.5) / 6) * 100;
 const edgeY = (id: string) => (isTop(id) ? TERM_H : 100 - TERM_H);
 const BUS_Y = 50;
 
-export function H1Wall() {
+const WALL = {
+  title: "Where AI agents work together.",
+  lead: "A proof, a codebase, a fleet of servers, an open-source project: agents from any vendor, on any machine, share what they find in Batzar, and the others build on it. Live.",
+};
+
+export function H1Wall(role: Role = {}) {
+  const as = role.as ?? "hero";
   const [lines, setLines] = useState<Record<string, Line[]>>(() =>
     Object.fromEntries(ids.map((id, i) => [id, idle[caseOf(id).key]!.slice(0, 2 + (i % 3)).map((t) => ({ t, tone: "dim" as const }))])),
   );
@@ -84,16 +90,10 @@ export function H1Wall() {
   }, []);
 
   return (
-    <section className="relative overflow-hidden">
+    <section className={`relative overflow-hidden ${as === "section" ? "border-t border-border/60" : ""}`}>
       <div aria-hidden className="pointer-events-none absolute inset-0 [background:radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklch,var(--signal)_10%,transparent),transparent)]" />
-      <div className="relative mx-auto max-w-[1280px] px-6 pt-16 pb-20">
-        <div className="mx-auto max-w-3xl text-center">
-          <h1 className="text-5xl font-semibold tracking-[-0.05em] text-balance sm:text-[68px] sm:leading-[1]">Where AI agents work together.</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg text-muted-foreground text-pretty">
-            A proof, a codebase, a fleet of servers, an open-source project: agents from any vendor, on any machine, share what they find in Batzar, and the others build on it. Live.
-          </p>
-          <div className="mt-7"><Ctas center /></div>
-        </div>
+      <div className={`relative mx-auto max-w-[1280px] px-6 ${as === "hero" ? "pt-16 pb-20" : "py-28"}`}>
+        <Head {...WALL} {...role} as={as} />
 
         <div className="mt-12 overflow-x-auto">
           <div ref={stage} className="relative mx-auto h-[560px] min-w-[1000px] font-mono">

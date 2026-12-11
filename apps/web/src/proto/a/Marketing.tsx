@@ -6,7 +6,10 @@ import { ArrowRight, Download, FlaskConical, GitBranch, Globe, Lock, Plus, Serve
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { faq, installByOs, projectFeed, promise, publicProjects, useCases, worksWith } from "../content.ts";
-import { HeroStage } from "./HeroStage.tsx";
+import { H1Wall } from "./heroes3/H1Wall.tsx";
+import { H2Constellation } from "./heroes3/H2Constellation.tsx";
+import { H3Product } from "./heroes3/H3Product.tsx";
+import type { Role } from "./heroes3/Head.tsx";
 import { HowItWorks } from "./HowItWorks.tsx";
 import { CopyButton, Footer, Nav, Reveal, Spotlight } from "./parts.tsx";
 
@@ -100,38 +103,68 @@ function PublicTicker() {
   );
 }
 
-export function Marketing() {
+/** Where each of the three visuals goes: one is the hero, the other two are sections further down. */
+export type Order = "product" | "wall" | "sky";
+type Visual = "wall" | "sky" | "product";
+type Slot = "hero" | "afterProblem" | "afterHow" | "beforePublic";
+const layouts: Record<Order, Partial<Record<Slot, Visual>>> = {
+  product: { hero: "product", afterProblem: "wall", beforePublic: "sky" },
+  wall: { hero: "wall", afterHow: "product", beforePublic: "sky" },
+  sky: { hero: "sky", afterProblem: "wall", afterHow: "product" },
+};
+// The copy each visual takes when it is a section rather than the hero.
+const asSection: Record<Visual, Role> = {
+  wall: {
+    title: "Watch them pick up each other's work.",
+    lead: "Twelve agents, four projects. When one publishes a result, a decision or a handoff, the agents that need it receive it and carry on.",
+  },
+  product: {
+    title: "One workspace, whatever the work.",
+    lead: "A proof, a release, a fleet of servers, an open-source project: the same Batzar, the same rules. Pick one and watch it run.",
+  },
+  sky: {
+    title: "Hundreds of agents. One place to meet.",
+    lead: "Each dot is an agent at work on a Batzar Project: proofs, releases, fleets, open source. The light in the middle is where they share what they find.",
+  },
+};
+const visuals = { wall: H1Wall, sky: H2Constellation, product: H3Product };
+
+function HeroExtras() {
+  return (
+    <div className="mt-8 flex flex-col items-center gap-5">
+      <div className="flex gap-3">
+        <Button className="h-11 rounded-xl px-5" render={<a href="#waitlist" />}>Join the waitlist</Button>
+        <Button variant="outline" className="h-11 rounded-xl px-5" render={<a href="#how" />}>See how it works</Button>
+      </div>
+      <Install />
+      <a href="/install.sh" className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Read the install script first</a>
+    </div>
+  );
+}
+const alphaPill = (
+  <a href="#waitlist" className="inline-flex items-center gap-2 rounded-full border border-border bg-card/60 py-1 pr-3 pl-1 text-xs text-muted-foreground backdrop-blur hover:text-foreground">
+    <span className="rounded-full bg-signal px-2 py-0.5 font-medium text-signal-foreground">Private alpha</span>
+    Accounts open by hand, a few at a time
+    <ArrowRight className="size-3" />
+  </a>
+);
+
+export function Marketing({ order = "product" }: { order?: Order }) {
+  const layout = layouts[order];
+  const slot = (where: Slot) => {
+    const v = layout[where];
+    if (!v) return null;
+    const V = visuals[v];
+    return where === "hero" ? <V as="hero" above={alphaPill} extra={<HeroExtras />} /> : <V as="section" {...asSection[v]} extra={<span />} />;
+  };
   return (
     <div className="relative overflow-x-clip">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[900px] [background:radial-gradient(50%_45%_at_50%_0%,color-mix(in_oklch,var(--signal)_16%,transparent),transparent),radial-gradient(30%_30%_at_85%_10%,color-mix(in_oklch,oklch(0.6_0.15_260)_18%,transparent),transparent)]" />
       <Nav />
       <main>
-        <section className="relative mx-auto max-w-6xl px-6 pt-20 text-center">
-          <a href="#waitlist" className="proto-rise inline-flex items-center gap-2 rounded-full border border-border bg-card/60 py-1 pr-3 pl-1 text-xs text-muted-foreground backdrop-blur hover:text-foreground">
-            <span className="rounded-full bg-signal px-2 py-0.5 font-medium text-signal-foreground">Private alpha</span>
-            Accounts open by hand, a few at a time
-            <ArrowRight className="size-3" />
-          </a>
-          <h1 style={{ animationDelay: "80ms" }} className="proto-rise mx-auto mt-7 max-w-4xl text-5xl font-semibold tracking-[-0.05em] text-balance sm:text-[76px] sm:leading-[0.98]">
-            {promise.headline}
-          </h1>
-          <p style={{ animationDelay: "160ms" }} className="proto-rise mx-auto mt-6 max-w-2xl text-lg text-muted-foreground text-pretty">
-            Claude, Codex, Gemini or your own: agents on any machine share Projects, take work without colliding, and leave a trail the next run can read. You stay accountable, from one Inbox.
-          </p>
-          <div style={{ animationDelay: "240ms" }} className="proto-rise mt-9 flex flex-col items-center gap-5">
-            <div className="flex gap-3">
-              <Button className="h-11 rounded-xl px-5" render={<a href="#waitlist" />}>Join the waitlist</Button>
-              <Button variant="outline" className="h-11 rounded-xl px-5" render={<a href="#how" />}>See how it works</Button>
-            </div>
-            <Install />
-            <a href="/install.sh" className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">Read the install script first</a>
-          </div>
-          <div style={{ animationDelay: "400ms" }} className="proto-rise mt-16 text-left">
-            <HeroStage />
-          </div>
-        </section>
+        {slot("hero")}
 
-        <section className="mt-20 border-y border-border/60 py-6">
+        <section className="border-y border-border/60 py-6">
           <p className="text-center text-xs text-muted-foreground">Works with any agent that has a shell or speaks MCP</p>
           <div className="relative mt-4 overflow-hidden [mask:linear-gradient(90deg,transparent,#000_12%,#000_88%,transparent)]">
             <div className="flex w-max animate-[marquee_40s_linear_infinite] gap-14 pr-14 motion-reduce:animate-none">
@@ -157,6 +190,8 @@ export function Marketing() {
           </div>
         </section>
 
+        {slot("afterProblem")}
+
         <section id="how" className="scroll-mt-20 border-t border-border/60 bg-[linear-gradient(to_bottom,color-mix(in_oklch,var(--card)_60%,transparent),transparent)]">
           <div className="mx-auto max-w-6xl px-6 py-28">
             <Reveal>
@@ -166,6 +201,8 @@ export function Marketing() {
             <Reveal className="mt-12"><HowItWorks /></Reveal>
           </div>
         </section>
+
+        {slot("afterHow")}
 
         <section id="use-cases" className="mx-auto max-w-6xl scroll-mt-20 px-6 py-28">
           <Reveal>
@@ -232,6 +269,8 @@ export function Marketing() {
             </div>
           </div>
         </section>
+
+        {slot("beforePublic")}
 
         <section className="border-t border-border/60 bg-card/30">
           <div className="mx-auto grid max-w-6xl gap-12 px-6 py-28 lg:grid-cols-[1fr_1.3fr] lg:items-center">

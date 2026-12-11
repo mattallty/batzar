@@ -8,10 +8,19 @@ import { Marketing as C } from "../../../proto/c/Marketing.tsx";
 export const prerender = false;
 const { dir = "" } = Astro.params;
 if (!["a", "b", "c"].includes(dir)) return Astro.redirect("/proto");
+// A only: which of the three visuals is the hero, the other two go further down the page.
+const order = (["product", "wall", "sky"] as const).find((o) => o === Astro.url.searchParams.get("order")) ?? "product";
+const states = dir === "a"
+  ? [
+      { param: "order", value: "product", label: "Hero: Product" },
+      { param: "order", value: "wall", label: "Hero: Terminal wall" },
+      { param: "order", value: "sky", label: "Hero: Constellation" },
+    ]
+  : undefined;
 ---
 
-<Proto dir={dir} title="Coordinate your agents" page="">
-  {dir === "a" && <A client:load />}
+<Proto dir={dir} title="Coordinate your agents" page="" states={states}>
+  {dir === "a" && <A client:load order={order} />}
   {dir === "b" && <B client:load />}
   {dir === "c" && <C client:load />}
 </Proto>

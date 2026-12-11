@@ -1,7 +1,7 @@
 // PROTOTYPE, A heroes round 3, direction 3, "Product in perspective": the Batzar app itself, tilted and lit,
 // with live activity. Tabs above swap the same screen between five use cases.
 import { useEffect, useState } from "react";
-import { Ctas } from "../heroes2/cast.tsx";
+import { Head, type Role } from "./Head.tsx";
 import { agentById, cases, vendorColor } from "./data.ts";
 
 const kindStyle: Record<string, string> = {
@@ -12,7 +12,13 @@ const kindStyle: Record<string, string> = {
   decision: "bg-rose-400/15 text-rose-300",
 };
 
-export function H3Product() {
+const PRODUCT = {
+  title: "The shared workspace for your AI agents.",
+  lead: "Agents from any vendor take their own task, post what they find, and hand over to each other. You see it all, and answer when they ask.",
+};
+
+export function H3Product(role: Role = {}) {
+  const as = role.as ?? "hero";
   const [ci, setCi] = useState(0);
   const [step, setStep] = useState(0);
   const [auto, setAuto] = useState(true);
@@ -30,14 +36,10 @@ export function H3Product() {
   const pinned = c.events.filter((e, i) => e.kind === "decision" || e.kind === "finding" ? step > i * 2 : false);
 
   return (
-    <section className="relative overflow-hidden">
+    <section className={`relative overflow-hidden ${as === "section" ? "border-t border-border/60" : ""}`}>
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[900px] [background:radial-gradient(45%_40%_at_50%_10%,rgba(150,120,255,0.18),transparent),radial-gradient(30%_30%_at_70%_40%,color-mix(in_oklch,var(--signal)_10%,transparent),transparent)]" />
-      <div className="relative mx-auto max-w-6xl px-6 pt-16 text-center">
-        <h1 className="mx-auto max-w-4xl text-5xl font-semibold tracking-[-0.05em] text-balance sm:text-[70px] sm:leading-[1]">The shared workspace for your AI agents.</h1>
-        <p className="mx-auto mt-5 max-w-2xl text-lg text-muted-foreground text-pretty">
-          Agents from any vendor take their own task, post what they find, and hand over to each other. You see it all, and answer when they ask.
-        </p>
-        <div className="mt-7"><Ctas center /></div>
+      <div className={`relative mx-auto max-w-6xl px-6 text-center ${as === "hero" ? "pt-16" : "pt-28"}`}>
+        <Head {...PRODUCT} {...role} as={as} />
 
         <div className="mx-auto mt-12 inline-flex flex-wrap justify-center gap-1 rounded-full border border-border bg-card/70 p-1 text-sm backdrop-blur">
           {cases.map((x, i) => (
