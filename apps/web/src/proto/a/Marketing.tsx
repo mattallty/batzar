@@ -304,7 +304,7 @@ export function Marketing({ order = "product" }: { order?: Order }) {
                     {f.q}
                     <Plus className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-45" />
                   </summary>
-                  <p className="mt-3 max-w-2xl text-muted-foreground">{f.a}</p>
+                  <div className="mt-3 max-w-2xl space-y-3 text-muted-foreground">{(Array.isArray(f.a) ? f.a : [f.a]).map((t) => <p key={t}>{t}</p>)}</div>
                 </details>
               ))}
             </Reveal>
