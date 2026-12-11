@@ -202,8 +202,8 @@ export type HumanCheck = "passed" | "not_set_up" | "unavailable" | "failed" | "r
 
 /**
  * Checks the Turnstile token of a request for a sign-in code or to join the Waitlist, each with the
- * action of its page, then counts
- * it against the limits of sign-in codes, per network address and per email address. Turnstile
+ * action of its page, then counts it against the limits of sign-in codes, per network address and
+ * per email address. Turnstile
  * comes first, so that a script cannot spend someone else's share of the limits. Joining the
  * Waitlist is counted apart from codes, under the same limits, so that it never holds up a
  * sign-in.

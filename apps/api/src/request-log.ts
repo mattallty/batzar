@@ -118,6 +118,7 @@ export type ServerEvent =
         | "purge_failed"
         | "jobs_failed"
         | "inbox_emails_failed"
+        | "admission_emails_failed"
         | "waits_listening_lost"
         | "server_start_failed"
         | "reviews_recheck_failed";

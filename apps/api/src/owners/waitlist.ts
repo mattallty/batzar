@@ -108,7 +108,7 @@ export async function mayCreateAccount(env: Env, email: string, now: number): Pr
   return (await env.STORES.accounts.invitations.pendingFor(email, now)).length > 0;
 }
 
-/** Erases the entries whose Admission is older than the retention, 90 days by default. */
+/** Erases the entries whose Admission is older than `waitlistRetentionDays`. */
 export async function purgeWaitlist(env: Pick<Env, "STORES">, now: number): Promise<void> {
   await env.STORES.waitlist.purge(now - waitlistRetentionDays * 24 * 60 * 60 * 1000);
 }

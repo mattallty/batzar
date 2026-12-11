@@ -58,7 +58,7 @@ The old processes keep serving while the new ones start, so a migration must lea
 | `DEPLOY_ACCESS_CLIENT_SECRET` | secret   | Its Client Secret                                                                         |
 | `SERVER_SSH_HOSTNAME`         | variable | The hostname that reaches SSH through the tunnel                                          |
 | `SERVER_SSH_KNOWN_HOSTS`      | variable | The server's SSH host key, as a line of `known_hosts` for that hostname, so SSH checks it |
-| `OPERATOR_OWNER_IDS`          | variable | The Operators' Owner identifiers, separated by commas (ADR-0033); empty or unset, none    |
+| `OPERATOR_OWNER_IDS`          | variable | The Operators' Owner identifiers, separated by commas or spaces (ADR-0033); empty, none   |
 
 **Alerts.** Every minute the server checks that the API's service runs every process its settings ask for, and that `GET /v1/health` answers `ok` at `https://api.batzar.io`, through Cloudflare and the tunnel as a caller reaches it; each check alerts the owner when it fails, or when its reports stop.
 
