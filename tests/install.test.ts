@@ -41,6 +41,8 @@ interface FakeRelease {
   /** Whether the Release workflow has attached the archives yet. */
   built?: boolean;
   prerelease?: boolean;
+  /** The release notes. */
+  body?: string;
 }
 
 /** The archive of a target, as the Release workflow names it. */
@@ -54,8 +56,9 @@ function archiveOf(target: string): string {
  */
 function listReleases(releases: Array<FakeRelease>, target: string): void {
   const archive = archiveOf(target);
-  const listed = releases.map(({ tag, built = true, prerelease = false }) => ({
+  const listed = releases.map(({ tag, built = true, prerelease = false, body = "" }) => ({
     tag_name: tag,
+    body,
     draft: false,
     prerelease,
     assets: (built ? [archive, `${archive}.sha256`] : []).map((name) => ({
@@ -63,7 +66,7 @@ function listReleases(releases: Array<FakeRelease>, target: string): void {
       browser_download_url: `${downloads}/${encodeURIComponent(tag)}/${name}`,
     })),
   }));
-  writeFileSync(join(work, "releases.json"), JSON.stringify(listed, null, 2));
+  writeFileSync(join(work, "releases.json"), JSON.stringify(listed));
 }
 
 /** Writes the archive's checksum next to it, as the Release workflow does. */
@@ -95,6 +98,62 @@ function publishTarball(version: string, { corrupt = false } = {}): void {
   const archive = archiveOf(target);
   execFileSync("tar", ["-cJf", join(dir, archive), "-C", join(work, "build"), `batzar-${target}`]);
   writeChecksum(dir, archive, corrupt);
+}
+
+/**
+ * Puts in `work`/tools every command install.sh runs, but curl, and a fake wget, GNU's or BusyBox's.
+ */
+function useWgetOnly({ busybox = false } = {}): void {
+  // A wget that knows the options install.sh uses, and writes its headers as wget -S does.
+  fakeCommand(
+    "wget",
+    `[ "$1" = --help ] && { echo "${busybox ? "BusyBox v1.37.0 multi-call binary." : "GNU Wget 1.25.0"}" >&2; exit 0; }
+while [ $# -gt 0 ]; do
+case "$1" in
+  -O) out="$2"; shift 2 ;;
+  -*) shift ;;
+  *) url="$1"; shift ;;
+esac
+done
+token="$([ -n "\${WGETRC:-}" ] && cat "$WGETRC")"
+echo "wget $url [$token]" >> "${work}/calls.log"
+echo "  HTTP/1.1 $("${bin}/serve" "$url" "$out") Whatever" >&2
+`,
+  );
+  // Every command install.sh runs, but curl.
+  const tools = join(work, "tools");
+  mkdirSync(tools);
+  for (const name of [
+    "sh",
+    "uname",
+    "mktemp",
+    "rm",
+    "grep",
+    "head",
+    "tail",
+    "sed",
+    "cut",
+    "cat",
+    "printf",
+    "sha256sum",
+    "shasum",
+    "tar",
+    "xz",
+    "mkdir",
+    "cp",
+    "chmod",
+    "mv",
+  ]) {
+    const found = spawnSync("sh", ["-c", `command -v ${name}`], {
+      encoding: "utf8",
+    }).stdout.trim();
+    if (found.startsWith("/")) {
+      symlinkSync(found, join(tools, name));
+    }
+  }
+  for (const name of ["wget", "serve"]) {
+    symlinkSync(join(bin, name), join(tools, name));
+  }
 }
 
 /** Runs install.sh, with the commands found on `path`. */
@@ -187,7 +246,10 @@ printf '%s' "$("${bin}/serve" "$url" "$out")"
     publishTarball("0.3.0");
     listReleases(
       [
-        { tag: "@batzar/api@0.5.0" },
+        {
+          tag: "@batzar/api@0.5.0",
+          body: `"browser_download_url": "${downloads}/batzar-v0.9.0/${archiveOf(hostTarget())}"`,
+        },
         { tag: "batzar-v0.5.0-rc.1", prerelease: true },
         { tag: "batzar-v0.4.0", built: false },
         { tag: "batzar-v0.3.0" },
@@ -285,62 +347,30 @@ printf '%s' "$("${bin}/serve" "$url" "$out")"
   test("installs with wget where there is no curl", () => {
     publishTarball("0.3.0");
     listReleases([{ tag: "batzar-v0.3.0" }], hostTarget());
-    // A wget that knows the options install.sh uses, and writes its headers as wget -S does.
-    fakeCommand(
-      "wget",
-      `while [ $# -gt 0 ]; do
-  case "$1" in
-    -O) out="$2"; shift 2 ;;
-    -*) shift ;;
-    *) url="$1"; shift ;;
-  esac
-done
-token="$([ -n "\${WGETRC:-}" ] && cat "$WGETRC")"
-echo "wget $url [$token]" >> "${work}/calls.log"
-echo "  HTTP/1.1 $("${bin}/serve" "$url" "$out") Whatever" >&2
-`,
-    );
-    // Every command install.sh runs, but curl.
-    const tools = join(work, "tools");
-    mkdirSync(tools);
-    for (const name of [
-      "sh",
-      "uname",
-      "mktemp",
-      "rm",
-      "grep",
-      "head",
-      "tail",
-      "sed",
-      "cut",
-      "cat",
-      "printf",
-      "sha256sum",
-      "shasum",
-      "tar",
-      "xz",
-      "mkdir",
-      "cp",
-      "chmod",
-      "mv",
-    ]) {
-      const found = spawnSync("sh", ["-c", `command -v ${name}`], {
-        encoding: "utf8",
-      }).stdout.trim();
-      if (found.startsWith("/")) {
-        symlinkSync(found, join(tools, name));
-      }
-    }
-    for (const name of ["wget", "serve"]) {
-      symlinkSync(join(bin, name), join(tools, name));
-    }
+    useWgetOnly();
 
-    const result = installSh({ GITHUB_TOKEN: "ghp_test" }, tools);
+    const result = installSh({ GITHUB_TOKEN: "ghp_test" }, join(work, "tools"));
 
     expect(result.stderr).toBe("");
     expect(result.status).toBe(0);
     expect(result.stdout).toContain("Installed batzar 0.3.0");
-    expect(calls()).toContain(`wget ${api} [header = Authorization: Bearer ghp_test`);
+    const lines = calls().trim().split("\n");
+    expect(lines[0]).toBe(`wget ${api} [header = Authorization: Bearer ghp_test]`);
+    for (const line of lines.slice(1)) {
+      expect(line).toMatch(/\[\]$/);
+    }
+  });
+
+  test("calls the API without GITHUB_TOKEN through BusyBox's wget, which would show it, and says so", () => {
+    publishTarball("0.3.0");
+    listReleases([{ tag: "batzar-v0.3.0" }], hostTarget());
+    useWgetOnly({ busybox: true });
+
+    const result = installSh({ GITHUB_TOKEN: "ghp_test" }, join(work, "tools"));
+
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain("cannot send GITHUB_TOKEN safely");
+    expect(calls()).not.toContain("ghp_test");
   });
 });
 

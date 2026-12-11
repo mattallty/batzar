@@ -41,11 +41,11 @@ irm https://batzar.io/install.ps1 | iex
 
 The website serves `apps/cli/install.sh` and `install.ps1` at those addresses, in plain text, as they were when it was built (`apps/web/src/pages/install.sh.ts`): a change to a script reaches `batzar.io` with the next release of `@batzar/web`.
 
-The script asks GitHub's API, unauthenticated, for the repository's releases, and takes the newest `batzar-v…` one that is not a prerelease and already has the archive for the machine. It downloads the archive and its checksum over plain HTTPS, refuses the archive if its checksum does not match, installs it and prints `batzar --version`. Running it again updates the CLI.
+The script asks GitHub's API, unauthenticated, for the repository's releases, and takes the newest `batzar-v…` one that is not a prerelease (a version with a `-`, such as `1.0.0-rc.1`) and already has the archive for the machine. It downloads the archive and its checksum over plain HTTPS, refuses the archive if its checksum does not match, installs it and prints `batzar --version`. Running it again updates the CLI.
 
 - `BATZAR_VERSION=0.2.0` installs another version, and makes no call to the API.
 - `BATZAR_INSTALL_DIR` installs into another directory.
-- `GITHUB_TOKEN`, when set, authenticates the call to the API. GitHub allows 60 unauthenticated calls an hour for each address, which a shared address, such as a CI runner's, may use up: the script then says to set `BATZAR_VERSION` or `GITHUB_TOKEN`.
+- `GITHUB_TOKEN`, when set, authenticates the call to the API, through `curl` or GNU `wget`: BusyBox's `wget` would show it to the machine's other users, so the script goes without it there. GitHub allows 60 unauthenticated calls an hour for each address, which a shared address, such as a CI runner's, may use up: the script then says to set `BATZAR_VERSION` or `GITHUB_TOKEN`.
 
 Without the website, the GitHub CLI, signed in (`gh auth login`), fetches the same script from the repository. This way stays until it is removed:
 

@@ -104,6 +104,7 @@ jobs:
     defaults:
       run:
         working-directory: .
+        shell: ${{ matrix.shell == 'sh' && 'bash' || matrix.shell }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -118,18 +119,8 @@ jobs:
           sh apps/cli/install.sh
           "$BATZAR_INSTALL_DIR/batzar" --version
 
-      - if: matrix.shell == 'pwsh'
-        shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          BATZAR_INSTALL_DIR: ${{ runner.temp }}\batzar
-        run: |
-          Get-Content -Raw apps/cli/install.ps1 | Invoke-Expression
-          & "$env:BATZAR_INSTALL_DIR\batzar.exe" --version
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
-      - if: matrix.shell == 'powershell'
-        shell: powershell
+      # The same step in PowerShell 7 and in Windows PowerShell 5.1.
+      - if: matrix.shell != 'sh'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           BATZAR_INSTALL_DIR: ${{ runner.temp }}\batzar

@@ -45,9 +45,10 @@
     }
     # Releases of the other packages share the repository, newest first. Take the newest
     # batzar-v<version> release that already carries the archive: the Release workflow attaches it
-    # some minutes after the release opens.
+    # some minutes after the release opens. A version with a "-", such as 1.0.0-rc.1, is a
+    # prerelease, as install.sh tells them.
     $release = $releases | ForEach-Object { $_ } |
-      Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -like 'batzar-v*' -and ($_.assets.name -contains $archive) } |
+      Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^batzar-v[0-9][0-9.]*$' -and ($_.assets.name -contains $archive) } |
       Select-Object -First 1
     if (-not $release) { throw "batzar install: found no release of the CLI with $archive in $repo." }
     $tag = $release.tag_name
@@ -81,6 +82,7 @@
   }
 
   $version = & (Join-Path $installDir 'batzar.exe') --version
+  if ($LASTEXITCODE -ne 0) { throw "batzar install: installed $installDir\batzar.exe, which does not run on this system." }
   Write-Host "Installed $version in $installDir"
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
   if (-not (($userPath -split ';') -contains $installDir)) {
