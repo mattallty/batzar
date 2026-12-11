@@ -24,7 +24,7 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
   - Temporary files and scratchpads.
   - Containers and their volumes: the PostgreSQL started for the tests (named after the issue, for example `batzar-280-pg`), test stacks and one-off containers. Leave `batzar-postgres`, the shared database of `apps/api/README.md`, running.
   - Dev servers and background processes.
-  - Once the pull request merges, the worktree and its local branch.
+  - Worktrees: once the pull request merges, its worktree and local branch. Also any other worktree made for the task, for a review or a test. Remove it with `git worktree remove`, delete the folder if it remains, and `git worktree prune`.
 
   Before removing anything, make sure it is yours: another session may be using it.
 
