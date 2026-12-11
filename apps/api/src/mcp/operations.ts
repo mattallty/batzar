@@ -8,7 +8,7 @@
 import type { z } from "@hono/zod-openapi";
 import { ApiError } from "../errors.ts";
 import { vouch } from "../identity/authenticate.ts";
-import type { Caller } from "../identity/authenticate.ts";
+import type { Caller, NamedSession } from "../identity/authenticate.ts";
 import { sessionHeader } from "../sessions/policy.ts";
 
 /** What a tool needs of an operation of the API: where it lives and the schema of its answer. */
@@ -38,6 +38,14 @@ export function operation<Answer extends z.ZodType>(
 /** A value of a path or a query: what a tool sends as it is. */
 type Scalar = string | number | boolean | ReadonlyArray<string> | undefined;
 
+/**
+ * The Session that an MCP request names, as its door read it, until a request of one of its tools
+ * takes it: one MCP request may call several tools, which must not each reuse the same read.
+ */
+export interface OneRead {
+  read: NamedSession | undefined;
+}
+
 /** What a call to an operation carries. */
 export interface Call {
   readonly params?: Readonly<Record<string, string>>;
@@ -65,20 +73,39 @@ export class Operations {
   readonly #caller: Caller;
   readonly #declared: ReadonlySet<string>;
   readonly #key: string | undefined;
+  readonly #namedSession: OneRead | undefined;
 
-  /** `key`, if given, goes with every write as its idempotency key. */
+  /**
+   * `key`, if given, goes with every write as its idempotency key. `namedSession` holds the Session
+   * that the MCP door read with the token (#268): it goes with the first request of the MCP request
+   * that names it, whichever tool sends it, so that the API reads it no more; every later request
+   * reads the Session again, so that one that follows an end of the Session finds it ended.
+   */
   constructor(
     fetch: ApiFetch,
     origin: string,
     caller: Caller,
     declared: ReadonlyArray<Operation>,
     key?: string,
+    namedSession?: OneRead,
   ) {
     this.#fetch = fetch;
     this.#origin = origin;
     this.#caller = caller;
     this.#declared = new Set(declared.map((each) => each.operationId));
     this.#key = key;
+    this.#namedSession = namedSession;
+  }
+
+  /** Vouches for `request`, which names the Session `session`, if any, as the caller. */
+  #vouch(request: Request, session: string | undefined): Request {
+    const held = this.#namedSession;
+    const named = held?.read;
+    if (held === undefined || named === undefined || named.id !== session) {
+      return vouch(request, this.#caller);
+    }
+    held.read = undefined;
+    return vouch(request, this.#caller, named);
   }
 
   /** Calls `operation`, and parses its answer with the operation's own schema. */
@@ -125,9 +152,9 @@ export class Operations {
       url.searchParams.set("project_id", project);
     }
     return this.#fetch(
-      vouch(
+      this.#vouch(
         new Request(url, { headers: { upgrade: "websocket", [sessionHeader]: session } }),
-        this.#caller,
+        session,
       ),
     );
   }
@@ -162,13 +189,13 @@ export class Operations {
     if (this.#key !== undefined && operation.method !== "GET") {
       headers.set("idempotency-key", this.#key);
     }
-    return vouch(
+    return this.#vouch(
       new Request(url, {
         method: operation.method,
         headers,
         body: call.body === undefined ? undefined : JSON.stringify(call.body),
       }),
-      this.#caller,
+      call.session,
     );
   }
 }

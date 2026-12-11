@@ -31,8 +31,8 @@ import { registerExport } from "./project/export-routes.ts";
 import { registerProjects } from "./project/routes.ts";
 import { registerSearch } from "./project/search-routes.ts";
 import { registerTasks } from "./project/task-routes.ts";
-import { isProjectGone } from "./project/store.ts";
-import { registerThreads } from "./project/thread-routes.ts";
+import { isProjectGone, isProjectReadOnly } from "./project/store.ts";
+import { readOnlyRefusal, registerThreads } from "./project/thread-routes.ts";
 import { registerAgents } from "./routes/agents.ts";
 import { registerHealth } from "./routes/health.ts";
 import { registerWhoami } from "./routes/whoami.ts";
@@ -86,9 +86,14 @@ export function createApi(): Api {
     if (error instanceof HTTPException && error.status < 500) {
       return c.json(malformedRequest(), 400);
     }
-    // A Project deleted between the edge's check and the write that locked it.
+    // A write that found under the lock of its Project that the writer may not reach it, or the
+    // Project deleted (#268).
     if (isProjectGone(error)) {
       return c.json(projectNotFound(), 404);
+    }
+    // A write that found under the lock that the writer may only read the Project (#268).
+    if (isProjectReadOnly(error)) {
+      return c.json(readOnlyRefusal(), 403);
     }
     return c.json(internalError(c.get("requestId")), 500);
   });

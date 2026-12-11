@@ -33,19 +33,24 @@ export interface NamedSession {
 export type CallerVariables = { caller: Caller; namedSession?: NamedSession };
 
 /**
- * Requests that another door of the API already authenticated, with their caller: the MCP
- * endpoint sends each tool's operations to the API in memory (ADR-0011). A request object made in
- * the Worker cannot come from the network, so nothing outside can claim a caller this way.
+ * Requests that another door of the API already authenticated, with their caller and, when the
+ * door read it with the token, the Session they name: the MCP endpoint sends each tool's
+ * operations to the API in memory (ADR-0011). A request object made in the process cannot come
+ * from the network, so nothing outside can claim a caller this way.
  */
-const vouched = new WeakMap<Request, Caller>();
+const vouched = new WeakMap<Request, { caller: Caller; namedSession: NamedSession | undefined }>();
 
-/** Lets `request`, made in the Worker, call the API as `caller`, whom its door authenticated. */
-export function vouch(request: Request, caller: Caller): Request {
-  vouched.set(request, caller);
+/**
+ * Lets `request`, made in the process, call the API as `caller`, whom its door authenticated.
+ * `namedSession` is the Session the request names, as the door read it in the statement that read
+ * the token (#268): `withSession` takes it from there, as it does for a call over HTTP.
+ */
+export function vouch(request: Request, caller: Caller, namedSession?: NamedSession): Request {
+  vouched.set(request, { caller, namedSession });
   return request;
 }
 
-/** Whether `request` was made in the Worker for a caller that another door authenticated. */
+/** Whether `request` was made in the process for a caller that another door authenticated. */
 export function isVouched(request: Request): boolean {
   return vouched.has(request);
 }
@@ -67,7 +72,10 @@ export const authenticate = createMiddleware<{
 }>(async (c, next) => {
   const known = vouched.get(c.req.raw);
   if (known !== undefined) {
-    c.set("caller", known);
+    c.set("caller", known.caller);
+    if (known.namedSession !== undefined) {
+      c.set("namedSession", known.namedSession);
+    }
     await next();
     return;
   }

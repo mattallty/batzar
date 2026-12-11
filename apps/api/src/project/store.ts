@@ -1,8 +1,9 @@
+import type { Access } from "../identity/scope.ts";
 import type { Idempotency } from "../idempotency.ts";
 import type { LimitSettings } from "../limits.ts";
 import type { BriefEntryRecord, Pinner, ProposalPage } from "./brief.ts";
 import type { MaintainerChange } from "./maintainers.ts";
-import type { Reviewer, ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
+import type { ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
 import type { SearchFilter, SearchPage } from "./search.ts";
 import type {
   Actor,
@@ -111,6 +112,52 @@ export function isProjectGone(error: unknown): boolean {
   return typeof error === "object" && error !== null && "projectGone" in error;
 }
 
+/**
+ * A write of a writer whose scope lets it read the Project, not write in it, which the write
+ * found under the lock of the Project (#268): `insufficient_scope`.
+ */
+export class ProjectReadOnly extends Error {
+  readonly projectReadOnly = true;
+
+  constructor(id: string) {
+    super(`The Project ${id} is only readable to this writer.`);
+    this.name = "ProjectReadOnly";
+  }
+}
+
+/** Whether `error` is a `ProjectReadOnly`. */
+export function isProjectReadOnly(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "projectReadOnly" in error;
+}
+
+/**
+ * Who writes through a handle of the Project, as a call knows them before it reads the Project
+ * (#268). Each write checks it in the read it makes under the lock of the Project's row, so that a
+ * write reads its Project once and decides its access on what stands under the lock: the Project
+ * not deleted, the Owner a Member of its Workspace, and `access` letting them write. A Project the
+ * writer may not reach at all throws `ProjectGone`; one they may only read, `ProjectReadOnly`.
+ * Nothing is read through such a handle before one of its writes passed the check.
+ */
+export interface Writing {
+  /** The Owner whose Workspaces the writer reaches: the Owner who writes, or the Agent's. */
+  readonly ownerId: string;
+  /** What the writer may do in the Project: the Agent's scope decides; an Owner writes. */
+  readonly access: (project: ProjectRecord) => Access | undefined;
+  /**
+   * The Session of an Agent's call and whose Sessions it is among: the write records the call in
+   * the Project in its own transaction, unless it was recorded within the minute (#244).
+   */
+  readonly inSession?:
+    | {
+        readonly identityId: string;
+        readonly session: { readonly id: string; readonly openedAt: number };
+        readonly agent: { readonly id: string; readonly handle: string };
+      }
+    | undefined;
+  /** Told the Project as the write read it under the lock, once the writer may write in it. */
+  readonly admitted: (project: ProjectRecord) => void;
+}
+
 /** Why a deletion or a restoration is refused. */
 export type DeletionRefusal = "project_not_found" | "not_maintainer";
 
@@ -119,8 +166,11 @@ export type DeletionRefusal = "project_not_found" | "not_maintainer";
  * limit set to `null` returns to the default.
  */
 export interface ProjectSettings {
-  /** The fields of the review policy that change. */
-  readonly review?: ReviewPolicyChange | undefined;
+  /**
+   * The fields of the review policy that change, from the policy as it stands under the lock of
+   * the Project, which the write reads (#268).
+   */
+  readonly review?: ((current: ReviewPolicy) => ReviewPolicyChange) | undefined;
   readonly limits?: { readonly [K in keyof LimitSettings]?: number | null | undefined };
 }
 
@@ -180,19 +230,17 @@ export interface ProjectHandle {
   update(
     settings: ProjectSettings,
     writer: Writer,
-    writers: ReadonlyArray<Reviewer> | undefined,
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<ProjectRecord>>;
   /**
-   * Designates a Maintainer or removes one, for `writer`, an Owner who maintains the Project, given
-   * who may write in it (ADR-0028). The change moves the Project's order, and the Tasks in review
+   * Designates a Maintainer or removes one, for `writer`, an Owner who maintains the Project, among
+   * who may write in it as the write reads them (ADR-0028). The change moves the Project's order, and the Tasks in review
    * are checked again against the new Maintainers (#97).
    */
   changeMaintainers(
     change: MaintainerChange,
     writer: Writer,
-    writers: ReadonlyArray<Reviewer>,
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<ProjectRecord>>;
@@ -216,7 +264,8 @@ export interface ProjectHandle {
   /**
    * Records a call that a Session made in the Project, which renews the Leases it holds there. It
    * always writes: a caller asks `reach` first and calls it only when `recorded` is `false`, so
-   * that a Session is recorded, and its Leases renewed, at most once a minute (#244, #248).
+   * that a Session is recorded, and its Leases renewed, at most once a minute (#244, #248). A
+   * write through a handle given `Writing` records its call itself, in its own transaction (#268).
    */
   recordSession(
     session: { id: string; openedAt: number },
@@ -374,7 +423,6 @@ export interface ProjectHandle {
     id: string,
     result: { messageId: string; content: MessageContent },
     actor: Actor,
-    writers: ReadonlyArray<Reviewer>,
     now: number,
     idempotency: Idempotency | undefined,
     reviewAgain?: boolean,
@@ -384,7 +432,6 @@ export interface ProjectHandle {
     id: string,
     review: { messageId: string; content: MessageContent & { verdict: Verdict } },
     actor: Author,
-    writers: ReadonlyArray<Reviewer>,
     now: number,
     idempotency: Idempotency | undefined,
   ): Promise<Written<{ task: TaskRecord; message: MessageRecord }>>;
@@ -514,7 +561,8 @@ export type ProjectMade =
 
 /** The Projects (ADR-0022): reach one by its identifier. */
 export interface ProjectStore {
-  of(id: string): ProjectHandle;
+  /** The Project `id`; given `writing`, a handle whose writes check who writes (#268). */
+  of(id: string, writing?: Writing): ProjectHandle;
   /**
    * Makes a Project in one transaction: its identifier and slug in the Directory, the Project, and
    * its entry in its Workspace's index, with the limits its Workspace set, and the idempotency key

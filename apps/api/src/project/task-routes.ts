@@ -1,5 +1,4 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { writersOf } from "./review-policy.ts";
 import type { Api } from "../app.ts";
 import {
   errorResponses,
@@ -52,6 +51,7 @@ import {
   positionOf,
   projectParams,
   recipientsNeeded,
+  agentWriting,
   refusalTo,
   renderMessage,
   readingProject,
@@ -60,7 +60,7 @@ import {
   security,
   threadId,
 } from "./thread-routes.ts";
-import type { ReadingProject } from "./thread-routes.ts";
+import type { ProjectCall } from "./thread-routes.ts";
 
 /**
  * Tasks and Leases (ADR-0007): an Author lays out work as Tasks that wait on their Dependencies;
@@ -866,7 +866,7 @@ function excerptOf(excerpt: TaskExcerpt): z.infer<typeof Excerpt> {
 
 /** A take as the taker sees it: the Task, with its description where the store gives it. */
 async function renderTaken(
-  found: ReadingProject,
+  found: ProjectCall,
   taken: TakenTaskRecord,
 ): Promise<z.infer<typeof TakenTask>> {
   const { description } = taken;
@@ -882,7 +882,7 @@ async function renderTaken(
 }
 
 /** A Task a call changed, with the Message it wrote, as the caller sees them. */
-async function renderChanged(found: ReadingProject, task: TaskRecord, message: MessageRecord) {
+async function renderChanged(found: ProjectCall, task: TaskRecord, message: MessageRecord) {
   const standings = await standingsIn(found, [task, message]);
   return { ...renderTask(task, standings), message: renderMessage(message, standings) };
 }
@@ -947,7 +947,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1011,7 +1011,7 @@ export function registerTasks(api: Api): void {
       return c.json(invalidCursor(), 400);
     }
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", now);
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1045,7 +1045,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const now = Date.now();
     const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await agentWriting(c.env, c.get("caller"), session, id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1075,7 +1075,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const now = Date.now();
     const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await agentWriting(c.env, c.get("caller"), session, id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1096,7 +1096,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1137,7 +1137,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1175,7 +1175,7 @@ export function registerTasks(api: Api): void {
     const body = c.req.valid("json");
     const now = Date.now();
     const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await agentWriting(c.env, c.get("caller"), session, id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1209,7 +1209,7 @@ export function registerTasks(api: Api): void {
     const body = c.req.valid("json");
     const now = Date.now();
     const session = c.get("session");
-    const found = await inProject(c.env, c.get("caller"), session, id, "write", now);
+    const found = await agentWriting(c.env, c.get("caller"), session, id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1226,7 +1226,6 @@ export function registerTasks(api: Api): void {
       task,
       { messageId: newId("msg", now), content: contentOf({ ...body, type: "result" }) },
       actorOf(found.agent, session),
-      await writersOf(c.env, found.reached.project),
       now,
       idempotency,
       body.review_again,
@@ -1242,7 +1241,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1262,7 +1261,6 @@ export function registerTasks(api: Api): void {
         content: { ...contentOf({ ...body, type: "review" }), verdict: body.verdict },
       },
       found.author,
-      await writersOf(c.env, found.reached.project),
       now,
       idempotency,
     );
@@ -1277,7 +1275,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1322,7 +1320,7 @@ export function registerTasks(api: Api): void {
     const { project_id: id, task_id: task } = c.req.valid("param");
     const { depends_on: target } = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1346,7 +1344,7 @@ export function registerTasks(api: Api): void {
   api.openapi(dependencyRemove, async (c) => {
     const { project_id: id, task_id: task, depends_on: target } = c.req.valid("param");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

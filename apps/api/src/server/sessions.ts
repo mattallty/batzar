@@ -75,19 +75,9 @@ export function serverSessions(pool: Pool): SessionStore {
           ? session
           : touched(pool, identityId, id, now, false);
       }
-      return inTransaction(pool, async (client) => {
-        // The Session's row stays locked until the Project is recorded, so that an end that runs
-        // meanwhile waits for it and tells this Project, or ends the Session first, and then this
-        // finds it ended.
-        const session = await touched(client, identityId, id, now, true);
-        if (session !== undefined) {
-          await client.query(
-            "INSERT INTO session_projects (session_id, project_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-            [id, projectId],
-          );
-        }
-        return session;
-      });
+      return inTransaction(pool, (client) =>
+        touchInProject(client, identityId, id, now, projectId),
+      );
     },
 
     end(identityId, id, now, idempotency) {
@@ -167,6 +157,30 @@ async function openSession(
     return expired.rowCount === 0 && again
       ? openSession(db, identityId, id, now, lock, false)
       : undefined;
+  }
+  return session;
+}
+
+/**
+ * Records the activity of the Session `id` of `identityId`, if it is open, and that it acted in
+ * the Project `projectId`, with `client` in a transaction: one of its own, or that of a write of
+ * the Project, which records its call there (#268). The Session's row stays locked until the
+ * transaction ends, so that an end that runs meanwhile waits for it and tells this Project, or
+ * ends the Session first, and then this finds it ended.
+ */
+export async function touchInProject(
+  client: PoolClient,
+  identityId: string,
+  id: string,
+  now: number,
+  projectId: string,
+): Promise<SessionRecord | undefined> {
+  const session = await touched(client, identityId, id, now, true);
+  if (session !== undefined) {
+    await client.query(
+      "INSERT INTO session_projects (session_id, project_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+      [id, projectId],
+    );
   }
   return session;
 }

@@ -214,7 +214,7 @@ export function registerSearch(api: Api): void {
     if (Number.isNaN(offset) || offset > maxOffset) {
       return c.json(invalidPageToken(), 400);
     }
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, Date.now());
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

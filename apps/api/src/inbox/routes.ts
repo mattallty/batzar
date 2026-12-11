@@ -16,6 +16,7 @@ import { idempotencyHeaders, idempotencyOf } from "../idempotency.ts";
 import { currentOwner } from "../owners/routes.ts";
 import { holderPrefix } from "../project/holders.ts";
 import { projectForAgent } from "../project/projects.ts";
+import { isProjectGone, isProjectReadOnly } from "../project/store.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.ts";
 import { writingProject } from "../project/thread-routes.ts";
 import { sessionIdentity, withSession } from "../sessions/sessions.ts";
@@ -216,10 +217,18 @@ async function acknowledgeHandled(
   ) {
     return;
   }
-  const found = await writingProject(env, writer, item.projectId, now);
-  if (!("error" in found)) {
-    await found.object.acknowledge(item.messageId, found.author, now, undefined);
+  const found = await writingProject(env, writer, item.projectId);
+  if ("error" in found) {
+    return;
   }
+  // A Project the writer no longer reaches, or only reads, acknowledges nothing, as before #268.
+  await found.object
+    .acknowledge(item.messageId, found.author, now, undefined)
+    .catch((error: unknown) => {
+      if (!isProjectGone(error) && !isProjectReadOnly(error)) {
+        throw error;
+      }
+    });
 }
 
 export function registerInbox(api: Api): void {

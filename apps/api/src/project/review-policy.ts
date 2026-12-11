@@ -6,7 +6,6 @@
  */
 
 import { z } from "zod";
-import type { Env } from "../env.ts";
 
 /** Who may review: nobody, the Maintainers, anyone who may write, or a list. */
 export const reviewerSets = ["off", "maintainers", "writers", "designated"] as const;
@@ -172,18 +171,6 @@ export function unmet(
     return undefined;
   }
   return reviewers.length === 0 ? "nobody left who may review it" : undefined;
-}
-
-/**
- * Everyone who may write in the Project `project` now: the Members of its Workspace, and their
- * Agents not revoked whose scope lets them write in the Workspace or in the Project. Read from the
- * account store.
- */
-export async function writersOf(
-  env: Env,
-  project: { readonly id: string; readonly workspaceId: string },
-): Promise<Array<Reviewer>> {
-  return env.STORES.accounts.agents.writers(project.workspaceId, project.id);
 }
 
 /**
