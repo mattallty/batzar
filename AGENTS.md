@@ -20,13 +20,13 @@ The work is cut into GitHub issues, grouped by milestone. `docs/roadmap.md` give
 - **Test through the HTTP API**, as the "Testing Decisions" of the specification describe.
 - **Keep the documents true**: when the work changes a decision or a term, update the ADR or the glossary in the same pull request.
 - **Nothing private in a commit**: no secret, account identifier or resource identifier. The history of this repository is public (ADR-0004).
-- **Clean up after the work**: once a task is done, remove what it created only for itself, so that nothing piles up on the machine.
+- **Clean up after the work**: once the pull request merges or closes, remove what the task made for itself, after checking that each thing is yours, since another session may be using it.
   - Temporary files and scratchpads.
-  - Containers and their volumes: the PostgreSQL started for the tests (named after the issue, for example `batzar-280-pg`), test stacks and one-off containers. Leave `batzar-postgres`, the shared database of `apps/api/README.md`, running.
+  - Containers and their volumes made for the task: test databases, test stacks, one-off containers. The shared `batzar-postgres` of `apps/api/README.md` stays.
   - Dev servers and background processes.
-  - Worktrees: once the pull request merges, its worktree and local branch. Also any other worktree made for the task, for a review or a test. Remove it with `git worktree remove`, delete the folder if it remains, and `git worktree prune`.
+  - The task's worktree and its local branch, and any other worktree made for it, for a review or a test. From the main checkout, `git worktree remove` each one, delete a folder that remains, then `git worktree prune`. A worktree that the session's harness made goes away with its session, by archiving it.
 
-  Before removing anything, make sure it is yours: another session may be using it.
+  Until the merge, keep the test database and the worktree: review fixes run `vp run ready` again. A session that stops before the merge leaves them to the next one and says so in its handoff.
 
 ## Coordinating on Batzar
 
