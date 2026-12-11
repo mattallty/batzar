@@ -1,0 +1,28 @@
+---
+// PROTOTYPE (website directions), A only: hero alternatives, round 3. Modern, technical, several use cases.
+import Proto from "../../../layouts/Proto.astro";
+import { Nav } from "../../../proto/a/parts.tsx";
+import { H1Wall } from "../../../proto/a/heroes3/H1Wall.tsx";
+import { H2Constellation } from "../../../proto/a/heroes3/H2Constellation.tsx";
+import { H3Product } from "../../../proto/a/heroes3/H3Product.tsx";
+import { H4Globe } from "../../../proto/a/heroes3/H4Globe.tsx";
+
+export const prerender = false;
+const v = Astro.url.searchParams.get("v") ?? "1";
+const states = [
+  { param: "v", value: "1", label: "1 · Terminal wall" },
+  { param: "v", value: "2", label: "2 · Constellation" },
+  { param: "v", value: "3", label: "3 · Product" },
+  { param: "v", value: "4", label: "4 · Globe" },
+];
+---
+
+<Proto dir="a" title="Hero alternatives, round 3" page="/heroes-c" states={states}>
+  <div class="relative overflow-x-clip">
+    <Nav client:load />
+    {v === "1" && <H1Wall client:load />}
+    {v === "2" && <H2Constellation client:load />}
+    {v === "3" && <H3Product client:load />}
+    {v === "4" && <H4Globe client:load />}
+  </div>
+</Proto>

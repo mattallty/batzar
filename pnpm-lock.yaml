@@ -282,6 +282,9 @@ catalogs:
     clsx:
       specifier: 2.1.1
       version: 2.1.1
+    cobe:
+      specifier: 2.2.0
+      version: 2.2.0
     hono:
       specifier: 4.13.23
       version: 4.13.23
@@ -491,6 +494,9 @@ importers:
       clsx:
         specifier: 'catalog:'
         version: 2.1.1
+      cobe:
+        specifier: 'catalog:'
+        version: 2.2.0
       input-otp:
         specifier: 'catalog:'
         version: 1.5.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -3017,6 +3023,9 @@ packages:
   clsx@2.1.1:
     resolution: {integrity: sha512-eYm0QWBtUrBWZWG0d386OGAw16Z995PiOVo2B7bjWSbHedGl5e0ZWaq65kOGgUSNesEIDkB9ISbTg/JK9dhCZA==}
     engines: {node: '>=6'}
+
+  cobe@2.2.0:
+    resolution: {integrity: sha512-iPjl9oGj+ZE1zYp6trRoqK01Tr8d7xLDFnG0dGYFxmnodOzM/Yblmb0pFqnSoYvc507Q30i+mnNCD6uXqjF2QQ==}
 
   combined-stream@1.0.8:
     resolution: {integrity: sha512-FQN4MRfuJeHf7cBbBMJFXhKSDq+2kAArBlmRBvcvFE5BB1HZKXtSFASDhdlz9zOYwxh8lDdnvmMOe/+5cdoEdg==}
@@ -6375,6 +6384,8 @@ snapshots:
       - encoding
 
   clsx@2.1.1: {}
+
+  cobe@2.2.0: {}
 
   combined-stream@1.0.8:
     dependencies:

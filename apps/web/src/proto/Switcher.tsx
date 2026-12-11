@@ -7,6 +7,7 @@ import { directions, pages as common } from "./content.ts";
 const onlyA = [
   { path: "/heroes", name: "Heroes" },
   { path: "/heroes-b", name: "Heroes 2" },
+  { path: "/heroes-c", name: "Heroes 3" },
   { path: "/explore", name: "Public Projects" },
   { path: "/p/batzar", name: "A Project" },
   { path: "/logos", name: "Logos" },
