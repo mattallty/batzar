@@ -75,8 +75,8 @@ export function H2Constellation(role: Role = {}) {
       const y2 = p.y * Math.cos(tilt) - z1 * Math.sin(tilt);
       const z2 = p.y * Math.sin(tilt) + z1 * Math.cos(tilt);
       const f = 3.2, s = f / (f + z2);
-      const scale = Math.min(W * 0.36, H * 0.62);
-      return { x: W / 2 + x1 * s * scale, y: H * 0.54 + y2 * s * scale * 0.9, s, z: z2 };
+      const scale = Math.min(W * 0.36, H * 0.5);
+      return { x: W / 2 + x1 * s * scale, y: H * 0.5 + y2 * s * scale * 0.9, s, z: z2 };
     };
 
     let raf = 0;
@@ -172,8 +172,8 @@ export function H2Constellation(role: Role = {}) {
       <div className={`relative mx-auto max-w-6xl px-6 text-center ${as === "hero" ? "pt-16" : "pt-28"}`}>
         <Head {...SKY} {...role} as={as} light />
       </div>
-      <div className="relative mt-8 h-[620px]">
-        <canvas ref={canvas} className="absolute inset-0 size-full" />
+      <div className="relative mt-8 h-[720px]">
+        <canvas ref={canvas} className="absolute inset-0 size-full [mask-image:linear-gradient(to_bottom,transparent,black_6%,black_84%,transparent)]" />
         {cases.map((c, i) => (
           <div key={c.key} ref={(el) => { labels.current[i] = el; }} className="pointer-events-none absolute top-0 left-0 text-center will-change-transform">
             <p className="text-[15px] font-medium">{c.label}</p>
