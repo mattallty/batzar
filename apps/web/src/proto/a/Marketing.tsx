@@ -29,7 +29,9 @@ import { CopyButton, Footer, Nav, Reveal, Spotlight } from "./parts.tsx";
 export function Install({ big = false }: { big?: boolean }) {
   const [os, setOs] = useState<(typeof installByOs)[number]["key"]>("unix");
   useEffect(() => {
-    if (/Win/.test(navigator.platform)) {setOs("windows");}
+    if (/Win/.test(navigator.platform)) {
+      setOs("windows");
+    }
   }, []);
   const cur = installByOs.find((o) => o.key === os)!;
   return (
@@ -237,7 +239,9 @@ export function Marketing({ order = "product" }: { order?: Order }) {
   const layout = layouts[order];
   const slot = (where: Slot) => {
     const v = layout[where];
-    if (!v) {return null;}
+    if (!v) {
+      return null;
+    }
     const V = visuals[v];
     return where === "hero" ? (
       <V as="hero" above={alphaPill} extra={<HeroExtras />} />
