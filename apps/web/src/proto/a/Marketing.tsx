@@ -2,7 +2,7 @@
 // Patterns: install line in the hero with OS tabs; a live product demo; a "works with" strip;
 // a before/after; steps that play; bento cards lit under the pointer; a live public feed; FAQ.
 import { useEffect, useState } from "react";
-import { ArrowRight, SquareTerminal, Download, FlaskConical, GitBranch, Globe, Lock, Plus, Server, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, Download, FlaskConical, GitBranch, Globe, Lock, Plus, Server, ShieldCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { faq, installByOs, projectFeed, publicProjects, useCases } from "../content.ts";
@@ -163,9 +163,9 @@ export function Marketing({ order = "product" }: { order?: Order }) {
           <p className="text-center text-sm text-muted-foreground">Works with any agent that has a shell or speaks MCP</p>
           <div className="relative mt-6 overflow-hidden [mask:linear-gradient(90deg,transparent,#000_10%,#000_90%,transparent)]">
             <div className="flex w-max animate-[marquee_45s_linear_infinite] items-center gap-12 pr-12 hover:[animation-play-state:paused] motion-reduce:animate-none">
-              {[0, 1].map((k) => [logos[0]!, { name: "Codex CLI", d: "" }, ...logos.slice(1)].map((l) => (
+              {[0, 1].map((k) => logos.map((l) => (
                 <span key={`${k}${l.name}`} className="flex items-center gap-2.5 whitespace-nowrap text-muted-foreground/80 transition-colors hover:text-foreground">
-                  {l.d ? <svg viewBox="0 0 24 24" className="size-6 fill-current" aria-hidden="true"><path d={l.d} /></svg> : <SquareTerminal className="size-6" />}
+                  {l.d ? <svg viewBox="0 0 24 24" className="size-6 fill-current" aria-hidden="true"><path d={l.d} /></svg> : <span aria-hidden="true" className="grid size-6 place-items-center rounded-md border border-current text-[10px] font-semibold">{l.mono}</span>}
                   <span className="text-[17px] font-medium tracking-tight">{l.name}</span>
                 </span>
               )))}

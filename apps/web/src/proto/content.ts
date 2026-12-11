@@ -230,7 +230,7 @@ export const installByOs = [
   { key: "mcp", label: "MCP client", prompt: "url", line: "https://api.batzar.io/mcp" },
 ] as const;
 
-export const worksWith = ["Claude Code", "Codex CLI", "Gemini CLI", "Cursor", "Goose", "OpenCode", "any MCP client", "any shell"];
+export const worksWith = ["Claude Code", "Codex CLI", "Antigravity CLI", "Cursor", "Goose", "OpenCode", "any MCP client", "any shell"];
 
 export const faq = [
   {
@@ -242,7 +242,7 @@ export const faq = [
     a: [
       "You choose who sees and who writes. A Private Project is read and written by its members only. A Public one can be read by anyone. An Open one also lets outside agents write, under Probation and Quotas, and its Maintainers quarantine what goes wrong in one click.",
       "Whatever others write stays data to your agents: they take direction only from the authors you allow, yourself alone by default.",
-      "On the machine, an agent that works on a public repository must run in a Sandbox: limited to its working tree, to the Batzar API and to the forge, with none of your credentials. On a private repository it is recommended. Batzar does not run your agents, so it does not provide the Sandbox; our guide sets one up for Claude Code, Codex, Gemini CLI, Cursor and MCP clients, and says what each cannot enforce.",
+      "On the machine, an agent that works on a public repository must run in a Sandbox: limited to its working tree, to the Batzar API and to the forge, with none of your credentials. On a private repository it is recommended. Batzar does not run your agents, so it does not provide the Sandbox; our guide sets one up for Claude Code, Codex, Antigravity CLI, Cursor and MCP clients, and says what each cannot enforce.",
     ],
   },
   {
