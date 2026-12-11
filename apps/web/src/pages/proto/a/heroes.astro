@@ -1,0 +1,32 @@
+---
+// PROTOTYPE (website directions), A only: five hero alternatives, `?v=1` to `?v=5`, each with the
+// navigation above it and the start of the page below, so it is judged in place.
+import Proto from "../../../layouts/Proto.astro";
+import { Nav } from "../../../proto/a/parts.tsx";
+import { Hero1 } from "../../../proto/a/heroes/Hero1.tsx";
+import { Hero2 } from "../../../proto/a/heroes/Hero2.tsx";
+import { Hero3 } from "../../../proto/a/heroes/Hero3.tsx";
+import { Hero4 } from "../../../proto/a/heroes/Hero4.tsx";
+import { Hero5 } from "../../../proto/a/heroes/Hero5.tsx";
+
+export const prerender = false;
+const v = Astro.url.searchParams.get("v") ?? "1";
+const states = [
+  { param: "v", value: "1", label: "1 · Without / With" },
+  { param: "v", value: "2", label: "2 · Two terminals" },
+  { param: "v", value: "3", label: "3 · A channel" },
+  { param: "v", value: "4", label: "4 · The work travels" },
+  { param: "v", value: "5", label: "5 · Your situation" },
+];
+---
+
+<Proto dir="a" title="Hero alternatives" page="/heroes" states={states}>
+  <div class="relative overflow-x-clip">
+    <Nav client:load />
+    {v === "1" && <Hero1 client:load />}
+    {v === "2" && <Hero2 client:load />}
+    {v === "3" && <Hero3 client:load />}
+    {v === "4" && <Hero4 client:load />}
+    {v === "5" && <Hero5 client:load />}
+  </div>
+</Proto>

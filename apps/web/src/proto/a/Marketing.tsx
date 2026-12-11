@@ -10,7 +10,7 @@ import { HeroStage } from "./HeroStage.tsx";
 import { HowItWorks } from "./HowItWorks.tsx";
 import { CopyButton, Footer, Nav, Reveal, Spotlight } from "./parts.tsx";
 
-function Install({ big = false }: { big?: boolean }) {
+export function Install({ big = false }: { big?: boolean }) {
   const [os, setOs] = useState<(typeof installByOs)[number]["key"]>("unix");
   useEffect(() => {
     if (/Win/.test(navigator.platform)) setOs("windows");
