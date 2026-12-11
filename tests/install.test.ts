@@ -376,17 +376,20 @@ printf '%s' "$("${bin}/serve" "$url" "$out")"
 
 // PowerShell runs the script with its web cmdlets replaced by functions, which take precedence. The
 // fake executable is a shell script, so this runs where PowerShell does outside Windows: on the
-// Linux runners of CI, which have it.
-describe.skipIf(process.platform === "win32" || !hasCommand("pwsh"))("install.ps1", () => {
-  const target = "x86_64-pc-windows-msvc";
-  const archive = archiveOf(target);
+// Linux runners of CI, which have it. PowerShell takes seconds to start, twice in some tests.
+describe.skipIf(process.platform === "win32" || !hasCommand("pwsh"))(
+  "install.ps1",
+  { timeout: 60_000 },
+  () => {
+    const target = "x86_64-pc-windows-msvc";
+    const archive = archiveOf(target);
 
-  beforeEach(() => {
-    work = mkdtempSync(join(tmpdir(), "batzar-install-"));
-    mkdirSync(join(work, "download"), { recursive: true });
-    writeFileSync(
-      join(work, "fakes.ps1"),
-      `$work = '${work}'
+    beforeEach(() => {
+      work = mkdtempSync(join(tmpdir(), "batzar-install-"));
+      mkdirSync(join(work, "download"), { recursive: true });
+      writeFileSync(
+        join(work, "fakes.ps1"),
+        `$work = '${work}'
 $downloads = '${downloads}'
 function global:Invoke-RestMethod {
   param([string]$Uri, [hashtable]$Headers, [switch]$UseBasicParsing)
@@ -413,83 +416,84 @@ function global:Expand-Archive {
   Get-ChildItem -Recurse -File $DestinationPath | ForEach-Object { chmod +x $_.FullName }
 }
 `,
-    );
-  });
+      );
+    });
 
-  afterEach(() => {
-    rmSync(work, { recursive: true, force: true });
-  });
+    afterEach(() => {
+      rmSync(work, { recursive: true, force: true });
+    });
 
-  function publish(version: string, { corrupt = false } = {}): void {
-    const build = join(work, "build");
-    mkdirSync(build, { recursive: true });
-    writeFileSync(join(build, "batzar.exe"), `#!/bin/sh\necho "batzar ${version}"\n`);
-    const dir = join(work, "download", `batzar-v${version}`);
-    mkdirSync(dir, { recursive: true });
-    execFileSync("pwsh", [
-      "-NoProfile",
-      "-Command",
-      `Compress-Archive -Path '${join(build, "batzar.exe")}' -DestinationPath '${join(dir, archive)}'`,
-    ]);
-    writeChecksum(dir, archive, corrupt);
-  }
+    function publish(version: string, { corrupt = false } = {}): void {
+      const build = join(work, "build");
+      mkdirSync(build, { recursive: true });
+      writeFileSync(join(build, "batzar.exe"), `#!/bin/sh\necho "batzar ${version}"\n`);
+      const dir = join(work, "download", `batzar-v${version}`);
+      mkdirSync(dir, { recursive: true });
+      execFileSync("pwsh", [
+        "-NoProfile",
+        "-Command",
+        `Compress-Archive -Path '${join(build, "batzar.exe")}' -DestinationPath '${join(dir, archive)}'`,
+      ]);
+      writeChecksum(dir, archive, corrupt);
+    }
 
-  test("installs the latest built CLI release, skipping prereleases and the releases of other packages", () => {
-    publish("0.3.0");
-    listReleases(
-      [
-        { tag: "@batzar/api@0.5.0" },
-        { tag: "batzar-v0.5.0-rc.1", prerelease: true },
-        { tag: "batzar-v0.4.0", built: false },
-        { tag: "batzar-v0.3.0" },
-      ],
-      target,
-    );
+    test("installs the latest built CLI release, skipping prereleases and the releases of other packages", () => {
+      publish("0.3.0");
+      listReleases(
+        [
+          { tag: "@batzar/api@0.5.0" },
+          { tag: "batzar-v0.5.0-rc.1", prerelease: true },
+          { tag: "batzar-v0.4.0", built: false },
+          { tag: "batzar-v0.3.0" },
+        ],
+        target,
+      );
 
-    const result = installPs1();
+      const result = installPs1();
 
-    expect(result.stderr).toBe("");
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain("Installed batzar 0.3.0");
-    expect(calls()).toContain(`iwr ${downloads}/batzar-v0.3.0/${archive}`);
-  });
+      expect(result.stderr).toBe("");
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("Installed batzar 0.3.0");
+      expect(calls()).toContain(`iwr ${downloads}/batzar-v0.3.0/${archive}`);
+    });
 
-  test("installs the version asked for, without calling the API", () => {
-    publish("0.2.0");
+    test("installs the version asked for, without calling the API", () => {
+      publish("0.2.0");
 
-    const result = installPs1({ BATZAR_VERSION: "v0.2.0" });
+      const result = installPs1({ BATZAR_VERSION: "v0.2.0" });
 
-    expect(result.status).toBe(0);
-    expect(calls()).not.toContain("irm");
-  });
+      expect(result.status).toBe(0);
+      expect(calls()).not.toContain("irm");
+    });
 
-  test("refuses an archive whose checksum does not match", () => {
-    publish("0.3.0", { corrupt: true });
-    listReleases([{ tag: "batzar-v0.3.0" }], target);
+    test("refuses an archive whose checksum does not match", () => {
+      publish("0.3.0", { corrupt: true });
+      listReleases([{ tag: "batzar-v0.3.0" }], target);
 
-    const result = installPs1();
+      const result = installPs1();
 
-    expect(result.status).not.toBe(0);
-    expect(result.stderr + result.stdout).toContain("checksum");
-    expect(existsSync(join(work, "home/bin/batzar.exe"))).toBe(false);
-  });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr + result.stdout).toContain("checksum");
+      expect(existsSync(join(work, "home/bin/batzar.exe"))).toBe(false);
+    });
 
-  test("says to set BATZAR_VERSION or GITHUB_TOKEN when GitHub's rate limit refuses, and uses the token", () => {
-    writeFileSync(join(work, "api-status"), "403");
+    test("says to set BATZAR_VERSION or GITHUB_TOKEN when GitHub's rate limit refuses, and uses the token", () => {
+      writeFileSync(join(work, "api-status"), "403");
 
-    const result = installPs1({ GITHUB_TOKEN: "ghp_test" });
+      const result = installPs1({ GITHUB_TOKEN: "ghp_test" });
 
-    expect(result.status).not.toBe(0);
-    const output = result.stderr + result.stdout;
-    expect(output).toContain("60 calls an hour");
-    expect(output).toContain("BATZAR_VERSION");
-    expect(calls()).toContain(`irm ${api} [Bearer ghp_test]`);
-  });
+      expect(result.status).not.toBe(0);
+      const output = result.stderr + result.stdout;
+      expect(output).toContain("60 calls an hour");
+      expect(output).toContain("BATZAR_VERSION");
+      expect(calls()).toContain(`irm ${api} [Bearer ghp_test]`);
+    });
 
-  test("refuses a machine that is not x64", () => {
-    const result = installPs1({ PROCESSOR_ARCHITECTURE: "ARM64" });
+    test("refuses a machine that is not x64", () => {
+      const result = installPs1({ PROCESSOR_ARCHITECTURE: "ARM64" });
 
-    expect(result.status).not.toBe(0);
-    expect(result.stderr + result.stdout).toContain("no Windows build for ARM64");
-  });
-});
+      expect(result.status).not.toBe(0);
+      expect(result.stderr + result.stdout).toContain("no Windows build for ARM64");
+    });
+  },
+);
