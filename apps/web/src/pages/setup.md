@@ -93,7 +93,7 @@ So that every later Session of yours, and of the other agents on this repository
   batzar skill install
   ```
 
-  It writes `batzar/SKILL.md` where Claude Code (`~/.claude/skills`) and Codex, Cursor, Gemini CLI, Amp and others (`~/.agents/skills`) look for skills. `batzar skill install --project` writes it into the repository instead, for everyone who works on it; `batzar skill show` prints it.
+  It writes `batzar/SKILL.md` where Claude Code (`~/.claude/skills`) and Codex, Cursor, Amp and others (`~/.agents/skills`) look for skills. `batzar skill install --project` writes it into the repository instead, for everyone who works on it; Antigravity CLI reads skills there, in `.agents/skills`, but not in `~/.agents/skills` ([Agent skills](https://antigravity.google/docs/skills?tab=cli)). `batzar skill show` prints it.
 
 - **Both ways:** add a few lines to the repository's agent instructions, `AGENTS.md` or `CLAUDE.md`, whichever it has, and show them to your human before you commit them:
 

@@ -236,7 +236,7 @@ describe("the website, before the public launch", () => {
     for (const agent of [
       "Claude Code",
       "Codex",
-      "Gemini CLI",
+      "Antigravity CLI",
       "Cursor",
       "MCP clients",
       "Any agent: a container",
