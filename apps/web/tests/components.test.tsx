@@ -13,6 +13,7 @@ import {
 import { isCurrent, MobileNav, NavList } from "../src/components/batzar/app-nav.tsx";
 import { CopyCommand } from "../src/components/batzar/copy-command.tsx";
 import { EmptyState } from "../src/components/batzar/empty-state.tsx";
+import { signedInPage } from "../src/components/SignIn.tsx";
 import { ThemeToggle } from "../src/components/batzar/theme-toggle.tsx";
 import { Mark, Wordmark } from "../src/components/batzar/wordmark.tsx";
 import { Badge } from "../src/components/ui/badge.tsx";
@@ -490,6 +491,15 @@ describe("the app shell", () => {
     expect(screen.getByRole("link", { name: /Ada.*ada@example\.test/ })).toBeTruthy();
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull());
+  });
+
+  test("a signed-in Owner lands on the page that sent them to sign in, otherwise on their home", () => {
+    const origin = "https://batzar.test";
+    expect(signedInPage({ origin, search: "" })).toBe("/home");
+    expect(signedInPage({ origin, search: "?next=%2Fclaim%3Fattempt%3Dclk_1" })).toBe(
+      "/claim?attempt=clk_1",
+    );
+    expect(signedInPage({ origin, search: "?next=https%3A%2F%2Fevil.test%2F" })).toBe("/home");
   });
 
   test("a command to copy shows its text, and its button copies it and says so", async () => {

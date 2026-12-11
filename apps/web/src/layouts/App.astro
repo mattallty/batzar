@@ -11,8 +11,8 @@ import Head from "./Head.astro";
 // The app shell, the layout of every signed-in page (ADR-0031, direction A): the sidebar with the
 // Owner's pages, the count of items awaiting them in their Inbox, their account and the theme menu.
 // It follows the system's light or dark theme unless the Owner chose one, and sets it before the
-// first paint (`src/theme.ts`). Below 768 px the sidebar folds into a menu in a top bar. `prose`
-// gives the content the reading column and the base layer of the pages written before the design
+// first paint (`src/theme.ts`). Below 768 px the sidebar folds into a menu in a top bar; each island
+// hydrates only at the width where it shows. `prose` gives the content the reading column and the base layer of the pages written before the design
 // system.
 interface Props {
   title: string;
@@ -57,17 +57,22 @@ const path = Astro.url.pathname;
       <NavList path={path} awaiting={awaiting} />
       <div class="mt-auto flex items-center gap-1 border-t border-sidebar-border pt-3">
         <AccountLink path={path} owner={owner} />
-        <ThemeToggle client:load />
+        <ThemeToggle client:media="(min-width: 768px)" />
       </div>
     </aside>
     <div class="flex min-w-0 flex-1 flex-col">
       <header
         class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/90 px-2 backdrop-blur md:hidden"
       >
-        <MobileNav client:load path={path} awaiting={awaiting} owner={owner} />
+        <MobileNav
+          client:media="(max-width: 767px)"
+          path={path}
+          awaiting={awaiting}
+          owner={owner}
+        />
         <Wordmark href="/home" />
         <div class="ml-auto">
-          <ThemeToggle client:load />
+          <ThemeToggle client:media="(max-width: 767px)" />
         </div>
       </header>
       <main

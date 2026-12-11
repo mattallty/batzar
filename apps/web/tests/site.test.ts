@@ -572,6 +572,17 @@ describe("the sign-in area", () => {
     expect(html).toMatch(/<a href="\/agents"[^>]*>All Agents/);
   });
 
+  test("keeps the dashboard when its Inbox cannot be read, and says so", async () => {
+    const response = await get(site, "/home", {
+      headers: { cookie: "batzar.session_token=signed-in; inbox=down" },
+    });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("The Inbox could not be read just now.");
+    expect(html).toContain('<ul class="projects');
+    expect(html).toContain('<ul class="agents');
+  });
+
   test("sends a visitor without a session from the Agents page to sign-in", async () => {
     const response = await get(site, "/agents");
     expect(response.status).toBe(303);

@@ -58,9 +58,10 @@ const dashboard = guided
   ? undefined
   : await Promise.all([
       awaitingOf(api, Astro.request),
-      readAsOwner(api, Astro.request, `/auth/inbox?limit=${rowsShown}`, InboxPage).then((page) =>
-        showItems(api, Astro.request, page?.items ?? []),
-      ),
+      // The Inbox failing leaves its part empty, not the whole home in error.
+      readAsOwner(api, Astro.request, `/auth/inbox?limit=${rowsShown}`, InboxPage)
+        .then((page) => showItems(api, Astro.request, page?.items ?? []))
+        .catch(() => undefined),
       activeProjects(api, Astro.request, agentsPage.projects),
     ]).then(([awaiting, items, projects]) => ({
       awaiting,
@@ -220,7 +221,15 @@ const firstName = owner.name.trim().split(/\s+/)[0] ?? "";
                   Open the Inbox <ArrowRightIcon className="size-3.5" />
                 </a>
               </div>
-              {dashboard.items.length === 0 ? (
+              {dashboard.items === undefined ? (
+                <p class="inbox-unread mt-5 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                  The Inbox could not be read just now.{" "}
+                  <a class="text-foreground underline underline-offset-4" href="/inbox">
+                    Open it
+                  </a>{" "}
+                  or reload this page in a moment.
+                </p>
+              ) : dashboard.items.length === 0 ? (
                 <div class="mt-5">
                   <EmptyState
                     icon={InboxIcon}
@@ -288,9 +297,11 @@ const firstName = owner.name.trim().split(/\s+/)[0] ?? "";
                           </Badge>
                         )}
                         <span class="text-xs text-muted-foreground">
-                          {project.lastActivityAt === undefined
-                            ? "No Session active"
-                            : `Active ${shownTime(project.lastActivityAt)}`}
+                          {project.sessions === undefined
+                            ? "Activity not read"
+                            : project.lastActivityAt === undefined
+                              ? "No Session active"
+                              : `Active ${shownTime(project.lastActivityAt)}`}
                         </span>
                       </a>
                     </li>

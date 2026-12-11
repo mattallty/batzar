@@ -44,7 +44,7 @@ export interface ActiveProject {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
-  /** The Sessions active in it, `undefined` when the API could not say. */
+  /** The Sessions active in it, `undefined` when they were not read or the API could not say. */
   readonly sessions: ReadonlyArray<z.infer<typeof ActiveSession>> | undefined;
   /** The latest call of a Session in it, if one is active. */
   readonly lastActivityAt: string | undefined;
@@ -61,10 +61,12 @@ export interface AgentAtWork {
 }
 
 /**
- * How many Projects the dashboard asks about their Sessions, the first ones the API lists: past
- * them, a Project shows without its activity.
+ * How many Projects the dashboard asks about their Sessions, the first ones the API lists; past
+ * them, a Project shows that its activity was not read. The API counts an Owner's calls against
+ * their address, 60 a minute (`requestsPerAddress`): with the session, the Agents, the Inbox and
+ * its items, one load of the home stays near 20 calls, so that an Owner may reload it.
  */
-export const projectsAsked = 20;
+export const projectsAsked = 8;
 
 /** How many rows each part of the dashboard shows before it leads to its page. */
 export const rowsShown = 5;

@@ -543,8 +543,12 @@ function inbox(request: Request, url: URL, cookie: string): Response {
     return error(401, "not_signed_in", "Nobody is signed in.");
   }
   if (request.method === "GET") {
-    return url.pathname === "/auth/inbox/awaiting"
-      ? Response.json({ awaiting: inboxItems.length })
+    if (url.pathname === "/auth/inbox/awaiting") {
+      return Response.json({ awaiting: inboxItems.length });
+    }
+    // A test sets `inbox=down` to see a page whose Inbox cannot be read.
+    return cookie.includes("inbox=down")
+      ? error(500, "internal", "Something failed.")
       : Response.json({ items: inboxItems, next_page: null });
   }
   if (request.headers.get("origin") === null) {
@@ -704,6 +708,8 @@ const projectPages = new Map<string, object>(
       ],
       next_page: null,
     },
+    // The Owner's other Project, quiet: no Session active in it.
+    "/v1/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCN/sessions": { items: [], next_page: null },
     [`/v1/projects/${projectId}/brief`]: {
       entries: [
         {
