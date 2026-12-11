@@ -8,7 +8,7 @@ import { afterOf, claimedCaller, pageToken, projectId } from "../project/routes.
 import {
   Message,
   contentOf,
-  inProject,
+  agentWriting,
   messageFields,
   ackHasRecipients,
   recipientsNeeded,
@@ -325,7 +325,7 @@ export function registerSessions(api: Api): void {
       // A key is the caller's own (ADR-0014): the Message it replays is the caller's too.
       return c.json({ ...endedAt(ended), handoff: renderMessage(replay, ownWriting) }, 200);
     }
-    const found = await inProject(c.env, caller, open, handoff.project_id, "write", now);
+    const found = await agentWriting(c.env, caller, open, handoff.project_id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

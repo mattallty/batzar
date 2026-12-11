@@ -163,7 +163,7 @@ export function registerCatchUp(api: Api): void {
       return c.json(invalidCursor(), 400);
     }
     const now = Date.now();
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", now);
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, now);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

@@ -439,7 +439,6 @@ describe("a Task parked by its holder, on the server", () => {
         content: { ...note("Done."), type: "result", verified: "Built." },
       },
       holder,
-      [],
       start + 2 * minute,
       undefined,
     );
@@ -575,23 +574,17 @@ describe("a result under a review policy, on the server", () => {
     const reviewer = await agent();
     const handle = await made([maintainer.id]);
     await handle.update(
-      { review: { reviewers: "maintainers" } },
+      { review: () => ({ reviewers: "maintainers" }) },
       maintainer,
-      undefined,
       start,
       undefined,
     );
     const id = await leased(handle, holder);
     const resultId = newId("msg", start);
-    const writers = [maintainer, holder, reviewer].map(({ id: writer, ownerId }) => ({
-      id: writer,
-      ownerId,
-    }));
     const closed = await handle.closeTask(
       id,
       { messageId: resultId, content: { ...note("Done."), type: "result", verified: "Built." } },
       holder,
-      writers,
       start + minute,
       undefined,
     );
@@ -601,9 +594,8 @@ describe("a result under a review policy, on the server", () => {
     ]);
 
     await handle.update(
-      { review: { reviewers: "designated", designated: [reviewer.id] } },
+      { review: () => ({ reviewers: "designated", designated: [reviewer.id] }) },
       maintainer,
-      writers,
       start + 2 * minute,
       undefined,
     );

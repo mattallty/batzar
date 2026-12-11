@@ -1,6 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { Api } from "../app.ts";
-import type { ProjectHandle } from "./store.ts";
+import type { ProjectHandle, ProjectRecord, Writing } from "./store.ts";
 import {
   briefEntryNotFound,
   addresseeNotReviewer,
@@ -65,8 +65,8 @@ import type { SessionRecord } from "../sessions/store.ts";
 import { authenticate } from "../identity/authenticate.ts";
 import { asReader, asWriter } from "../identity/reader.ts";
 import type { Reader } from "../identity/reader.ts";
-import { recordInProject, withSession } from "../sessions/sessions.ts";
-import { projectForAgent, projectForOwner } from "./projects.ts";
+import { recordInProject, sessionIdentity, withSession } from "../sessions/sessions.ts";
+import { accessTo, projectForAgent, projectForOwner } from "./projects.ts";
 import type { ReachedProject } from "./projects.ts";
 import { afterOf, claimedCaller, pageToken, projectId } from "./routes.ts";
 import {
@@ -690,7 +690,7 @@ export interface Refused {
  * What a write was refused for, as the API answers it to the reader of `found`: a refusal that
  * names an Agent, the holder of a Lease, says what it is to them (ADR-0008).
  */
-export async function refusalTo(found: ReadingProject, refused: WriteRefusal): Promise<Refused> {
+export async function refusalTo(found: ProjectCall, refused: WriteRefusal): Promise<Refused> {
   if (refused.code !== "lease_held") {
     return refusal(refused);
   }
@@ -801,53 +801,131 @@ export function refusal(refused: WriteRefusal): Refused {
   }
 }
 
-/** What a call needs to read in a Project. */
-export interface ReadingProject {
-  readonly reached: ReachedProject;
+/** What a call in a Project needs to show what it read or wrote. */
+export interface ProjectCall {
   readonly object: ProjectHandle;
-  /** What Authors are to the reader in the Project (ADR-0008). */
+  /** What Authors are to the caller in the Project (ADR-0008). */
   readonly standings: (authorIds: ReadonlyArray<string>) => Promise<Standings>;
 }
 
-/** What a call of an Agent needs to read or write in a Project. */
+/** What a call needs to read in a Project. */
+export interface ReadingProject extends ProjectCall {
+  readonly reached: ReachedProject;
+}
+
+/** What a call of an Agent needs to read in a Project. */
 export interface InProject extends ReadingProject {
   readonly agent: Agent;
 }
+
+/**
+ * What a call needs to write in a Project: its handle, whose writes check who writes under the
+ * lock of the Project (#268), and who the Author is. The standings follow the Project as the
+ * write read it: ask them once a write went through the handle.
+ */
+export interface WritingProject extends ProjectCall {
+  readonly author: Author;
+  /** Whether an Owner writes, themself, rather than an Agent. */
+  readonly byOwner: boolean;
+}
+
+/** What a call of an Agent needs to write in a Project. */
+export interface AgentWriting extends WritingProject {
+  readonly agent: Agent;
+}
+
+/** The refusal of a write in a Project that the edge knows before reading the Project. */
+type EdgeRefusal = { error: ApiError; status: 403 | 404 };
+
+/** The refusal of a write in the Project, by the write, that the caller may only read it (#268). */
+export const readOnlyRefusal = (): ApiError =>
+  insufficientScope("Your Owner let you read this Project, not write in it.");
 
 function projectObject(env: Env, reached: ReachedProject): ProjectHandle {
   return env.STORES.projects.of(reached.project.id);
 }
 
 /**
- * The Project `id`, if the caller may reach it with `access`, and its object; otherwise the error
- * to answer. A Project the caller may not reach at all is answered as not found. The call is
- * recorded as an activity of its Session in the Project.
+ * The handle of the Project `id` for a writer, and the standings that follow the Project as its
+ * write read it under the lock (#268). `reader` is whose standings they are.
+ */
+function writerHandle(
+  env: Env,
+  id: string,
+  writing: Omit<Writing, "admitted">,
+  reader: Parameters<typeof standingsFor>[1],
+): ProjectCall {
+  let written: ProjectRecord | undefined;
+  return {
+    object: env.STORES.projects.of(id, {
+      ...writing,
+      admitted: (project) => {
+        written = project;
+      },
+    }),
+    standings: (authorIds) => {
+      if (written === undefined) {
+        throw new Error(`The standings in the Project ${id} were asked before its write.`);
+      }
+      return standingsFor(env, reader, written, authorIds);
+    },
+  };
+}
+
+/**
+ * The Project `id`, if the caller may write in it, and its handle; otherwise the error to answer.
+ * It reads no Project: each write through the handle reads it under its lock, checks there that
+ * the caller may reach it, which answers it as not found otherwise, and write in it, and records
+ * the call as an activity of its Session in the Project (#268).
+ */
+export async function agentWriting(
+  env: Env,
+  caller: Caller,
+  session: SessionRecord,
+  id: string,
+): Promise<AgentWriting | EdgeRefusal> {
+  const claimed = await claimedCaller(env, caller);
+  if (claimed === undefined) {
+    return { error: notClaimed(), status: 403 };
+  }
+  if (!projectId.safeParse(id).success) {
+    return { error: projectNotFound(), status: 404 };
+  }
+  const { agent } = claimed;
+  const call = writerHandle(
+    env,
+    id,
+    {
+      ownerId: agent.ownerId,
+      access: (project) => accessTo(agent.scope, project),
+      inSession: { identityId: sessionIdentity(caller), session, agent },
+    },
+    agent,
+  );
+  return { ...call, agent, author: authorOf(agent, session), byOwner: false };
+}
+
+/**
+ * The Project `id`, if the caller may read it, and its object; otherwise the error to answer. A
+ * Project the caller may not reach at all is answered as not found. The call is recorded as an
+ * activity of its Session in the Project.
  */
 export async function inProject(
   env: Env,
   caller: Caller,
   session: SessionRecord,
   id: string,
-  access: "read" | "write",
   now: number,
-): Promise<InProject | { error: ApiError; status: 403 | 404 }> {
+): Promise<InProject | EdgeRefusal> {
   const claimed = await claimedCaller(env, caller);
   if (claimed === undefined) {
-    return access === "write"
-      ? { error: notClaimed(), status: 403 }
-      : { error: projectNotFound(), status: 404 };
+    return { error: projectNotFound(), status: 404 };
   }
   const reached = projectId.safeParse(id).success
     ? await projectForAgent(claimed.home, claimed.agent, id, now, session)
     : undefined;
   if (reached === undefined) {
     return { error: projectNotFound(), status: 404 };
-  }
-  if (access === "write" && reached.access !== "write") {
-    return {
-      error: insufficientScope("Your Owner let you read this Project, not write in it."),
-      status: 403,
-    };
   }
   if (!reached.recorded) {
     await recordInProject(env, caller, session, claimed.agent, reached.project.id, now);
@@ -872,7 +950,7 @@ export async function readingProject(
   now: number,
 ): Promise<ReadingProject | { error: ApiError; status: 403 | 404 }> {
   if (reader.kind === "agent") {
-    return inProject(env, reader.caller, reader.session, id, "read", now);
+    return inProject(env, reader.caller, reader.session, id, now);
   }
   const reached = projectId.safeParse(id).success
     ? await projectForOwner(env.STORES, reader.ownerId, id)
@@ -888,43 +966,29 @@ export async function readingProject(
   };
 }
 
-/** What a call needs to write in a Project: who writes, besides what it reads. */
-export interface WritingProject extends ReadingProject {
-  readonly author: Author;
-  /** Whether an Owner writes, themself, rather than an Agent. */
-  readonly byOwner: boolean;
-}
-
 /**
- * The Project `id`, if the writer may write in it, and who the Author is; otherwise the error to
- * answer. An Agent writes as `inProject` lets it, in its Session. An Owner writes in every Project
- * of the Workspaces they belong to, with access of their own that no scope narrows, as themself
- * and in no Session (docs/spec.md, user stories 68 and 69).
+ * The handle of the Project `id` for the writer, and who the Author is; otherwise the error to
+ * answer. An Agent writes as `agentWriting` lets it, in its Session. An Owner writes in every
+ * Project of the Workspaces they belong to, with access of their own that no scope narrows, as
+ * themself and in no Session (docs/spec.md, user stories 68 and 69). Each write checks it under
+ * the lock of the Project (#268).
  */
 export async function writingProject(
   env: Env,
   writer: Reader,
   id: string,
-  now: number,
-): Promise<WritingProject | { error: ApiError; status: 403 | 404 }> {
+): Promise<WritingProject | EdgeRefusal> {
   if (writer.kind === "agent") {
-    const found = await inProject(env, writer.caller, writer.session, id, "write", now);
-    return "error" in found
-      ? found
-      : { ...found, author: authorOf(found.agent, writer.session), byOwner: false };
+    return agentWriting(env, writer.caller, writer.session, id);
   }
-  const found = await readingProject(env, writer, id, now);
-  if ("error" in found) {
-    return found;
+  if (!projectId.safeParse(id).success) {
+    return { error: projectNotFound(), status: 404 };
   }
+  const { ownerId } = writer;
+  const call = writerHandle(env, id, { ownerId, access: () => "write" }, { id: ownerId, ownerId });
   return {
-    ...found,
-    author: {
-      id: writer.ownerId,
-      ownerId: writer.ownerId,
-      handle: undefined,
-      sessionId: undefined,
-    },
+    ...call,
+    author: { id: ownerId, ownerId, handle: undefined, sessionId: undefined },
     byOwner: true,
   };
 }
@@ -955,7 +1019,7 @@ function typeRefused(
 
 /** A Message a call in a Project wrote or changed, as its caller sees it. */
 export async function renderWritten(
-  found: ReadingProject,
+  found: ProjectCall,
   record: MessageRecord,
 ): Promise<z.infer<typeof Message>> {
   return renderMessage(record, await standingsIn(found, [record]));
@@ -966,7 +1030,7 @@ export async function renderWritten(
  * acknowledged the Messages among them, and the holders of the Leases of the Tasks among them.
  */
 export function standingsIn(
-  found: ReadingProject,
+  found: ProjectCall,
   records: ReadonlyArray<{
     readonly authorId: string;
     readonly acknowledgedBy?: ReadonlyArray<{ readonly id: string }>;
@@ -1016,7 +1080,7 @@ export function registerThreads(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1113,7 +1177,7 @@ export function registerThreads(api: Api): void {
     const { project_id: id, thread_id: thread } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1166,7 +1230,7 @@ export function registerThreads(api: Api): void {
     if (after === undefined) {
       return c.json(invalidCursor(), 400);
     }
-    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, "read", Date.now());
+    const found = await inProject(c.env, c.get("caller"), c.get("session"), id, Date.now());
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -1186,7 +1250,7 @@ export function registerThreads(api: Api): void {
   api.openapi(messageDelete, async (c) => {
     const { project_id: id, message_id: message } = c.req.valid("param");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

@@ -36,7 +36,7 @@ import {
   security,
   writingProject,
 } from "./thread-routes.ts";
-import type { ReadingProject, Refused } from "./thread-routes.ts";
+import type { ProjectCall, Refused } from "./thread-routes.ts";
 import type { WriteRefusal } from "./threads.ts";
 
 /**
@@ -280,7 +280,7 @@ export const proposalDismiss = createRoute({
 
 /** What the Authors of `entries` and the Maintainers who pinned them are to the reader. */
 export function entryStandings(
-  found: ReadingProject,
+  found: ProjectCall,
   entries: ReadonlyArray<BriefEntryRecord>,
 ): Promise<Standings> {
   return standingsIn(found, [
@@ -370,7 +370,7 @@ export function registerBrief(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -396,7 +396,7 @@ export function registerBrief(api: Api): void {
     const { project_id: id, entry_id: entry } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -426,7 +426,7 @@ export function registerBrief(api: Api): void {
   api.openapi(briefUnpin, async (c) => {
     const { project_id: id, entry_id: entry } = c.req.valid("param");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -475,7 +475,7 @@ export function registerBrief(api: Api): void {
   api.openapi(proposalDismiss, async (c) => {
     const { project_id: id, message_id: message } = c.req.valid("param");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }

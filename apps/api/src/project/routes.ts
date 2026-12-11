@@ -37,7 +37,6 @@ import {
   maxNamedReviewers,
   noReviewReturning,
   reviewerSets,
-  writersOf,
 } from "./review-policy.ts";
 import type { ReviewPolicy, ReviewPolicyChange } from "./review-policy.ts";
 import {
@@ -155,15 +154,12 @@ export function shownPolicy(policy: ReviewPolicy) {
   };
 }
 
-/** The change of the review policy that `review_required` and `review` ask for, if any. */
+/** The change of the policy `current` that `review_required` and `review` ask for. */
 function policyChange(
   current: ReviewPolicy,
   reviewRequired: boolean | undefined,
   review: z.infer<typeof ReviewPolicyChangeSchema> | undefined,
-): ReviewPolicyChange | undefined {
-  if (reviewRequired === undefined && review === undefined) {
-    return undefined;
-  }
+): ReviewPolicyChange {
   const switched =
     reviewRequired === undefined
       ? undefined
@@ -709,7 +705,7 @@ export function registerProjects(api: Api): void {
     const { project_id: id } = c.req.valid("param");
     const body = c.req.valid("json");
     const now = Date.now();
-    const found = await writingProject(c.env, c.get("reader"), id, now);
+    const found = await writingProject(c.env, c.get("reader"), id);
     if ("error" in found) {
       return c.json(found.error, found.status);
     }
@@ -718,10 +714,13 @@ export function registerProjects(api: Api): void {
       id,
       body,
     ]);
-    const review = policyChange(found.reached.project.review, body.review_required, body.review);
+    const changesReview = body.review_required !== undefined || body.review !== undefined;
     const updated = await found.object.update(
       {
-        review,
+        // The change follows the policy as the write reads it, under the lock (#268).
+        review: changesReview
+          ? (current) => policyChange(current, body.review_required, body.review)
+          : undefined,
         limits: {
           writesPerAgent: body.writes_per_agent,
           writesPerOwner: body.writes_per_owner,
@@ -729,7 +728,6 @@ export function registerProjects(api: Api): void {
         },
       },
       found.author,
-      review === undefined ? undefined : await writersOf(c.env, found.reached.project),
       now,
       idempotency,
     );
@@ -755,7 +753,7 @@ export function registerProjects(api: Api): void {
       }
     }
     return c.json(
-      await detail({ project: updated.ok, access: found.reached.access }, found.standings),
+      await detail({ project: updated.ok, access: "write" }, found.standings),
       200,
     );
   });
@@ -817,21 +815,15 @@ async function changeMaintainers(
     }
 > {
   const now = Date.now();
-  const found = await writingProject(env, reader, id, now);
+  const found = await writingProject(env, reader, id);
   if ("error" in found) {
     return found;
   }
-  const changed = await found.object.changeMaintainers(
-    change,
-    found.author,
-    await writersOf(env, found.reached.project),
-    now,
-    idempotency,
-  );
+  const changed = await found.object.changeMaintainers(change, found.author, now, idempotency);
   if ("error" in changed) {
     return refusal(changed.error);
   }
   return {
-    project: await detail({ project: changed.ok, access: found.reached.access }, found.standings),
+    project: await detail({ project: changed.ok, access: "write" }, found.standings),
   };
 }

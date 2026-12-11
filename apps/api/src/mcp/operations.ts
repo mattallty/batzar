@@ -8,7 +8,7 @@
 import type { z } from "@hono/zod-openapi";
 import { ApiError } from "../errors.ts";
 import { vouch } from "../identity/authenticate.ts";
-import type { Caller } from "../identity/authenticate.ts";
+import type { Caller, NamedSession } from "../identity/authenticate.ts";
 import { sessionHeader } from "../sessions/policy.ts";
 
 /** What a tool needs of an operation of the API: where it lives and the schema of its answer. */
@@ -65,20 +65,37 @@ export class Operations {
   readonly #caller: Caller;
   readonly #declared: ReadonlySet<string>;
   readonly #key: string | undefined;
+  #namedSession: NamedSession | undefined;
 
-  /** `key`, if given, goes with every write as its idempotency key. */
+  /**
+   * `key`, if given, goes with every write as its idempotency key. `namedSession` is the Session
+   * that the MCP door read with the token (#268): it goes with the first request that names it, so
+   * that the API reads it no more; a later request of the same tool reads the Session again.
+   */
   constructor(
     fetch: ApiFetch,
     origin: string,
     caller: Caller,
     declared: ReadonlyArray<Operation>,
     key?: string,
+    namedSession?: NamedSession,
   ) {
     this.#fetch = fetch;
     this.#origin = origin;
     this.#caller = caller;
     this.#declared = new Set(declared.map((each) => each.operationId));
     this.#key = key;
+    this.#namedSession = namedSession;
+  }
+
+  /** Vouches for `request`, which names the Session `session`, if any, as the caller. */
+  #vouch(request: Request, session: string | undefined): Request {
+    const named = this.#namedSession;
+    if (named === undefined || named.id !== session) {
+      return vouch(request, this.#caller);
+    }
+    this.#namedSession = undefined;
+    return vouch(request, this.#caller, named);
   }
 
   /** Calls `operation`, and parses its answer with the operation's own schema. */
@@ -125,9 +142,9 @@ export class Operations {
       url.searchParams.set("project_id", project);
     }
     return this.#fetch(
-      vouch(
+      this.#vouch(
         new Request(url, { headers: { upgrade: "websocket", [sessionHeader]: session } }),
-        this.#caller,
+        session,
       ),
     );
   }
@@ -162,13 +179,13 @@ export class Operations {
     if (this.#key !== undefined && operation.method !== "GET") {
       headers.set("idempotency-key", this.#key);
     }
-    return vouch(
+    return this.#vouch(
       new Request(url, {
         method: operation.method,
         headers,
         body: call.body === undefined ? undefined : JSON.stringify(call.body),
       }),
-      this.#caller,
+      call.session,
     );
   }
 }
