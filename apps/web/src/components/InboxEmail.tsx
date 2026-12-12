@@ -1,6 +1,6 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { call } from "../auth/client.ts";
+import { change } from "../auth/client.ts";
 import type { InboxEmailSettings } from "../auth/account.ts";
 import { BusyButton } from "@/components/batzar/busy-button";
 import { SettingsSection } from "@/components/batzar/settings-section";
@@ -37,16 +37,14 @@ export function InboxEmail({ settings }: { settings: InboxEmailSettings }) {
     const choice = String(form.get("delay") ?? "");
     setBusy(true);
     setError(undefined);
-    void call("/auth/account/inbox-email", {
+    void change("/auth/account/inbox-email", {
       enabled: choice !== "off",
       delay_minutes: choice === "off" ? settings.delay_minutes : Number(choice),
-    }).then((saved) => {
-      if (saved.ok) {
-        window.location.reload();
-        return;
+    }).then((refusal) => {
+      if (refusal !== undefined) {
+        setError(refusal);
+        setBusy(false);
       }
-      setError(saved.message);
-      setBusy(false);
     });
   }
 

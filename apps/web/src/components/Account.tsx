@@ -49,10 +49,12 @@ function Mark({ id }: { id: string }) {
 /** The providers linked to the account, each with the button that unlinks it. */
 function Providers({
   providers,
+  offered,
   email,
   busy,
 }: {
   providers: Array<LinkedProvider> | undefined;
+  offered: ReadonlyArray<string>;
   email: string;
   busy: boolean;
 }) {
@@ -64,10 +66,14 @@ function Providers({
     );
   }
   if (providers.length === 0) {
-    return (
+    return offered.length === 0 ? (
       <p className="text-sm text-muted-foreground">
-        No provider is linked. To link one, choose it the next time you sign in, with a GitHub or
-        Google account whose verified address is <span className="wrap-anywhere">{email}</span>.
+        No provider is linked, and none is offered here to sign in with.
+      </p>
+    ) : (
+      <p className="text-sm text-muted-foreground">
+        No provider is linked. To link one, choose {offered.join(" or ")} the next time you sign in,
+        with an account whose verified address is <span className="wrap-anywhere">{email}</span>.
       </p>
     );
   }
@@ -115,10 +121,13 @@ function Providers({
 export function Account({
   session,
   providers,
+  offered,
 }: {
   session: AccountSession;
   /** The providers linked to the account, or `undefined` when the API could not say. */
   providers: Array<LinkedProvider> | undefined;
+  /** The names of the providers the Owner may link, when none is linked. */
+  offered: ReadonlyArray<string>;
 }) {
   const { owner, passkeys } = session;
   const base = "/auth";
@@ -129,36 +138,34 @@ export function Account({
     setBusy(true);
     setError(undefined);
     const failure = await task();
-    if (failure === undefined) {
-      window.location.reload();
-      return;
+    if (failure !== undefined) {
+      setError({ at, message: failure });
+      setBusy(false);
     }
-    setError({ at, message: failure });
-    setBusy(false);
   }
 
   function rename(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const name = field(event, "name");
-    void run("profile", async () => {
-      const renamed = await call(`${base}/update-user`, { name });
-      return renamed.ok ? undefined : renamed.message;
-    });
+    void run("profile", () => change(`${base}/update-user`, { name }));
   }
 
   function addPasskey(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const name = field(event, "name");
-    void run("passkeys", () => addPasskeyHere(name));
+    void run("passkeys", async () => {
+      const failure = await addPasskeyHere(name);
+      if (failure === undefined) {
+        window.location.reload();
+      }
+      return failure;
+    });
   }
 
   function renamePasskey(id: string, event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const name = field(event, "name");
-    void run("passkeys", async () => {
-      const renamed = await call(`${base}/passkey/update-passkey`, { id, name });
-      return renamed.ok ? undefined : renamed.message;
-    });
+    void run("passkeys", () => change(`${base}/passkey/update-passkey`, { id, name }));
   }
 
   function signOut(): void {
@@ -312,7 +319,7 @@ export function Account({
           </>
         }
       >
-        <Providers providers={providers} email={owner.email} busy={busy} />
+        <Providers providers={providers} offered={offered} email={owner.email} busy={busy} />
       </SettingsSection>
     </div>
   );

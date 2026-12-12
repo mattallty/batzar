@@ -13,10 +13,11 @@ export function BusyButton({
 }: Omit<ComponentProps<typeof Button>, "disabled"> & { busy: boolean }) {
   return (
     <Button
+      {...props}
+      // After the others: a dialog's own button passes it a `disabled` of its own.
       disabled={busy}
       focusableWhenDisabled
       className={cn("data-disabled:opacity-50", className)}
-      {...props}
     />
   );
 }

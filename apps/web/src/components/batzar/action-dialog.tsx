@@ -16,7 +16,7 @@ import { FieldError } from "@/components/ui/field";
 
 /**
  * What an action came to: nothing once it is done and the page is on its way to show it, the error
- * that stopped it, or a notice to read before leaving.
+ * that stopped it, or, once it is done, a notice to read before the page reloads.
  */
 export type Outcome = undefined | { readonly error: string } | { readonly notice: string };
 
@@ -71,6 +71,11 @@ export function ActionDialog({
       open={open}
       onOpenChange={(next) => {
         if (busy) {
+          return;
+        }
+        // The action was done, with something to read first: the page now shows what it changed.
+        if (outcome !== undefined && "notice" in outcome) {
+          window.location.reload();
           return;
         }
         setOutcome(undefined);

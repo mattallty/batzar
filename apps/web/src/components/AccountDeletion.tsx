@@ -1,7 +1,7 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { call } from "../auth/client.ts";
-import { Button } from "@/components/ui/button";
+import { BusyButton } from "@/components/batzar/busy-button";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
@@ -46,14 +46,14 @@ export function AccountDeletion({ email, allowed }: { email: string; allowed: bo
           />
         </Field>
         {error === undefined ? null : <FieldError>{error}</FieldError>}
-        <Button
+        <BusyButton
           type="submit"
           variant="destructive"
-          disabled={busy || !allowed}
+          busy={busy || !allowed}
           className="justify-self-start"
         >
           Delete my account for good
-        </Button>
+        </BusyButton>
       </form>
     </div>
   );

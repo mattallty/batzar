@@ -1070,6 +1070,14 @@ export default {
     if (url.pathname === "/auth/code/options") {
       return Response.json({ turnstile_site_key: "1x00000000000000000000AA" });
     }
+    if (url.pathname === "/auth/providers" && request.method === "GET") {
+      return Response.json({
+        providers: [
+          { id: "github", name: "GitHub" },
+          { id: "google", name: "Google" },
+        ],
+      });
+    }
     const starter = starterOf(cookie);
     if (starter !== undefined) {
       if (url.pathname === "/auth/session") {

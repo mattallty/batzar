@@ -67,7 +67,7 @@ const google: LinkedProvider = {
 describe("the account page", () => {
   test("unlinks the provider the Owner chose, once they confirmed it", async () => {
     const user = userEvent.setup();
-    render(<Account session={session} providers={[github, google]} />);
+    render(<Account session={session} providers={[github, google]} offered={[]} />);
 
     await user.click(button("Unlink Google"));
     const dialog = await inDialog();
@@ -84,7 +84,7 @@ describe("the account page", () => {
   test("says why a provider was not unlinked, and lets the Owner try again", async () => {
     const user = userEvent.setup();
     answer = refuse("Unlinking a provider needs a sign-in of the last 10 minutes.");
-    render(<Account session={session} providers={[github]} />);
+    render(<Account session={session} providers={[github]} offered={[]} />);
     await user.click(button("Unlink GitHub"));
     const dialog = await inDialog();
     await user.click(dialog.getByRole("button", { name: "Unlink GitHub" }));
@@ -96,16 +96,46 @@ describe("the account page", () => {
     await waitFor(() => expect(reload).toHaveBeenCalledOnce());
   });
 
+  test("offers no way to cancel while the provider is being unlinked", async () => {
+    const user = userEvent.setup();
+    const waiting: Array<(response: Response) => void> = [];
+    vi.stubGlobal(
+      "fetch",
+      () =>
+        new Promise<Response>((resolve) => {
+          waiting.push(resolve);
+        }),
+    );
+    render(<Account session={session} providers={[github]} offered={[]} />);
+    await user.click(button("Unlink GitHub"));
+    const dialog = await inDialog();
+    await user.click(dialog.getByRole("button", { name: "Unlink GitHub" }));
+    for (const name of ["Cancel", "Unlink GitHub"]) {
+      expect(dialog.getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true");
+    }
+    waiting[0]?.(Response.json({ unlinked: true }));
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  });
+
+  test("names the providers the Owner may link, if any is offered", () => {
+    const { rerender } = render(<Account session={session} providers={[]} offered={["GitHub"]} />);
+    expect(screen.getByText(/choose GitHub the next time you sign in/)).toBeDefined();
+    rerender(<Account session={session} providers={[]} offered={[]} />);
+    expect(screen.getByText(/none is offered here/)).toBeDefined();
+  });
+
   test("asks for a recent sign-in only of an Owner whose sign-in is not", () => {
-    const { rerender } = render(<Account session={session} providers={[github]} />);
+    const { rerender } = render(<Account session={session} providers={[github]} offered={[]} />);
     expect(screen.queryByText(/needs a sign-in from/)).toBeNull();
-    rerender(<Account session={{ ...session, recent_sign_in: false }} providers={[github]} />);
+    rerender(
+      <Account session={{ ...session, recent_sign_in: false }} providers={[github]} offered={[]} />,
+    );
     expect(screen.getAllByText(/needs a sign-in from/)).toHaveLength(2);
   });
 
   test("renames the Owner and a passkey, and removes a passkey once confirmed", async () => {
     const user = userEvent.setup();
-    render(<Account session={session} providers={[]} />);
+    render(<Account session={session} providers={[]} offered={[]} />);
     const name = screen.getByRole("textbox", { name: "Name" });
     await user.clear(name);
     answer = refuse("Not now.");
@@ -278,6 +308,9 @@ describe("the Workspaces page", () => {
     expect(sent).toEqual([
       { path: "/auth/workspaces/ws_team/invitations", body: { email: "eve@example.test" } },
     ]);
+    // Read, the page reloads, so that the invitation shows in the list.
+    await user.click(dialog.getByRole("button", { name: "Close" }));
+    expect(reload).toHaveBeenCalledOnce();
   });
 
   test("withdraws a pending invitation", async () => {

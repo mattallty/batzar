@@ -747,7 +747,7 @@ describe("the sign-in area", () => {
 
   test("says how to link a provider when none is, and keeps the account page when they cannot be read", async () => {
     expect(await accountText("new-owner")).toContain(
-      "No provider is linked. To link one, choose it",
+      "No provider is linked. To link one, choose GitHub or Google the next time you sign in",
     );
     const unread = await accountText("claimed-owner");
     expect(unread).toContain("Your linked providers could not be read just now.");

@@ -102,3 +102,18 @@ export async function readLinkedProviders(
   }
   return z.object({ providers: z.array(LinkedProvider) }).parse(await response.json()).providers;
 }
+
+/**
+ * The names of the providers this deployment offers to sign in with, from the API's
+ * `GET /auth/providers`: none when the API could not say.
+ */
+export async function readOfferedProviders(api: Api, request: Request): Promise<Array<string>> {
+  const response = await api.fetch(new Request(new URL("/auth/providers", request.url)));
+  if (!response.ok) {
+    return [];
+  }
+  return z
+    .object({ providers: z.array(z.object({ name: z.string() })) })
+    .parse(await response.json())
+    .providers.map(({ name }) => name);
+}

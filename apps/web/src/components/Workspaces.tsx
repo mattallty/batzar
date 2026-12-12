@@ -95,7 +95,7 @@ async function invite(workspaceId: string, email: string): Promise<Outcome> {
   if (emailNotSent(answer.body)) {
     return {
       notice:
-        "The invitation is saved, but its email could not go out today. Tell them to sign in at /invitations with the address you invited, where they will find it. Reload the page to see it listed.",
+        "The invitation is saved, but its email could not go out today. Tell them to sign in at /invitations with the address you invited, where they will find it.",
     };
   }
   window.location.reload();
@@ -103,8 +103,8 @@ async function invite(workspaceId: string, email: string): Promise<Outcome> {
 }
 
 /** The name of a Member, or what stands for an empty one. */
-function shownName(name: string): string {
-  return name === "" ? "an Owner with no name" : name;
+function shownName(name: string, unnamed = "an Owner with no name"): string {
+  return name === "" ? unnamed : name;
 }
 
 /** A part of a Workspace's card: its heading, what one does there, and its content. */
@@ -129,7 +129,7 @@ function Part({
 }
 
 function Members({ workspace, ownerId }: { workspace: ListedWorkspace; ownerId: string }) {
-  const removable = new Set(removableMembers(workspace, ownerId).map((member) => member.ownerId));
+  const removable = new Set(removableMembers(workspace, ownerId));
   return (
     <Part title="Members">
       <ul className="divide-y">
@@ -140,7 +140,7 @@ function Members({ workspace, ownerId }: { workspace: ListedWorkspace; ownerId: 
             className="flex min-h-11 items-center gap-3 py-2"
           >
             <span className="min-w-0 wrap-anywhere">
-              {member.name === "" ? "An Owner with no name" : member.name}
+              {shownName(member.name, "An Owner with no name")}
             </span>
             <Badge variant={member.role === "member" ? "outline" : "secondary"}>
               {member.role}
@@ -219,13 +219,13 @@ function invitationTitle(workspace: ListedWorkspace, invitation: SentInvitation)
 /** When it was sent and by whom, and until when it is valid or when it was settled. */
 function invitationDates(invitation: SentInvitation): string {
   const by = invitation.inviter_name === "" ? "an Owner" : invitation.inviter_name;
-  const sent = `ent by ${by} on ${shownTime(invitation.created_at)}`;
+  const sent = `by ${by} on ${shownTime(invitation.created_at)}`;
   if (invitation.status === "pending") {
-    return `S${sent}, valid until ${shownTime(invitation.expires_at)}`;
+    return `Sent ${sent}, valid until ${shownTime(invitation.expires_at)}`;
   }
   return invitation.settled_at === null
-    ? `S${sent}`
-    : `On ${shownTime(invitation.settled_at)}, s${sent}`;
+    ? `Sent ${sent}`
+    : `On ${shownTime(invitation.settled_at)}, sent ${sent}`;
 }
 
 function SentInvitations({ workspace }: { workspace: ListedWorkspace }) {

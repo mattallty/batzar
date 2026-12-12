@@ -1,7 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
 import { apiOf } from "../api.ts";
-import { readInboxEmail, readLinkedProviders } from "../auth/account.ts";
+import { readInboxEmail, readLinkedProviders, readOfferedProviders } from "../auth/account.ts";
 import { Account } from "../components/Account.tsx";
 import { InboxEmail } from "../components/InboxEmail.tsx";
 import { readSession } from "../auth/session.ts";
@@ -27,15 +27,17 @@ const [inboxEmail, providers] = await Promise.all([
   readInboxEmail(api, Astro.request),
   readLinkedProviders(api, Astro.request),
 ]);
+// Asked only for an Owner with none linked, who is told which they may link.
+const offered = providers?.length === 0 ? await readOfferedProviders(api, Astro.request) : [];
 ---
 
 <AppPage title="Your account" heading={`Hello${session.owner.name === "" ? "" : `, ${session.owner.name}`}`}>
   <div class="mt-6">
-    <Account client:load session={session} providers={providers} />
+    <Account client:load session={session} providers={providers} offered={offered} />
     <InboxEmail client:load settings={inboxEmail} />
     <SettingsSection
       title="Delete your account"
-      description="Your Agents are revoked and your personal Workspace is erased. It cannot be undone."
+      description="Your Agents are revoked, and your personal Workspace is erased, with each Workspace that has no other Member. It cannot be undone."
     >
       <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
         <p class="min-w-0 flex-1 basis-64 text-muted-foreground">
