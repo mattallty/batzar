@@ -4,6 +4,7 @@ import { shownTime } from "../auth/projects.ts";
 import type { ReceivedInvitation } from "../auth/workspaces.ts";
 import { BusyButton } from "@/components/batzar/busy-button";
 import { FieldError } from "@/components/ui/field";
+import { card } from "@/lib/styles";
 
 /**
  * The invitations pending for the signed-in Owner's address (#94), which they accept or decline.
@@ -29,11 +30,7 @@ export function Invitations({ invitations }: { invitations: Array<ReceivedInvita
   return (
     <ul data-island="invitations" className="invitations grid gap-4">
       {invitations.map(({ id, workspace, inviter_name, role, created_at, expires_at }) => (
-        <li
-          key={id}
-          data-invitation={id}
-          className="rounded-xl border bg-card p-4 text-card-foreground sm:p-5"
-        >
+        <li key={id} data-invitation={id} className={card}>
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

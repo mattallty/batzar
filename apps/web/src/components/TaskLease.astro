@@ -1,0 +1,39 @@
+---
+import { kindName, shownTime } from "../auth/projects.ts";
+import type { Task } from "../auth/projects.ts";
+import { LeaseBadge, StandingBadge } from "@/components/batzar/badges";
+
+// Who holds a Task, in amber, since when and until when; or that nobody does, and how its last
+// Lease lapsed.
+interface Props {
+  task: Task;
+}
+const { lease, lapse } = Astro.props.task;
+---
+
+{
+  lease !== undefined ? (
+    <span class="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
+      Held by
+      <LeaseBadge
+        holder={lease.agent_handle}
+        lapse={{ at: new Date(lease.expires_at), now: new Date() }}
+      />
+      {lease.agent_standing !== undefined && (
+        <>
+          <span>{kindName(lease.agent_kind ?? "agent")}</span>
+          <StandingBadge standing={lease.agent_standing} />
+        </>
+      )}
+      <span>
+        since {shownTime(lease.taken_at)}, until {shownTime(lease.expires_at)} unless renewed.
+      </span>
+    </span>
+  ) : lapse === undefined ? (
+    <span>Nobody holds it.</span>
+  ) : (
+    <span>
+      Its last Lease lapsed ({lapse.reason.replaceAll("_", " ")}) {shownTime(lapse.at)}.
+    </span>
+  )
+}

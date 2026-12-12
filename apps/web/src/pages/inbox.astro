@@ -2,14 +2,13 @@
 import { env } from "cloudflare:workers";
 import { InboxIcon } from "lucide-react";
 import { apiOf } from "../api.ts";
-import { standings } from "../auth/claim.ts";
 import {
   InboxPage,
   awaitsAcknowledgement,
   kindShown,
   showItems,
 } from "../auth/inbox.ts";
-import { isIdentifier, readAsOwner, shownTime, authorKindName, standingName } from "../auth/projects.ts";
+import { isIdentifier, readAsOwner, shownTime, authorKindName } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { keyOf, newKey, writeAsOwner } from "../auth/writes.ts";
 import type { WriteRefused } from "../auth/writes.ts";
@@ -17,7 +16,6 @@ import Refusal from "../components/Refusal.astro";
 import { StandingBadge } from "@/components/batzar/badges";
 import { EmptyState } from "@/components/batzar/empty-state";
 import { KindBadge } from "@/components/batzar/kind-badge";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import App from "../layouts/App.astro";
@@ -82,7 +80,7 @@ const threadLink = (item: (typeof shown)[number]["item"], after: string | undefi
     </p>
     {
       refused !== undefined && (
-        <div class="mt-6 rounded-lg border border-destructive/40 p-3 text-sm text-destructive">
+        <div class="mt-6">
           <Refusal refused={refused} />
         </div>
       )
@@ -101,9 +99,7 @@ const threadLink = (item: (typeof shown)[number]["item"], after: string | undefi
           </EmptyState>
         ) : (
           <ol class="items divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
-            {shown.map(({ item, project, title, message, after }) => {
-              const standing = standings.find((known) => known === message?.author_standing);
-              return (
+            {shown.map(({ item, project, title, message, after }) => (
                 <li
                   id={item.id}
                   class="flex flex-col gap-3 p-4 target:bg-accent/50 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
@@ -148,11 +144,7 @@ const threadLink = (item: (typeof shown)[number]["item"], after: string | undefi
                           <code class="font-mono">{message.author_id}</code> (
                           {authorKindName(message)})
                         </span>
-                        {standing === undefined ? (
-                          <Badge variant="outline">{standingName(message.author_standing)}</Badge>
-                        ) : (
-                          <StandingBadge standing={standing} />
-                        )}
+                        <StandingBadge standing={message.author_standing} />
                         <span>{shownTime(message.created_at)}</span>
                       </p>
                     )}
@@ -174,8 +166,7 @@ const threadLink = (item: (typeof shown)[number]["item"], after: string | undefi
                     )}
                   </form>
                 </li>
-              );
-            })}
+            ))}
           </ol>
         )
       }

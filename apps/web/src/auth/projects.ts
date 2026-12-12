@@ -275,13 +275,6 @@ export function authorKindName(author: {
   return kindName(author.author_kind);
 }
 
-/** The holder of a Lease as a page names it: its handle, and what it is to the Owner when said. */
-export function holderName(lease: z.infer<typeof Lease>): string {
-  return lease.agent_standing === undefined
-    ? lease.agent_handle
-    : `${lease.agent_handle} (${kindName(lease.agent_kind ?? "agent")}, ${standingName(lease.agent_standing)})`;
-}
-
 /** What an Author is to the Owner, in the words of the glossary: `same_owner` as "same owner". */
 export function standingName(standing: string): string {
   return standing.replaceAll("_", " ");

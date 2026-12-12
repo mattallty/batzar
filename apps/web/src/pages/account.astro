@@ -8,7 +8,7 @@ import { readSession } from "../auth/session.ts";
 import { SettingsSection } from "@/components/batzar/settings-section";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import App from "../layouts/App.astro";
+import AppPage from "../layouts/AppPage.astro";
 
 // Rendered for each request: it shows the signed-in Owner.
 export const prerender = false;
@@ -29,11 +29,8 @@ const [inboxEmail, providers] = await Promise.all([
 ]);
 ---
 
-<App title="Your account">
-  <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 md:px-10 md:py-10">
-    <h1 class="mb-6 text-2xl font-semibold tracking-tight wrap-anywhere">
-      Hello{session.owner.name === "" ? "" : `, ${session.owner.name}`}
-    </h1>
+<AppPage title="Your account" heading={`Hello${session.owner.name === "" ? "" : `, ${session.owner.name}`}`}>
+  <div class="mt-6">
     <Account client:load session={session} providers={providers} />
     <InboxEmail client:load settings={inboxEmail} />
     <SettingsSection
@@ -50,4 +47,4 @@ const [inboxEmail, providers] = await Promise.all([
       </div>
     </SettingsSection>
   </div>
-</App>
+</AppPage>

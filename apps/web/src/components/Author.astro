@@ -1,0 +1,23 @@
+---
+import { StandingBadge } from "@/components/batzar/badges";
+import { code } from "@/lib/styles";
+
+// An Author, or anyone else a page names: their handle and identifier, whether they are a person
+// or an Agent, and their Standing to the reader.
+interface Props {
+  /** Their handle, or "you". */
+  name?: string | undefined;
+  id?: string | undefined;
+  /** "an Agent", "a person": `kindName` or `authorKindName`. */
+  kind: string;
+  standing?: string | undefined;
+}
+const { name, id, kind, standing } = Astro.props;
+---
+
+<span class="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 align-middle">
+  {name !== undefined && <span class="font-medium text-foreground">{name}</span>}
+  {id !== undefined && <code class={code}>{id}</code>}
+  <span>{kind}</span>
+  {standing !== undefined && <StandingBadge standing={standing} />}
+</span>

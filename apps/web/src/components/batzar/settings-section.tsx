@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { card } from "@/lib/styles";
 
 /** A part of a settings page: what it is about, then, beside it on a wide screen, its controls. */
 export function SettingsSection({
@@ -18,9 +19,7 @@ export function SettingsSection({
           {description}
         </div>
       </div>
-      <div className="min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5">
-        {children}
-      </div>
+      <div className={`min-w-0 ${card}`}>{children}</div>
     </section>
   );
 }

@@ -5,8 +5,8 @@ import { counted, readDeletionPlan } from "../../auth/account.ts";
 import type { WorkspaceOfDeletion } from "../../auth/account.ts";
 import { readSession, signedInHeaders } from "../../auth/session.ts";
 import { AccountDeletion } from "../../components/AccountDeletion.tsx";
-import Breadcrumbs from "../../components/Breadcrumbs.astro";
-import App from "../../layouts/App.astro";
+import { alertBox, card, textLink } from "@/lib/styles";
+import AppPage from "../../layouts/AppPage.astro";
 
 // Rendered for each request: what deleting the signed-in Owner's account would do, named before
 // they confirm it (#109, ADR-0027), and the confirmation, which needs a recent sign-in and the
@@ -26,8 +26,6 @@ const trail = [
   { name: "Your account", path: "/account" },
   { name: "Delete it", path: "/account/delete" },
 ];
-const link =
-  "rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
 function line(workspace: WorkspaceOfDeletion): string {
   const what = workspace.personal ? "your personal Workspace" : workspace.name;
@@ -35,10 +33,7 @@ function line(workspace: WorkspaceOfDeletion): string {
 }
 ---
 
-<App title="Delete your account">
-  <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 md:px-10 md:py-10">
-    <div class="mb-3"><Breadcrumbs trail={trail} /></div>
-    <h1 class="text-2xl font-semibold tracking-tight">Delete your account</h1>
+<AppPage title="Delete your account" trail={trail}>
     {
       plan === undefined ? (
         <p class="mt-2 text-sm text-muted-foreground">
@@ -74,19 +69,19 @@ function line(workspace: WorkspaceOfDeletion): string {
             </li>
           </ul>
           {plan.last_owner_of.length > 0 ? (
-            <section class="blocked mt-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm leading-relaxed sm:p-5">
+            <section class={`blocked ${alertBox} mt-6 text-sm/relaxed`}>
               <p>
                 You are the last owner of {plan.last_owner_of.map((workspace) => workspace.name).join(", ")},
                 which others share. Make another Member an owner on{" "}
-                <a href="/workspaces" class={link}>your Workspaces</a> first.
+                <a href="/workspaces" class={textLink}>your Workspaces</a> first.
               </p>
             </section>
           ) : (
-            <div class="mt-6 grid gap-4 rounded-xl border bg-card p-4 text-card-foreground sm:p-5">
+            <div class={`${card} mt-6 grid gap-4`}>
               {!session.recent_sign_in && (
                 <p class="text-sm leading-relaxed">
                   Deleting your account needs a sign-in from the last 10 minutes.{" "}
-                  <a href="/sign-in?next=/account/delete" class={link}>Sign in again</a> first.
+                  <a href="/sign-in?next=/account/delete" class={textLink}>Sign in again</a> first.
                 </p>
               )}
               <AccountDeletion
@@ -99,5 +94,4 @@ function line(workspace: WorkspaceOfDeletion): string {
         </div>
       )
     }
-  </div>
-</App>
+</AppPage>

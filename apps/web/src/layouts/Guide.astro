@@ -1,7 +1,7 @@
 ---
 import Breadcrumbs from "../components/Breadcrumbs.astro";
 import { servedPath } from "../site.ts";
-import Page from "./Page.astro";
+import Public from "./Public.astro";
 
 // The layout of a guide written in Markdown, such as `/setup`, one of the Docs. Its source is also
 // its Markdown twin (ADR-0016), so it holds its own `# title`, and the trail to the Docs is the
@@ -12,7 +12,7 @@ interface Props {
 const { frontmatter } = Astro.props;
 ---
 
-<Page title={frontmatter.title} description={frontmatter.description}>
+<Public title={frontmatter.title} description={frontmatter.description} prose>
   <div class="mb-8">
     <Breadcrumbs
       trail={[
@@ -22,4 +22,4 @@ const { frontmatter } = Astro.props;
     />
   </div>
   <slot />
-</Page>
+</Public>

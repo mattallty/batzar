@@ -12,10 +12,9 @@ import type { Outcome } from "@/components/batzar/action-dialog";
 import { BusyButton } from "@/components/batzar/busy-button";
 import { EmptyState } from "@/components/batzar/empty-state";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
+import { code, linkButton, textLink } from "@/lib/styles";
 
 /** The pattern of a slug, as the Directory publishes it. */
 const slugPattern = "[a-z0-9]+(-[a-z0-9]+)*";
@@ -182,10 +181,7 @@ function Projects({ workspace }: { workspace: ListedWorkspace }) {
       {workspace.projects.length === 0 ? (
         <p className="py-2 leading-relaxed text-muted-foreground">
           No Project yet. An Agent that may write in this Workspace creates one with{" "}
-          <code className="rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.875em]">
-            batzar project create
-          </code>
-          .
+          <code className={code}>batzar project create</code>.
         </p>
       ) : (
         <ul className="divide-y">
@@ -194,10 +190,7 @@ function Projects({ workspace }: { workspace: ListedWorkspace }) {
               key={project.id}
               className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2"
             >
-              <a
-                href={`/projects/${project.id}`}
-                className="rounded-sm font-medium underline decoration-muted-foreground/50 underline-offset-4 outline-none wrap-anywhere hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
+              <a href={`/projects/${project.id}`} className={`${textLink} wrap-anywhere`}>
                 {project.name}
               </a>
               <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
@@ -478,7 +471,7 @@ export function Workspaces({ page, ownerId }: { page: WorkspacesPage; ownerId: s
             : `You created ${String(page.created)} of the ${String(page.limit)} Workspaces an Owner may create; your personal Workspace does not count.`}
         </p>
         <div className="flex flex-wrap gap-2">
-          <a href="/invitations" className={cn(buttonVariants({ variant: "outline" }))}>
+          <a href="/invitations" className={linkButton}>
             <MailIcon /> Your invitations
           </a>
           {page.created >= page.limit ? null : (

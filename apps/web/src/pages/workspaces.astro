@@ -4,7 +4,7 @@ import { apiOf } from "../api.ts";
 import { Workspaces } from "../components/Workspaces.tsx";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { readWorkspaces } from "../auth/workspaces.ts";
-import App from "../layouts/App.astro";
+import AppPage from "../layouts/AppPage.astro";
 
 // Rendered for each request: the Workspaces the signed-in Owner belongs to, with their Members and
 // Projects, the brakes its Projects start from and, for its owners and admins, its invitations.
@@ -21,11 +21,8 @@ signedInHeaders(Astro.response.headers, signedIn.setCookies);
 const page = await readWorkspaces(apiOf(env, Astro.request), Astro.request);
 ---
 
-<App title="Your Workspaces">
-  <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 md:px-10 md:py-10">
-    <h1 class="text-2xl font-semibold tracking-tight">Your Workspaces</h1>
+<AppPage title="Your Workspaces">
     <div class="mt-2">
       <Workspaces client:load page={page} ownerId={signedIn.session.owner.id} />
     </div>
-  </div>
-</App>
+</AppPage>

@@ -2,14 +2,12 @@
 import { env } from "cloudflare:workers";
 import { MailOpenIcon } from "lucide-react";
 import { apiOf } from "../api.ts";
-import Breadcrumbs from "../components/Breadcrumbs.astro";
 import { Invitations } from "../components/Invitations.tsx";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { readInvitations } from "../auth/workspaces.ts";
 import { EmptyState } from "@/components/batzar/empty-state";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import App from "../layouts/App.astro";
+import { linkButton } from "@/lib/styles";
+import AppPage from "../layouts/AppPage.astro";
 
 // Rendered for each request: the invitations to a Workspace pending for the signed-in Owner's
 // address (#94), which the invitation's email leads to. The Owner accepts or declines each here.
@@ -29,10 +27,7 @@ const trail = [
 ];
 ---
 
-<App title="Your invitations">
-  <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 md:px-10 md:py-10">
-    <div class="mb-3"><Breadcrumbs trail={trail} /></div>
-    <h1 class="text-2xl font-semibold tracking-tight">Your invitations</h1>
+<AppPage title="Your invitations" trail={trail}>
     {
       invitations.length === 0 ? (
         <div class="mt-6">
@@ -41,7 +36,7 @@ const trail = [
             title="No invitation is pending"
             description={`An invitation is for the address it was sent to. Ask an owner or an admin of the Workspace to invite ${signedIn.session.owner.email}, or sign in with the address they invited.`}
           >
-            <a href="/workspaces" class={cn(buttonVariants({ variant: "outline" }))}>
+            <a href="/workspaces" class={linkButton}>
               Your Workspaces
             </a>
           </EmptyState>
@@ -56,5 +51,4 @@ const trail = [
         </>
       )
     }
-  </div>
-</App>
+</AppPage>
