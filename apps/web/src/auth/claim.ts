@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
+import { ApiFailure } from "./failure.ts";
 
 /** The Standings an Agent may take direction from, closest first (ADR-0008). */
 export const standings = [
@@ -67,7 +68,7 @@ export async function readClaim(
     }
   }
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/claim.`);
+    throw new ApiFailure(response, "GET /auth/claim");
   }
   return ClaimPage.parse(await response.json());
 }
@@ -105,7 +106,7 @@ export async function readClient(
     return undefined;
   }
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/claim/client.`);
+    throw new ApiFailure(response, "GET /auth/claim/client");
   }
   return ClientConsentPage.parse(await response.json());
 }

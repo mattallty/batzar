@@ -945,6 +945,29 @@ describe("the sign-in area", () => {
     expect(html).toMatch(/<a href="\/agents"[^>]*>All Agents/);
   });
 
+  test("tells an Owner past the API's calls a minute to wait, with 429 and when to try again", async () => {
+    const response = await get(site, "/home", {
+      headers: { cookie: "batzar.session_token=too-many" },
+    });
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Retry-After")).toBe("60");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const html = await response.text();
+    expect(html).toContain("<title>Too many pages in a minute · Batzar</title>");
+    expect(textOf(html)).toContain("Wait 60 seconds, then try again.");
+    expect(linksOf(html)).toContainEqual(["", "Try again"]);
+  });
+
+  test("answers a page the API fails to serve with one that says so, not a blank one", async () => {
+    const response = await get(site, "/projects", {
+      headers: { cookie: "batzar.session_token=failing" },
+    });
+    expect(response.status).toBe(500);
+    const html = await response.text();
+    expect(html).toContain("<title>Something went wrong · Batzar</title>");
+    expect(html).not.toContain("The API answered");
+  });
+
   test("keeps the dashboard when its Inbox cannot be read, and says so", async () => {
     const response = await get(site, "/home", {
       headers: { cookie: "batzar.session_token=signed-in; inbox=down" },

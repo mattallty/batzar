@@ -62,9 +62,10 @@ export interface AgentAtWork {
 
 /**
  * How many Projects the dashboard asks about their Sessions, the first ones the API lists; past
- * them, a Project shows that its activity was not read. The API counts an Owner's calls against
- * their address, 60 a minute (`requestsPerAddress`): with the session, the Agents, the Inbox and
- * its items, one load of the home stays near 20 calls, so that an Owner may reload it.
+ * them, a Project shows that its activity was not read. The API allows an Owner's
+ * session 300 calls a minute (`requestsPerToken`), shared between its processes: with the session,
+ * the Agents, the Inbox and its items, one load of the home stays near 20 calls, so that an Owner
+ * may reload it.
  */
 export const projectsAsked = 8;
 

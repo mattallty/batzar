@@ -21,8 +21,8 @@ export const rareLimits = {
 export type RareLimit = keyof typeof rareLimits;
 
 /**
- * A coarse limit on calls, per access token or per network address, counted in this process's
- * memory. Each process of the server allows its share of the limit, which is as approximate as the
+ * A coarse limit on calls, per access token, Owner's session or network address, counted in this
+ * process's memory. Each process of the server allows its share of the limit, which is as approximate as the
  * bindings it replaces: a caller whose calls are spread over the processes meets the whole limit.
  */
 export function inMemory(limit: number, processes: number): RateLimit {

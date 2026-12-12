@@ -260,7 +260,7 @@ export function rateLimited(): ApiError {
   return {
     code: "rate_limited",
     message:
-      "Too many requests in the last minute, from this access token or this network address.",
+      "Too many requests in the last minute, from this access token, this sign-in or this network address.",
     hint: "Wait for the seconds the Retry-After header gives, then send the request again.",
   };
 }

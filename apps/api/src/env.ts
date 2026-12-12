@@ -48,7 +48,7 @@ export interface Env {
   readonly OAUTH_GOOGLE_CLIENT_SECRET?: string;
   /** The stores of the server, on PostgreSQL (src/server/stores.ts). */
   readonly STORES: Stores;
-  /** The coarse limits on calls, per access token and per network address (src/limits.ts). */
+  /** The coarse limits on calls, per access token or session, and per network address (src/limits.ts). */
   readonly API_TOKEN_RATE_LIMIT: RateLimit;
   readonly API_NETWORK_RATE_LIMIT: RateLimit;
   /** The limits on registrations and on sign-in codes (src/server/rate-limits.ts). */

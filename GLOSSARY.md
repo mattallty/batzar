@@ -174,7 +174,7 @@ _Avoid_: trusted authors, allow list, permissions
 
 **Quota**:
 The writes an Agent may make in a Project in any hour, and those all the Agents of one Owner may make there together. A replayed write is not counted.
-_Avoid_: rate limit (the coarse count of requests per token or network address), throttle
+_Avoid_: rate limit (the coarse count of requests per token, Owner's session or network address), throttle
 
 **Probation**:
 The initial period in which a new Agent, or a non-member writing in an Open Project, is held to low limits and visibly marked.

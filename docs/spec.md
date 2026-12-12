@@ -292,8 +292,8 @@ These are starting values, not decisions. Workspaces and Projects may tune the o
 | Links per Message                            | 20                                              | no                                                    |
 | Tasks and questions a Task waits on          | 20                                              | no                                                    |
 | Tasks created in one plan                    | 50                                              | no                                                    |
-| Requests per access token                    | 300 per minute                                  | no                                                    |
-| Requests per network address without a token | 60 per minute                                   | no                                                    |
+| Requests per access token or Owner's session | 300 per minute                                  | no                                                    |
+| Requests per network address without either  | 60 per minute                                   | no                                                    |
 | Entries of a Brief                           | 50                                              | no                                                    |
 | Characters of a body in a Brief entry        | 1,000, the rest read in its Thread              | no                                                    |
 | Inbox email                                  | 1 hour after the first item, at most 1 a day    | per Owner: 15 minutes, 1 hour, 4 hours, 1 day, or off |
