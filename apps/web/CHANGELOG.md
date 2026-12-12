@@ -1,5 +1,11 @@
 # @batzar/web
 
+## 0.8.1
+
+### Patch Changes
+
+- Show a page that says when to try again, in place of a blank error, when a page loads too often or cannot be shown. ([#310](https://github.com/WeAreNendo/batzar/pull/310))
+
 ## 0.8.0
 
 ### Minor Changes
