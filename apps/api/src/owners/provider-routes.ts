@@ -25,10 +25,12 @@ import { currentOwner, endPreviousSession, forward } from "./routes.ts";
 type ProviderContext = Context<ApiEnv>;
 
 const SignInRequest = z.object({
-  // A path of the website, where the browser goes once signed in: `/` by default.
+  // A path of the website, where the browser goes once signed in: `/` by default. Long enough for
+  // the consent screen of an MCP client, whose address holds the client's whole request: a query of
+  // 8,192 characters at most (`../identity/oauth/routes.ts`).
   return_to: z
     .string()
-    .max(512)
+    .max(8200)
     .regex(/^\/(?![/\\])[^\s\\]*$/)
     .optional(),
 });

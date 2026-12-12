@@ -167,13 +167,15 @@ describe("the providers a deployment offers", () => {
 
     const email = freshMailbox();
     await seed.admit(email);
-    const started = await start("github", { return_to: "/account?tab=passkeys" });
+    // As long as the consent screen of an MCP client may make it, with the client's whole request.
+    const returnTo = `/claim?state=${"a".repeat(8100)}`;
+    const started = await start("github", { return_to: returnTo });
     const back = await callback(
       providers.signInAtProvider(started.url, person(email)),
       started.cookie,
     );
     signedIn(back);
-    expect(back.location.href).toBe(`${site}/account?tab=passkeys`);
+    expect(back.location.href).toBe(`${site}${returnTo}`);
   });
 });
 

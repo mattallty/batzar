@@ -1,0 +1,30 @@
+---
+import { env } from "cloudflare:workers";
+import { apiOf } from "../../api.ts";
+import { keepingNext, signedInPage } from "../../auth/landing.ts";
+import { readSession, signedInHeaders } from "../../auth/session.ts";
+import { PasskeyOffer } from "../../components/sign-in/PasskeyOffer.tsx";
+import Layout from "../../layouts/SignIn.astro";
+
+// Rendered for each request: where the first sign-in of a browser by a provider or a code leads,
+// to offer a passkey on this device (ADR-0012) before the page the Owner was going to.
+export const prerender = false;
+
+const next = signedInPage(Astro.url);
+const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(keepingNext("/sign-in", next), 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+---
+
+<Layout title="Add a passkey" signedIn>
+  <h1 class="text-2xl font-semibold tracking-tight text-balance">Sign in with one touch next time?</h1>
+  <p class="mt-1.5 text-sm text-pretty text-muted-foreground">
+    You are signed in as <span class="wrap-anywhere text-foreground">{signedIn.session.owner.email}</span>.
+    A passkey on this device signs you in with your fingerprint, your face or its PIN, without
+    waiting for an email.
+  </p>
+  <PasskeyOffer client:load next={next} />
+  <p slot="after">You can add or remove passkeys at any time on your account page.</p>
+</Layout>
