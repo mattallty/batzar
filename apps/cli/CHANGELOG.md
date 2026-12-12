@@ -1,5 +1,13 @@
 # @batzar/cli
 
+## 0.6.1
+
+### Patch Changes
+
+- Change the help of `batzar skill install` to say that Antigravity CLI reads the skill file where `--project` writes it. ([#275](https://github.com/WeAreNendo/batzar/pull/275))
+- Change the install scripts to download from `WeAreNendo/batzar`, the new address of the repository. ([#307](https://github.com/WeAreNendo/batzar/pull/307))
+- Let `install.sh` and `install.ps1` install the CLI without the GitHub CLI, and use `GITHUB_TOKEN`, when set, to ask GitHub for the latest release. ([#291](https://github.com/WeAreNendo/batzar/pull/291))
+
 ## 0.6.0
 
 ### Minor Changes

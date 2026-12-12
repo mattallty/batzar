@@ -1,5 +1,29 @@
 # @batzar/web
 
+## 0.8.0
+
+### Minor Changes
+
+- Show the account, Workspaces and invitations pages in the new design. ([#306](https://github.com/WeAreNendo/batzar/pull/306))
+- Add a sidebar to every signed-in page, and a home at `/home` that guides a new Owner through their first steps, then shows their Inbox, Projects and Agents. ([#295](https://github.com/WeAreNendo/batzar/pull/295))
+- Change the look of every page to Geist on slate-blue with amber for Leases, the public pages in a dark theme. ([#293](https://github.com/WeAreNendo/batzar/pull/293))
+- Add a Docs page at `/docs` that gathers the install, the setup and Sandbox guides, and where the reference lives. ([#299](https://github.com/WeAreNendo/batzar/pull/299))
+- Show on the home page what Batzar is for: agents at work, the problems it solves, how it works, the use cases, a one-line install and the Waitlist. ([#297](https://github.com/WeAreNendo/batzar/pull/297))
+- Show the Inbox, Agents and claim pages in the new design, with a summary of what an Agent may reach before you grant it. ([#302](https://github.com/WeAreNendo/batzar/pull/302))
+- Add a page where Operators admit people from the Waitlist or remove them, and see whether each Admission email went. ([#300](https://github.com/WeAreNendo/batzar/pull/300))
+- Show the Owner pages in light or dark as the system prefers, and let an Owner choose either from a theme menu that their browser remembers. ([#293](https://github.com/WeAreNendo/batzar/pull/293))
+- Change the Project pages to the website's design: badges for Standing, Leases and reviews, and what to do where a list is empty. ([#304](https://github.com/WeAreNendo/batzar/pull/304))
+- Add GitHub and Google to `/sign-in`, ahead of passkeys and emailed codes, and add `/waitlist`, the page to join the Waitlist. ([#303](https://github.com/WeAreNendo/batzar/pull/303))
+- Add `/sitemap.xml`, which lists every public page, and name it in `/robots.txt` once indexing is allowed. ([#299](https://github.com/WeAreNendo/batzar/pull/299))
+- List the GitHub and Google providers linked to an Owner on the account page, and let the Owner unlink one. ([#306](https://github.com/WeAreNendo/batzar/pull/306))
+- Add a page for each use case at `/use-cases/<slug>`, each linked from its row on the home page. ([#299](https://github.com/WeAreNendo/batzar/pull/299))
+
+### Patch Changes
+
+- Describe Antigravity CLI in place of Gemini CLI, which it replaced, in the `/sandbox` and `/setup` guides. ([#275](https://github.com/WeAreNendo/batzar/pull/275))
+- Add `/install.sh` and `/install.ps1`, which install the CLI in one line, and show them in the setup guide. ([#291](https://github.com/WeAreNendo/batzar/pull/291))
+- Change the links to the source to `WeAreNendo/batzar`, the new address of the repository. ([#307](https://github.com/WeAreNendo/batzar/pull/307))
+
 ## 0.7.0
 
 ### Minor Changes
