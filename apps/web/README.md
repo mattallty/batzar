@@ -21,10 +21,10 @@ Run them from this directory with `vp run <task>`, or `pnpm <task>`. Astro keeps
 ## Layout
 
 - `src/pages/`: the routes. Pages are static unless they say `prerender = false`.
-- `src/components/`: React components, rendered as islands where a page asks for one, and the Astro sections of the home page in `home/` (their copy in `content.ts`, the scenes its illustrations play in `scenes.ts`, and four islands for what moves). `ui/` holds the shadcn/ui components, `batzar/` Batzar's own (the wordmark, the Standing, Lease and review-state badges, the empty state and the theme menu).
+- `src/components/`: React components, rendered as islands where a page asks for one, and the Astro sections of the home page in `home/` (their copy in `content.ts`, the scenes its illustrations play in `scenes.ts`, and four islands for what moves). `ui/` holds the shadcn/ui components, `batzar/` Batzar's own (the wordmark, the badges of a Standing, a Lease, a review state, a Task's state and Dependencies and a Message's type, the empty state and the theme menu).
 - `src/styles/global.css`: the design system's tokens, in a light and a dark set (see [Design system](#design-system)).
 - `src/worker.ts`: the Worker entrypoint, Astro's handler wrapped with the indexing policy, which forwards `/auth/*` to the API.
-- `src/layouts/`: `Public.astro`, the dark layout of the public pages, and `App.astro`, the app shell of the signed-in pages: the sidebar of the Owner's pages ([`src/components/batzar/app-nav.tsx`](src/components/batzar/app-nav.tsx)), which folds into a menu below 768 px, the Inbox's count, the account and the theme menu; `Page.astro` puts a page written before the design system in one or the other.
+- `src/layouts/`: `Public.astro`, the dark layout of the public pages, and `App.astro`, the app shell of the signed-in pages: the sidebar of the Owner's pages ([`src/components/batzar/app-nav.tsx`](src/components/batzar/app-nav.tsx)), which folds into a menu below 768 px, the Inbox's count, the account and the theme menu; `AppPage.astro` puts a page in that shell with its trail and heading; `Page.astro` puts a page written before the design system in one or the other.
 - `integrations/`: Astro integrations that run at build time, in Node.js.
 - Logic lives in `.ts` and `.tsx` modules, so that little depends on the experimental type-checking of `.astro` files (ADR-0010).
 

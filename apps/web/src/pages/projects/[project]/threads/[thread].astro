@@ -36,7 +36,6 @@ import {
   dependenciesOpen,
   emptySteer,
   maySteer,
-  openDependencies,
   steerValuesOf,
   steerWrite,
   steers,
@@ -48,10 +47,10 @@ import MessageForm from "../../../../components/MessageForm.astro";
 import NotFound from "../../../../components/NotFound.astro";
 import Refusal from "../../../../components/Refusal.astro";
 import Section from "../../../../components/Section.astro";
+import TaskBadges from "../../../../components/TaskBadges.astro";
 import TaskLease from "../../../../components/TaskLease.astro";
 import AppPage from "../../../../layouts/AppPage.astro";
 import {
-  DependencyBadge,
   MessageTypeBadge,
   ReviewBadge,
   TaskStateBadge,
@@ -62,7 +61,7 @@ import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/componen
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { authored, card, code, linkButton, textLink } from "@/lib/styles";
+import { alertBox, authored, card, code, linkButton, textLink } from "@/lib/styles";
 
 // Rendered for each request: a Thread of one of the signed-in Owner's Projects and its Messages,
 // read with `thread_get`. Every Message is shown as untrusted text: escaped, and its Links marked
@@ -312,11 +311,7 @@ const threadLinkHref = (target: string): string | undefined => {
           <Section id="task" title="This Task" class="xl:col-start-2 xl:row-start-1">
             <div class={`${card} grid gap-3 text-sm`}>
               <div class="flex flex-wrap items-center gap-2">
-                <TaskStateBadge state={task.state} />
-                {task.approved !== undefined && <ReviewBadge state="approve" />}
-                {!closed(task) && openDependencies(task) > 0 && (
-                  <DependencyBadge waitsOn={openDependencies(task)} />
-                )}
+                <TaskBadges task={task} />
                 <span class="text-muted-foreground">
                   {task.state === "open" && (task.ready ? "Ready to be taken." : "Waiting.")}
                   {task.priority !== undefined && ` Priority: ${task.priority}.`}
@@ -331,7 +326,7 @@ const threadLinkHref = (target: string): string | undefined => {
                 </p>
               )}
               {task.call_for_help !== undefined && (
-                <p class="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2">
+                <p class={alertBox}>
                   Its holder <a href={`#${task.call_for_help.message_id}`} class={textLink}>calls for help</a>{" "}
                   since {shownTime(task.call_for_help.since)}.{" "}
                   <a href={`?to=${task.call_for_help.author_id}#write`} class={textLink}>Answer it</a>{" "}

@@ -424,9 +424,14 @@ const otherPages = {
   [`/v1/projects/${otherId}/threads/${readyTask.id}`]: taskThread(readyTask, []),
 };
 // A Project just created, which the signed-in Owner maintains: nothing in it but a Discussion and a
-// Task without a Message, the Task waiting on nothing.
+// Task without a Message, the Task waiting on nothing, its last Lease lapsed.
 const emptyId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VEM";
-const emptyTask = { ...readyTask, id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VET", approved: undefined };
+const emptyTask = {
+  ...readyTask,
+  id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VET",
+  approved: undefined,
+  lapse: { reason: "not_renewed", at: "2026-12-07T08:31:00.000Z" },
+};
 const emptyPages = {
   [`/v1/projects/${emptyId}`]: { ...project, id: emptyId, slug: "new", name: "New" },
   ...Object.fromEntries(

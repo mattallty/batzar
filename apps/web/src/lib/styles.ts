@@ -23,6 +23,9 @@ export const code = "rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.875em] wr
 /** A surface that holds a form or one item of a list. */
 export const card = "rounded-xl border bg-card p-4 text-card-foreground sm:p-5";
 
+/** What needs attention at once: a write refused, a call for help. */
+export const alertBox = "rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2";
+
 /** A list of rows, in one surface. */
 export const rows = "divide-y overflow-hidden rounded-xl border bg-card text-card-foreground";
 

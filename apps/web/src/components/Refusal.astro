@@ -1,6 +1,7 @@
 ---
 import { shownTime } from "../auth/projects.ts";
 import type { WriteRefused } from "../auth/writes.ts";
+import { alertBox } from "@/lib/styles";
 
 // Why the API refused a write of the Owner, as a form shows it above itself: its message, then
 // what to do, or when to write again past the write quota.
@@ -12,7 +13,7 @@ const { refused } = Astro.props;
 
 <div
   role="alert"
-  class="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm wrap-anywhere text-destructive"
+  class={`${alertBox} grid gap-1 text-sm wrap-anywhere text-destructive`}
 >
   <p class="m-0 font-medium">{refused.message}</p>
   <p class="m-0">

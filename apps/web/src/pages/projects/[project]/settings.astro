@@ -242,7 +242,7 @@ const refusedMaintainers = changing === "maintainer_add" || changing === "mainta
             counts those of the past hour; a new Lease timeout applies to each Lease from its next
             renewal, and its holder is warned 5 minutes before it lapses.
           </Fragment>
-          {saved !== undefined && (
+          {(saved === "saved" || saved === "unchanged") && (
             <Saved>{saved === "saved" ? "The limits are saved." : "Nothing changed."}</Saved>
           )}
           {refused !== undefined && !refusedMaintainers && <Refusal refused={refused} />}
