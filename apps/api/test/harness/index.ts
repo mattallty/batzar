@@ -18,6 +18,7 @@ import {
 } from "./node/runtime.ts";
 import { answerNames as answerNamesOf, metadataConnections as connectionsOf } from "./internet.ts";
 import type { Email, Settings } from "./backend.ts";
+import { readAuthorization, signInAtProvider as signInAt } from "./providers.ts";
 
 // The harness: how the API tests reach the API, move its clock and read what it sent out. It is
 // the only code of those tests that knows where the API runs: the server on Node.js with
@@ -25,6 +26,7 @@ import type { Email, Settings } from "./backend.ts";
 // runtime.
 
 export type { Connection, NameAnswer } from "./internet.ts";
+export type { Authorization, ProviderPerson } from "./providers.ts";
 export type {
   Answer,
   Email,
@@ -75,6 +77,16 @@ export const answerNames = answerNamesOf;
  * the addresses it connected to, which it checked once and never resolved again.
  */
 export const metadataConnections = connectionsOf;
+
+/**
+ * GitHub and Google, answered by the harness in place of their hosts for the OAuth applications of
+ * the API's settings (ADR-0032). `signInAtProvider(url, person)` signs `person` in at the provider
+ * whose authorization page `url` names, as the browser does there, and gives the address the
+ * provider sends the browser back to: the API's callback, with a code. The provider marks the
+ * address verified as `person.verified` says. `readAuthorization(url)` reads what that page was
+ * asked for: the client, the scopes and the callback.
+ */
+export const providers = { signInAtProvider: signInAt, readAuthorization };
 
 /**
  * Turnstile, answered by the harness in place of Cloudflare: the token `human` passes, from the

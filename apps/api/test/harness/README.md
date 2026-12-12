@@ -26,6 +26,11 @@ What it gives a test:
   `turnstile.human` passes. **`answerNames`** answers the names the API resolves before it
   fetches a client's metadata, and **`metadataConnections`** tells which addresses each of those
   fetches connected to.
+- **`providers`**, GitHub and Google, which the harness answers in place of their hosts for the
+  OAuth applications of the test settings (`./providers.ts`): `providers.signInAtProvider(url,
+  person)` signs `person` in at the provider whose page the API sent the browser to, verified or
+  not, and gives the callback the provider sends the browser back to; `providers.readAuthorization`
+  reads what that page was asked for. No real application or credential is used.
 - **`accept`**, the WebSocket of an answer to an upgrade.
 - **`withinOneLimitWindow`**, to call the API past one of its rate limits inside one window of
   it: the clock stops and moves a minute on, so that no earlier call counts and no window rolls

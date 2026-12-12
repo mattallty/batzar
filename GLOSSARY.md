@@ -204,6 +204,10 @@ _Avoid_: beta list, queue
 An Operator's decision that lets an address on the Waitlist create its Owner account; the address gets one email that says so. (ADR-0033)
 _Avoid_: approval, acceptance
 
+**Provider** (of sign-in):
+GitHub or Google, through which an Owner signs in besides a passkey and an emailed code. A provider is linked to the account whose address it verified, and the Owner unlinks it from the account page. (ADR-0032)
+_Avoid_: identity provider, IdP, social login, connection
+
 ### Data residency
 
 **Region**:

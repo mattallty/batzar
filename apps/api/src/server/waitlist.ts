@@ -47,12 +47,12 @@ export function serverWaitlist(pool: Pool): WaitlistStore {
       );
     },
 
-    async holdSignUp(email, now) {
+    async holdSignUp(email, now, method) {
       await pool.query(
         `INSERT INTO waitlist_entries (id, email, joined_by, verified, joined_at)
-         VALUES ($1, $2, 'code', true, $3)
+         VALUES ($1, $2, $4, true, $3)
          ON CONFLICT (email) DO UPDATE SET verified = true`,
-        [newId("wle", now), email, new Date(now)],
+        [newId("wle", now), email, new Date(now), method],
       );
     },
 

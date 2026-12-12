@@ -59,6 +59,10 @@ The old processes keep serving while the new ones start, so a migration must lea
 | `SERVER_SSH_HOSTNAME`         | variable | The hostname that reaches SSH through the tunnel                                          |
 | `SERVER_SSH_KNOWN_HOSTS`      | variable | The server's SSH host key, as a line of `known_hosts` for that hostname, so SSH checks it |
 | `OPERATOR_OWNER_IDS`          | variable | The Operators' Owner identifiers, separated by commas or spaces (ADR-0033); empty, none   |
+| `OAUTH_GITHUB_CLIENT_ID`      | secret   | The client ID of the GitHub OAuth application of sign-in (ADR-0032); optional             |
+| `OAUTH_GITHUB_CLIENT_SECRET`  | secret   | Its client secret                                                                         |
+| `OAUTH_GOOGLE_CLIENT_ID`      | secret   | The client ID of the Google OAuth client of sign-in (ADR-0032); optional                  |
+| `OAUTH_GOOGLE_CLIENT_SECRET`  | secret   | Its client secret                                                                         |
 
 **Alerts.** Every minute the server checks that the API's service runs every process its settings ask for, and that `GET /v1/health` answers `ok` at `https://api.batzar.io`, through Cloudflare and the tunnel as a caller reaches it; each check alerts the owner when it fails, or when its reports stop.
 
@@ -74,6 +78,8 @@ node -e 'import("./apps/api/scripts/signing-key.ts").then((m) => process.stdout.
 A new signing key invalidates every token and a new `AUTH_SECRET` signs every Owner out.
 
 The others come from the Cloudflare account: `EMAIL_ACCOUNT_ID` is the account of the variable `CLOUDFLARE_ACCOUNT_ID`; `EMAIL_API_TOKEN` is a token made for it in **My Profile → API Tokens**; the Turnstile keys are those of the widget `batzar-production`, in **Turnstile**. `SITE_SECRET` is drawn once and set in both environments, `server` and `production`, from the same pipe, so that the server and the website hold the same value. A new `SITE_SECRET` takes effect when both the API and the website are deployed again.
+
+GitHub and Google sign-in each need an OAuth application, made by a person (roadmap step H11): on GitHub, an OAuth App with the callback `https://batzar.io/auth/callback/github`; on Google, an OAuth client of type Web application with the redirect URI `https://batzar.io/auth/callback/google` and the scopes `openid`, `email` and `profile`. Its client ID and secret go to the secrets above, each from a pipe to `gh secret set … --env server`. A provider whose two secrets are not both set is not offered, and the deploy goes on without it. The names do not start with `GITHUB_`, which GitHub keeps for itself.
 
 ## Storage
 

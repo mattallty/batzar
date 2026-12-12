@@ -19,6 +19,11 @@ export interface Settings {
   readonly SITE_SECRET?: string;
   /** The Operators, by Owner identifier, separated by commas or spaces (ADR-0033). */
   readonly OPERATOR_OWNER_IDS?: string;
+  /** The OAuth applications of GitHub and Google sign-in (ADR-0032), which ./providers.ts fakes. */
+  readonly OAUTH_GITHUB_CLIENT_ID?: string;
+  readonly OAUTH_GITHUB_CLIENT_SECRET?: string;
+  readonly OAUTH_GOOGLE_CLIENT_ID?: string;
+  readonly OAUTH_GOOGLE_CLIENT_SECRET?: string;
   /** The email service refuses every message, as when its sending quota is spent. */
   readonly emailServiceDown?: boolean;
 }
