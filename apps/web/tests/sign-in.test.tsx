@@ -55,7 +55,10 @@ vi.mock("@simplewebauthn/browser", () => ({
   startRegistration: () => webauthn.prompt(),
 }));
 
-type Reply = { status?: number; body: unknown } | "offline" | Promise<{ body: unknown }>;
+type Reply =
+  | { status?: number; body: unknown }
+  | "offline"
+  | Promise<{ status?: number; body: unknown }>;
 
 const refusal = (status: number, code: string): Reply => ({
   status,
@@ -223,6 +226,14 @@ describe("a sign-in with a provider", () => {
     ]);
   });
 
+  test("comes back straight to an address too long to pass by the passkey offer", async () => {
+    const next = `/claim?state=${"%2F".repeat(2000)}`;
+    await openSignIn(`?next=${encodeURIComponent(next)}`);
+    await userEvent.click(button("Continue with GitHub"));
+    await waitFor(() => expect(left).toHaveLength(1));
+    expect(sentTo("/auth/providers/github/sign-in")).toEqual([{ return_to: next }]);
+  });
+
   test("is refused when the API does not offer the provider, which then leaves the page", async () => {
     replies.set("/auth/providers/github/sign-in", refusal(404, "provider_not_offered"));
     await openSignIn();
@@ -279,11 +290,22 @@ describe("a sign-in with a provider", () => {
 
 describe("a sign-in with a passkey", () => {
   test("leads to the Owner's home before Turnstile is done, with no passkey offered", async () => {
+    const response = { id: "credential", authenticatorAttachment: "platform" };
+    webauthn.prompt = () => Promise.resolve(response);
     await openSignIn();
     await userEvent.click(button("Sign in with a passkey"));
     await waitFor(() => expect(left).toEqual(["/home"]));
-    expect(sentTo("/auth/passkey/verify")).toEqual([{ response: { id: "credential" } }]);
+    expect(sentTo("/auth/passkey/verify")).toEqual([{ response }]);
     expect(localStorage.getItem("batzar-passkey-offered")).toBe("yes");
+  });
+
+  test("of a phone leaves this device a passkey to offer", async () => {
+    webauthn.prompt = () =>
+      Promise.resolve({ id: "credential", authenticatorAttachment: "cross-platform" });
+    await openSignIn();
+    await userEvent.click(button("Sign in with a passkey"));
+    await waitFor(() => expect(left).toEqual(["/home"]));
+    expect(localStorage.getItem("batzar-passkey-offered")).toBeNull();
   });
 
   test.each([
@@ -397,6 +419,28 @@ describe("a sign-in with an emailed code", () => {
     });
     expect(screen.queryByLabelText("Code")).toBeNull();
     expect(button("Continue with GitHub")).toBeTruthy();
+  });
+
+  test.each([
+    ["accepts", { body: { signed_in: true } }],
+    ["refuses", { status: 400, body: { code: "invalid_code", message: "No." } }],
+  ])("left while the API %s it, stays left", async (_verdict, reply) => {
+    const answers: Array<(reply: { status?: number; body: unknown }) => void> = [];
+    replies.set(
+      "/auth/code/verify",
+      new Promise((resolve) => {
+        answers.push(resolve);
+      }),
+    );
+    await askForCode();
+    await typeCode();
+    await userEvent.click(button("All the ways to sign in"));
+    await act(async () => {
+      answers[0]?.(reply);
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(left).toEqual([]);
   });
 
   test("puts an address with no account on the Waitlist", async () => {
@@ -526,6 +570,13 @@ describe("Turnstile", () => {
     await userEvent.type(screen.getByLabelText("Email address"), "ada@example.test{Enter}");
     expect(await alert()).toBe(
       "The check that you are a person could not load. Try again, or sign in another way.",
+    );
+    replies.set("/auth/code/options", "offline");
+    await userEvent.click(button("Send the code"));
+    await waitFor(async () =>
+      expect(await alert()).toBe(
+        "Batzar could not be reached. Check the connection, then try again.",
+      ),
     );
     replies.set("/auth/code/options", refusal(503, "codes_unavailable"));
     await userEvent.click(button("Send the code"));

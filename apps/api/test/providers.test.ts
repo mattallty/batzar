@@ -168,7 +168,7 @@ describe("the providers a deployment offers", () => {
     const email = freshMailbox();
     await seed.admit(email);
     // As long as the consent screen of an MCP client may make it, with the client's whole request.
-    const returnTo = `/claim?state=${"a".repeat(2000)}`;
+    const returnTo = `/claim?state=${"a".repeat(8100)}`;
     const started = await start("github", { return_to: returnTo });
     const back = await callback(
       providers.signInAtProvider(started.url, person(email)),

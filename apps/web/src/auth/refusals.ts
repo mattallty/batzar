@@ -7,7 +7,7 @@ import type { Refused } from "./client.ts";
  */
 
 /** Why the check that a person is asking gave no token (`src/hooks/use-turnstile.ts`). */
-export type CheckFailure = "not_offered" | "not_loaded" | "failed";
+export type CheckFailure = "not_offered" | "unreached" | "not_loaded" | "failed";
 
 const codeRefusals = new Map([
   ["invalid_request", "This email address was not accepted. Check it, then try again."],
@@ -129,12 +129,14 @@ export function waitlistRefusal(refused: Refused): string {
 const checkFailures = {
   code: {
     not_offered: "Codes cannot be sent right now. Sign in another way.",
+    unreached: "Batzar could not be reached. Check the connection, then try again.",
     not_loaded:
       "The check that you are a person could not load. Try again, or sign in another way.",
     failed: "The check that you are a person failed. Try again, or sign in another way.",
   },
   waitlist: {
     not_offered: "The Waitlist cannot take your address right now. Try again later.",
+    unreached: "Batzar could not be reached. Check the connection, then try again.",
     not_loaded:
       "The check that you are a person could not load. Allow challenges.cloudflare.com in your browser, then try again.",
     failed: "The check that you are a person failed. Try again.",

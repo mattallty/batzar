@@ -5,7 +5,6 @@ import { call } from "../../auth/client.ts";
 import {
   afterProviderOrCode,
   leaveForProvider,
-  passkeyOffered,
   signedInPage,
   takeProviderError,
 } from "../../auth/landing.ts";
@@ -94,8 +93,9 @@ export function SignIn() {
   const [providersUnread, setProvidersUnread] = useState(false);
   const turnstile = useTurnstile("sign-in-code");
   const root = useRef<HTMLDivElement>(null);
-  // Counts the requests for a code: one the person walked away from changes nothing any more.
-  const asking = useRef(0);
+  // Counts what the page was asked to do: a request the person walked away from, whatever its
+  // answer, changes nothing any more.
+  const asked = useRef(0);
 
   useEffect(() => {
     const returned = takeProviderError();
@@ -133,16 +133,25 @@ export function SignIn() {
     }
   }, [step.name]);
 
-  /** Runs one way of signing in; its failure ends the wait, its success leaves the page. */
-  async function run(what: Busy, task: () => Promise<string | undefined>): Promise<void> {
+  /**
+   * Runs one way of signing in; its failure ends the wait, its success leaves the page. `task`
+   * asks `current` whether the person still waits for it.
+   */
+  async function run(
+    what: Busy,
+    task: (current: () => boolean) => Promise<string | undefined>,
+  ): Promise<void> {
     if (busy !== undefined) {
       return;
     }
     setBusy(what);
     setError(undefined);
     setNotice(undefined);
-    const failure = await task();
-    if (failure !== undefined) {
+    asked.current += 1;
+    const mine = asked.current;
+    const current = (): boolean => mine === asked.current;
+    const failure = await task(current);
+    if (failure !== undefined && current()) {
       setError(failure);
       setBusy(undefined);
     }
@@ -173,7 +182,6 @@ export function SignIn() {
     void run("passkey", async () => {
       const failure = await signInWithPasskey();
       if (failure === undefined) {
-        passkeyOffered();
         window.location.assign(signedInPage());
       }
       return failure;
@@ -181,16 +189,14 @@ export function SignIn() {
   }
 
   function sendCode(email: string): void {
-    asking.current += 1;
-    const asked = asking.current;
     const again = step.name === "code";
-    void run("send", async () => {
+    void run("send", async (current) => {
       const taken = await turnstile.take();
       if ("why" in taken) {
         return taken.why === "left" ? undefined : checkRefusal("code", taken.why);
       }
       const sent = await call("/auth/code", { email, turnstile_token: taken.token });
-      if (asked !== asking.current) {
+      if (!current()) {
         return undefined;
       }
       if (!sent.ok) {
@@ -202,9 +208,9 @@ export function SignIn() {
     });
   }
 
-  /** Leaves the code for another step, and the request for one if it still runs. */
+  /** Leaves the code for another step, and the request that still runs, if any. */
   function leaveCode(next: Step): void {
-    asking.current += 1;
+    asked.current += 1;
     turnstile.leave();
     show(next);
   }
@@ -213,8 +219,11 @@ export function SignIn() {
     event.preventDefault();
     const form = event.currentTarget;
     const code = String(new FormData(form).get("code") ?? "").replaceAll(/\s/g, "");
-    void run("verify", async () => {
+    void run("verify", async (current) => {
       const verified = await call("/auth/code/verify", { email, code });
+      if (!current()) {
+        return undefined;
+      }
       if (verified.ok) {
         window.location.assign(afterProviderOrCode());
         return undefined;

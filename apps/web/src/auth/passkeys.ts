@@ -8,6 +8,7 @@ import {
   startRegistration,
 } from "@simplewebauthn/browser";
 import { call } from "./client.ts";
+import { passkeyOffered } from "./landing.ts";
 import { passkeyRefusal } from "./refusals.ts";
 
 /**
@@ -57,7 +58,14 @@ export async function signInWithPasskey(): Promise<string | undefined> {
     return ceremonyFailure(error);
   }
   const verified = await call("/auth/passkey/verify", { response });
-  return verified.ok ? undefined : passkeyRefusal(verified);
+  if (!verified.ok) {
+    return passkeyRefusal(verified);
+  }
+  // A phone or a security key leaves this device without a passkey of its own, still to offer.
+  if (response.authenticatorAttachment === "platform") {
+    passkeyOffered();
+  }
+  return undefined;
 }
 
 /** Adds a passkey on this device to the signed-in Owner's account, under `name` if not empty. */

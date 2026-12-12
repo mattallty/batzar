@@ -599,7 +599,8 @@ describe("the sign-in area", () => {
     expect(html).toMatch(/<input[^>]*\btype="email"/);
     expect(html).toMatch(/<textarea[^>]*\bmaxlength="1000"/i);
     const submit = /<button\b[^>]*type="submit"[^>]*>/.exec(html)?.[0];
-    expect(submit).toContain('aria-disabled="true"');
+    // The attribute that stops the browser from sending the form, and its fields in the address.
+    expect(submit).toMatch(/\sdisabled(?:=""|[\s>])/);
     expect(html).toContain("stored in the European Union");
   });
 

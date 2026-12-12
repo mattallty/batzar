@@ -25,6 +25,13 @@ export function keepingNext(path: string, next: string): string {
   return next === "/home" ? path : `${path}?next=${encodeURIComponent(next)}`;
 }
 
+/**
+ * The longest `return_to` the API takes: the consent screen of an MCP client at its longest. Named
+ * by the passkey offer, such an address is encoded once more and may not fit: the offer then waits
+ * for another sign-in.
+ */
+const returnToLength = 8200;
+
 // Where this browser keeps that its Owner was offered a passkey, or holds one.
 const offeredKey = "batzar-passkey-offered";
 // Where this tab keeps the page to go to while it is at a provider.
@@ -57,7 +64,8 @@ function offersPasskey(): boolean {
  */
 export function afterProviderOrCode(): string {
   const next = signedInPage();
-  return offersPasskey() ? keepingNext("/sign-in/passkey", next) : next;
+  const offer = keepingNext("/sign-in/passkey", next);
+  return offersPasskey() && offer.length <= returnToLength ? offer : next;
 }
 
 /** Keeps where the Owner was going while this tab is at a provider, in case it sends them back. */

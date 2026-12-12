@@ -112,8 +112,10 @@ export function JoinWaitlist() {
             type="submit"
             working={busy}
             disabled={busy || !ready}
-            // No dimming for the moment before the island runs: the button would blink.
-            className={ready ? undefined : "data-disabled:opacity-100"}
+            // Before the island runs, the browser itself must refuse to send the form, which only the
+            // `disabled` attribute does. No dimming for that moment: the button would blink.
+            focusableWhenDisabled={ready}
+            className={ready ? undefined : "disabled:opacity-100 data-disabled:opacity-100"}
           >
             {busy
               ? turnstile.check === "passed"

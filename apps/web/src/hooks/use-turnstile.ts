@@ -77,7 +77,7 @@ export function useTurnstile(action: "sign-in-code" | "waitlist"): Turnstile {
     const options = await call("/auth/code/options");
     const sitekey = options.ok ? siteKeyOf(options.body) : undefined;
     if (sitekey === undefined) {
-      fail(!options.ok && options.code === undefined ? "not_loaded" : "not_offered");
+      fail(!options.ok && options.code === undefined ? "unreached" : "not_offered");
       return;
     }
     let turnstile: TurnstileWidget;
