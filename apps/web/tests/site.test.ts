@@ -111,6 +111,21 @@ async function startApi(): Promise<{ origin: string; stop: () => Promise<void> }
 const projectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
 const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
 const signedIn = { cookie: "batzar.session_token=signed-in" };
+const operator = { cookie: "batzar.session_token=operator" };
+
+/** The text of some HTML, its tags and comments gone and its spaces collapsed. */
+function textOf(html: string): string {
+  return html
+    .replaceAll("<!-- -->", "")
+    .replaceAll(/<[^>]*>/g, " ")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+}
+
+/** The text of each entry of the Waitlist on the Operators' page, in order. */
+function entriesOf(html: string): Array<string> {
+  return [...html.matchAll(/<li id="wle_.*?<\/li>/gs)].map(([entry]) => textOf(entry));
+}
 
 /** A write the website sent the API: its method and path, and its JSON body if any. */
 interface Echoed {
@@ -1930,6 +1945,67 @@ describe("the sign-in area", () => {
     }
   });
 
+  test("shows an Operator the Waitlist newest first, each entry with its note, how and when it joined, and its email", async () => {
+    const response = await get(site, "/operator/waitlist", { headers: operator });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(currentLinks(html)).toEqual(["/operator/waitlist"]);
+    expect(islandsOf(html)).toContain("WaitlistAdmissions");
+
+    const entries = entriesOf(html);
+    expect(entries).toHaveLength(3);
+    const [waiting = "", admitted = "", told = ""] = entries;
+    expect(waiting).toContain("new@example.test Form · 2026-12-11 09:30 UTC");
+    // A visitor wrote the note: it is text, whatever it holds.
+    expect(html).toContain("Coordinating &lt;b&gt;my&lt;/b&gt; agents");
+    expect(waiting).toContain("Admit Remove");
+    expect(waiting).not.toContain("Email");
+    expect(admitted).toContain("waiting@example.test GitHub · 2026-12-10 09:30 UTC");
+    expect(admitted).toContain("Email waiting Admitted 2026-12-11 10:00 UTC");
+    expect(told).toContain("told@example.test Google · 2026-12-09 09:30 UTC");
+    expect(told).toContain("Email sent Admitted 2026-12-10 10:00 UTC Emailed 2026-12-10 11:00 UTC");
+    expect(textOf(html)).toContain("12 Admission emails left today");
+    expect(html).toContain('href="/operator/waitlist?cursor=wle_01KC5S0000000000000000000B"');
+  });
+
+  test("shows an Operator the older entries of the Waitlist, and the newest for a cursor that is none", async () => {
+    const older = await (
+      await get(site, "/operator/waitlist?cursor=wle_01KC5S0000000000000000000B", {
+        headers: operator,
+      })
+    ).text();
+    expect(entriesOf(older)).toHaveLength(1);
+    expect(entriesOf(older)[0]).toContain("oldest@example.test Emailed code");
+    expect(textOf(older)).toContain("Newest entries");
+    expect(textOf(older)).not.toContain("Older entries");
+
+    const newest = await get(site, "/operator/waitlist?cursor=nonsense", { headers: operator });
+    expect(newest.status).toBe(200);
+    expect(entriesOf(await newest.text())).toHaveLength(3);
+  });
+
+  test("answers 404 on the Waitlist to an Owner who is no Operator, and shows them no link to it", async () => {
+    const response = await get(site, "/operator/waitlist", { headers: signedIn });
+    expect(response.status).toBe(404);
+    const html = await response.text();
+    expect(html).not.toContain("example.test · ");
+    expect(islandsOf(html)).toEqual(shellIslands);
+    for (const page of [html, await (await get(site, "/home", { headers: signedIn })).text()]) {
+      expect(page).not.toMatch(/href="\/operator/);
+      expect(page).not.toContain("Waitlist");
+    }
+    const home = await (await get(site, "/home", { headers: operator })).text();
+    expect(home).toMatch(/<a href="\/operator\/waitlist"/);
+  });
+
+  test("sends a visitor without a session from the Waitlist to sign-in", async () => {
+    const response = await get(site, "/operator/waitlist");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Foperator%2Fwaitlist");
+  });
+
   test("marks the page shown as the current one in the sidebar", async () => {
     for (const [page, current] of [
       ["/home", "/home"],
@@ -1980,7 +2056,7 @@ describe("the sign-in area", () => {
   });
 
   test("gives the signed-in Owner's pages no Markdown twin", async () => {
-    for (const page of ["/account", "/agents", "/projects", "/claim", "/inbox"]) {
+    for (const page of ["/account", "/agents", "/projects", "/claim", "/inbox", "/operator"]) {
       const atUrl = await get(site, `${page}.md`, { headers: signedIn });
       expect(atUrl.status, page).toBe(404);
       const negotiated = await get(site, page, {
@@ -1991,7 +2067,7 @@ describe("the sign-in area", () => {
     const html = await (await get(site, "/account", { headers: signedIn })).text();
     expect(html).not.toContain('type="text/markdown"');
     const llms = await (await get(site, "/llms.txt")).text();
-    expect(llms).not.toMatch(/\/(account|agents|projects|claim|inbox)/);
+    expect(llms).not.toMatch(/\/(account|agents|projects|claim|inbox|operator)/);
   });
 
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {

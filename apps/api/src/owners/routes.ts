@@ -19,6 +19,7 @@ import { personalWorkspace } from "./workspaces.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
 import { authSecret, emailKey, signedCookieValue } from "./signing.ts";
 import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
+import { isOperator } from "./waitlist.ts";
 import type { TurnstilePurpose } from "./turnstile.ts";
 import type { Env } from "../env.ts";
 
@@ -494,6 +495,8 @@ export function registerOwners(api: Api): void {
     return c.json({
       owner: { id: owner.id, name: owner.name, email: owner.email },
       personal_workspace: workspace,
+      // Whether the website shows them the Operators' pages (ADR-0033); the API checks it again there.
+      operator: isOperator(c.env, owner.id),
       signed_in_at: session.session.createdAt.toISOString(),
       // Whether adding or removing a passkey is allowed now (ADR-0012).
       recent_sign_in:

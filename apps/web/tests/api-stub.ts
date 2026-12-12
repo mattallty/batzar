@@ -7,11 +7,13 @@ import { z } from "zod";
 // (the personal one, one the Owner created, one they are a member of), and echoes every other
 // request so that tests see what the website forwarded. Two more Owners stand at the guided start:
 // `batzar.session_token=new-owner`, with no Agent and no Project, and
-// `batzar.session_token=claimed-owner`, with a claimed Agent and no Project yet.
+// `batzar.session_token=claimed-owner`, with a claimed Agent and no Project yet. A last one,
+// `batzar.session_token=operator`, is an Operator, the only Owner who reads the Waitlist.
 
 const session = {
   owner: { id: "own_stub", name: "Ada", email: "ada@example.test" },
   personal_workspace: { id: "ws_stub", slug: "w-abcd2345", name: "Ada's Workspace" },
+  operator: false,
   signed_in_at: new Date(0).toISOString(),
   recent_sign_in: false,
   passkeys: [
@@ -236,12 +238,85 @@ const starters = new Map([
       agents: { ...agentsPage, agents: agentsPage.agents.slice(0, 1), projects: [] },
     },
   ],
+  [
+    "batzar.session_token=operator",
+    {
+      session: {
+        ...session,
+        owner: { id: "own_operator", name: "Olive", email: "olive@example.test" },
+        operator: true,
+      },
+      agents: { ...agentsPage, agents: [], count: 0, projects: [] },
+    },
+  ],
 ]);
 
 /** The Owner at the guided start whose cookie a request carries, if any. */
 function starterOf(cookie: string) {
   return [...starters].find(([token]) => cookie.includes(token))?.[1];
 }
+
+/** The Waitlist as the API lists it to an Operator: the newest entries, then an older page. */
+const waitlist = {
+  entries: [
+    {
+      id: "wle_01KC5S0000000000000000000D",
+      email: "new@example.test",
+      note: "Coordinating <b>my</b> agents",
+      joined_by: "form",
+      verified: false,
+      joined_at: "2026-12-11T09:30:00.000Z",
+      admitted: false,
+      admitted_at: null,
+      email_sent: false,
+      email_sent_at: null,
+    },
+    {
+      id: "wle_01KC5S0000000000000000000C",
+      email: "waiting@example.test",
+      note: null,
+      joined_by: "github",
+      verified: true,
+      joined_at: "2026-12-10T09:30:00.000Z",
+      admitted: true,
+      admitted_at: "2026-12-11T10:00:00.000Z",
+      email_sent: false,
+      email_sent_at: null,
+    },
+    {
+      id: "wle_01KC5S0000000000000000000B",
+      email: "told@example.test",
+      note: null,
+      joined_by: "google",
+      verified: true,
+      joined_at: "2026-12-09T09:30:00.000Z",
+      admitted: true,
+      admitted_at: "2026-12-10T10:00:00.000Z",
+      email_sent: true,
+      email_sent_at: "2026-12-10T11:00:00.000Z",
+    },
+  ],
+  next_cursor: "wle_01KC5S0000000000000000000B",
+  invitation_emails_left: 12,
+};
+const olderWaitlist = {
+  entries: [
+    {
+      id: "wle_01KC5S0000000000000000000A",
+      email: "oldest@example.test",
+      note: null,
+      joined_by: "code",
+      verified: true,
+      joined_at: "2026-12-08T09:30:00.000Z",
+      admitted: false,
+      admitted_at: null,
+      email_sent: false,
+      email_sent_at: null,
+    },
+  ],
+  next_cursor: null,
+  invitation_emails_left: 12,
+};
 
 // One Project of the signed-in Owner, whose Authors wrote what a page must show as text only.
 const projectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
@@ -977,6 +1052,14 @@ export default {
       if (url.pathname === "/auth/inbox/awaiting") {
         return Response.json({ awaiting: 0 });
       }
+    }
+    if (url.pathname === "/auth/operator/waitlist" && request.method === "GET") {
+      if (!cookie.includes("batzar.session_token=operator")) {
+        return error(403, "operator_required", "Only an Operator reads the Waitlist.");
+      }
+      return Response.json(
+        url.searchParams.get("cursor") === waitlist.next_cursor ? olderWaitlist : waitlist,
+      );
     }
     if (url.pathname === "/auth/session") {
       // The session is extended, as Better Auth does once a day.

@@ -1,0 +1,50 @@
+---
+import { env } from "cloudflare:workers";
+import { apiOf } from "../../api.ts";
+import { readSession, signedInHeaders } from "../../auth/session.ts";
+import { cursorOf, readWaitlist } from "../../auth/waitlist.ts";
+import { WaitlistAdmissions } from "../../components/WaitlistAdmissions.tsx";
+import { buttonVariants } from "@/components/ui/button";
+import App from "../../layouts/App.astro";
+
+// Rendered for each request: the Waitlist for an Operator, who admits or removes its entries (user
+// story 109, ADR-0033). The API says who is an Operator: any other Owner gets a 404.
+export const prerender = false;
+
+const api = apiOf(env, Astro.request);
+const signedIn = await readSession(api, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+
+const cursor = cursorOf(Astro.url.searchParams);
+const page = await readWaitlist(api, Astro.request, cursor);
+if (page === undefined) {
+  Astro.response.status = 404;
+}
+---
+
+<App title={page === undefined ? "Page not found" : "Waitlist"}>
+  <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 md:px-10 md:py-10">
+    {
+      page === undefined ? (
+        <>
+          <h1 class="text-2xl font-semibold tracking-tight">Page not found</h1>
+          <p class="mt-1 text-muted-foreground">There is no page at this address.</p>
+          <a href="/home" class={buttonVariants({ variant: "outline", className: "mt-6" })}>
+            Go to your home
+          </a>
+        </>
+      ) : (
+        <>
+          <h1 class="text-2xl font-semibold tracking-tight">Waitlist</h1>
+          <p class="mt-1 text-muted-foreground">
+            The addresses waiting to create an Owner account, newest first.
+          </p>
+          <WaitlistAdmissions client:load initial={page} cursor={cursor} />
+        </>
+      )
+    }
+  </div>
+</App>

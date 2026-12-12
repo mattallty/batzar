@@ -1,4 +1,12 @@
-import { BotIcon, FolderKanbanIcon, HouseIcon, InboxIcon, MenuIcon, UsersIcon } from "lucide-react";
+import {
+  BotIcon,
+  FolderKanbanIcon,
+  HouseIcon,
+  InboxIcon,
+  ListChecksIcon,
+  MenuIcon,
+  UsersIcon,
+} from "lucide-react";
 import type { ComponentType } from "react";
 import { Wordmark } from "./wordmark.tsx";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +41,11 @@ const destinations: ReadonlyArray<Destination> = [
   },
 ];
 
+/** The Operators' pages (ADR-0033), which the navigation lists for an Operator only. */
+const operatorDestinations: ReadonlyArray<Destination> = [
+  { href: "/operator/waitlist", label: "Waitlist", Icon: ListChecksIcon, under: ["/operator"] },
+];
+
 /** Whether the page at `path` belongs to the destination of `href` and the paths `under` it. */
 export function isCurrent(path: string, href: string, under: ReadonlyArray<string> = []): boolean {
   return [href, ...under].some((root) => path === root || path.startsWith(`${root}/`));
@@ -44,35 +57,39 @@ export interface NavProps {
   readonly path: string;
   /** How many items await the Owner in their Inbox. */
   readonly awaiting: number | undefined;
+  /** Whether the Owner is an Operator, who also gets the Operators' pages. */
+  readonly operator: boolean;
   readonly owner: { readonly name: string; readonly email: string } | undefined;
 }
 
 const itemClass =
   "flex min-h-9 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground outline-none transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-sidebar-ring/50 aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-medium aria-[current=page]:text-sidebar-accent-foreground";
 
-/** The Owner's pages, the current one marked, with the Inbox's count. */
-export function NavList({ path, awaiting }: Pick<NavProps, "path" | "awaiting">) {
+/** The Owner's pages, the current one marked, with the Inbox's count, then an Operator's pages. */
+export function NavList({ path, awaiting, operator }: Omit<NavProps, "owner">) {
   return (
     <nav aria-label="Main">
       <ul className="grid gap-0.5">
-        {destinations.map(({ href, label, Icon, under }) => (
-          <li key={href}>
-            <a
-              href={href}
-              className={itemClass}
-              aria-current={isCurrent(path, href, under) ? "page" : undefined}
-            >
-              <Icon className="size-4 shrink-0" />
-              {label}
-              {href === "/inbox" && awaiting !== undefined && awaiting > 0 && (
-                <Badge variant="lease" className="awaiting ml-auto tabular-nums">
-                  {awaiting}
-                  <span className="sr-only"> waiting</span>
-                </Badge>
-              )}
-            </a>
-          </li>
-        ))}
+        {[...destinations, ...(operator ? operatorDestinations : [])].map(
+          ({ href, label, Icon, under }) => (
+            <li key={href}>
+              <a
+                href={href}
+                className={itemClass}
+                aria-current={isCurrent(path, href, under) ? "page" : undefined}
+              >
+                <Icon className="size-4 shrink-0" />
+                {label}
+                {href === "/inbox" && awaiting !== undefined && awaiting > 0 && (
+                  <Badge variant="lease" className="awaiting ml-auto tabular-nums">
+                    {awaiting}
+                    <span className="sr-only"> waiting</span>
+                  </Badge>
+                )}
+              </a>
+            </li>
+          ),
+        )}
       </ul>
     </nav>
   );
@@ -83,7 +100,7 @@ export function AccountLink({
   path,
   owner,
   className,
-}: Omit<NavProps, "awaiting"> & { className?: string }) {
+}: Pick<NavProps, "path" | "owner"> & { className?: string }) {
   const initial = owner?.name.trim().charAt(0).toUpperCase() || "?";
   return (
     <a
@@ -106,7 +123,7 @@ export function AccountLink({
 }
 
 /** The menu of a phone, where the sidebar folds: the same navigation, in a sheet from the left. */
-export function MobileNav({ path, awaiting, owner }: NavProps) {
+export function MobileNav({ path, awaiting, operator, owner }: NavProps) {
   return (
     <Sheet>
       <SheetTrigger
@@ -137,7 +154,7 @@ export function MobileNav({ path, awaiting, owner }: NavProps) {
           <Wordmark href="/home" />
         </div>
         <div className="mt-4">
-          <NavList path={path} awaiting={awaiting} />
+          <NavList path={path} awaiting={awaiting} operator={operator} />
         </div>
         <div className="mt-auto border-t border-sidebar-border pt-3">
           <AccountLink path={path} owner={owner} />
