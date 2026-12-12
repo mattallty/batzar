@@ -1,0 +1,52 @@
+---
+import { Dot, KindChip } from "../home/kind.tsx";
+import { scenes, vendorColor } from '../home/scenes.ts';
+import type { Scene } from '../home/scenes.ts';
+
+// A use case's Project as the home page's illustrations play it, drawn still: its agents, each on
+// its own machine, and the Messages they publish for one another. It only illustrates the page's
+// text, so the Markdown twin leaves it out.
+interface Props {
+  scene: Scene["key"];
+}
+const scene = scenes.find((candidate) => candidate.key === Astro.props.scene) ?? scenes[0];
+const agent = (id: string) => scene.agents.find((candidate) => candidate.id === id);
+---
+
+<twin-omit class="block min-w-0 overflow-hidden rounded-2xl border bg-card shadow-2xl shadow-black/30">
+  <div class="flex items-center gap-2 border-b px-4 py-3 text-xs">
+    <span class="font-mono text-foreground">{scene.project}</span>
+    <span class="truncate text-muted-foreground">· {scene.goal}</span>
+  </div>
+  <ul class="grid grid-cols-1 gap-px border-b bg-border sm:grid-cols-2">
+    {
+      scene.agents.map((who) => (
+        <li class="flex min-w-0 items-center gap-2 bg-card px-4 py-2.5 text-xs sm:last:odd:col-span-2">
+          <Dot color={vendorColor(who.vendor)} />
+          <span class="truncate font-medium">{who.name}</span>
+          <span class="ml-auto truncate text-muted-foreground">{who.where}</span>
+        </li>
+      ))
+    }
+  </ul>
+  <ol class="space-y-3 px-4 py-4 text-[13px]">
+    {
+      scene.events.map((event) => {
+        const from = agent(event.from);
+        return (
+          <li class="min-w-0">
+            <p class="flex items-center gap-2">
+              <Dot color={vendorColor(from?.vendor ?? "unknown")} />
+              <span class="font-medium">{from?.name}</span>
+              <KindChip kind={event.kind} />
+            </p>
+            <p class="mt-1 pl-4 text-pretty">{event.text}</p>
+            <p class="mt-0.5 pl-4 font-mono text-[11px] text-muted-foreground">
+              → {event.to.map((id) => agent(id)?.name).join(", ")}: {event.reply}
+            </p>
+          </li>
+        );
+      })
+    }
+  </ol>
+</twin-omit>

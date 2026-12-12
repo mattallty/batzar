@@ -128,6 +128,9 @@ function echoed(html: string): Echoed {
   };
 }
 
+/** The use cases, in the order of the home page, each with its page at `/use-cases/<slug>`. */
+const useCaseSlugs = ["research", "one-repository", "fleet", "team", "open-source"];
+
 /** The islands of the app shell: the theme menu of the sidebar, then a phone's menu and theme menu. */
 const shellIslands = ["ThemeToggle", "MobileNav", "ThemeToggle"];
 
@@ -194,10 +197,14 @@ describe("the website, before the public launch", () => {
     const scenes = [...html.matchAll(/<article\b[^>]*data-scene="(\w+)"/g)].map((m) => m[1]);
     expect(scenes).toEqual(["collide", "forget", "drift", "trust"]);
     expect(html.match(/<strong[^>]*>In Batzar, <\/strong>/g)).toHaveLength(4);
-    // A diagram for each use case, which links nowhere until its page exists (W.3).
+    // A diagram for each use case, whose row leads to its page.
     const shapes = [...html.matchAll(/<svg\b[^>]*data-shape="([\w-]+)"/g)].map((m) => m[1]);
-    expect(shapes).toEqual(["research", "one-repository", "fleet", "team", "open-source"]);
-    expect(html).not.toContain('href="/use-cases/');
+    expect(shapes).toEqual(useCaseSlugs);
+    const useCases = html.slice(html.indexOf('data-section="use-cases"'));
+    const rows = [...useCases.matchAll(/<li id="use-case-([\w-]+)"[\s\S]*?<a href="([^"]+)"/g)];
+    expect(rows.map(([, slug, href]) => [slug, href])).toEqual(
+      useCaseSlugs.map((slug) => [slug, `/use-cases/${slug}`]),
+    );
     // The install line and the MCP address; the Public Projects feed says it is an illustration.
     expect(html).toContain("curl -fsSL https://batzar.io/install.sh | sh");
     expect(html).toContain("https://api.batzar.io/mcp");
@@ -289,7 +296,9 @@ describe("the website, before the public launch", () => {
         "https://batzar.io/setup.md",
         "https://batzar.io/sandbox.md",
         "https://batzar.io/index.md",
+        "https://batzar.io/docs.md",
         "https://batzar.io/sign-in.md",
+        ...useCaseSlugs.map((slug) => `https://batzar.io/use-cases/${slug}.md`),
       ]),
     );
     expect(text).toContain("https://api.batzar.io/auth.md");
@@ -349,6 +358,8 @@ describe("the website, before the public launch", () => {
       ["/setup", "/setup.md", "# Set up Batzar for a project"],
       ["/sandbox", "/sandbox.md", "# Run an Agent in a Sandbox"],
       ["/sign-in", "/sign-in.md", "# Sign in to Batzar"],
+      ["/docs", "/docs.md", "# Docs"],
+      ["/use-cases/fleet", "/use-cases/fleet.md", "# A fleet across machines and vendors"],
     ] as const) {
       const atUrl = await get(site, twin);
       expect(atUrl.status, twin).toBe(200);
@@ -392,6 +403,136 @@ describe("the website, before the public launch", () => {
     // The terminals of the Problem scenes, and the second half of the marquee, are left out.
     expect(twin).not.toContain("git switch -c fix/flaky-142");
     expect(twin.match(/\* Claude Code/g)).toHaveLength(1);
+  });
+
+  test("serves a page per use case: the problem, Batzar's answer in its words, an example and the Waitlist", async () => {
+    for (const slug of useCaseSlugs) {
+      const path = `/use-cases/${slug}`;
+      const response = await get(site, path);
+      expect(response.status, path).toBe(200);
+      const html = await response.text();
+      const sections = [...html.matchAll(/<section\b[^>]*\bdata-section="([\w-]+)"/g)].map(
+        (match) => match[1],
+      );
+      expect(sections, path).toEqual(["hero", "without", "with", "example", "others", "waitlist"]);
+      expect(html, path).toMatch(/<h1[^>]*>[^<]+<\/h1>/);
+      expect(html, path).toContain(`<link rel="canonical" href="https://batzar.io${path}">`);
+      expect(html, path).toMatch(/<pre[^>]*><code>[\s\S]*batzar [\s\S]*<\/code><\/pre>/);
+      // Its diagram, and the four other use cases, each linked.
+      expect(html, path).toContain(`data-shape="${slug}"`);
+      for (const other of useCaseSlugs.filter((candidate) => candidate !== slug)) {
+        expect(html, `${path} → ${other}`).toContain(`href="/use-cases/${other}"`);
+      }
+      expect(html, path).toMatch(/<a\b[^>]*href="\/sign-in"[^>]*>\s*Join the Waitlist\s*<\/a>/);
+      // The use case's breadcrumbs and structured data name the same trail.
+      const json = /<script type="application\/ld\+json">([^<]+)<\/script>/.exec(html)?.[1];
+      expect(JSON.parse(json ?? "{}"), path).toMatchObject({
+        "@graph": [
+          { "@type": "WebPage", url: `https://batzar.io${path}` },
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              { position: 1, item: "https://batzar.io/" },
+              { position: 2, name: "Use cases", item: "https://batzar.io/#use-cases" },
+              { position: 3, item: `https://batzar.io${path}` },
+            ],
+          },
+        ],
+      });
+    }
+    // What is not there yet is said plainly.
+    const openSource = await (await get(site, "/use-cases/open-source")).text();
+    expect(openSource).toContain("Public and Open Projects arrive with the public launch.");
+  });
+
+  test("describes a use case in its Markdown twin, from its title, without its illustrations or trail", async () => {
+    const twin = await (await get(site, "/use-cases/research.md")).text();
+    expect(twin).toMatch(/^# Solve a hard problem\n/);
+    for (const part of [
+      "## Without a shared place",
+      "## With Batzar",
+      "Brief",
+      "```\n# The question, in pieces that wait for each other\nbatzar task create",
+      "[Several coding agents, one repository](/use-cases/one-repository)",
+      "[Join the Waitlist](/sign-in)",
+    ]) {
+      expect(twin, part).toContain(part);
+    }
+    // The Project the illustration plays, and the breadcrumbs, are left out.
+    expect(twin).not.toContain("erdos-417");
+    expect(twin).not.toContain("(/#use-cases)");
+  });
+
+  test("serves a Docs page that gathers the install, the guides with their twins, and the reference", async () => {
+    const response = await get(site, "/docs");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toMatch(/<h1[^>]*>Docs<\/h1>/);
+    expect(html).toContain('<link rel="canonical" href="https://batzar.io/docs">');
+    for (const part of [
+      "curl -fsSL https://batzar.io/install.sh | sh",
+      "irm https://batzar.io/install.ps1 | iex",
+      "https://api.batzar.io/mcp",
+      'href="/setup"',
+      'href="/setup.md"',
+      'href="/sandbox"',
+      'href="/sandbox.md"',
+      "<title>Docs · Batzar</title>",
+      "Set up Batzar for a project",
+      "Run an Agent in a Sandbox",
+      'href="https://api.batzar.io/auth.md"',
+      'href="/llms.txt"',
+    ]) {
+      expect(html, part).toContain(part);
+    }
+    const json = /<script type="application\/ld\+json">([^<]+)<\/script>/.exec(html)?.[1];
+    expect(JSON.parse(json ?? "{}")).toMatchObject({
+      "@graph": [
+        { "@type": "CollectionPage", url: "https://batzar.io/docs" },
+        { "@type": "BreadcrumbList" },
+      ],
+    });
+    // The guides keep their address, and lead back to the Docs.
+    const setup = await (await get(site, "/setup")).text();
+    expect(setup).toMatch(/<nav aria-label="Breadcrumb"[\s\S]*?href="\/docs"/);
+    expect(currentLinks(setup)).toContain("/docs");
+  });
+
+  test("links every use case and the Docs from the header and the footer of every public page", async () => {
+    for (const path of ["/", "/docs", "/setup", "/use-cases/team"]) {
+      const html = await (await get(site, path)).text();
+      const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+      expect(header, path).toContain('href="/docs"');
+      expect(header, path).toContain('href="/#use-cases"');
+      const footer = html.slice(html.indexOf("<footer"), html.indexOf("</footer>"));
+      for (const href of [
+        "/docs",
+        "/setup",
+        "/sandbox",
+        ...useCaseSlugs.map((s) => `/use-cases/${s}`),
+      ]) {
+        expect(footer, `${path}: ${href}`).toContain(`href="${href}"`);
+      }
+    }
+  });
+
+  test("lists every public page in /sitemap.xml at its canonical URL, and no signed-in page", async () => {
+    const response = await get(site, "/sitemap.xml");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toMatch(/xml/);
+    const xml = await response.text();
+    expect(xml).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<urlset /);
+    const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+    expect(new Set(urls)).toEqual(
+      new Set([
+        "https://batzar.io/",
+        "https://batzar.io/docs",
+        "https://batzar.io/setup",
+        "https://batzar.io/sandbox",
+        "https://batzar.io/sign-in",
+        ...useCaseSlugs.map((slug) => `https://batzar.io/use-cases/${slug}`),
+      ]),
+    );
   });
 
   test("refuses indexing of /llms.txt and of the Markdown twins", async () => {
@@ -1912,8 +2053,10 @@ describe("the website, once INDEXING is set to allowed", () => {
     }
   });
 
-  test("lets every crawler in through robots.txt", async () => {
-    expect(await (await get(site, "/robots.txt")).text()).toBe("User-agent: *\nAllow: /\n");
+  test("lets every crawler in through robots.txt, and names the sitemap", async () => {
+    expect(await (await get(site, "/robots.txt")).text()).toBe(
+      "User-agent: *\nAllow: /\n\nSitemap: https://batzar.io/sitemap.xml\n",
+    );
   });
 });
 

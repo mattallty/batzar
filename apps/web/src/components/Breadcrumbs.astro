@@ -1,0 +1,34 @@
+---
+import type { Crumb } from "../structured-data.ts";
+
+// The trail above a public page's title, the same as its structured data's, without the home page,
+// which the wordmark already leads to. The last step is the page itself. It repeats the site's
+// navigation, so the Markdown twin, which starts at the page's title, leaves it out.
+interface Props {
+  trail: Array<Crumb>;
+}
+const { trail } = Astro.props;
+---
+
+<twin-omit class="block">
+<nav aria-label="Breadcrumb" class="text-sm text-muted-foreground">
+  <ol class="m-0 flex list-none flex-wrap items-center gap-x-2 p-0">
+    {
+      trail.map((crumb, index) =>
+        index === trail.length - 1 ? (
+          <li aria-current="page" class="m-0 text-foreground">
+            {crumb.name}
+          </li>
+        ) : (
+          <li class="m-0 flex items-center gap-x-2">
+            <a href={crumb.path} class="no-underline transition-colors hover:text-foreground">
+              {crumb.name}
+            </a>
+            <span aria-hidden="true">/</span>
+          </li>
+        ),
+      )
+    }
+  </ol>
+</nav>
+</twin-omit>

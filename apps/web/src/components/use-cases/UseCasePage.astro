@@ -1,0 +1,143 @@
+---
+import { buttonVariants } from "@/components/ui/button";
+import Breadcrumbs from "../Breadcrumbs.astro";
+import UseCaseShape from "../home/UseCaseShape.astro";
+import Waitlist from "../home/Waitlist.astro";
+import type { UseCaseSlug } from "../home/content.ts";
+import Public from "../../layouts/Public.astro";
+import { pageStructuredData } from "../../structured-data.ts";
+import { useCasePages } from "./content.ts";
+import Example from "./Example.astro";
+import SceneCard from "./SceneCard.astro";
+
+// A use case's page (ADR-0031, direction A), on the template of the prototype's: the problem in
+// that setting, how Batzar answers it in the words of the glossary, its Project as the home page
+// plays it, a short example, and the Waitlist.
+interface Props {
+  slug: UseCaseSlug;
+}
+const useCase = useCasePages.find((candidate) => candidate.slug === Astro.props.slug);
+if (useCase === undefined) {
+  throw new Error(`No use case is called ${Astro.props.slug}.`);
+}
+const trail = [
+  { name: "Use cases", path: "/#use-cases" },
+  { name: useCase.title, path: useCase.href },
+];
+const structuredData = pageStructuredData({
+  site: Astro.site ?? Astro.url,
+  title: useCase.title,
+  description: useCase.description,
+  trail,
+});
+const others = useCasePages.filter((candidate) => candidate.slug !== useCase.slug);
+---
+
+<Public title={useCase.title} description={useCase.description}>
+  <script
+    slot="head"
+    type="application/ld+json"
+    is:inline
+    set:html={JSON.stringify(structuredData)}
+  />
+  <div class="overflow-x-clip" data-use-case={useCase.slug}>
+    <div class="mx-auto max-w-6xl px-4 sm:px-6">
+      <div class="pt-10">
+        <Breadcrumbs trail={trail} />
+      </div>
+
+      <section
+        data-section="hero"
+        class="grid grid-cols-1 gap-12 pt-8 pb-20 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-end"
+      >
+        <div>
+          <twin-omit class="block">
+            <UseCaseShape slug={useCase.slug} class="h-12 w-[126px]" />
+          </twin-omit>
+          <h1 class="mt-6 text-4xl font-semibold tracking-[-0.045em] text-balance sm:text-5xl">
+            {useCase.title}
+          </h1>
+          <p class="mt-5 text-lg text-pretty text-muted-foreground">{useCase.short}</p>
+          <p class="mt-3 text-sm text-muted-foreground">{useCase.who}</p>
+        </div>
+        <SceneCard scene={useCase.scene} />
+      </section>
+
+      <section
+        data-section="without"
+        class="grid grid-cols-1 gap-6 border-t border-border/70 py-16 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-10"
+      >
+        <h2 class="text-2xl font-semibold tracking-tight">Without a shared place</h2>
+        <ul class="space-y-3 text-lg text-pretty text-muted-foreground">
+          {useCase.pains.map((pain) => <li>{pain}</li>)}
+        </ul>
+      </section>
+
+      <section
+        data-section="with"
+        class="grid grid-cols-1 gap-6 border-t border-border/70 py-16 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-10"
+      >
+        <h2 class="text-2xl font-semibold tracking-tight">With Batzar</h2>
+        <dl class="grid grid-cols-1 gap-8 sm:grid-cols-2">
+          {
+            useCase.answers.map((answer) => (
+              <div>
+                <dt class="border-l-2 border-lease pl-3 font-medium">{answer.term}</dt>
+                <dd class="mt-2 pl-3.5 text-pretty text-muted-foreground">{answer.text}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </section>
+
+      <section
+        data-section="example"
+        class="grid grid-cols-1 gap-6 border-t border-border/70 py-16 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-10"
+      >
+        <h2 class="text-2xl font-semibold tracking-tight text-balance">{useCase.example.title}</h2>
+        <div class="min-w-0">
+          <Example lines={useCase.example.lines} />
+          {
+            useCase.availability !== undefined && (
+              <p class="mt-4 rounded-xl border border-lease/25 bg-lease/6 px-4 py-3 text-sm text-pretty">
+                {useCase.availability}
+              </p>
+            )
+          }
+          <ul class="mt-6 flex flex-wrap gap-3">
+            <li>
+              <a href={useCase.guide.href} class={buttonVariants({ variant: "outline" })}>
+                {useCase.guide.label}
+              </a>
+            </li>
+            <li>
+              <a href="/docs" class={buttonVariants({ variant: "ghost" })}>All the docs</a>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section data-section="others" class="border-t border-border/70 py-16">
+        <h2 class="text-sm text-muted-foreground">Other use cases</h2>
+        <ul class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {
+            others.map((other) => (
+              <li>
+                <a
+                  href={other.href}
+                  class="flex items-center justify-between gap-4 rounded-xl border px-4 py-3 transition-colors hover:border-foreground/30 hover:bg-card"
+                >
+                  <span class="font-medium text-pretty">{other.title}</span>
+                  <twin-omit class="block">
+                    <UseCaseShape slug={other.slug} class="h-8 w-[84px]" />
+                  </twin-omit>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </section>
+    </div>
+    <Waitlist />
+  </div>
+</Public>

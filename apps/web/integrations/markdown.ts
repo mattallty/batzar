@@ -21,8 +21,9 @@ interface Twin {
  * Writes the Markdown twin of every page built to a static file, for agents (ADR-0016). A page
  * written in Markdown publishes its source; any other has its `<main>` converted, without its
  * islands, which only a browser runs, and without what a page wraps in `<twin-omit>`: what only
- * illustrates the page's text, such as mock terminal output, and a copy that only serves a visual
- * effect, such as the second half of a looping marquee. Each page then announces its twin with
+ * illustrates the page's text, such as mock terminal output; a copy that only serves a visual
+ * effect, such as the second half of a looping marquee; and a trail of links that repeats the
+ * navigation, such as breadcrumbs. Each page then announces its twin with
  * `<link rel="alternate" type="text/markdown">`, and `/llms.txt` lists them all after the
  * hand-written text of `src/llms.md`, the setup guide first.
  *

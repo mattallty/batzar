@@ -1,0 +1,27 @@
+---
+import { install } from "./content.ts";
+
+// The install of the CLI on each system, and the address of the MCP server: on the home page and
+// on the Docs page. The prompts only decorate, so the Markdown twin leaves them out.
+const lines = [
+  { label: "macOS and Linux", prompt: "$", text: install.sh },
+  { label: "Windows", prompt: "PS>", text: install.powershell },
+  { label: "MCP server", prompt: "url", text: install.mcp },
+];
+---
+
+<dl class="space-y-4 px-5 py-5">
+  {
+    lines.map((line) => (
+      <div>
+        <dt class="text-xs text-muted-foreground">{line.label}</dt>
+        <dd class="mt-1.5 flex items-center gap-3 font-mono text-[13px]">
+          <twin-omit class="w-7 shrink-0 text-lease" aria-hidden="true">
+            {line.prompt}
+          </twin-omit>
+          <code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap select-all">{line.text}</code>
+        </dd>
+      </div>
+    ))
+  }
+</dl>

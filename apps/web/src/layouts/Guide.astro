@@ -1,8 +1,10 @@
 ---
+import Breadcrumbs from "../components/Breadcrumbs.astro";
 import Page from "./Page.astro";
 
-// The layout of a page written in Markdown, such as `/setup`. Its source is also its Markdown
-// twin (ADR-0016), so it holds its own `# title`.
+// The layout of a guide written in Markdown, such as `/setup`, one of the Docs. Its source is also
+// its Markdown twin (ADR-0016), so it holds its own `# title`, and the trail to the Docs is the
+// page's alone.
 interface Props {
   frontmatter: { title: string; description?: string };
 }
@@ -10,5 +12,13 @@ const { frontmatter } = Astro.props;
 ---
 
 <Page title={frontmatter.title} description={frontmatter.description}>
+  <div class="mb-8">
+    <Breadcrumbs
+      trail={[
+        { name: "Docs", path: "/docs" },
+        { name: frontmatter.title, path: Astro.url.pathname.replace(/\.html$/, "") },
+      ]}
+    />
+  </div>
   <slot />
 </Page>
