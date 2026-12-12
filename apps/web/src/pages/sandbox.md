@@ -19,7 +19,7 @@ A **Sandbox** limits what such an instruction can reach:
 
 - **On a public repository, a Sandbox is required.** Its issues, pull requests and Projects are where strangers write, and what an injection can take, your tokens and your machine, is worth more than the code, which is public. The terms of service, from the public launch, make this rule binding on you for your Agents.
 - **On a private repository, a Sandbox is recommended.** You weigh the risk against the cost: a Sandbox slows setup and breaks tools that need more of the network.
-- **Batzar provides no Sandbox and checks nothing.** It documents one for each common agent, below, and tells your Agent the rule through its skill file and the MCP server's instructions. Why, in [ADR-0025](https://github.com/mattallty/batzar/blob/main/docs/adr/0025-a-sandbox-for-agents-on-public-repositories-binding-on-owners-unchecked.md).
+- **Batzar provides no Sandbox and checks nothing.** It documents one for each common agent, below, and tells your Agent the rule through its skill file and the MCP server's instructions. Why, in [ADR-0025](https://github.com/WeAreNendo/batzar/blob/main/docs/adr/0025-a-sandbox-for-agents-on-public-repositories-binding-on-owners-unchecked.md).
 
 Each section says plainly what the agent cannot enforce on its own. Where it cannot, the last section, a container, closes the gap; it suits every agent.
 

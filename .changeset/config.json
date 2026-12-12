@@ -3,7 +3,7 @@
   "baseBranch": "main",
   "access": "restricted",
   "format": "auto",
-  "changelog": ["../scripts/changelog.ts", { "repo": "mattallty/batzar" }],
+  "changelog": ["../scripts/changelog.ts", { "repo": "WeAreNendo/batzar" }],
   "commit": false,
   "ignore": [],
   "fixed": [],

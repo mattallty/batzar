@@ -1,6 +1,6 @@
 # Deployment
 
-Batzar has one environment, production. The website runs on Cloudflare Workers; the API runs on a fixed-cost server in the EU, with PostgreSQL (ADR-0021, ADR-0022), since the switch ([#175](https://github.com/mattallty/batzar/issues/175)): see [The API on the server](#the-api-on-the-server). Only the **Deploy** workflow ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) deploys them.
+Batzar has one environment, production. The website runs on Cloudflare Workers; the API runs on a fixed-cost server in the EU, with PostgreSQL (ADR-0021, ADR-0022), since the switch ([#175](https://github.com/WeAreNendo/batzar/issues/175)): see [The API on the server](#the-api-on-the-server). Only the **Deploy** workflow ([`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml)) deploys them.
 
 | App     | Address                                | Deployed when                           |
 | ------- | -------------------------------------- | --------------------------------------- |
@@ -9,7 +9,7 @@ Batzar has one environment, production. The website runs on Cloudflare Workers; 
 
 A prerelease deploys nothing, and neither does a merge to `main`. A release is published by the Changesets workflow of [`docs/releases.md`](releases.md), with a tag such as `@batzar/api@1.2.0`; the deployment runs the code of that tag.
 
-There is no staging environment: the Workers' staging went with the Workers' API ([#176](https://github.com/mattallty/batzar/issues/176)). A staging environment comes back when changes need to be tried apart from paying customers (ADR-0022).
+There is no staging environment: the Workers' staging went with the Workers' API ([#176](https://github.com/WeAreNendo/batzar/issues/176)). A staging environment comes back when changes need to be tried apart from paying customers (ADR-0022).
 
 The website's Worker is the `production` section of `apps/web/wrangler.jsonc`; the API on the server takes its settings from the Deploy workflow. The top level of that file is the local Worker of `astro dev` and the tests, and is never deployed. Wrangler picks the environment from the `CLOUDFLARE_ENV` variable, and the website's `deploy` script refuses to run without it, so that nothing reaches the top level by mistake.
 
@@ -79,7 +79,7 @@ A new signing key invalidates every token and a new `AUTH_SECRET` signs every Ow
 
 The others come from the Cloudflare account: `EMAIL_ACCOUNT_ID` is the account of the variable `CLOUDFLARE_ACCOUNT_ID`; `EMAIL_API_TOKEN` is a token made for it in **My Profile → API Tokens**; the Turnstile keys are those of the widget `batzar-production`, in **Turnstile**. `SITE_SECRET` is drawn once and set in both environments, `server` and `production`, from the same pipe, so that the server and the website hold the same value. A new `SITE_SECRET` takes effect when both the API and the website are deployed again.
 
-GitHub and Google sign-in each need an OAuth application, made by a person (roadmap step H11): on GitHub, an OAuth App with the callback `https://batzar.io/auth/callback/github`; on Google, an OAuth client of type Web application with the redirect URI `https://batzar.io/auth/callback/google` and the scopes `openid`, `email` and `profile`. Its client ID and secret go to the secrets above, each from a pipe to `gh secret set … --env server`. A provider whose two secrets are not both set is not offered, and the deploy goes on without it. The names do not start with `GITHUB_`, which GitHub keeps for itself.
+GitHub and Google sign-in each need an OAuth application, made by a person (roadmap step H11): on GitHub, an OAuth App of the organisation `WeAreNendo` with the callback `https://batzar.io/auth/callback/github`; on Google, an OAuth client of type Web application with the redirect URI `https://batzar.io/auth/callback/google` and the scopes `openid`, `email` and `profile`. Its client ID and secret go to the secrets above, each from a pipe to `gh secret set … --env server`. A provider whose two secrets are not both set is not offered, and the deploy goes on without it. The names do not start with `GITHUB_`, which GitHub keeps for itself.
 
 ## Storage
 
@@ -113,7 +113,7 @@ The API refuses indexing on every hostname: each of its responses carries `X-Rob
 
 ## One-time setup (owner)
 
-These steps belong to the owner of the Cloudflare account and of the repository ([#10](https://github.com/mattallty/batzar/issues/10), [#11](https://github.com/mattallty/batzar/issues/11)); the API's are in [The API on the server](#the-api-on-the-server):
+These steps belong to the owner of the Cloudflare account and of the repository ([#10](https://github.com/WeAreNendo/batzar/issues/10), [#11](https://github.com/WeAreNendo/batzar/issues/11)); the API's are in [The API on the server](#the-api-on-the-server):
 
 1. `batzar.io` is a zone of the Cloudflare account.
 2. An API token with the **Edit Cloudflare Workers** template, limited to that account and to the `batzar.io` zone, deploys the website.

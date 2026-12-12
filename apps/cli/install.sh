@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on macOS and Linux:
+# Installs the `batzar` command line from the GitHub Releases of WeAreNendo/batzar, on macOS and Linux:
 #
 #   curl -fsSL https://batzar.io/install.sh | sh
 #
@@ -14,7 +14,7 @@ set -eu
 
 # Everything runs from main, called on the last line, so that a download cut short runs nothing.
 main() {
-  repo="mattallty/batzar"
+  repo="WeAreNendo/batzar"
   install_dir="${BATZAR_INSTALL_DIR:-$HOME/.local/bin}"
 
   fail() {

@@ -1,4 +1,4 @@
-# Installs the `batzar` command line from the GitHub Releases of mattallty/batzar, on Windows:
+# Installs the `batzar` command line from the GitHub Releases of WeAreNendo/batzar, on Windows:
 #
 #   irm https://batzar.io/install.ps1 | iex
 #
@@ -17,7 +17,7 @@
   # Windows PowerShell 5.1 may not offer TLS 1.2 by default, which GitHub requires.
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-  $repo = 'mattallty/batzar'
+  $repo = 'WeAreNendo/batzar'
   $installDir = if ($env:BATZAR_INSTALL_DIR) { $env:BATZAR_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'batzar\bin' }
 
   # The machine's architecture, which a 32-bit PowerShell reports apart.
