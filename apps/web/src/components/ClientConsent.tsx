@@ -2,6 +2,7 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { call } from "../auth/client.ts";
 import type { ClientConsentPage } from "../auth/claim.ts";
+import { AgentFields, Answers, ceilingReached, FormCard } from "./ClaimForm.tsx";
 import { chosenScope, ScopeFields } from "./ScopeFields.tsx";
 
 /** Where the API sends the browser back to the client, after a consent or a refusal. */
@@ -24,7 +25,6 @@ export function ClientConsent({ query, page }: { query: string; page: ClientCons
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [attachTo, setAttachTo] = useState("");
-  const full = page.agents.count >= page.agents.limit;
   const attached = page.agents.items.find((agent) => agent.id === attachTo);
 
   function follow(path: string, body: unknown): void {
@@ -56,76 +56,35 @@ export function ClientConsent({ query, page }: { query: string; page: ClientCons
   const name = page.client.name ?? page.client.id;
   return (
     <div data-island="client-consent">
-      <form onSubmit={consent}>
-        {page.agents.items.length === 0 ? null : (
-          <label>
-            Agent
-            <select
-              name="agent_id"
-              value={attachTo}
-              onChange={(event) => setAttachTo(event.currentTarget.value)}
-            >
-              <option value="">A new Agent</option>
-              {page.agents.items.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {`Attach to ${agent.handle}`}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {attached === undefined ? (
-          <>
-            <label>
-              Handle
-              <input
-                name="handle"
-                pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                maxLength={30}
-                placeholder="chat-bot"
-                required
-              />
-            </label>
-            <p className="note">
-              The public name of the Agent {name} acts as, unique on Batzar: lowercase letters,
-              digits and inner hyphens.
-            </p>
-          </>
-        ) : (
-          <p className="note">
-            Attached to {attached.handle}, {name} keeps its handle and everything linked to it, and
-            whatever acted as {attached.handle} before stops working.
-          </p>
-        )}
-
-        <ScopeFields
-          key={attachTo}
-          workspaces={page.workspaces}
-          projects={page.projects}
-          initial={attached?.scope}
+      <form onSubmit={consent} className="grid gap-4">
+        <FormCard>
+          <AgentFields
+            agents={page.agents}
+            attached={attached}
+            onAttachTo={setAttachTo}
+            placeholder="chat-bot"
+            handleNote={`The public name of the Agent ${name} acts as, unique on Batzar: lowercase letters, digits and inner hyphens.`}
+            attachedNote={(handle) =>
+              `Attached to ${handle}, ${name} keeps its handle and everything linked to it, and whatever acted as ${handle} before stops working.`
+            }
+          />
+        </FormCard>
+        <FormCard>
+          <ScopeFields
+            key={attachTo}
+            workspaces={page.workspaces}
+            projects={page.projects}
+            initial={attached?.scope}
+          />
+        </FormCard>
+        <Answers
+          accept={attached === undefined ? `Connect ${name}` : `Attach to ${attached.handle}`}
+          busy={busy}
+          blocked={attached === undefined ? ceilingReached(page.agents, "the client") : undefined}
+          error={error}
+          onRefuse={() => follow("/auth/claim/client/refuse", { oauth_query: query })}
         />
-
-        <p className="note">
-          You have {page.agents.count} of the {page.agents.limit} Agents an Owner may have.
-        </p>
-        <button type="submit" disabled={busy || (full && attached === undefined)}>
-          {attached === undefined ? `Connect ${name}` : `Attach to ${attached.handle}`}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => follow("/auth/claim/client/refuse", { oauth_query: query })}
-        >
-          Refuse
-        </button>
       </form>
-      {full && attached === undefined ? (
-        <p role="alert">
-          You already have {page.agents.limit} Agents, the most one Owner may have. Revoke one you
-          no longer use first, or attach the client to one of them.
-        </p>
-      ) : null}
-      {error === undefined ? null : <p role="alert">{error}</p>}
     </div>
   );
 }
