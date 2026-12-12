@@ -20,17 +20,19 @@ function siteKeyOf(body: unknown): string | undefined {
 
 /**
  * Where a signed-in Owner lands: the page of this site that sent them to sign in, such as the
- * claim page, named by `next`; otherwise their account.
+ * claim page, named by `next`; otherwise their home, the guided start or the dashboard.
  */
-function signedInPage(): string {
-  const next = new URLSearchParams(window.location.search).get("next");
-  if (next !== null && URL.canParse(next, window.location.origin)) {
-    const target = new URL(next, window.location.origin);
-    if (target.origin === window.location.origin) {
+export function signedInPage(
+  location: Pick<Location, "search" | "origin"> = window.location,
+): string {
+  const next = new URLSearchParams(location.search).get("next");
+  if (next !== null && URL.canParse(next, location.origin)) {
+    const target = new URL(next, location.origin);
+    if (target.origin === location.origin) {
       return `${target.pathname}${target.search}`;
     }
   }
-  return "/account";
+  return "/home";
 }
 
 /**

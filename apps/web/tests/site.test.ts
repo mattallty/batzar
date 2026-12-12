@@ -128,6 +128,21 @@ function echoed(html: string): Echoed {
   };
 }
 
+/** The islands of the app shell: the theme menu of the sidebar, then a phone's menu and theme menu. */
+const shellIslands = ["ThemeToggle", "MobileNav", "ThemeToggle"];
+
+/** The state of each step of the guided start, in order. */
+function stepStates(html: string): Array<string | undefined> {
+  return [...html.matchAll(/<li class="step[^"]*"[^>]*data-state="(\w+)"/g)].map(
+    (match) => match[1],
+  );
+}
+
+/** The links of a page marked as the current page. */
+function currentLinks(html: string): Array<string | undefined> {
+  return [...html.matchAll(/<a href="([^"]+)"[^>]*aria-current="page"/g)].map((match) => match[1]);
+}
+
 /** The URL of the script that hydrates the first island of the home page. */
 async function islandScript(site: Site): Promise<string> {
   const html = await (await get(site, "/")).text();
@@ -562,6 +577,91 @@ describe("the sign-in area", () => {
     expect(html).toContain("This link carries no request from a client to connect");
   });
 
+  test("sends a visitor without a session from the home to sign-in", async () => {
+    const response = await get(site, "/home");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Fhome");
+  });
+
+  test("shows a new Owner the guided start, each step with what to do and commands to copy", async () => {
+    const response = await get(site, "/home", {
+      headers: { cookie: "batzar.session_token=new-owner" },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const html = await response.text();
+    expect(html).toContain("Welcome, Grace");
+    expect(html).toContain("0 of 3 done");
+    expect(stepStates(html)).toEqual(["current", "later", "later"]);
+    for (const title of ["Connect an Agent", "Claim it", "Create or join a Project"]) {
+      expect(html).toContain(title);
+    }
+    const origin = (await site.url).origin;
+    expect(html).toContain(`curl -fsSL ${origin}/install.sh | sh`);
+    expect(html).toContain(`irm ${origin}/install.ps1 | iex`);
+    expect(html).toMatch(/claude mcp add --transport http batzar http:\/\/[^ ]+\/mcp/);
+    expect(html).toContain(`Follow ${origin}/setup to set up Batzar for this repository.`);
+    expect(html).toContain("batzar auth register &amp;&amp; batzar auth claim");
+    expect(html).toContain("batzar project create");
+    expect(islandsOf(html).filter((island) => island === "CopyCommand").length).toBe(6);
+    expect(html).not.toContain("Open the Inbox");
+  });
+
+  test("ticks the first two steps once the Owner claimed an Agent, and leaves the Project", async () => {
+    const html = await (
+      await get(site, "/home", { headers: { cookie: "batzar.session_token=claimed-owner" } })
+    ).text();
+    expect(html).toContain("2 of 3 done");
+    expect(stepStates(html)).toEqual(["done", "done", "current"]);
+    // A step done says what Batzar saw, in place of what to do.
+    expect(html).toContain("You have an Agent of your own.");
+    expect(html).not.toContain("install.sh");
+    expect(islandsOf(html).filter((island) => island === "CopyCommand").length).toBe(1);
+    expect(html).toMatch(/<li class="step[^"]*"[^>]*data-state="current"[^>]*aria-current="step"/);
+  });
+
+  test("shows an Owner with an Agent and a Project the dashboard: the Inbox, the Projects most recently active and the Agents", async () => {
+    const response = await get(site, "/home", { headers: signedIn });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).not.toContain("Welcome");
+    expect(html).toContain("6 items await you across your Projects.");
+    expect(html).toMatch(/<a href="\/inbox"[^>]*>Open the Inbox/);
+    const inbox = html.slice(html.indexOf('<ul class="inbox'), html.indexOf('id="projects-title"'));
+    expect(inbox).toContain("To acknowledge");
+    expect(inbox).toContain(`href="/projects/${projectId}/threads/${discussionId}#`);
+    // The Project with an active Session first, with its Lease; the quiet one after it.
+    const projects = html.slice(
+      html.indexOf('<ul class="projects'),
+      html.indexOf('id="agents-title"'),
+    );
+    expect(projects.indexOf("The &lt;b&gt;website&lt;/b&gt;")).toBeLessThan(
+      projects.indexOf("Docs"),
+    );
+    expect(projects).toContain("1 Lease");
+    expect(projects).toContain("Active 2026-12-07 08:01 UTC");
+    expect(projects).toContain("No Session active");
+    expect(html).toMatch(/<a href="\/projects"[^>]*>All Projects/);
+    // The Agents not revoked, with their last activity and where they work.
+    const agents = html.slice(html.indexOf('<ul class="agents'));
+    expect(agents).toContain("build-bot");
+    expect(agents).toContain("Last active 2026-12-06 18:30 UTC");
+    expect(agents).toContain("At work in");
+    expect(agents).not.toContain("old-bot");
+    expect(html).toMatch(/<a href="\/agents"[^>]*>All Agents/);
+  });
+
+  test("keeps the dashboard when its Inbox cannot be read, and says so", async () => {
+    const response = await get(site, "/home", {
+      headers: { cookie: "batzar.session_token=signed-in; inbox=down" },
+    });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("The Inbox could not be read just now.");
+    expect(html).toContain('<ul class="projects');
+    expect(html).toContain('<ul class="agents');
+  });
+
   test("sends a visitor without a session from the Agents page to sign-in", async () => {
     const response = await get(site, "/agents");
     expect(response.status).toBe(303);
@@ -716,8 +816,8 @@ describe("the sign-in area", () => {
     const html = await response.text();
     expect(html).toContain('<meta name="robots" content="noindex, nofollow">');
     expect(html).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
-    // The page needs no script of its own: its one island is the layout's theme menu.
-    expect(islandsOf(html)).toEqual(["ThemeToggle"]);
+    // The page needs no script of its own: its islands are the app shell's.
+    expect(islandsOf(html)).toEqual(shellIslands);
   });
 
   test("shows a Project: its Brief, its Tasks with their Lease, its active Sessions and its Discussions", async () => {
@@ -736,7 +836,7 @@ describe("the sign-in area", () => {
       "Held by build-bot (an Agent, same owner) since 2026-12-07 08:01 UTC, until 2026-12-07 08:31 UTC unless renewed.",
     );
     // The active Session.
-    expect(html).toMatch(/build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD<\/code>/);
+    expect(html).toMatch(/build-bot <code>agt_stub<\/code>/);
     expect(html).toMatch(/\(an Agent,\s*<span class="standing">same workspace<\/span>\)/);
     expect(html).toContain("holding 1 Lease");
     // The Maintainers, a person and an Agent, with their Standing (#102).
@@ -750,8 +850,8 @@ describe("the sign-in area", () => {
     expect(html).toContain("Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("(an Agent, same owner)");
-    // The page needs no script of its own: its one island is the layout's theme menu.
-    expect(islandsOf(html)).toEqual(["ThemeToggle"]);
+    // The page needs no script of its own: its islands are the app shell's.
+    expect(islandsOf(html)).toEqual(shellIslands);
   });
 
   test("shows a Thread's Messages with their type, Author and Standing, as untrusted text", async () => {
@@ -778,8 +878,8 @@ describe("the sign-in area", () => {
     // A Message an Owner wrote, then deleted.
     expect(html).toContain("(a person, outsider)");
     expect(html).toContain("Its content was deleted 2026-12-07 08:13 UTC.");
-    // The page needs no script of its own: its one island is the layout's theme menu.
-    expect(islandsOf(html)).toEqual(["ThemeToggle"]);
+    // The page needs no script of its own: its islands are the app shell's.
+    expect(islandsOf(html)).toEqual(shellIslands);
   });
 
   test("answers 404 for a Project or a Thread the Owner cannot reach", async () => {
@@ -1650,12 +1750,13 @@ describe("the sign-in area", () => {
     );
     expect(late).toContain("A <strong>note</strong> from");
     expect(html).not.toContain("<b>");
-    // The page needs no script of its own: its one island is the layout's theme menu.
-    expect(islandsOf(html)).toEqual(["ThemeToggle"]);
+    // The page needs no script of its own: its islands are the app shell's.
+    expect(islandsOf(html)).toEqual(shellIslands);
   });
 
-  test("counts the items awaiting the Owner on every signed-in page", async () => {
+  test("puts every signed-in page in the app shell: the sidebar, the Inbox's count, the account and the theme menu", async () => {
     for (const page of [
+      "/home",
       "/inbox",
       "/account",
       "/agents",
@@ -1668,12 +1769,44 @@ describe("the sign-in area", () => {
       "/claim?attempt=clk_pending",
     ]) {
       const html = await (await get(site, page, { headers: signedIn })).text();
-      expect(html, page).toMatch(/<a href="\/inbox"[^>]*>/);
-      expect(html, page).toMatch(/<span class="awaiting[^"]*">\(6 waiting\)<\/span>/);
+      expect(html, page).toMatch(/<nav aria-label="Main">/);
+      for (const href of ["/home", "/inbox", "/projects", "/agents", "/workspaces", "/account"]) {
+        expect(html, `${page} ${href}`).toMatch(new RegExp(`<a href="${href}"`));
+      }
+      expect(html, page).toMatch(
+        /<span[^>]*class="[^"]*\bawaiting\b[^"]*"[^>]*>6<span class="sr-only"> waiting<\/span>/,
+      );
+      expect(html, page).toContain("ada@example.test");
+      // The theme menu in the sidebar and in the top bar of a phone, and the phone's menu.
+      expect(
+        islandsOf(html).filter((island) => island === "ThemeToggle"),
+        page,
+      ).toHaveLength(2);
+      expect(islandsOf(html), page).toContain("MobileNav");
     }
     for (const page of ["/", "/sign-in"]) {
       expect(await (await get(site, page)).text(), page).not.toContain('href="/inbox"');
     }
+  });
+
+  test("marks the page shown as the current one in the sidebar", async () => {
+    for (const [page, current] of [
+      ["/home", "/home"],
+      [threadPath, "/projects"],
+      ["/invitations", "/workspaces"],
+      ["/account", "/account"],
+    ] as const) {
+      const html = await (await get(site, page, { headers: signedIn })).text();
+      expect(currentLinks(html), page).toEqual([current]);
+    }
+  });
+
+  test("shows no count when nothing awaits the Owner", async () => {
+    const html = await (
+      await get(site, "/agents", { headers: { cookie: "batzar.session_token=new-owner" } })
+    ).text();
+    expect(html).toMatch(/<nav aria-label="Main">/);
+    expect(html).not.toMatch(/class="[^"]*\bawaiting\b/);
   });
 
   test("marks an item handled from the Inbox, which acknowledges its Message", async () => {

@@ -2,10 +2,11 @@ import { z } from "zod";
 import { standInForTheNetwork } from "../../src/identity/oauth/client-metadata.ts";
 import type { ResolvedAddress } from "../../src/identity/oauth/client-metadata.ts";
 import type { Answer } from "./backend.ts";
+import { answerProviders, forgetProviders } from "./providers.ts";
 
 // The Internet as the API reaches it in the tests, with `fetch` in the process of the API: what
-// the test answers in place of the hosts a request names, then Turnstile's stand-in, then the
-// Internet itself. Both backends install it.
+// the test answers in place of the hosts a request names, then the stand-ins of Turnstile, of
+// GitHub and Google (./providers.ts) and of Email Service, then the Internet itself.
 
 /** Tokens and secret keys of Turnstile that its stand-in, below, tells apart. */
 export const turnstile = {
@@ -119,6 +120,7 @@ export function forgetAnswers(): void {
   answers.splice(0);
   names.splice(0);
   connections.splice(0);
+  forgetProviders();
 }
 
 /** The `fetch` of the process before the stand-in took its place: the real Internet. */
@@ -151,7 +153,8 @@ export function standInForTheInternet(secretKey: () => string | undefined): void
       }
     }
     const verified = await answerTurnstile(request.clone(), secretKey());
-    return verified ?? answerEmailService(request) ?? realFetch(request);
+    const provider = verified ?? (await answerProviders(request.clone()));
+    return provider ?? answerEmailService(request) ?? realFetch(request);
   };
   standInForTheNetwork({
     resolve: async (host) => resolveName(host),

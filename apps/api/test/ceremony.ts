@@ -1,7 +1,8 @@
 import { expect } from "vite-plus/test";
 import { z } from "zod";
 import type { AgentScope } from "../src/identity/scope.ts";
-import { clock, emailsTo, seed, send, turnstile } from "./harness/index.ts";
+import { clock, emailsTo, providers, seed, send, turnstile } from "./harness/index.ts";
+import type { ProviderPerson } from "./harness/index.ts";
 import { sessionFor } from "./session.ts";
 
 // The claim ceremony, as an Agent and its human go through it: the Agent registers and starts the
@@ -295,4 +296,80 @@ export async function claimedAgent(
     owner,
     workspace,
   };
+}
+
+/** A provider an Owner signs in with (ADR-0032), which the harness stands in for. */
+export type Provider = "github" | "google";
+
+/** The `name=value` pairs a response sets, without those it expires. */
+function setCookies(response: Response): string {
+  return response.headers
+    .getSetCookie()
+    .map((header) => header.split(";")[0] ?? "")
+    .filter((pair) => !/=$/.test(pair))
+    .join("; ");
+}
+
+/** Joins cookie headers, later values of a name replacing earlier ones. */
+function jar(...headers: ReadonlyArray<string | undefined>): string {
+  const values = new Map<string, string>();
+  for (const header of headers) {
+    for (const pair of (header ?? "").split(";")) {
+      const at = pair.indexOf("=");
+      if (at > 0) {
+        values.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
+      }
+    }
+  }
+  return [...values].map(([name, value]) => `${name}=${value}`).join("; ");
+}
+
+/**
+ * Starts a sign-in with the provider on the website: the address of the provider's page, and the
+ * cookie of the sign-in's state.
+ */
+export async function startProviderSignIn(
+  provider: Provider,
+  body: unknown = {},
+  init: Call = {},
+): Promise<{ url: string; cookie: string }> {
+  const started = await postFromSite(`/auth/providers/${provider}/sign-in`, body, init);
+  expect(started.status).toBe(200);
+  const { url } = z.object({ url: z.string() }).parse(await started.json());
+  return { url, cookie: setCookies(started) };
+}
+
+/** Where the API's callback sent the browser back to, with the cookies it set. */
+export interface ProviderReturn {
+  readonly status: number;
+  readonly location: URL;
+  readonly cookie: string;
+}
+
+/** Follows the provider's redirect back to the API's callback, through the website. */
+export async function providerCallback(url: string, cookie: string): Promise<ProviderReturn> {
+  const back = new URL(url);
+  expect(back.origin).toBe(site);
+  const answer = await fromSite(`${back.pathname}${back.search}`, { cookie, origin: null });
+  return {
+    status: answer.status,
+    location: new URL(answer.headers.get("location") ?? "", site),
+    cookie: setCookies(answer),
+  };
+}
+
+/**
+ * Signs `person` in at the provider, from a browser that holds `cookie`, and follows the provider
+ * back to the website.
+ */
+export async function signInWith(
+  provider: Provider,
+  person: ProviderPerson,
+  cookie?: string,
+): Promise<ProviderReturn> {
+  const started = await startProviderSignIn(provider, {}, { cookie });
+  return providerCallback(
+    providers.signInAtProvider(started.url, person),
+    jar(cookie, started.cookie),
+  );
 }
