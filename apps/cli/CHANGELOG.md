@@ -1,5 +1,11 @@
 # @batzar/cli
 
+## 0.6.2
+
+### Patch Changes
+
+- Add the executables of every system, which 0.6.1 was released without. ([#308](https://github.com/WeAreNendo/batzar/pull/308))
+
 ## 0.6.1
 
 ### Patch Changes
