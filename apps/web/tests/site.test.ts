@@ -2056,7 +2056,14 @@ describe("the sign-in area", () => {
   });
 
   test("gives the signed-in Owner's pages no Markdown twin", async () => {
-    for (const page of ["/account", "/agents", "/projects", "/claim", "/inbox", "/operator"]) {
+    for (const page of [
+      "/account",
+      "/agents",
+      "/projects",
+      "/claim",
+      "/inbox",
+      "/operator/waitlist",
+    ]) {
       const atUrl = await get(site, `${page}.md`, { headers: signedIn });
       expect(atUrl.status, page).toBe(404);
       const negotiated = await get(site, page, {

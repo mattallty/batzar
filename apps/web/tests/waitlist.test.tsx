@@ -33,6 +33,7 @@ function anApi(emailsLeft: number) {
   const api = {
     calls,
     readsFail: false,
+    changesFail: false,
     page: {
       entries: [entry("wle_2", "ada@example.test"), entry("wle_1", "bob@example.test")],
       next_cursor: null,
@@ -54,6 +55,9 @@ function anApi(emailsLeft: number) {
       );
     }
     calls.push(`${method} ${path}`);
+    if (api.changesFail) {
+      return Promise.resolve(Response.json({ message: "Try again later." }, { status: 503 }));
+    }
     const id = path.split("/")[4];
     const found = api.page.entries.find((one) => one.id === id);
     if (found === undefined) {
@@ -168,6 +172,19 @@ describe("the Operators' Waitlist", () => {
     await confirm("Admit", "ada@example.test");
     expect(await screen.findByText("No Waitlist entry has this identifier.")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "ada@example.test" })).toBeNull();
+  });
+
+  test("keeps the entry and the focus on its button when a removal fails", async () => {
+    const api = anApi(2);
+    api.changesFail = true;
+    render(<WaitlistAdmissions initial={api.page} />);
+    await confirm("Remove", "ada@example.test");
+    expect(await screen.findByText("Try again later.")).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Remove ada@example.test" }),
+      ),
+    );
   });
 
   test("asks to reload when the Waitlist cannot be read again after a change", async () => {

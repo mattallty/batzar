@@ -22,6 +22,8 @@ import { toast, Toaster } from "@/components/ui/toast";
 interface Asked {
   readonly action: "admit" | "remove";
   readonly entry: WaitlistEntry;
+  /** The emails left when the dialog opened, so that its text stays true to it while it fades. */
+  readonly emailsLeft: number;
 }
 
 /** Where an Admission's email stands: sent, or waiting for room in the share of the email cap. */
@@ -45,7 +47,13 @@ function AdmissionState({ entry }: { entry: WaitlistEntry }) {
   );
 }
 
-function EntryItem({ entry, ask }: { entry: WaitlistEntry; ask: (asked: Asked) => void }) {
+function EntryItem({
+  entry,
+  ask,
+}: {
+  entry: WaitlistEntry;
+  ask: (action: Asked["action"], entry: WaitlistEntry) => void;
+}) {
   return (
     <li id={entry.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:gap-6">
       <div className="grid min-w-0 flex-1 gap-2">
@@ -62,11 +70,7 @@ function EntryItem({ entry, ask }: { entry: WaitlistEntry; ask: (asked: Asked) =
       </div>
       <div className="flex shrink-0 gap-2">
         {!entry.admitted && (
-          <Button
-            size="sm"
-            aria-label={`Admit ${entry.email}`}
-            onClick={() => ask({ action: "admit", entry })}
-          >
+          <Button size="sm" aria-label={`Admit ${entry.email}`} onClick={() => ask("admit", entry)}>
             Admit
           </Button>
         )}
@@ -74,7 +78,7 @@ function EntryItem({ entry, ask }: { entry: WaitlistEntry; ask: (asked: Asked) =
           size="sm"
           variant="outline"
           aria-label={`Remove ${entry.email}`}
-          onClick={() => ask({ action: "remove", entry })}
+          onClick={() => ask("remove", entry)}
         >
           Remove
         </Button>
@@ -84,7 +88,7 @@ function EntryItem({ entry, ask }: { entry: WaitlistEntry; ask: (asked: Asked) =
 }
 
 /** What confirming does, in one or two sentences. */
-function consequence({ action, entry }: Asked, emailsLeft: number): string {
+function consequence({ action, entry, emailsLeft }: Asked): string {
   if (action === "admit") {
     return emailsLeft > 0
       ? "An email asks this address to create its account. It goes out now and cannot be taken back."
@@ -114,13 +118,13 @@ export function WaitlistAdmissions({
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null);
   // The entry whose first button takes the focus when the dialog closes on a change: the button
-  // that opened it may be gone.
+  // that opened it may be gone. Undefined, nothing changed, and that button takes it back.
   const focusNext = useRef<string>(undefined);
   const left = page.invitation_emails_left;
 
-  function ask(next: Asked) {
+  function ask(action: Asked["action"], entry: WaitlistEntry) {
     focusNext.current = undefined;
-    setAsked(next);
+    setAsked({ action, entry, emailsLeft: left });
     setOpen(true);
   }
 
@@ -139,12 +143,16 @@ export function WaitlistAdmissions({
     const path = `/auth/operator/waitlist/${encodeURIComponent(entry.id)}`;
     const answer =
       action === "admit" ? await call(`${path}/admit`, {}) : await call(path, undefined, "DELETE");
-    const index = page.entries.findIndex(({ id }) => id === entry.id);
-    focusNext.current =
-      action === "admit" ? entry.id : (page.entries[index + 1] ?? page.entries[index - 1])?.id;
     // An entry not found is gone from the list too: another Operator removed it, or its account
     // was created.
-    const read = answer.ok || answer.status === 404 ? await readAgain() : true;
+    const missing = !answer.ok && answer.status === 404;
+    const changed = answer.ok || missing;
+    if (changed) {
+      const index = page.entries.findIndex(({ id }) => id === entry.id);
+      const neighbour = page.entries[index + 1] ?? page.entries[index - 1];
+      focusNext.current = action === "admit" && !missing ? entry.id : (neighbour?.id ?? "");
+    }
+    const read = changed ? await readAgain() : true;
     setBusy(false);
     setOpen(false);
     if (!answer.ok) {
@@ -230,7 +238,7 @@ export function WaitlistAdmissions({
               <DialogTitle className="leading-snug wrap-anywhere">
                 {asked.action === "admit" ? "Admit" : "Remove"} {asked.entry.email}?
               </DialogTitle>
-              <DialogDescription>{consequence(asked, left)}</DialogDescription>
+              <DialogDescription>{consequence(asked)}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <DialogClose render={<Button variant="outline" />} disabled={busy}>
