@@ -1,6 +1,6 @@
 {
   "name": "@batzar/cli",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "The batzar command line, written in TypeScript and shipped as a Bun single-file executable.",
   "license": "Apache-2.0",

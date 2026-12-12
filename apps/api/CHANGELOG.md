@@ -1,5 +1,17 @@
 # @batzar/api
 
+## 0.8.0
+
+### Minor Changes
+
+- Let Owners sign in with GitHub and Google, which links the provider to the account their verified address matches, and list and unlink their providers. ([#296](https://github.com/WeAreNendo/batzar/pull/296))
+- Add `operator` to `GET /auth/session`, which says whether the signed-in Owner is an Operator. ([#300](https://github.com/WeAreNendo/batzar/pull/300))
+- Require an Admission from the Waitlist or an invitation to create an Owner account, with `POST /auth/waitlist` to join and Operator operations to admit. ([#292](https://github.com/WeAreNendo/batzar/pull/292))
+
+### Patch Changes
+
+- Let `return_to` of `POST /auth/providers/:provider/sign-in` hold up to 8,200 characters, as the claim page of an MCP client may need. ([#303](https://github.com/WeAreNendo/batzar/pull/303))
+
 ## 0.7.1
 
 ### Patch Changes
