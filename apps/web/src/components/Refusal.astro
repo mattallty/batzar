@@ -10,9 +10,12 @@ interface Props {
 const { refused } = Astro.props;
 ---
 
-<div role="alert">
-  <p>{refused.message}</p>
-  <p>
+<div
+  role="alert"
+  class="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm wrap-anywhere text-destructive"
+>
+  <p class="m-0 font-medium">{refused.message}</p>
+  <p class="m-0">
     {refused.retryAt === undefined ? refused.hint : `Try again after ${shownTime(refused.retryAt)}.`}
   </p>
 </div>

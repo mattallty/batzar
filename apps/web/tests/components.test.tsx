@@ -5,10 +5,13 @@ import userEvent from "@testing-library/user-event";
 import { InboxIcon } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 import {
+  DependencyBadge,
   LeaseBadge,
+  MessageTypeBadge,
   remaining,
   ReviewBadge,
   StandingBadge,
+  TaskStateBadge,
 } from "../src/components/batzar/badges.tsx";
 import { isCurrent, MobileNav, NavList } from "../src/components/batzar/app-nav.tsx";
 import { CopyCommand } from "../src/components/batzar/copy-command.tsx";
@@ -41,6 +44,7 @@ import {
   FieldLabel,
 } from "../src/components/ui/field.tsx";
 import { Input } from "../src/components/ui/input.tsx";
+import { NativeSelect, NativeSelectOption } from "../src/components/ui/native-select.tsx";
 import {
   Select,
   SelectContent,
@@ -359,6 +363,43 @@ describe("Batzar's components", () => {
     );
     expect(screen.getByText("same owner").dataset.standing).toBe("same_owner");
     expect(screen.getByText("probation").className).toContain("text-destructive");
+  });
+
+  test("a Standing the website does not know shows as the API names it", () => {
+    render(<StandingBadge standing="some_guest" />);
+    expect(screen.getByText("some guest").dataset.standing).toBe("some_guest");
+  });
+
+  test("a Task's state, its Dependencies and a Message's type each have a badge", () => {
+    render(
+      <>
+        <TaskStateBadge state="in_progress" />
+        <TaskStateBadge state="in_review" />
+        <DependencyBadge waitsOn={1} />
+        <DependencyBadge waitsOn={3} />
+        <MessageTypeBadge type="blocker" />
+      </>,
+    );
+    // Amber is the Lease's alone.
+    expect(screen.getByText("In progress").className).not.toContain("text-lease");
+    // In review looks the same as a state and as a review state.
+    expect(screen.getByText("In review").dataset.review).toBe("in_review");
+    expect(screen.getByText("Waits on 1 Task")).toBeTruthy();
+    expect(screen.getByText("Waits on 3 Tasks")).toBeTruthy();
+    expect(screen.getByText("blocker").className).toContain("text-destructive");
+  });
+
+  test("a native select sends its choice with a form, without a script", () => {
+    render(
+      <form aria-label="Review">
+        <NativeSelect name="reviewers" aria-label="Reviewers" defaultValue="writers">
+          <NativeSelectOption value="off">Nobody</NativeSelectOption>
+          <NativeSelectOption value="writers">Writers</NativeSelectOption>
+        </NativeSelect>
+      </form>,
+    );
+    const form = screen.getByRole<HTMLFormElement>("form", { name: "Review" });
+    expect(new FormData(form).get("reviewers")).toBe("writers");
   });
 
   test("a Lease badge is amber and says who holds the Task and for how long", () => {

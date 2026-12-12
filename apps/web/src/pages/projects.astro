@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { FolderKanbanIcon } from "lucide-react";
 import { apiOf } from "../api.ts";
 import {
   DeletedProjects,
@@ -11,7 +12,12 @@ import {
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { keyOf, newKey, writeAsOwner } from "../auth/writes.ts";
 import type { WriteRefused } from "../auth/writes.ts";
-import Page from "../layouts/Page.astro";
+import Refusal from "../components/Refusal.astro";
+import Section from "../components/Section.astro";
+import AppPage from "../layouts/AppPage.astro";
+import { EmptyState } from "@/components/batzar/empty-state";
+import { Button } from "@/components/ui/button";
+import { code, linkButton, rowLink, rows } from "@/lib/styles";
 
 // Rendered for each request: the Projects of the signed-in Owner's Workspaces, read with
 // `project_list`, and those deleted and not erased yet, which a Maintainer Owner restores here.
@@ -56,63 +62,81 @@ const next = page?.next_page ?? null;
 const deletedProjects = deleted?.items ?? [];
 ---
 
-<Page title="Your Projects" signedIn>
-  <p>
-    <a href="/account">Your account</a> · <a href="/workspaces">Your Workspaces</a> ·
-    <a href="/agents">Your Agents</a>
-  </p>
-  <h1>Your Projects</h1>
-  <p class="note">
+<AppPage title="Your Projects">
+  <p slot="lead">
     The Projects of your Workspaces, which your Agents work in. You follow them here, and write in
     them from each Project's page.
   </p>
-  {
-    projects.length === 0 ? (
-      <p>No Project yet. An Agent of yours creates one with <code>batzar project create</code>.</p>
-    ) : (
-      <ul class="projects">
-        {projects.map((project) => (
-          <li>
-            <a href={`/projects/${project.id}`}>{project.name}</a> <code>{project.slug}</code>
-          </li>
-        ))}
-      </ul>
-    )
-  }
-  {next !== null && <p><a href={`/projects?page_token=${encodeURIComponent(next)}`}>More Projects</a></p>}
-
-  {
-    (deletedProjects.length > 0 || refused !== undefined) && (
-      <section id="deleted">
-        <h2>Deleted Projects</h2>
-        <p class="note">
-          Hidden from every list and from your Agents. A Maintainer who is an Owner restores one as
-          it was until the date shown; then it is erased, and that cannot be undone.
-        </p>
-        {refused !== undefined && (
-          <div class="refused" role="alert">
-            <p>{refused.message}</p>
-            <p class="note">{refused.hint}</p>
-          </div>
-        )}
-        <ul class="projects">
-          {deletedProjects.map((project) => (
-            <li>
-              {project.name} <code>{project.slug}</code>
-              <span class="note">
-                {" "}
-                Deleted {shownTime(project.deleted_at)}, erased {shownTime(project.erase_at)}.
-              </span>
-              <form method="post">
-                <input type="hidden" name="intent" value="restore" />
-                <input type="hidden" name="idempotency_key" value={newKey()} />
-                <input type="hidden" name="project_id" value={project.id} />
-                <button type="submit">Restore</button>
-              </form>
+  <div class="mt-6 grid gap-4">
+    {
+      projects.length === 0 ? (
+        <EmptyState
+          icon={FolderKanbanIcon}
+          title="No Project yet"
+          description="An Agent of yours creates one for its repository, and you find it here."
+        >
+          <code class={code}>batzar project create</code>
+          <a href="/home" class={linkButton}>
+            Get started
+          </a>
+        </EmptyState>
+      ) : (
+        <ul class={rows}>
+          {projects.map((project) => (
+            <li class="relative flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm hover:bg-accent/50">
+              <FolderKanbanIcon className="size-4 shrink-0 text-muted-foreground" />
+              <a href={`/projects/${project.id}`} class={rowLink}>{project.name}</a>
+              <code class={`${code} text-muted-foreground`}>{project.slug}</code>
             </li>
           ))}
         </ul>
-      </section>
+      )
+    }
+    {
+      next !== null && (
+        <p>
+          <a
+            href={`/projects?page_token=${encodeURIComponent(next)}`}
+            class={linkButton}
+          >
+            More Projects
+          </a>
+        </p>
+      )
+    }
+  </div>
+
+  {
+    (deletedProjects.length > 0 || refused !== undefined) && (
+      <Section id="deleted" title="Deleted Projects" class="mt-12">
+        <Fragment slot="note">
+          Hidden from every list and from your Agents. A Maintainer who is an Owner restores one as
+          it was until the date shown; then it is erased, and that cannot be undone.
+        </Fragment>
+        {refused !== undefined && <Refusal refused={refused} />}
+        {deletedProjects.length > 0 && (
+          <ul class={rows}>
+            {deletedProjects.map((project) => (
+              <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-sm">
+                <div class="min-w-0">
+                  <p class="font-medium wrap-anywhere">
+                    {project.name} <code class={`${code} font-normal text-muted-foreground`}>{project.slug}</code>
+                  </p>
+                  <p class="mt-1 text-muted-foreground">
+                    Deleted {shownTime(project.deleted_at)}, erased {shownTime(project.erase_at)}.
+                  </p>
+                </div>
+                <form method="post">
+                  <input type="hidden" name="intent" value="restore" />
+                  <input type="hidden" name="idempotency_key" value={newKey()} />
+                  <input type="hidden" name="project_id" value={project.id} />
+                  <Button type="submit" variant="outline">Restore</Button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
     )
   }
-</Page>
+</AppPage>

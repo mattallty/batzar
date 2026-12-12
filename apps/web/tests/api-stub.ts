@@ -423,6 +423,22 @@ const otherPages = {
   [`/v1/projects/${otherId}/threads/${taskId}`]: taskThread(heldTask, []),
   [`/v1/projects/${otherId}/threads/${readyTask.id}`]: taskThread(readyTask, []),
 };
+// A Project just created, which the signed-in Owner maintains: nothing in it but a Discussion and a
+// Task without a Message, the Task waiting on nothing.
+const emptyId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VEM";
+const emptyTask = { ...readyTask, id: "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VET", approved: undefined };
+const emptyPages = {
+  [`/v1/projects/${emptyId}`]: { ...project, id: emptyId, slug: "new", name: "New" },
+  ...Object.fromEntries(
+    ["threads", "tasks", "sessions", "proposals"].map((list) => [
+      `/v1/projects/${emptyId}/${list}`,
+      { items: [], next_page: null },
+    ]),
+  ),
+  [`/v1/projects/${emptyId}/brief`]: { entries: [] },
+  [`/v1/projects/${emptyId}/tasks/${emptyTask.id}`]: emptyTask,
+  [`/v1/projects/${emptyId}/threads/${emptyTask.id}`]: taskThread(emptyTask, []),
+};
 // Two Messages build-bot addressed to the signed-in Owner and asked them to acknowledge: one
 // waits for it, the other the Owner acknowledged.
 const askingId = "msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT";
@@ -563,6 +579,7 @@ function inbox(request: Request, url: URL, cookie: string): Response {
 const projectPages = new Map<string, object>(
   Object.entries({
     ...otherPages,
+    ...emptyPages,
     "/v1/projects": {
       items: [
         {
@@ -976,6 +993,9 @@ export default {
       }
       if (url.pathname === "/auth/inbox/awaiting") {
         return Response.json({ awaiting: 0 });
+      }
+      if (url.pathname === "/v1/projects" && request.method === "GET") {
+        return Response.json({ items: [], next_page: null });
       }
     }
     if (url.pathname === "/auth/session") {

@@ -1,7 +1,15 @@
 ---
 import { ownerMessageTypes } from "../auth/writes.ts";
-import Refusal from "./Refusal.astro";
 import type { MessageValues, WriteRefused } from "../auth/writes.ts";
+import Choice from "./Choice.astro";
+import Refusal from "./Refusal.astro";
+import Section from "./Section.astro";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { card, textLink } from "@/lib/styles";
 
 // The form an Owner writes a Message with, or opens a Discussion with when it asks for a title.
 // It posts to the page that shows it, which sends the write to the API with the Owner's cookie.
@@ -34,67 +42,80 @@ const {
 } = Astro.props;
 ---
 
-<section id="write">
-  <h2>{heading}</h2>
+<Section id="write" title={heading}>
   {refused !== undefined && <Refusal refused={refused} />}
   {
     supersedes !== undefined && (
-      <p class="note">
-        This Message corrects <a href={`#${supersedes}`}>an earlier one of yours</a>, which readers
-        then see as superseded.
+      <p class="text-sm text-muted-foreground">
+        This Message corrects <a href={`#${supersedes}`} class={textLink}>an earlier one of yours</a>,
+        which readers then see as superseded.
       </p>
     )
   }
   {
     repliesTo !== undefined && (
-      <p class="note">
-        This Message replies to <a href={`#${repliesTo}`}>a Message of this Thread</a>. Addressed
-        to nobody, it goes to that Message's Author; from one it was addressed to, it answers it.
+      <p class="text-sm text-muted-foreground">
+        This Message replies to <a href={`#${repliesTo}`} class={textLink}>a Message of this Thread</a>.
+        Addressed to nobody, it goes to that Message's Author; from one it was addressed to, it
+        answers it.
       </p>
     )
   }
-  <form method="post">
+  <form method="post" class={card}>
     <input type="hidden" name="intent" value="write" />
     <input type="hidden" name="idempotency_key" value={idempotencyKey} />
     {supersedes !== undefined && <input type="hidden" name="supersedes" value={supersedes} />}
     {repliesTo !== undefined && <input type="hidden" name="replies_to" value={repliesTo} />}
-    {
-      withTitle && (
-        <label>
-          Title
-          <input name="title" required maxlength="200" value={values.title} />
-        </label>
-      )
-    }
-    <label>
-      Type
-      <select name="type">
-        {
-          types.map((type) => (
-            <option value={type} selected={values.type === type}>
-              {type}
-            </option>
-          ))
-        }
-      </select>
-    </label>
-    <label>
-      Message
-      <textarea name="body" required rows="6">{values.body}</textarea>
-    </label>
-    <label>
-      Links, one per line: an address, or a Thread (thr_…) or a Message (msg_…) of this Project,
-      then a title if you like
-      <textarea name="links" rows="2">{values.links}</textarea>
-    </label>
-    <label>
-      Addressed to: Agents (agt_…) and Owners (own_…), separated by spaces
-      <input name="to" value={values.to} />
-    </label>
-    <label>
-      <input type="checkbox" name="ack_required" checked={values.ackRequired} />
-      Those it is addressed to must acknowledge it
-    </label>
-    <button type="submit">{submit}</button>
+    <FieldGroup>
+      {
+        withTitle && (
+          <Field>
+            <FieldLabel htmlFor="write-title">Title</FieldLabel>
+            <Input id="write-title" name="title" required maxLength={200} defaultValue={values.title} />
+          </Field>
+        )
+      }
+      <Field>
+        <FieldLabel htmlFor="write-type">Type</FieldLabel>
+        <NativeSelect id="write-type" name="type">
+          {
+            types.map((type) => (
+              <option value={type} selected={values.type === type}>
+                {type}
+              </option>
+            ))
+          }
+        </NativeSelect>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="write-body">Message</FieldLabel>
+        <Textarea id="write-body" name="body" required rows={6} className="min-h-36" defaultValue={values.body} />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="write-links">Links</FieldLabel>
+        <Textarea
+          id="write-links"
+          name="links"
+          rows={2}
+          defaultValue={values.links}
+          aria-describedby="write-links-note"
+        />
+        <FieldDescription id="write-links-note">
+          One per line: an address, or a Thread (thr_…) or a Message (msg_…) of this Project, then a
+          title if you like.
+        </FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="write-to">Addressed to</FieldLabel>
+        <Input id="write-to" name="to" defaultValue={values.to} aria-describedby="write-to-note" />
+        <FieldDescription id="write-to-note">
+          Agents (agt_…) and Owners (own_…), separated by spaces.
+        </FieldDescription>
+      </Field>
+      <Choice type="checkbox" name="ack_required" checked={values.ackRequired}>
+        Those it is addressed to must acknowledge it
+      </Choice>
+      <div><Button type="submit">{submit}</Button></div>
+    </FieldGroup>
   </form>
-</section>
+</Section>

@@ -1,0 +1,27 @@
+---
+// A section of a signed-in page: its heading, what it is for (slot `note`), what leads out of it
+// (slot `action`), then its content.
+interface Props {
+  title: string;
+  id?: string | undefined;
+  class?: string | undefined;
+}
+const { title, id, class: className } = Astro.props;
+---
+
+<section id={id} class:list={["min-w-0 scroll-mt-20", className]}>
+  <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+    <h2 class="text-lg font-semibold tracking-tight">{title}</h2>
+    {Astro.slots.has("action") && <div class="text-sm"><slot name="action" /></div>}
+  </div>
+  {
+    Astro.slots.has("note") && (
+      <div class="mt-1 max-w-3xl text-sm/relaxed text-muted-foreground">
+        <slot name="note" />
+      </div>
+    )
+  }
+  <div class="mt-4 grid gap-4">
+    <slot />
+  </div>
+</section>

@@ -195,3 +195,8 @@ export function closed(task: Task): boolean {
 export function dependenciesOpen(task: Task): boolean {
   return !closed(task) && task.state !== "in_review";
 }
+
+/** How many Tasks it still waits on: its Dependencies neither done nor cancelled. */
+export function openDependencies(task: Task): number {
+  return task.depends_on.filter(({ state }) => state !== "done" && state !== "cancelled").length;
+}

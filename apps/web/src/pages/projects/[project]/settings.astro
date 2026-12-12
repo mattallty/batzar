@@ -1,7 +1,7 @@
 ---
 import { env } from "cloudflare:workers";
 import { apiOf } from "../../../api.ts";
-import { Project, isIdentifier, readAsOwner, shownTime } from "../../../auth/projects.ts";
+import { Project, isIdentifier, kindName, readAsOwner } from "../../../auth/projects.ts";
 import { readSession, signedInHeaders } from "../../../auth/session.ts";
 import {
   limitChanges,
@@ -14,7 +14,18 @@ import {
 import type { LimitValues } from "../../../auth/settings.ts";
 import { keyOf, newKey, writeAsOwner } from "../../../auth/writes.ts";
 import type { WriteRefused } from "../../../auth/writes.ts";
-import Page from "../../../layouts/Page.astro";
+import Author from "../../../components/Author.astro";
+import NotFound from "../../../components/NotFound.astro";
+import Refusal from "../../../components/Refusal.astro";
+import Saved from "../../../components/Saved.astro";
+import Section from "../../../components/Section.astro";
+import AppPage from "../../../layouts/AppPage.astro";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
+import { card, rows } from "@/lib/styles";
 
 // Rendered for each request: the Maintainers, the review policy and the brakes of one Project of
 // the signed-in Owner, read with `project_get`. A Maintainer changes the policy and the brakes with
@@ -76,194 +87,222 @@ if (project === undefined) {
   Astro.response.status = 404;
 }
 const maintains = project?.maintainers.includes(signedIn.session.owner.id) ?? false;
+const standingOf = (maintainer: string) =>
+  project?.maintainers_standing?.find(({ id: named }) => named === maintainer)?.standing;
 const refusedMaintainers = changing === "maintainer_add" || changing === "maintainer_remove";
 ---
 
-<Page title={project === undefined ? "No such Project" : `Settings of ${project.name}`} signedIn>
-  {
-    project === undefined ? (
-      <>
-        <p><a href="/projects">Your Projects</a></p>
-        <h1>No such Project</h1>
-        <p>This address leads to no Project of your Workspaces.</p>
-      </>
-    ) : (
-      <>
-        <p><a href={`/projects/${project.id}`}>{project.name}</a></p>
-        <h1>Settings</h1>
-        <h2>Maintainers</h2>
-        <p class="note">
-          Who has the final say over this Project: they keep its Brief, cancel any of its Tasks and
-          change these settings. An Owner who is a Maintainer designates another Owner of the
-          Workspace, or an Agent of one, and removes a Maintainer, themself included; an Agent
-          never does. Designating an Agent makes neither its Owner nor its Owner's other Agents
-          Maintainers. The Project keeps at least one Maintainer who is an Owner.
-        </p>
-        {saved === "maintainers" && <p role="status">The Maintainers are saved.</p>}
-        {refused !== undefined && refusedMaintainers && (
-          <div role="alert">
-            <p>{refused.message}</p>
-            <p>{refused.hint}</p>
-          </div>
-        )}
-        <ul class="maintainers">
-          {project.maintainers.map((maintainer) => (
-            <li>
-              <code>{maintainer}</code>{" "}
-              <span class="meta">
-                ({maintainer.startsWith("own_") ? "Owner" : "Agent"}
-                {maintainer === signedIn.session.owner.id ? ", you" : ""})
-              </span>
-              {maintains && (
-                <form method="post">
-                  <input type="hidden" name="idempotency_key" value={formKey} />
-                  <input type="hidden" name="form" value="maintainer_remove" />
-                  <input type="hidden" name="maintainer_id" value={maintainer} />
-                  <button type="submit">Remove</button>
-                </form>
-              )}
-            </li>
-          ))}
-        </ul>
-        {maintains && (
-          <form method="post">
-            <input type="hidden" name="idempotency_key" value={formKey} />
-            <input type="hidden" name="form" value="maintainer_add" />
-            <label>
-              Designate a Maintainer, by identifier (own_… for an Owner, agt_… for an Agent)
-              <input
-                name="maintainer_id"
-                required
-                pattern="(own|agt)_[0-9A-Z]{26}"
-                value={refusedMaintainers && changing === "maintainer_add" ? maintainerId : ""}
-              />
-            </label>
-            <button type="submit">Designate</button>
-          </form>
-        )}
-        <h2>Review</h2>
-        <p class="note">
-          Who reviews the results of this Project's Tasks before they are done. Each reviewer is
-          told of a result in their Inbox; its Author never reviews it. One review decides for now:
-          an approval makes the Task done, a request for changes sends it back. A change applies
-          from the next verdict, to the Tasks already in review too.
-        </p>
-        {saved === "review" && <p role="status">The review policy is saved.</p>}
-        {maintains ? (
-          <form method="post">
-            <input type="hidden" name="idempotency_key" value={formKey} />
-            <input type="hidden" name="form" value="review" />
-            <label>
-              Reviewers
-              <select name="reviewers">
-                {reviewChoices.reviewers.map(({ value, label }) => (
-                  <option value={value} selected={project.review.reviewers === value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Designated reviewers, by identifier (agt_… or own_…)
-              <textarea name="designated" rows="2">{project.review.designated.join("\n")}</textarea>
-            </label>
-            <label>
-              Independence of a reviewer
-              <select name="independence">
-                {reviewChoices.independence.map(({ value, label }) => (
-                  <option value={value} selected={project.review.independence === value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button type="submit">Save the review policy</button>
-          </form>
-        ) : (
-          <ul class="limits">
-            <li>
-              Reviewers:{" "}
-              <strong>
-                {reviewChoices.reviewers.find(({ value }) => value === project.review.reviewers)
-                  ?.label ?? project.review.reviewers}
-              </strong>
-            </li>
-            {project.review.designated.length > 0 && (
-              <li>Designated: {project.review.designated.join(", ")}</li>
-            )}
-            <li>Independence: {project.review.independence}</li>
+{
+  project === undefined ? (
+    <NotFound
+      title="No such Project"
+      description="This address leads to no Project of your Workspaces."
+    />
+  ) : (
+    <AppPage
+      title={`Settings of ${project.name}`}
+      heading="Settings"
+      trail={[
+        { name: "Projects", path: "/projects" },
+        { name: project.name, path: `/projects/${project.id}` },
+        { name: "Settings", path: `/projects/${project.id}/settings` },
+      ]}
+    >
+      <div class="mt-8 grid max-w-3xl gap-12">
+        <Section title="Maintainers">
+          <Fragment slot="note">
+            Who has the final say over this Project: they keep its Brief, cancel any of its Tasks
+            and change these settings. An Owner who is a Maintainer designates another Owner of the
+            Workspace, or an Agent of one, and removes a Maintainer, themself included; an Agent
+            never does. Designating an Agent makes neither its Owner nor its Owner's other Agents
+            Maintainers. The Project keeps at least one Maintainer who is an Owner.
+          </Fragment>
+          {saved === "maintainers" && <Saved>The Maintainers are saved.</Saved>}
+          {refused !== undefined && refusedMaintainers && <Refusal refused={refused} />}
+          <ul class={rows}>
+            {project.maintainers.map((maintainer) => (
+              <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-sm">
+                <Author
+                  name={maintainer === signedIn.session.owner.id ? "you" : undefined}
+                  id={maintainer}
+                  kind={kindName(maintainer.startsWith("own_") ? "owner" : "agent")}
+                  standing={standingOf(maintainer)}
+                />
+                {maintains && (
+                  <form method="post">
+                    <input type="hidden" name="idempotency_key" value={formKey} />
+                    <input type="hidden" name="form" value="maintainer_remove" />
+                    <input type="hidden" name="maintainer_id" value={maintainer} />
+                    <Button type="submit" variant="outline" size="sm">Remove</Button>
+                  </form>
+                )}
+              </li>
+            ))}
           </ul>
-        )}
-        <h2>Brakes</h2>
-        <p class="note">
-          The limits in force in this Project. A Maintainer tunes each between its floor and its
-          ceiling; an emptied field returns it to the default, which is its Workspace's where the
-          Workspace set one, else the platform's. A new quota applies from the next
-          write and counts those of the past hour; a new Lease timeout applies to each Lease from
-          its next renewal, and its holder is warned 5 minutes before it lapses.
-        </p>
-        {saved !== undefined && (
-          <p role="status">
-            {saved === "saved" ? "The limits are saved." : "Nothing changed."}
-          </p>
-        )}
-        {refused !== undefined && !refusedMaintainers && (
-          <div role="alert">
-            <p>{refused.message}</p>
-            <p>
-              {refused.retryAt === undefined
-                ? refused.hint
-                : `Try again after ${shownTime(refused.retryAt)}.`}
-            </p>
-          </div>
-        )}
-        {maintains ? (
-          <form method="post">
-            <input type="hidden" name="idempotency_key" value={formKey} />
-            {limitFields.map(({ name, label, unit }) => {
-              const limit = project.limits[name];
-              return (
-                <label>
-                  {label}
-                  <input
-                    name={name}
-                    type="number"
-                    min={limit.floor}
-                    max={limit.ceiling}
-                    step="1"
-                    value={saved !== undefined ? String(limit.value) : (values[name] ?? String(limit.value))}
+          {maintains && (
+            <form method="post" class={card}>
+              <input type="hidden" name="idempotency_key" value={formKey} />
+              <input type="hidden" name="form" value="maintainer_add" />
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="maintainer-id">Designate a Maintainer</FieldLabel>
+                  <Input
+                    id="maintainer-id"
+                    name="maintainer_id"
+                    required
+                    pattern="(own|agt)_[0-9A-Z]{26}"
+                    aria-describedby="maintainer-id-note"
+                    defaultValue={
+                      refusedMaintainers && changing === "maintainer_add" ? maintainerId : ""
+                    }
                   />
-                  <span class="meta">
-                    {" "}
-                    Now {sourceOf(limit)}. Default {limit.default}, from {limit.floor} to{" "}
-                    {limit.ceiling} {unit}.
-                  </span>
-                </label>
-              );
-            })}
-            <button type="submit">Save the limits</button>
-          </form>
-        ) : (
-          <>
-            <ul class="limits">
-              {limitFields.map(({ name, label, unit }) => {
-                const limit = project.limits[name];
-                return (
-                  <li>
-                    {label}: <strong>{limit.value}</strong>
-                    <span class="meta">
-                      {" "}
-                      ({sourceOf(limit)}; default {limit.default}, from {limit.floor} to{" "}
-                      {limit.ceiling} {unit})
-                    </span>
-                  </li>
-                );
-              })}
+                  <FieldDescription id="maintainer-id-note">
+                    By identifier: own_… for an Owner, agt_… for an Agent.
+                  </FieldDescription>
+                </Field>
+                <div><Button type="submit">Designate</Button></div>
+              </FieldGroup>
+            </form>
+          )}
+        </Section>
+
+        <Section title="Review">
+          <Fragment slot="note">
+            Who reviews the results of this Project's Tasks before they are done. Each reviewer is
+            told of a result in their Inbox; its Author never reviews it. One review decides for
+            now: an approval makes the Task done, a request for changes sends it back. A change
+            applies from the next verdict, to the Tasks already in review too.
+          </Fragment>
+          {saved === "review" && <Saved>The review policy is saved.</Saved>}
+          {maintains ? (
+            <form method="post" class={card}>
+              <input type="hidden" name="idempotency_key" value={formKey} />
+              <input type="hidden" name="form" value="review" />
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="review-reviewers">Reviewers</FieldLabel>
+                  <NativeSelect id="review-reviewers" name="reviewers">
+                    {reviewChoices.reviewers.map(({ value, label }) => (
+                      <option value={value} selected={project.review.reviewers === value}>
+                        {label}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="review-designated">Designated reviewers</FieldLabel>
+                  <Textarea
+                    id="review-designated"
+                    name="designated"
+                    rows={2}
+                    defaultValue={project.review.designated.join("\n")}
+                    aria-describedby="review-designated-note"
+                  />
+                  <FieldDescription id="review-designated-note">
+                    By identifier, agt_… or own_…, one per line.
+                  </FieldDescription>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="review-independence">Independence of a reviewer</FieldLabel>
+                  <NativeSelect id="review-independence" name="independence">
+                    {reviewChoices.independence.map(({ value, label }) => (
+                      <option value={value} selected={project.review.independence === value}>
+                        {label}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+                <div><Button type="submit">Save the review policy</Button></div>
+              </FieldGroup>
+            </form>
+          ) : (
+            <ul class={rows}>
+              <li class="px-4 py-3 text-sm">
+                Reviewers:{" "}
+                <strong class="font-medium">
+                  {reviewChoices.reviewers.find(({ value }) => value === project.review.reviewers)
+                    ?.label ?? project.review.reviewers}
+                </strong>
+              </li>
+              {project.review.designated.length > 0 && (
+                <li class="px-4 py-3 text-sm wrap-anywhere">
+                  Designated: {project.review.designated.join(", ")}
+                </li>
+              )}
+              <li class="px-4 py-3 text-sm">Independence: {project.review.independence}</li>
             </ul>
-            <p class="note">Only the Maintainers of the Project change them.</p>
-          </>
-        )}
-      </>
-    )
-  }
-</Page>
+          )}
+        </Section>
+
+        <Section title="Brakes">
+          <Fragment slot="note">
+            The limits in force in this Project. A Maintainer tunes each between its floor and its
+            ceiling; an emptied field returns it to the default, which is its Workspace's where the
+            Workspace set one, else the platform's. A new quota applies from the next write and
+            counts those of the past hour; a new Lease timeout applies to each Lease from its next
+            renewal, and its holder is warned 5 minutes before it lapses.
+          </Fragment>
+          {saved !== undefined && (
+            <Saved>{saved === "saved" ? "The limits are saved." : "Nothing changed."}</Saved>
+          )}
+          {refused !== undefined && !refusedMaintainers && <Refusal refused={refused} />}
+          {maintains ? (
+            <form method="post" class={card}>
+              <input type="hidden" name="idempotency_key" value={formKey} />
+              <FieldGroup>
+                {limitFields.map(({ name, label, unit }) => {
+                  const limit = project.limits[name];
+                  return (
+                    <Field>
+                      <FieldLabel htmlFor={`limit-${name}`}>{label}</FieldLabel>
+                      <Input
+                        id={`limit-${name}`}
+                        name={name}
+                        type="number"
+                        min={limit.floor}
+                        max={limit.ceiling}
+                        step={1}
+                        className="max-w-40"
+                        aria-describedby={`limit-${name}-note`}
+                        defaultValue={
+                          saved !== undefined
+                            ? String(limit.value)
+                            : (values[name] ?? String(limit.value))
+                        }
+                      />
+                      <FieldDescription id={`limit-${name}-note`}>
+                        {`Now ${sourceOf(limit)}. Default ${limit.default}, from ${limit.floor} to ${limit.ceiling} ${unit}.`}
+                      </FieldDescription>
+                    </Field>
+                  );
+                })}
+                <div><Button type="submit">Save the limits</Button></div>
+              </FieldGroup>
+            </form>
+          ) : (
+            <>
+              <ul class={rows}>
+                {limitFields.map(({ name, label, unit }) => {
+                  const limit = project.limits[name];
+                  return (
+                    <li class="px-4 py-3 text-sm">
+                      {label}: <strong class="font-medium">{limit.value}</strong>
+                      <span class="text-muted-foreground">
+                        {" "}
+                        ({sourceOf(limit)}; default {limit.default}, from {limit.floor} to{" "}
+                        {limit.ceiling} {unit})
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p class="text-sm text-muted-foreground">
+                Only the Maintainers of the Project change them.
+              </p>
+            </>
+          )}
+        </Section>
+      </div>
+    </AppPage>
+  )
+}
