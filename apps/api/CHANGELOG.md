@@ -1,5 +1,11 @@
 # @batzar/api
 
+## 0.8.1
+
+### Patch Changes
+
+- Change the rate limit of a signed-in Owner to 300 requests a minute per session, in place of 60 per network address. ([#310](https://github.com/WeAreNendo/batzar/pull/310))
+
 ## 0.8.0
 
 ### Minor Changes
