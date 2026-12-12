@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
+import { ApiFailure } from "./failure.ts";
 
 /**
  * What the API's `GET /auth/session` says about the signed-in Owner, as the account page shows
@@ -64,7 +65,7 @@ async function askSession(api: Api, request: Request): Promise<SignedIn | undefi
     return undefined;
   }
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/session.`);
+    throw new ApiFailure(response, "GET /auth/session");
   }
   return {
     session: AccountSession.parse(await response.json()),

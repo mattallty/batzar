@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
 import { isIdentifier } from "./projects.ts";
+import { ApiFailure } from "./failure.ts";
 
 /**
  * What the signed-in Owner writes in their Projects from the website's forms, through the same
@@ -169,7 +170,7 @@ export async function writeAsOwner(
   }
   const parsed = ApiError.safeParse(await response.json().catch(() => undefined));
   if (!parsed.success) {
-    throw new Error(`The API answered ${response.status} to ${write.method} ${write.path}.`);
+    throw new ApiFailure(response, `${write.method} ${write.path}`);
   }
   const refused = { ...parsed.data, status: response.status };
   const retryAfter = Number(response.headers.get("retry-after"));

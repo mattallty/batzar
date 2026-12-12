@@ -5,18 +5,12 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Api, ApiEnv } from "../app.ts";
 import { rateLimitKey } from "../identity/rate-limit.ts";
 import { sendEmail, takeFromBudget } from "../email.ts";
-import {
-  basePath,
-  cookiePrefix,
-  ownerAuth,
-  passkeyChallengeCookie,
-  siteOrigin,
-  waitlistedCode,
-} from "./auth.ts";
+import { basePath, ownerAuth, passkeyChallengeCookie, siteOrigin, waitlistedCode } from "./auth.ts";
 import { addToCount, takeFromCount } from "./counters.ts";
 import { codeEmail } from "./messages.ts";
 import { personalWorkspace } from "./workspaces.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
+import { cookieName, cookies } from "./cookies.ts";
 import { authSecret, emailKey, signedCookieValue } from "./signing.ts";
 import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
 import { isOperator } from "./waitlist.ts";
@@ -91,24 +85,6 @@ export function forward(
   );
 }
 
-/** Cookie values by name, as the browser sent them. */
-function cookies(header: string | undefined): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const part of (header ?? "").split(";")) {
-    const at = part.indexOf("=");
-    if (at > 0) {
-      map.set(part.slice(0, at).trim(), part.slice(at + 1).trim());
-    }
-  }
-  return map;
-}
-
-/** The name Better Auth gives one of its cookies, with or without the secure prefix. */
-function cookieName(c: OwnerRequest, name: string): string {
-  const secure = new URL(c.env.SITE_ORIGIN).protocol === "https:";
-  return `${secure ? "__Secure-" : ""}${cookiePrefix}.${name}`;
-}
-
 const CodeRequest = z.object({
   email: z.email().max(254),
   turnstile_token: z.string().min(1).max(4096),
@@ -153,7 +129,7 @@ async function takeBackAttempt(env: Env, email: string): Promise<void> {
  * before is signed out for good: the new session's cookie already replaces its cookie.
  */
 export async function endPreviousSession(c: OwnerContext): Promise<void> {
-  if (cookies(c.req.header("cookie")).has(cookieName(c, "session_token"))) {
+  if (cookies(c.req.header("cookie")).has(cookieName(c.env, "session_token"))) {
     await forward(c, "sign-out", { method: "POST", body: "{}" });
   }
 }
@@ -161,7 +137,7 @@ export async function endPreviousSession(c: OwnerContext): Promise<void> {
 /** Ends the session this browser holds, if any, and returns the header that expires its cookie. */
 async function signOut(c: OwnerContext): Promise<Array<string>> {
   const jar = cookies(c.req.header("cookie"));
-  const name = cookieName(c, "session_token");
+  const name = cookieName(c.env, "session_token");
   if (!jar.has(name)) {
     return [];
   }
@@ -179,7 +155,7 @@ async function signOut(c: OwnerContext): Promise<Array<string>> {
 export function expiredSessionCookies(c: OwnerContext): Array<string> {
   const jar = cookies(c.req.header("cookie"));
   const secure = secureCookies(c);
-  const name = cookieName(c, "session_token");
+  const name = cookieName(c.env, "session_token");
   return jar.has(name)
     ? [`${name}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`]
     : [];
@@ -187,7 +163,7 @@ export function expiredSessionCookies(c: OwnerContext): Array<string> {
 
 /** The challenge of the passkey ceremony this browser started, if its cookie's signature is ours. */
 async function passkeyChallenge(c: OwnerContext): Promise<string | undefined> {
-  const cookie = cookies(c.req.header("cookie")).get(cookieName(c, passkeyChallengeCookie));
+  const cookie = cookies(c.req.header("cookie")).get(cookieName(c.env, passkeyChallengeCookie));
   return cookie === undefined ? undefined : signedCookieValue(authSecret(c.env), cookie);
 }
 
@@ -551,7 +527,7 @@ const SessionAnswer = z
 
 /** The session this browser's cookie names, if it is live, with the cookies that extend it. */
 async function signedInOwner(c: OwnerRequest) {
-  if (!cookies(c.req.header("cookie")).has(cookieName(c, "session_token"))) {
+  if (!cookies(c.req.header("cookie")).has(cookieName(c.env, "session_token"))) {
     return undefined;
   }
   const answer = await forward(c, "get-session", { method: "GET" });

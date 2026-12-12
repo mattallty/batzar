@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Scope } from "./claim.ts";
 import type { Api } from "../api.ts";
+import { ApiFailure } from "./failure.ts";
 
 /** An Agent as its Owner sees it. */
 export const OwnedAgent = z.object({
@@ -35,7 +36,7 @@ export async function readAgents(api: Api, request: Request): Promise<AgentsPage
     }),
   );
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/agents.`);
+    throw new ApiFailure(response, "GET /auth/agents");
   }
   return AgentsPage.parse(await response.json());
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
+import { ApiFailure } from "./failure.ts";
 
 /**
  * The Waitlist as an Operator reads it on the website (ADR-0033), from the API's
@@ -70,7 +71,7 @@ export async function readWaitlist(
     return undefined;
   }
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/operator/waitlist.`);
+    throw new ApiFailure(response, "GET /auth/operator/waitlist");
   }
   return WaitlistPage.parse(await response.json());
 }

@@ -1116,6 +1116,16 @@ export default {
         url.searchParams.get("cursor") === waitlist.next_cursor ? olderWaitlist : waitlist,
       );
     }
+    // An Owner past the API's limit of calls a minute, and one whose session the API fails to read.
+    if (cookie.includes("batzar.session_token=too-many")) {
+      return Response.json(
+        { code: "rate_limited", message: "Too many requests in the last minute.", hint: "Wait." },
+        { status: 429, headers: { "Retry-After": "60" } },
+      );
+    }
+    if (cookie.includes("batzar.session_token=failing")) {
+      return error(500, "internal", "Something failed.");
+    }
     if (url.pathname === "/auth/session") {
       // The session is extended, as Better Auth does once a day.
       return cookie.includes("batzar.session_token=signed-in")

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { api, claimedAgent, fromAgent } from "./ceremony.ts";
+import { api, claimedAgent, fromAgent, signUp } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 import { send, withinOneLimitWindow } from "./harness/index.ts";
 
 // The coarse rate limit at the edge of the API (docs/spec.md, the table of defaults; ADR-0008):
-// requests a minute per network address without a token, and per access token from any address.
+// requests a minute per network address without a token, and per access token or Owner's session from
+// any address.
 // Each test calls inside one window of the limit (test/harness/README.md), from network addresses
 // and tokens that no other test sends from.
 
@@ -25,6 +26,11 @@ function health(address: string, token?: string): Promise<Response> {
     headers.set("authorization", `Bearer ${token}`);
   }
   return send(`${api}/v1/health`, { headers });
+}
+
+/** A read of the website's for the Owner whose cookie it carries, from the Owner's address. */
+function session(address: string, cookie: string): Promise<Response> {
+  return send(`${api}/auth/session`, { headers: { "cf-connecting-ip": address, cookie } });
 }
 
 /** Sends `count` calls, 20 at a time, and gives their statuses in order. */
@@ -83,4 +89,35 @@ describe("The rate limit at the edge", () => {
       expect(statuses.filter((status) => status === 429)).toHaveLength(21);
     },
   );
+
+  test(
+    "refuses an Owner's session past 300 requests a minute, not past the 60 of their address",
+    // As the calls of an access token above.
+    { timeout: 20_000 },
+    async () => {
+      const { statuses, anonymous } = await withinOneLimitWindow(async () => {
+        const owner = await signUp();
+        const address = freshAddress();
+        const statuses = await statusesOf(320, () => session(address, owner.cookie));
+        // The Owner's calls took nothing from the share of their address.
+        const anonymous = await health(address);
+        return { statuses, anonymous };
+      });
+
+      expect(statuses.filter((status) => status === 200)).toHaveLength(300);
+      expect(statuses.filter((status) => status === 429)).toHaveLength(20);
+      expect(anonymous.status).not.toBe(429);
+    },
+  );
+
+  test("counts a session cookie that no sign-in gave against the network address", async () => {
+    const statuses = await withinOneLimitWindow(() => {
+      const address = freshAddress();
+      return statusesOf(80, () =>
+        session(address, `__Secure-batzar.session_token=${crypto.randomUUID()}.${btoa("made up")}`),
+      );
+    });
+
+    expect(statuses.filter((status) => status === 429)).toHaveLength(20);
+  });
 });

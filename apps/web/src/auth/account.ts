@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
+import { ApiFailure } from "./failure.ts";
 
 /** A Workspace as the deletion of an account names it (#109). */
 const WorkspaceOfDeletion = z.object({
@@ -43,7 +44,7 @@ export async function readDeletionPlan(
     return undefined;
   }
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/account/deletion.`);
+    throw new ApiFailure(response, "GET /auth/account/deletion");
   }
   return DeletionPlan.parse(await response.json());
 }
@@ -73,7 +74,7 @@ export async function readInboxEmail(api: Api, request: Request): Promise<InboxE
     }),
   );
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/account/inbox-email.`);
+    throw new ApiFailure(response, "GET /auth/account/inbox-email");
   }
   return InboxEmailSettings.parse(await response.json());
 }

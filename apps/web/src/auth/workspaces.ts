@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
+import { ApiFailure } from "./failure.ts";
 
 const WorkspaceLimit = z.object({
   value: z.number().nullable(),
@@ -120,7 +121,7 @@ export async function readInvitations(
     }),
   );
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/invitations.`);
+    throw new ApiFailure(response, "GET /auth/invitations");
   }
   return z.object({ invitations: z.array(ReceivedInvitation) }).parse(await response.json())
     .invitations;
@@ -134,7 +135,7 @@ export async function readWorkspaces(api: Api, request: Request): Promise<Worksp
     }),
   );
   if (!response.ok) {
-    throw new Error(`The API answered ${response.status} to GET /auth/workspaces.`);
+    throw new ApiFailure(response, "GET /auth/workspaces");
   }
   return WorkspacesPage.parse(await response.json());
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Api } from "../api.ts";
+import { ApiFailure } from "./failure.ts";
 
 /**
  * What the signed-in Owner reads of their Projects, through the same API operations as the CLI
@@ -247,9 +248,7 @@ export async function readAsOwner<T>(
     return undefined;
   }
   if (!response.ok) {
-    throw new Error(
-      `The API answered ${response.status} to GET ${new URL(path, request.url).pathname}.`,
-    );
+    throw new ApiFailure(response, `GET ${new URL(path, request.url).pathname}`);
   }
   return schema.parse(await response.json());
 }

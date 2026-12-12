@@ -37,7 +37,7 @@ export default {
         }
       }
     }
-    const response = await handle(request, env, context);
+    const response = withRefusal(await handle(request, env, context));
     // Only a static twin, which the assets binding serves as text, is relabelled: a page rendered
     // per request under a `.md` address keeps its own type.
     const servedType = response.headers.get("Content-Type") ?? "";
@@ -51,6 +51,16 @@ export default {
     return applyIndexing(response, indexing);
   },
 } satisfies ExportedHandler<Env>;
+
+/**
+ * The response, with 429 in place of 500 when `src/pages/500.astro` says when to load the page
+ * again: the API refused its calls for being too many, and the website did not fail.
+ */
+function withRefusal(response: Response): Response {
+  return response.status === 500 && response.headers.has("Retry-After")
+    ? new Response(response.body, { status: 429, headers: response.headers })
+    : response;
+}
 
 /** The response with `Vary: Accept` if it varies, and the `Content-Type` given if any. */
 function withHeaders(response: Response, change: { vary: boolean; type?: string }): Response {

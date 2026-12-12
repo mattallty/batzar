@@ -4,6 +4,7 @@ import { rateLimited, secretDetected } from "./errors.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
 import { isVouched } from "./identity/authenticate.ts";
 import { rateLimitKey } from "./identity/rate-limit.ts";
+import { signedSessionToken } from "./owners/cookies.ts";
 import { findSecret } from "./secrets.ts";
 import type { Env } from "./env.ts";
 
@@ -18,18 +19,23 @@ function bearerOf(request: Request): string | undefined {
   return match?.[1];
 }
 
-/** The key of `token` in the rate limiter: a hash, never the token. */
-async function tokenKey(token: string): Promise<string> {
+/** The key of a `kind` of `token` in the rate limiter: a hash, never the token. */
+async function tokenKey(kind: "token" | "session", token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0"));
-  return `token:${hex.join("").slice(0, 32)}`;
+  return `${kind}:${hex.join("").slice(0, 32)}`;
 }
 
 /**
- * A coarse rate limit on every request: per access token, and per network address for a request
- * without one (src/limits.ts, `requestsPerToken` and `requestsPerAddress`). The key is a hash of
- * the token, which goes to Cloudflare's rate limiter only. A request that the MCP endpoint makes
- * in memory was counted at the endpoint already, and passes.
+ * A coarse rate limit on every request: per access token, per Owner's session, and per network
+ * address for a request without either (src/limits.ts, `requestsPerToken` and
+ * `requestsPerAddress`). The key is a hash of the token, which goes to the rate limiter only. A
+ * request that the MCP endpoint makes in memory was counted at the endpoint already, and passes.
+ *
+ * An Owner's session has the limit of an access token, since one page of the website reads the API
+ * some twenty times. Only a cookie we signed counts so: made-up cookies count against the network
+ * address, so that a new one on each request gains nothing. A session that ended keeps its count,
+ * which gives whoever holds its cookie no more than a live one.
  *
  * A token that no operation accepted, a made-up one or one sent where none is needed, counts
  * against the network address too, once the request is answered: past the limit its answer is
@@ -48,13 +54,18 @@ export const edgeRateLimit = createMiddleware<{
     c.env.API_NETWORK_RATE_LIMIT.limit({ key: rateLimitKey(callerAddress(c.env, c.req.raw)) });
   const token = bearerOf(c.req.raw);
   if (token === undefined) {
-    if (!(await byAddress()).success) {
+    const session = await signedSessionToken(c.env, c.req.header("cookie"));
+    const counted =
+      session === undefined
+        ? await byAddress()
+        : await c.env.API_TOKEN_RATE_LIMIT.limit({ key: await tokenKey("session", session) });
+    if (!counted.success) {
       return refused();
     }
     await next();
     return undefined;
   }
-  if (!(await c.env.API_TOKEN_RATE_LIMIT.limit({ key: await tokenKey(token) })).success) {
+  if (!(await c.env.API_TOKEN_RATE_LIMIT.limit({ key: await tokenKey("token", token) })).success) {
     return refused();
   }
   await next();

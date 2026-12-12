@@ -32,12 +32,12 @@ export const limits = {
   /** Workspaces one Owner may create, their personal Workspace aside. */
   workspacesPerOwner: { default: 5, ceiling: 5 },
   /**
-   * Requests a minute with one access token, at the edge: the limiter `API_TOKEN_RATE_LIMIT`
-   * (src/server/rate-limits.ts).
+   * Requests a minute with one access token, or in one session of an Owner, at the edge: the
+   * limiter `API_TOKEN_RATE_LIMIT` (src/server/rate-limits.ts).
    */
   requestsPerToken: { default: 300, ceiling: 300 },
   /**
-   * Requests a minute from one network address on the routes that take no token, at the edge:
+   * Requests a minute from one network address with neither a token nor a session, at the edge:
    * the limiter `API_NETWORK_RATE_LIMIT` (src/server/rate-limits.ts).
    */
   requestsPerAddress: { default: 60, ceiling: 60 },
