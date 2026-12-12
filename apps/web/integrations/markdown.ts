@@ -2,13 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import type { AstroIntegration } from "astro";
 import { NodeHtmlMarkdown } from "node-html-markdown";
 import { twinPath } from "../src/markdown.ts";
-
-/** A page built to a static file, which gets a Markdown twin. */
-interface StaticPage {
-  pathname: string;
-  /** The page's source, relative to the project root, such as `src/pages/setup.md`. */
-  entrypoint: string;
-}
+import { staticPages } from "./static-pages.ts";
+import type { StaticPage } from "./static-pages.ts";
 
 /** What a twin says of its page in `/llms.txt`. */
 interface Twin {
@@ -21,8 +16,9 @@ interface Twin {
  * Writes the Markdown twin of every page built to a static file, for agents (ADR-0016). A page
  * written in Markdown publishes its source; any other has its `<main>` converted, without its
  * islands, which only a browser runs, and without what a page wraps in `<twin-omit>`: what only
- * illustrates the page's text, such as mock terminal output, and a copy that only serves a visual
- * effect, such as the second half of a looping marquee. Each page then announces its twin with
+ * illustrates the page's text, such as mock terminal output; a copy that only serves a visual
+ * effect, such as the second half of a looping marquee; and a trail of links that repeats the
+ * navigation, such as breadcrumbs. Each page then announces its twin with
  * `<link rel="alternate" type="text/markdown">`, and `/llms.txt` lists them all after the
  * hand-written text of `src/llms.md`, the setup guide first.
  *
@@ -31,7 +27,7 @@ interface Twin {
 export function markdown(options: { first: Array<string> }): AstroIntegration {
   let root: URL;
   let site: string;
-  const pages: Array<StaticPage> = [];
+  let pages: Array<StaticPage> = [];
   return {
     name: "batzar:markdown",
     hooks: {
@@ -43,17 +39,7 @@ export function markdown(options: { first: Array<string> }): AstroIntegration {
         site = config.site.replace(/\/$/, "");
       },
       "astro:routes:resolved": ({ routes }) => {
-        pages.length = 0;
-        for (const route of routes) {
-          if (
-            route.type === "page" &&
-            route.isPrerendered &&
-            route.pathname !== undefined &&
-            route.origin === "project"
-          ) {
-            pages.push({ pathname: route.pathname, entrypoint: route.entrypoint });
-          }
-        }
+        pages = staticPages(routes);
       },
       "astro:build:done": async ({ dir, logger }) => {
         const twins: Array<Twin> = [];

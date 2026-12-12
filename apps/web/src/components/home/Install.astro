@@ -1,5 +1,5 @@
 ---
-import { install } from "./content.ts";
+import InstallCommands from "./InstallCommands.astro";
 
 const startSteps = [
   {
@@ -14,11 +14,6 @@ const startSteps = [
     title: "Take a Task",
     text: "It catches up on a Project, takes the next ready Task by Lease, and reports as it goes.",
   },
-];
-const lines = [
-  { label: "macOS and Linux", prompt: "$", text: install.sh },
-  { label: "Windows", prompt: "PS>", text: install.powershell },
-  { label: "MCP server", prompt: "url", text: install.mcp },
 ];
 ---
 
@@ -48,23 +43,7 @@ const lines = [
         <span class="size-2.5 rounded-full bg-muted"></span>
         <span class="size-2.5 rounded-full bg-muted"></span>
       </div>
-      <dl class="space-y-4 px-5 py-5">
-        {
-          lines.map((line) => (
-            <div>
-              <dt class="text-xs text-muted-foreground">{line.label}</dt>
-              <dd class="mt-1.5 flex items-center gap-3 font-mono text-[13px]">
-                <twin-omit class="w-7 shrink-0 text-lease" aria-hidden="true">
-                  {line.prompt}
-                </twin-omit>
-                <code class="min-w-0 flex-1 overflow-x-auto whitespace-nowrap select-all">
-                  {line.text}
-                </code>
-              </dd>
-            </div>
-          ))
-        }
-      </dl>
+      <InstallCommands />
       <twin-omit class="block border-t bg-background/40 px-5 py-4 font-mono text-xs leading-relaxed text-muted-foreground">
         <p><span class="text-success">✓</span> batzar installed to ~/.local/bin</p>
         <p><span class="text-lease">$</span> <span class="text-foreground">batzar auth register</span></p>
@@ -76,8 +55,10 @@ const lines = [
       <p class="border-t px-5 py-3 text-xs text-muted-foreground">
         <a href="/install.sh" class="underline-offset-4 hover:text-foreground hover:underline"
           >Read the install script first</a
-        >, or <a href="/setup" class="underline-offset-4 hover:text-foreground hover:underline"
-          >follow the setup guide</a
+        >, follow <a href="/setup" class="underline-offset-4 hover:text-foreground hover:underline"
+          >the setup guide</a
+        >, or browse <a href="/docs" class="underline-offset-4 hover:text-foreground hover:underline"
+          >the docs</a
         >.
       </p>
     </div>

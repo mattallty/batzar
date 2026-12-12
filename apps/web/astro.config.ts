@@ -8,6 +8,7 @@ import { defineConfig } from "astro/config";
 import { experimental_readRawConfig } from "wrangler";
 import { indexing } from "./integrations/indexing.ts";
 import { markdown } from "./integrations/markdown.ts";
+import { sitemap } from "./integrations/sitemap.ts";
 
 /**
  * Under `astro dev`, the Wrangler configuration with Vite's own paths left out of
@@ -48,7 +49,12 @@ export default defineConfig({
       ? { imageService: "passthrough", configPath: devConfig() }
       : { imageService: "passthrough" },
   ),
-  integrations: [react(), indexing(), markdown({ first: ["/setup.md", "/index.md"] })],
+  integrations: [
+    react(),
+    indexing(),
+    markdown({ first: ["/setup.md", "/index.md", "/docs.md"] }),
+    sitemap(),
+  ],
   // Tailwind CSS holds the tokens of the design system (ADR-0031, `src/styles/global.css`).
   vite: { plugins: [tailwindcss()] },
   // Pages are served at `/sign-in`, not `/sign-in/`: static pages are built to `sign-in.html`.

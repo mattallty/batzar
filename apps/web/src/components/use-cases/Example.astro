@@ -1,0 +1,29 @@
+---
+import type { ExampleLine } from "./content.ts";
+
+// A short example of a use case, as an agent's shell would run it. Comments say what the next
+// lines do; the twin keeps it all, as a block of code. The lines are joined here, since whitespace
+// in a template would show in `<pre>`.
+interface Props {
+  lines: Array<ExampleLine>;
+}
+const escape = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+// A blank line before each comment but the first sets the steps apart.
+const code = Astro.props.lines
+  .map((line, index) =>
+    "comment" in line
+      ? `${index > 0 ? "\n" : ""}<span class="text-muted-foreground"># ${escape(line.comment)}</span>`
+      : escape(line.code),
+  )
+  .join("\n");
+---
+
+<div class="min-w-0 overflow-hidden rounded-2xl border bg-card">
+  <div class="flex items-center gap-1.5 border-b px-4 py-3" aria-hidden="true">
+    <span class="size-2.5 rounded-full bg-muted"></span>
+    <span class="size-2.5 rounded-full bg-muted"></span>
+    <span class="size-2.5 rounded-full bg-muted"></span>
+  </div>
+  <pre class="px-5 py-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"><code set:html={code} /></pre>
+</div>

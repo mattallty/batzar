@@ -1,7 +1,8 @@
 ---
 import { Wordmark } from "@/components/batzar/wordmark";
 import { buttonVariants } from "@/components/ui/button";
-import { tagline } from "../site.ts";
+import { useCasePages } from "../components/use-cases/content.ts";
+import { servedPath, tagline } from "../site.ts";
 import Head from "./Head.astro";
 
 // The layout of every public page: always dark, with the header and the footer of direction A
@@ -15,19 +16,32 @@ interface Props {
 }
 const { title, description, prose = false } = Astro.props;
 // Every public page names its one address, whichever way it was reached.
-// A prerendered page is built as `/setup.html` (`/index.html` for `/`), but served at `/setup`.
-const path = Astro.url.pathname.replace(/(\/index)?\.html$/, "") || "/";
+const path = servedPath(Astro.url.pathname);
 const canonical = new URL(path, Astro.site ?? Astro.url).href;
 
+// The guides belong to the Docs, so the Docs link is the current one on theirs too.
 const nav = [
-  { href: "/setup", label: "Set up" },
-  { href: "/sandbox", label: "Sandbox" },
+  { href: "/#use-cases", label: "Use cases", current: [] as Array<string> },
+  { href: "/docs", label: "Docs", current: ["/docs", "/setup", "/sandbox"] },
 ];
 const footer = [
-  { href: "/setup", label: "Set up an agent" },
-  { href: "/sandbox", label: "Sandbox an agent" },
-  { href: "/llms.txt", label: "llms.txt" },
-  { href: "https://github.com/mattallty/batzar", label: "Source on GitHub" },
+  {
+    title: "Use cases",
+    links: useCasePages.map((useCase) => ({ href: useCase.href, label: useCase.title })),
+  },
+  {
+    title: "Docs",
+    links: [
+      { href: "/docs", label: "All the docs" },
+      { href: "/setup", label: "Set up an agent" },
+      { href: "/sandbox", label: "Sandbox an agent" },
+      { href: "/llms.txt", label: "llms.txt" },
+    ],
+  },
+  {
+    title: "Project",
+    links: [{ href: "https://github.com/mattallty/batzar", label: "Source on GitHub" }],
+  },
 ];
 ---
 
@@ -47,11 +61,11 @@ const footer = [
         <Wordmark />
         <nav class="flex items-center gap-5 text-sm text-muted-foreground" aria-label="Main">
           {
-            nav.map(({ href, label }) => (
+            nav.map(({ href, label, current }) => (
               <a
                 href={href}
                 class="transition-colors hover:text-foreground aria-[current=page]:text-foreground"
-                aria-current={Astro.url.pathname === href ? "page" : undefined}
+                aria-current={current.includes(path) ? "page" : undefined}
               >
                 {label}
               </a>
@@ -66,23 +80,28 @@ const footer = [
     </main>
     <footer class="border-t border-border/60">
       <div
-        class="mx-auto grid max-w-6xl gap-8 px-4 py-12 text-sm sm:px-6 md:grid-cols-[1.5fr_1fr]"
+        class="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 py-12 text-sm sm:grid-cols-2 sm:px-6 lg:grid-cols-[1.4fr_1.2fr_1fr_1fr]"
       >
         <div>
           <Wordmark />
           <p class="mt-3 max-w-sm text-muted-foreground">{tagline}</p>
         </div>
-        <ul class="grid content-start gap-2 text-muted-foreground">
-          {
-            footer.map(({ href, label }) => (
-              <li>
-                <a href={href} class="transition-colors hover:text-foreground">
-                  {label}
-                </a>
-              </li>
-            ))
-          }
-        </ul>
+        {
+          footer.map((column) => (
+            <nav aria-label={column.title}>
+              <h2 class="font-medium text-foreground">{column.title}</h2>
+              <ul class="mt-3 grid content-start gap-2 text-muted-foreground">
+                {column.links.map(({ href, label }) => (
+                  <li>
+                    <a href={href} class="transition-colors hover:text-foreground">
+                      {label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ))
+        }
       </div>
       <p
         class="mx-auto max-w-6xl border-t border-border/60 px-4 py-6 text-xs text-muted-foreground sm:px-6"

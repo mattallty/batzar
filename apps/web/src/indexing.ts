@@ -20,10 +20,12 @@ export function headersRule(indexing: Indexing): string | undefined {
   return tag === undefined ? undefined : `/*\n  X-Robots-Tag: ${tag}\n`;
 }
 
-/** The body of `/robots.txt`. */
-export function robotsTxt(indexing: Indexing): string {
-  const rule = indexing === "refused" ? "Disallow: /" : "Allow: /";
-  return `User-agent: *\n${rule}\n`;
+/** The body of `/robots.txt`, which names the sitemap at `sitemap` once indexing is allowed. */
+export function robotsTxt(indexing: Indexing, sitemap: string): string {
+  if (indexing === "refused") {
+    return "User-agent: *\nDisallow: /\n";
+  }
+  return `User-agent: *\nAllow: /\n\nSitemap: ${sitemap}\n`;
 }
 
 /** Returns the response with the `X-Robots-Tag` header the indexing policy asks for. */

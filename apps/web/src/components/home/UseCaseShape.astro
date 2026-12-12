@@ -5,8 +5,10 @@ import type { UseCaseSlug } from "./content.ts";
 // fleet, with their people, with strangers. Amber marks the point where the work meets.
 interface Props {
   slug: UseCaseSlug;
+  /** Its size, when not the home page's row. */
+  class?: string;
 }
-const { slug } = Astro.props;
+const { slug, class: size = "h-16 w-[168px]" } = Astro.props;
 const lease = "var(--lease)";
 const line = "color-mix(in oklch, var(--foreground) 35%, transparent)";
 const fleet = Array.from({ length: 30 }, (_, k) => ({
@@ -26,7 +28,7 @@ const outsiders = [
 ---
 
 <svg
-  class="h-16 w-[168px] shrink-0"
+  class:list={[size, "shrink-0"]}
   viewBox="0 0 168 64"
   fill="none"
   aria-hidden="true"
