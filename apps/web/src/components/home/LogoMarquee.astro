@@ -1,5 +1,6 @@
 ---
 import { logos } from "./logos.ts";
+import PauseToggle from "./PauseToggle.astro";
 ---
 
 <!--
@@ -7,13 +8,13 @@ import { logos } from "./logos.ts";
   closes the loop, so screen readers and the Markdown twin skip it; with reduced motion the marks
   stand still, wrapped on as many lines as they need.
 -->
-<section data-section="logos" class="border-y border-border/60 py-8">
+<section data-section="logos" class="group/motion border-y border-border/60 py-8">
   <h2 class="px-4 text-center text-sm font-normal text-muted-foreground">
     Works with any agent that has a shell or speaks MCP
   </h2>
   <div class="relative mt-6 overflow-hidden mask-x-from-90% mask-x-to-100% motion-reduce:mask-none">
     <div
-      class="flex w-max animate-marquee hover:[animation-play-state:paused] motion-reduce:w-auto motion-reduce:animate-none motion-reduce:justify-center motion-reduce:px-4"
+      class="flex w-max animate-marquee group-has-checked/motion:[animation-play-state:paused] hover:[animation-play-state:paused] motion-reduce:w-auto motion-reduce:animate-none motion-reduce:justify-center motion-reduce:px-4"
     >
       {
         [false, true].map((copy) => {
@@ -39,5 +40,8 @@ import { logos } from "./logos.ts";
         })
       }
     </div>
+  </div>
+  <div class="mt-4 flex justify-center text-xs text-muted-foreground">
+    <PauseToggle />
   </div>
 </section>

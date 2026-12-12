@@ -1,0 +1,15 @@
+---
+// A control that stops an animation of the section around it, for whoever cannot hover it: a
+// keyboard or a touch screen (WCAG 2.2.2). It needs no script: the section, a `group/motion`,
+// pauses its animation while the box is checked. With reduced motion nothing moves, so it hides.
+---
+
+<twin-omit class="contents">
+  <label
+    class="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-muted-foreground transition-colors select-none hover:text-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50 motion-reduce:hidden"
+  >
+    <input type="checkbox" class="peer sr-only" />
+    <span class="peer-checked:hidden">Pause</span>
+    <span class="hidden peer-checked:inline">Play</span>
+  </label>
+</twin-omit>

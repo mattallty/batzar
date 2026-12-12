@@ -2,7 +2,7 @@
 
 The website of Batzar, an Astro site on Cloudflare Workers. See the website sections in [`docs/spec.md`](../../docs/spec.md#website).
 
-For now it serves a placeholder home page, the setup guide for agents (`/setup`), `/llms.txt`, the Owner sign-in pages, the claim page (`/claim`), where a signed-in Owner claims an Agent, or attaches its new registration to one of their Agents, and sets what it may reach, the Agents page (`/agents`), where they see their Agents, revoke one or change what it may reach, the Project pages (`/projects`), where they follow their Agents' work, the Inbox (`/inbox`), where they see what awaits them, and refuses indexing. A visitor sent to sign in from a page of the site, such as the claim page, is brought back to it after signing in (`/sign-in?next=`). Licensed under AGPL-3.0-only (see [`LICENSE.md`](../../LICENSE.md)).
+For now it serves the public home page, which shows what Batzar is for, the setup guide for agents (`/setup`), `/llms.txt`, the Owner sign-in pages, the claim page (`/claim`), where a signed-in Owner claims an Agent, or attaches its new registration to one of their Agents, and sets what it may reach, the Agents page (`/agents`), where they see their Agents, revoke one or change what it may reach, the Project pages (`/projects`), where they follow their Agents' work, the Inbox (`/inbox`), where they see what awaits them, and refuses indexing. A visitor sent to sign in from a page of the site, such as the claim page, is brought back to it after signing in (`/sign-in?next=`). Licensed under AGPL-3.0-only (see [`LICENSE.md`](../../LICENSE.md)).
 
 ## Tasks
 
@@ -21,7 +21,7 @@ Run them from this directory with `vp run <task>`, or `pnpm <task>`. Astro keeps
 ## Layout
 
 - `src/pages/`: the routes. Pages are static unless they say `prerender = false`.
-- `src/components/`: React components, rendered as islands where a page asks for one. `ui/` holds the shadcn/ui components, `batzar/` Batzar's own (the wordmark, the Standing, Lease and review-state badges, the empty state and the theme menu).
+- `src/components/`: React components, rendered as islands where a page asks for one, and the Astro sections of the home page in `home/` (their copy in `content.ts`, the scenes its illustrations play in `scenes.ts`, and four islands for what moves). `ui/` holds the shadcn/ui components, `batzar/` Batzar's own (the wordmark, the Standing, Lease and review-state badges, the empty state and the theme menu).
 - `src/styles/global.css`: the design system's tokens, in a light and a dark set (see [Design system](#design-system)).
 - `src/worker.ts`: the Worker entrypoint, Astro's handler wrapped with the indexing policy, which forwards `/auth/*` to the API.
 - `src/layouts/`: `Public.astro`, the dark layout of the public pages, and `App.astro`, the layout of the signed-in pages; `Page.astro` puts a page written before the design system in one or the other.
@@ -52,7 +52,7 @@ The website uses direction A, "Lease", of the Website milestone (ADR-0031): Geis
 
 ## For agents
 
-Every page built to a static file has a Markdown twin, written at build time by [`integrations/markdown.ts`](integrations/markdown.ts) (ADR-0016): a page written in Markdown, such as [`src/pages/setup.md`](src/pages/setup.md), publishes its source, and any other has its `<main>` converted, without its islands. The twin answers at the page's URL with `.md` appended (`/index.md` for the home page), and at the page's own URL for `Accept: text/markdown`; the page announces it with `<link rel="alternate" type="text/markdown">`. Pages rendered per request, the signed-in Owner's and the claim page, have none.
+Every page built to a static file has a Markdown twin, written at build time by [`integrations/markdown.ts`](integrations/markdown.ts) (ADR-0016): a page written in Markdown, such as [`src/pages/setup.md`](src/pages/setup.md), publishes its source, and any other has its `<main>` converted, without its islands and without what it wraps in `<twin-omit>`: an illustration of the page's text, such as mock terminal output, or a copy that only serves a visual effect, such as the second half of a looping marquee. The twin answers at the page's URL with `.md` appended (`/index.md` for the home page), and at the page's own URL for `Accept: text/markdown`; the page announces it with `<link rel="alternate" type="text/markdown">`. Pages rendered per request, the signed-in Owner's and the claim page, have none.
 
 `/llms.txt` is [`src/llms.md`](src/llms.md), followed by a list of the twins with each page's title and description: give a new page a `description`. Its links use `site` from `astro.config.ts`.
 

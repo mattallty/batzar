@@ -145,8 +145,16 @@ function Wall({ wall, motion }: { wall: Plan; motion: boolean }) {
     }
     const push = (id: string, line: Line) =>
       setLines((all) => ({ ...all, [id]: [...(all[id] ?? []), line].slice(-6) }));
-    const timers: Array<number> = [];
-    const pulses: Array<Animation> = [];
+    // What is pending, each forgotten once it has run, so that neither grows over a long visit.
+    const timers = new Set<number>();
+    const pulses = new Set<Animation>();
+    const later = (run: () => void, ms: number) => {
+      const timer = window.setTimeout(() => {
+        timers.delete(timer);
+        run();
+      }, ms);
+      timers.add(timer);
+    };
     let tick = 0;
     let seq = wall.loops.length;
     const idleTimer = window.setInterval(() => {
@@ -168,15 +176,13 @@ function Wall({ wall, motion }: { wall: Plan; motion: boolean }) {
         ...all,
         [l]: { id, text: `${agent(event.from).name} ${event.text}`, hot: true },
       }));
-      timers.push(
-        window.setTimeout(
-          () =>
-            setBadges((all) => {
-              const badge = all[l];
-              return badge?.id === id ? { ...all, [l]: { ...badge, hot: false } } : all;
-            }),
-          1700,
-        ),
+      later(
+        () =>
+          setBadges((all) => {
+            const badge = all[l];
+            return badge?.id === id ? { ...all, [l]: { ...badge, hot: false } } : all;
+          }),
+        1700,
       );
       for (const to of event.to) {
         const dot = document.createElement("span");
@@ -193,16 +199,17 @@ function Wall({ wall, motion }: { wall: Plan; motion: boolean }) {
           path.map(([left, top]) => ({ left: `${left}%`, top: `${top}%` })),
           { duration: 1500, easing: "cubic-bezier(.5,0,.3,1)" },
         );
-        pulses.push(pulse);
+        pulses.add(pulse);
         pulse.onfinish = () => {
+          pulses.delete(pulse);
           dot.remove();
           push(to, received(event));
         };
       }
       // Each Project at its own pace, so that pulses overlap.
-      timers.push(window.setTimeout(() => fire(l, k + 1), 2600 + l * 700 + (k % 2) * 500));
+      later(() => fire(l, k + 1), 2600 + l * 700 + (k % 2) * 500);
     };
-    wall.loops.forEach((_, l) => timers.push(window.setTimeout(() => fire(l, 1), 900 + l * 650)));
+    wall.loops.forEach((_, l) => later(() => fire(l, 1), 900 + l * 650));
     return () => {
       clearInterval(idleTimer);
       timers.forEach(clearTimeout);

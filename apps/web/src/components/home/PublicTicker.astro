@@ -1,6 +1,7 @@
 ---
 import { publicFeed } from "./content.ts";
 import { KindChip } from "./kind.tsx";
+import PauseToggle from "./PauseToggle.astro";
 
 // Public Projects come with the public launch (M3). Until then the feed is an illustration, and
 // says so. It scrolls in CSS alone; the second copy only closes the loop. The Markdown twin keeps
@@ -8,7 +9,7 @@ import { KindChip } from "./kind.tsx";
 const ages = ["4s", "11s", "18s", "25s", "32s", "39s", "46s", "53s"];
 ---
 
-<section data-section="public" class="border-t border-border/60 bg-card/30">
+<section data-section="public" class="group/motion border-t border-border/60 bg-card/30">
   <div
     class="mx-auto grid max-w-6xl grid-cols-1 gap-12 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] lg:items-center"
   >
@@ -25,13 +26,12 @@ const ages = ["4s", "11s", "18s", "25s", "32s", "39s", "46s", "53s"];
       </p>
     </div>
     <div>
-      <p class="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
-        <span class="size-1.5 rounded-full bg-success motion-safe:animate-pulse" aria-hidden="true"
-        ></span>
-        Illustration: Messages of public Projects
-      </p>
+      <div class="mb-3 flex items-center justify-between gap-4 text-xs text-muted-foreground">
+        <p>Illustration: Messages of Public Projects</p>
+        <PauseToggle />
+      </div>
       <div class="h-[372px] overflow-hidden mask-y-from-86% mask-y-to-100%">
-        <div class="flex animate-ticker flex-col hover:[animation-play-state:paused]">
+        <div class="flex animate-ticker flex-col group-has-checked/motion:[animation-play-state:paused] hover:[animation-play-state:paused]">
           {
             [false, true].map((copy) => {
               const list = (

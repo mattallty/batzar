@@ -153,7 +153,7 @@ describe("the website, before the public launch", () => {
     );
   });
 
-  test("lays the home page out as direction A does, its nine parts in order", async () => {
+  test("lays the home page out as direction A does: the nine parts of #278 in order, the ninth in four sections", async () => {
     const html = await (await get(site, "/")).text();
     const sections = [...html.matchAll(/<section\b[^>]*\bdata-section="([\w-]+)"/g)].map(
       (match) => match[1],
@@ -186,7 +186,7 @@ describe("the website, before the public launch", () => {
     // The install line and the MCP address; the Public Projects feed says it is an illustration.
     expect(html).toContain("curl -fsSL https://batzar.io/install.sh | sh");
     expect(html).toContain("https://api.batzar.io/mcp");
-    expect(html).toContain("Illustration: Messages of public Projects");
+    expect(html).toContain("Illustration: Messages of Public Projects");
   });
 
   test("leads every call to join the Waitlist to /sign-in until the Waitlist page exists", async () => {
