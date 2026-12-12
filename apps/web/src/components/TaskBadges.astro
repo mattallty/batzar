@@ -1,0 +1,23 @@
+---
+import type { Task } from "../auth/projects.ts";
+import { closed, openDependencies } from "../auth/tasks.ts";
+import { DependencyBadge, ReviewBadge, TaskStateBadge } from "@/components/batzar/badges";
+
+// Where a Task stands, the same wherever one is shown: its state, whether its result was approved
+// and is left to land, and how many Tasks it still waits on.
+interface Props {
+  task: Task;
+}
+const { task } = Astro.props;
+const waitsOn = closed(task) ? 0 : openDependencies(task);
+---
+
+<TaskStateBadge state={task.state} />
+{
+  task.approved !== undefined && (
+    <span class="inline-flex items-center gap-x-1.5 text-xs text-muted-foreground">
+      <ReviewBadge state="approve" /> to land
+    </span>
+  )
+}
+{waitsOn > 0 && <DependencyBadge waitsOn={waitsOn} />}

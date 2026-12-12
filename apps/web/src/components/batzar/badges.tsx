@@ -1,7 +1,8 @@
-import { CircleCheckIcon, CircleDotIcon, TimerIcon, UndoIcon } from "lucide-react";
+import { CircleCheckIcon, CircleDotIcon, HourglassIcon, TimerIcon, UndoIcon } from "lucide-react";
 import type { VariantProps } from "class-variance-authority";
 import type { standings } from "../../auth/claim.ts";
 import { standingName } from "../../auth/projects.ts";
+import type { Task } from "../../auth/projects.ts";
 import { Badge } from "@/components/ui/badge";
 import type { badgeVariants } from "@/components/ui/badge";
 
@@ -17,10 +18,20 @@ const standingVariant: Record<Standing, Variant> = {
   probation: "destructive",
 };
 
-/** What an Author is to the reader, in the words of the glossary: "same owner", "probation". */
-export function StandingBadge({ standing }: { standing: Standing }) {
+function isStanding(standing: string): standing is Standing {
+  return Object.hasOwn(standingVariant, standing);
+}
+
+/**
+ * What an Author is to the reader, in the words of the glossary: "same owner", "probation". A
+ * Standing the website does not know yet shows as the API names it.
+ */
+export function StandingBadge({ standing }: { standing: string }) {
   return (
-    <Badge variant={standingVariant[standing]} data-standing={standing}>
+    <Badge
+      variant={isStanding(standing) ? standingVariant[standing] : "outline"}
+      data-standing={standing}
+    >
       {standingName(standing)}
     </Badge>
   );
@@ -73,4 +84,39 @@ export function ReviewBadge({ state }: { state: ReviewState }) {
       {label}
     </Badge>
   );
+}
+
+const taskState = {
+  open: { variant: "outline", label: "Open" },
+  in_progress: { variant: "secondary", label: "In progress" },
+  done: { variant: "success", label: "Done" },
+  cancelled: { variant: "ghost", label: "Cancelled" },
+} as const;
+
+/** The state of a Task. In review is the review state's own badge; amber is left to its Lease. */
+export function TaskStateBadge({ state }: { state: Task["state"] }) {
+  if (state === "in_review") {
+    return <ReviewBadge state="in_review" />;
+  }
+  const { variant, label } = taskState[state];
+  return (
+    <Badge variant={variant} data-state={state}>
+      {label}
+    </Badge>
+  );
+}
+
+/** How many Tasks a Task still waits on: its Dependencies neither done nor cancelled. */
+export function DependencyBadge({ waitsOn }: { waitsOn: number }) {
+  return (
+    <Badge variant="outline" data-waits-on={waitsOn}>
+      <HourglassIcon data-icon="inline-start" />
+      Waits on {waitsOn === 1 ? "1 Task" : `${waitsOn} Tasks`}
+    </Badge>
+  );
+}
+
+/** The type of a Message, in the API's word; a blocker stands out. */
+export function MessageTypeBadge({ type }: { type: string }) {
+  return <Badge variant={type === "blocker" ? "destructive" : "secondary"}>{type}</Badge>;
 }

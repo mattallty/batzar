@@ -1,0 +1,22 @@
+---
+// A checkbox or a radio button with its label (slot), as the browser draws it in the theme's
+// colours: the forms of the pages without an island need no script to tick one.
+interface Props {
+  type: "checkbox" | "radio";
+  name: string;
+  value?: string | undefined;
+  checked?: boolean | undefined;
+}
+const { type, name, value, checked = false } = Astro.props;
+---
+
+<label class="flex items-start gap-2.5 text-sm/5">
+  <input
+    type={type}
+    name={name}
+    value={value}
+    checked={checked}
+    class="mt-0.5 size-4 shrink-0 accent-primary outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+  />
+  <span class="min-w-0 wrap-anywhere"><slot /></span>
+</label>

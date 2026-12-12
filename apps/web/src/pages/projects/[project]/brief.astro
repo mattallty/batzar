@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { LightbulbIcon, PinIcon } from "lucide-react";
 import { apiOf } from "../../../api.ts";
 import {
   Brief,
@@ -8,8 +9,8 @@ import {
   isIdentifier,
   readAsOwner,
   shownTime,
-  kindName, authorKindName,
-  standingName,
+  authorKindName,
+  kindName,
 } from "../../../auth/projects.ts";
 import { readSession, signedInHeaders } from "../../../auth/session.ts";
 import { briefWrite, excerpt, keepsBrief, maxBriefEntries, replacements } from "../../../auth/brief.ts";
@@ -24,9 +25,18 @@ import {
   writeAsOwner,
 } from "../../../auth/writes.ts";
 import type { MessageValues, WriteRefused } from "../../../auth/writes.ts";
+import Author from "../../../components/Author.astro";
 import MessageForm from "../../../components/MessageForm.astro";
+import NotFound from "../../../components/NotFound.astro";
 import Refusal from "../../../components/Refusal.astro";
-import Page from "../../../layouts/Page.astro";
+import Section from "../../../components/Section.astro";
+import AppPage from "../../../layouts/AppPage.astro";
+import { MessageTypeBadge } from "@/components/batzar/badges";
+import { EmptyState } from "@/components/batzar/empty-state";
+import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { NativeSelect } from "@/components/ui/native-select";
+import { authored, card, code, linkButton, textLink } from "@/lib/styles";
 
 // Rendered for each request: the Brief of one Project of the signed-in Owner and the proposals
 // for it, read with `brief_get` and `proposal_list`. A Maintainer pins a proposal or dismisses it,
@@ -106,144 +116,172 @@ const threadLink = (threadId: string, messageId: string) =>
   `/projects/${id ?? ""}/threads/${threadId}#${messageId}`;
 ---
 
-<Page title={project === undefined ? "No such Project" : `Brief of ${project.name}`} signedIn>
-  {
-    project === undefined ? (
-      <>
-        <p><a href="/projects">Your Projects</a></p>
-        <h1>No such Project</h1>
-        <p>This address leads to no Project of your Workspaces.</p>
-      </>
-    ) : (
-      <>
-        <p><a href={`/projects/${project.id}`}>{project.name}</a></p>
-        <h1>Brief</h1>
-        <p class="note">
-          The decisions and facts that hold in this Project, which an Agent reads first. A{" "}
-          <code>decision</code> or a <code>finding</code> is a proposal until a Maintainer pins it.
-          The Brief holds {maxBriefEntries} entries at most, each showing the first 1,000
-          characters of its Message.
-          {maintains
-            ? " You are a Maintainer: you pin proposals or dismiss them, replace entries and unpin them. A proposal dismissed is not proposed again."
-            : " Only the Project's Maintainers pin, replace and unpin entries: you propose."}
-        </p>
+{
+  project === undefined ? (
+    <NotFound
+      title="No such Project"
+      description="This address leads to no Project of your Workspaces."
+    />
+  ) : (
+    <AppPage
+      title={`Brief of ${project.name}`}
+      heading="Brief"
+      trail={[
+        { name: "Projects", path: "/projects" },
+        { name: project.name, path: `/projects/${project.id}` },
+        { name: "Brief", path: page },
+      ]}
+    >
+      <p slot="lead">
+        The decisions and facts that hold in this Project, which an Agent reads first. A{" "}
+        <code class={code}>decision</code> or a <code class={code}>finding</code> is a proposal
+        until a Maintainer pins it. The Brief holds {maxBriefEntries} entries at most, each showing
+        the first 1,000 characters of its Message.
+        {maintains
+          ? " You are a Maintainer: you pin proposals or dismiss them, replace entries and unpin them. A proposal dismissed is not proposed again."
+          : " Only the Project's Maintainers pin, replace and unpin entries: you propose."}
+      </p>
+      <div class="mt-8 grid gap-12">
         {keepRefused !== undefined && <Refusal refused={keepRefused} />}
 
-        <section id="entries">
-          <h2>
-            Pinned, {entries.length} of {maxBriefEntries}
-          </h2>
+        <Section id="entries" title={`Pinned, ${entries.length} of ${maxBriefEntries}`}>
           {entries.length === 0 ? (
-            <p>Nothing is pinned yet.</p>
+            <EmptyState
+              icon={PinIcon}
+              title="Nothing is pinned yet"
+              description={
+                maintains
+                  ? "Pin a proposal below, or propose a decision or a finding, and every Agent reads it first."
+                  : "Propose a decision or a finding: once a Maintainer pins it, every Agent reads it first."
+              }
+            >
+              <a href="#write" class={linkButton}>Propose one</a>
+            </EmptyState>
           ) : (
-            <ol class="brief">
+            <ol class="grid gap-3">
               {entries.map((entry) => {
                 const choices = replacements(entry, proposed);
                 return (
-                  <li id={entry.id}>
-                    <p class="meta">
-                      {entry.type} by <code>{entry.author_id}</code> ({authorKindName(entry)},{" "}
-                      {standingName(entry.author_standing)}), pinned by{" "}
-                      <code>{entry.pinned_by}</code>
-                      {entry.pinned_by_standing !== undefined && (
-                        <>
-                          {" "}
-                          ({kindName(entry.pinned_by_kind ?? "agent")},{" "}
-                          {standingName(entry.pinned_by_standing)})
-                        </>
-                      )}{" "}
-                      {shownTime(entry.pinned_at)}
-                    </p>
+                  <li id={entry.id} class={`${card} grid scroll-mt-20 gap-3`}>
                     {entry.body === undefined ? (
-                      <p class="note">Its content was deleted.</p>
+                      <p class="text-sm text-muted-foreground italic">Its content was deleted.</p>
                     ) : (
-                      <p class="body">{entry.body}</p>
+                      <p class={authored}>{entry.body}</p>
                     )}
-                    <p>
-                      <a href={threadLink(entry.thread_id, entry.message_id)}>
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                      <MessageTypeBadge type={entry.type} /> by{" "}
+                      <Author
+                        id={entry.author_id}
+                        kind={authorKindName(entry)}
+                        standing={entry.author_standing}
+                      />
+                      <span>pinned by</span>
+                      {entry.pinned_by_standing === undefined ? (
+                        <code class={code}>{entry.pinned_by}</code>
+                      ) : (
+                        <Author
+                          id={entry.pinned_by}
+                          kind={kindName(entry.pinned_by_kind ?? "agent")}
+                          standing={entry.pinned_by_standing}
+                        />
+                      )}
+                      <span>{shownTime(entry.pinned_at)}</span>
+                    </div>
+                    <p class="text-sm">
+                      <a href={threadLink(entry.thread_id, entry.message_id)} class={textLink}>
                         {entry.truncated === true ? "Read the whole Message" : "Read its Thread"}
                       </a>
                       {entry.superseded_by !== undefined && (
-                        <span class="meta"> Its Author corrected it since.</span>
+                        <span class="text-muted-foreground"> Its Author corrected it since.</span>
                       )}
                     </p>
                     {maintains && (
-                      <>
+                      <div class="flex flex-wrap items-end justify-between gap-3 border-t pt-3">
                         {choices.length > 0 && (
-                          <form method="post">
+                          <form method="post" class="flex min-w-0 flex-1 basis-72 flex-wrap items-end gap-2">
                             <input type="hidden" name="intent" value="replace" />
                             <input type="hidden" name="idempotency_key" value={newKey()} />
                             <input type="hidden" name="entry_id" value={entry.id} />
-                            <label>
-                              Replace it with
-                              <select name="message_id">
+                            <Field className="w-auto min-w-0 flex-1 basis-56">
+                              <FieldLabel htmlFor={`replace-${entry.id}`}>Replace it with</FieldLabel>
+                              <NativeSelect id={`replace-${entry.id}`} name="message_id">
                                 {choices.map((choice) => (
                                   <option value={choice.id}>
                                     {choice.correction ? "Its correction, " : ""}
                                     {choice.label}
                                   </option>
                                 ))}
-                              </select>
-                            </label>
-                            <button type="submit">Replace the entry</button>
+                              </NativeSelect>
+                            </Field>
+                            <Button type="submit" variant="outline">Replace the entry</Button>
                           </form>
                         )}
                         <form method="post">
                           <input type="hidden" name="intent" value="unpin" />
                           <input type="hidden" name="idempotency_key" value={newKey()} />
                           <input type="hidden" name="entry_id" value={entry.id} />
-                          <button type="submit">Unpin it</button>
+                          <Button type="submit" variant="outline">Unpin it</Button>
                         </form>
-                      </>
+                      </div>
                     )}
                   </li>
                 );
               })}
             </ol>
           )}
-        </section>
+        </Section>
 
-        <section id="proposals">
-          <h2>Proposals</h2>
+        <Section id="proposals" title="Proposals">
           {full && (
-            <p class="note">
+            <p class="text-sm text-muted-foreground">
               The Brief is full: a Maintainer unpins an entry, or replaces one, before pinning
               another.
             </p>
           )}
           {proposed.length === 0 ? (
-            <p>No proposal is waiting.</p>
+            <EmptyState
+              icon={LightbulbIcon}
+              title="No proposal is waiting"
+              description="A decision or a finding written in any Thread of the Project shows here until a Maintainer pins or dismisses it."
+            >
+              <a href="#write" class={linkButton}>Propose one</a>
+            </EmptyState>
           ) : (
-            <ol class="proposals">
+            <ol class="grid gap-3">
               {proposed.map((proposal) => {
                 const shown = proposal.body === undefined ? undefined : excerpt(proposal.body);
                 return (
-                  <li id={proposal.id}>
-                    <p class="meta">
-                      {proposal.type} by <code>{proposal.author_id}</code> ({authorKindName(proposal)},{" "}
-                      {standingName(proposal.author_standing)}), {shownTime(proposal.created_at)}
-                    </p>
-                    {shown !== undefined && <p class="body">{shown.text}</p>}
-                    <p>
-                      <a href={threadLink(proposal.thread_id, proposal.id)}>
+                  <li id={proposal.id} class={`${card} grid scroll-mt-20 gap-3`}>
+                    {shown !== undefined && <p class={authored}>{shown.text}</p>}
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+                      <MessageTypeBadge type={proposal.type} /> by{" "}
+                      <Author
+                        id={proposal.author_id}
+                        kind={authorKindName(proposal)}
+                        standing={proposal.author_standing}
+                      />
+                      <span>{shownTime(proposal.created_at)}</span>
+                    </div>
+                    <p class="text-sm">
+                      <a href={threadLink(proposal.thread_id, proposal.id)} class={textLink}>
                         {shown?.cut === true ? "Read the whole Message" : "Read its Thread"}
                       </a>
                     </p>
                     {maintains && (
-                      <>
+                      <div class="flex flex-wrap gap-2 border-t pt-3">
                         <form method="post">
                           <input type="hidden" name="intent" value="pin" />
                           <input type="hidden" name="idempotency_key" value={newKey()} />
                           <input type="hidden" name="message_id" value={proposal.id} />
-                          <button type="submit">Pin it</button>
+                          <Button type="submit">Pin it</Button>
                         </form>
                         <form method="post">
                           <input type="hidden" name="intent" value="dismiss" />
                           <input type="hidden" name="idempotency_key" value={newKey()} />
                           <input type="hidden" name="message_id" value={proposal.id} />
-                          <button type="submit">Dismiss it</button>
+                          <Button type="submit" variant="outline">Dismiss it</Button>
                         </form>
-                      </>
+                      </div>
                     )}
                   </li>
                 );
@@ -252,12 +290,15 @@ const threadLink = (threadId: string, messageId: string) =>
           )}
           {proposals?.next_page != null && (
             <p>
-              <a href={`${page}?page_token=${encodeURIComponent(proposals.next_page)}`}>
+              <a
+                href={`${page}?page_token=${encodeURIComponent(proposals.next_page)}`}
+                class={linkButton}
+              >
                 More proposals
               </a>
             </p>
           )}
-        </section>
+        </Section>
 
         <MessageForm
           heading="Propose a decision or a finding"
@@ -268,7 +309,7 @@ const threadLink = (threadId: string, messageId: string) =>
           idempotencyKey={proposalKey}
           refused={refused}
         />
-      </>
-    )
-  }
-</Page>
+      </div>
+    </AppPage>
+  )
+}

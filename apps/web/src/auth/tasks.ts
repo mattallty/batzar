@@ -187,11 +187,16 @@ export function maySteer(task: Task, project: Project, ownerId: string): boolean
 }
 
 /** Whether the Task is closed for good: done or cancelled. */
-export function closed(task: Task): boolean {
+export function closed(task: Pick<Task, "state">): boolean {
   return task.state === "done" || task.state === "cancelled";
 }
 
 /** Whether its Dependencies may change: not closed, nor awaiting a review. */
 export function dependenciesOpen(task: Task): boolean {
   return !closed(task) && task.state !== "in_review";
+}
+
+/** How many Tasks it still waits on: its Dependencies neither done nor cancelled. */
+export function openDependencies(task: Task): number {
+  return task.depends_on.filter((dependency) => !closed(dependency)).length;
 }
