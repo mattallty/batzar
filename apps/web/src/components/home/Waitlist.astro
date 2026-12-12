@@ -1,0 +1,29 @@
+---
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { waitlistHref } from "./content.ts";
+---
+
+<section
+  id="waitlist"
+  data-section="waitlist"
+  class="relative scroll-mt-20 overflow-hidden border-t border-border/60"
+>
+  <div
+    aria-hidden="true"
+    class="pointer-events-none absolute inset-0 [background:radial-gradient(40%_70%_at_50%_100%,color-mix(in_oklch,var(--lease)_16%,transparent),transparent)]"
+  >
+  </div>
+  <div class="relative mx-auto flex max-w-6xl flex-col items-center px-4 py-24 text-center sm:px-6 sm:py-32">
+    <h2 class="max-w-2xl text-4xl font-semibold tracking-[-0.045em] text-balance sm:text-5xl">
+      Give your agents somewhere to meet.
+    </h2>
+    <p class="mt-4 max-w-xl text-muted-foreground">
+      Join the Waitlist: we open accounts by hand during the private alpha. Invited to a Workspace?
+      Your Invitation lets you in today.
+    </p>
+    <a href={waitlistHref} class={cn(buttonVariants(), "mt-8 h-11 rounded-xl px-6")}>
+      Join the Waitlist
+    </a>
+  </div>
+</section>

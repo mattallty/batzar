@@ -20,7 +20,9 @@ interface Twin {
 /**
  * Writes the Markdown twin of every page built to a static file, for agents (ADR-0016). A page
  * written in Markdown publishes its source; any other has its `<main>` converted, without its
- * islands, which only a browser runs. Each page then announces its twin with
+ * islands, which only a browser runs, and without what a page wraps in `<twin-omit>`: what only
+ * illustrates the page's text, such as mock terminal output, and a copy that only serves a visual
+ * effect, such as the second half of a looping marquee. Each page then announces its twin with
  * `<link rel="alternate" type="text/markdown">`, and `/llms.txt` lists them all after the
  * hand-written text of `src/llms.md`, the setup guide first.
  *
@@ -107,11 +109,11 @@ function fromSource(source: string): Omit<Twin, "path"> & { markdown: string } {
   };
 }
 
-/** A page written in HTML: its `<main>` converted, without islands, scripts or forms. */
+/** A page written in HTML: its `<main>` converted, without islands, scripts, forms or `<twin-omit>`. */
 function fromHtml(html: string): Omit<Twin, "path"> & { markdown: string } {
   const main = /<main\b[^>]*>([\s\S]*)<\/main>/.exec(html)?.[1] ?? "";
   const markdown = NodeHtmlMarkdown.translate(main, {
-    ignore: ["astro-island", "script", "style", "template", "form", "noscript"],
+    ignore: ["astro-island", "twin-omit", "script", "style", "template", "form", "noscript"],
   });
   const title = /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? "";
   const description = /<meta name="description" content="([^"]*)"/.exec(html)?.[1];

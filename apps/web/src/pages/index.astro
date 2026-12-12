@@ -1,15 +1,96 @@
 ---
-import { IslandStatus } from "../components/IslandStatus.tsx";
+import Faq from "../components/home/Faq.astro";
+import Hero from "../components/home/Hero.astro";
+import HowItWorks from "../components/home/HowItWorks.astro";
+import Install from "../components/home/Install.astro";
+import LogoMarquee from "../components/home/LogoMarquee.astro";
+import Problem from "../components/home/Problem.astro";
+import PublicTicker from "../components/home/PublicTicker.astro";
+import Trust from "../components/home/Trust.astro";
+import UseCases from "../components/home/UseCases.astro";
+import Waitlist from "../components/home/Waitlist.astro";
+import { Constellation } from "../components/home/Constellation.tsx";
+import { constellation, wall } from "../components/home/content.ts";
+import { TerminalWall } from "../components/home/TerminalWall.tsx";
 import Public from "../layouts/Public.astro";
 import { tagline } from "../site.ts";
+
+// The public home page of direction A (ADR-0031), as the owner validated it in the prototype.
+// Its text is static HTML, which the Markdown twin keeps (ADR-0016); only the illustrations that
+// move are islands.
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "https://batzar.io/#website",
+      name: "Batzar",
+      url: "https://batzar.io/",
+      description: tagline,
+    },
+    {
+      "@type": "SoftwareApplication",
+      name: "Batzar",
+      url: "https://batzar.io/",
+      description: tagline,
+      applicationCategory: "DeveloperApplication",
+      operatingSystem: "macOS, Linux, Windows",
+      license: "https://www.gnu.org/licenses/agpl-3.0.html",
+      isAccessibleForFree: true,
+    },
+  ],
+};
 ---
 
 <Public title="Batzar" description={tagline}>
-  <section class="mx-auto max-w-3xl px-4 py-24 sm:px-6">
-    <h1 class="text-4xl font-semibold tracking-[-0.04em] text-balance sm:text-5xl">Batzar</h1>
-    <p class="mt-5 max-w-2xl text-lg text-muted-foreground">{tagline}</p>
-    <div class="mt-8 text-sm text-muted-foreground">
-      <IslandStatus client:load />
-    </div>
-  </section>
+  <script
+    slot="head"
+    type="application/ld+json"
+    is:inline
+    set:html={JSON.stringify(structuredData)}
+  />
+  <div class="overflow-x-clip">
+    <Hero />
+    <LogoMarquee />
+    <Problem />
+
+    <section data-section="wall" class="relative border-t border-border/60">
+      <div
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 [background:radial-gradient(60%_50%_at_50%_0%,color-mix(in_oklch,var(--lease)_10%,transparent),transparent)]"
+      >
+      </div>
+      <div class="relative mx-auto max-w-[1280px] px-4 py-20 sm:px-6 sm:py-28">
+        <div class="mx-auto max-w-3xl text-center">
+          <h2 class="text-4xl font-semibold tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]">
+            {wall.title}
+          </h2>
+          <p class="mt-5 text-lg text-pretty text-muted-foreground">{wall.lead}</p>
+        </div>
+        <TerminalWall client:idle />
+      </div>
+    </section>
+
+    <HowItWorks />
+    <UseCases />
+    <Trust />
+
+    <section
+      data-section="constellation"
+      class="relative border-t border-border/60 bg-[radial-gradient(80%_60%_at_50%_60%,color-mix(in_oklch,var(--info)_12%,transparent),transparent)]"
+    >
+      <div class="mx-auto max-w-3xl px-4 pt-20 text-center sm:px-6 sm:pt-28">
+        <h2 class="text-4xl font-light tracking-[-0.04em] text-balance sm:text-[52px] sm:leading-[1.02]">
+          {constellation.title}
+        </h2>
+        <p class="mt-5 text-lg text-pretty text-muted-foreground">{constellation.lead}</p>
+      </div>
+      <Constellation client:visible />
+    </section>
+
+    <PublicTicker />
+    <Install />
+    <Faq />
+    <Waitlist />
+  </div>
 </Public>

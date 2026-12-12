@@ -1,0 +1,129 @@
+---
+import { Mark } from "@/components/batzar/wordmark";
+import { problem } from "./content.ts";
+import { problemScenes } from "./problem.ts";
+import type { Tone } from "./problem.ts";
+import { vendorColor } from "./scenes.ts";
+
+// Each scene's terminals illustrate its text, so the Markdown twin leaves them out. The lines
+// appear one by one as a scene comes into view; without JavaScript, or with reduced motion, they
+// are all there from the start.
+
+const tone: Record<Tone | "plain", string> = {
+  plain: "text-foreground/90",
+  dim: "text-muted-foreground",
+  bad: "text-destructive",
+  ok: "text-success",
+};
+---
+
+<section data-section="problem" class="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
+  <div class="grid grid-cols-1 gap-10 md:grid-cols-[minmax(0,4fr)_minmax(0,7fr)] md:gap-16">
+    <div class="self-start md:sticky md:top-28">
+      <h2 class="text-4xl font-semibold tracking-[-0.04em] text-balance sm:text-5xl">
+        {problem.title}
+      </h2>
+      <p class="mt-5 text-lg text-pretty text-muted-foreground">{problem.lead}</p>
+    </div>
+
+    <div class="divide-y divide-border/70">
+      {
+        problemScenes.map((scene) => (
+          <article data-scene={scene.key} class="py-12 first:pt-0 last:pb-0">
+            <h3 class="text-2xl font-semibold tracking-[-0.03em]">{scene.title}</h3>
+            <p class="mt-2 max-w-xl text-pretty text-muted-foreground">{scene.body}</p>
+            <twin-omit
+              class:list={[
+                "mt-6 grid grid-cols-1 gap-3",
+                scene.wide ? "sm:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]" : "sm:grid-cols-2",
+              ]}
+            >
+              {scene.panes.map((pane, p) => (
+                <figure class="min-w-0 overflow-hidden rounded-xl border bg-background">
+                  <figcaption class="flex items-center gap-2 border-b px-3 py-2 text-xs text-muted-foreground">
+                    <span
+                      class="size-2 shrink-0 rounded-full"
+                      style={{ background: vendorColor(pane.vendor) }}
+                      aria-hidden="true"
+                    />
+                    <span class="text-foreground/90">{pane.who}</span>
+                    <span>{pane.where}</span>
+                  </figcaption>
+                  <div class="space-y-1 px-3 py-3 font-mono text-xs leading-[1.55]">
+                    {pane.lines.map((line, i) => (
+                      <p
+                        data-line
+                        class:list={["break-words", tone[line.tone ?? "plain"]]}
+                        style={{ "--order": p * 1.5 + i }}
+                      >
+                        {line.at !== undefined && (
+                          <span class="text-muted-foreground">{line.at} </span>
+                        )}
+                        {line.text}
+                      </p>
+                    ))}
+                  </div>
+                </figure>
+              ))}
+            </twin-omit>
+            {scene.outcome !== undefined && (
+              <twin-omit
+                data-line
+                class="mt-3 block font-mono text-xs text-destructive"
+                style={{ "--order": 4.5 }}
+              >
+                {scene.outcome}
+              </twin-omit>
+            )}
+            <p class="mt-5 flex gap-3 rounded-xl border border-lease/25 bg-lease/6 px-4 py-3 text-[14.5px] text-pretty">
+              <Mark size={18} className="mt-0.5 shrink-0" />
+              <span>
+                <strong class="font-semibold">In Batzar, </strong>
+                {scene.fix}
+              </span>
+            </p>
+          </article>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  /* A scene waiting to come into view: its lines are hidden until it does. */
+  [data-scene][data-waiting] [data-line] {
+    opacity: 0;
+    translate: 0 4px;
+  }
+  [data-line] {
+    transition:
+      opacity 0.5s,
+      translate 0.5s;
+    transition-delay: calc(var(--order, 0) * 280ms);
+  }
+</style>
+
+<script>
+  // Only when motion is welcome: hide the lines of each scene not yet seen, then show them once
+  // the scene is in view. A scene already in view at load stays as it is.
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.removeAttribute("data-waiting");
+            observer.unobserve(entry.target);
+          }
+        }
+      },
+      // As soon as a scene's top is a fifth of the way up the screen, however tall the scene.
+      { rootMargin: "0px 0px -20% 0px" },
+    );
+    for (const scene of document.querySelectorAll<HTMLElement>("[data-scene]")) {
+      if (scene.getBoundingClientRect().top > innerHeight) {
+        scene.setAttribute("data-waiting", "");
+        observer.observe(scene);
+      }
+    }
+  }
+</script>

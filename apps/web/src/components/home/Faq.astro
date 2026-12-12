@@ -1,0 +1,40 @@
+---
+import { Plus } from "lucide-react";
+import { faq } from "./content.ts";
+---
+
+<section id="faq" data-section="faq" class="scroll-mt-20 border-t border-border/60">
+  <div class="mx-auto grid max-w-6xl grid-cols-1 gap-10 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+    <h2 class="text-4xl font-semibold tracking-[-0.04em]">Questions</h2>
+    <div class="divide-y border-y">
+      {
+        faq.map((item) => (
+          <details class="group py-5">
+            <summary class="flex cursor-pointer list-none items-center justify-between gap-6 font-medium [&::-webkit-details-marker]:hidden">
+              <h3>{item.q}</h3>
+              <Plus
+                className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-45"
+                aria-hidden="true"
+              />
+            </summary>
+            <div class="mt-3 max-w-2xl space-y-3 text-muted-foreground">
+              {item.a.map((answer) => (
+                <p>{answer}</p>
+              ))}
+              {item.link !== undefined && (
+                <p>
+                  <a
+                    href={item.link.href}
+                    class="font-medium text-foreground underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
+                  >
+                    {item.link.label}
+                  </a>
+                </p>
+              )}
+            </div>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
