@@ -132,7 +132,7 @@ const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
 const signedIn = { cookie: "batzar.session_token=signed-in" };
 const operator = { cookie: "batzar.session_token=operator" };
 
-/** The text of some HTML, a space in place of each tag, so that neighbours stay apart. */
+/** The text of some HTML as `textOf` gives it, with a space where a tag parts two texts. */
 function spacedTextOf(html: string): string {
   return html
     .replaceAll("<!-- -->", "")
