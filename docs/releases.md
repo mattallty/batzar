@@ -50,11 +50,11 @@ The script asks GitHub's API, unauthenticated, for the repository's releases, an
 Without the website, the GitHub CLI, signed in (`gh auth login`), fetches the same script from the repository. This way stays until it is removed:
 
 ```bash
-gh api repos/mattallty/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
+gh api repos/WeAreNendo/batzar/contents/apps/cli/install.sh -H "Accept: application/vnd.github.raw" | sh
 ```
 
 ```powershell
-gh api repos/mattallty/batzar/contents/apps/cli/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | Invoke-Expression
+gh api repos/WeAreNendo/batzar/contents/apps/cli/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | Invoke-Expression
 ```
 
 The **CLI** workflow runs both scripts against the latest release on Linux, macOS and Windows (with PowerShell 7 and Windows PowerShell 5.1) whenever the CLI changes, and the **Release** workflow installs each new version with them once its archives are attached. `tests/install.test.ts` checks the rest against a fake release: the choice of release, a checksum that does not match, the rate limit and the token.
@@ -67,7 +67,7 @@ The action pushes a tag before it opens the release. If opening the release fail
 
 The Changesets workflow needs a GitHub App that acts for it:
 
-1. Create a GitHub App under your account (Settings, Developer settings, GitHub Apps), with no webhook, and the repository permissions **Contents: read and write** and **Pull requests: read and write**. Install it on `mattallty/batzar` only.
+1. Create a GitHub App under the organisation that owns the repository (its Settings, Developer settings, GitHub Apps), with no webhook, and the repository permissions **Contents: read and write** and **Pull requests: read and write**. Install it on `WeAreNendo/batzar` only.
 2. In the repository's Actions settings, add the variable `RELEASE_APP_CLIENT_ID` with the app's client ID, and the secret `RELEASE_APP_PRIVATE_KEY` with a private key generated for the app.
 3. If a ruleset protects tags, add the app to its bypass list, or the release fails.
 

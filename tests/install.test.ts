@@ -19,8 +19,8 @@ import { afterEach, beforeEach, describe, expect, test } from "vite-plus/test";
 
 const shScript = join(import.meta.dirname, "../apps/cli/install.sh");
 const ps1Script = join(import.meta.dirname, "../apps/cli/install.ps1");
-const api = "https://api.github.com/repos/mattallty/batzar/releases?per_page=100";
-const downloads = "https://github.com/mattallty/batzar/releases/download";
+const api = "https://api.github.com/repos/WeAreNendo/batzar/releases?per_page=100";
+const downloads = "https://github.com/WeAreNendo/batzar/releases/download";
 
 function hostTarget(): string {
   const os = execFileSync("uname", ["-s"], { encoding: "utf8" }).trim();
