@@ -25,10 +25,11 @@ import { currentOwner, endPreviousSession, forward } from "./routes.ts";
 type ProviderContext = Context<ApiEnv>;
 
 const SignInRequest = z.object({
-  // A path of the website, where the browser goes once signed in: `/` by default.
+  // A path of the website, where the browser goes once signed in: `/` by default. Long enough for
+  // the consent screen of an MCP client, whose address holds the client's whole request.
   return_to: z
     .string()
-    .max(512)
+    .max(4096)
     .regex(/^\/(?![/\\])[^\s\\]*$/)
     .optional(),
 });
