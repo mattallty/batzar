@@ -32,22 +32,31 @@ export function FormCard({ children }: { children: ReactNode }) {
   );
 }
 
-/** Which Agent: a new one, with its handle, or one of the Owner's, `attachTo`. */
+/** Why an Owner at the ceiling of Agents cannot add one; they may still attach `what` to one. */
+export function ceilingReached(agents: Agents, what: string): string | undefined {
+  return agents.count >= agents.limit
+    ? `You already have ${agents.limit} Agents, the most one Owner may have. Revoke one you no longer use first, or attach ${what} to one of them.`
+    : undefined;
+}
+
+/** Which Agent: a new one, with its handle, or one of the Owner's, `attached`. */
 export function AgentFields({
   agents,
-  attachTo,
+  attached,
   onAttachTo,
   placeholder,
   handleNote,
   attachedNote,
 }: {
   agents: Agents;
-  /** The identifier of the Agent to attach to, empty for a new one. */
-  attachTo: string;
+  /** The Agent to attach to, if not a new one. */
+  attached: Agents["items"][number] | undefined;
+  /** Called with the identifier of the Agent to attach to, empty for a new one. */
   onAttachTo: (id: string) => void;
   placeholder: string;
   handleNote: string;
-  attachedNote: string;
+  /** What attaching to the Agent of this handle does. */
+  attachedNote: (handle: string) => string;
 }) {
   const id = useId();
   const choices = [
@@ -62,7 +71,7 @@ export function AgentFields({
           <FieldLabel htmlFor={`${id}-agent`}>Agent</FieldLabel>
           <Select<string>
             name="agent_id"
-            value={attachTo}
+            value={attached?.id ?? ""}
             onValueChange={(chosen) => onAttachTo(chosen ?? "")}
             items={choices}
           >
@@ -82,7 +91,7 @@ export function AgentFields({
           </Select>
         </Field>
       )}
-      {attachTo === "" ? (
+      {attached === undefined ? (
         <Field>
           <FieldLabel htmlFor={`${id}-handle`}>Handle</FieldLabel>
           <Input
@@ -99,7 +108,7 @@ export function AgentFields({
           <FieldDescription id={`${id}-handle-note`}>{handleNote}</FieldDescription>
         </Field>
       ) : (
-        <FieldDescription>{attachedNote}</FieldDescription>
+        <FieldDescription>{attachedNote(attached.handle)}</FieldDescription>
       )}
       <FieldDescription>
         You have {agents.count} of the {agents.limit} Agents an Owner may have.

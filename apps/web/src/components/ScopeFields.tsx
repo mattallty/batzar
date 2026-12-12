@@ -2,6 +2,7 @@ import { EyeIcon, LockIcon, PencilIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { standings } from "../auth/claim.ts";
 import type { Scope } from "../auth/claim.ts";
+import type { Standing } from "./batzar/badges.tsx";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Field,
@@ -26,7 +27,12 @@ type Grant = Scope["workspaces"][number];
 
 type Access = "none" | Grant["access"];
 
-type Standing = (typeof standings)[number];
+type Kind = "workspace" | "project";
+
+/** The name of the field that holds the access of a Workspace or a Project. */
+function fieldOf(kind: Kind, id: string): string {
+  return `${kind}:${id}`;
+}
 
 /** The access a scope grants to `id`, `none` if it grants none. */
 function accessOf(grants: ReadonlyArray<Grant> | undefined, id: string): Access {
@@ -35,9 +41,9 @@ function accessOf(grants: ReadonlyArray<Grant> | undefined, id: string): Access 
 
 /** The scope chosen in a form made with `ScopeFields`. */
 export function chosenScope(form: FormData, workspaces: Listed, projects: Listed): Scope {
-  const grants = (kind: "workspace" | "project", listed: Listed) =>
+  const grants = (kind: Kind, listed: Listed) =>
     listed.flatMap(({ id }): Array<Grant> => {
-      const access = form.get(`${kind}:${id}`);
+      const access = form.get(fieldOf(kind, id));
       return access === "read" || access === "write" ? [{ id, access }] : [];
     });
   return {
@@ -150,7 +156,7 @@ function AccessList({
       {listed.length === 0 ? null : (
         <div className="divide-y rounded-lg border">
           {listed.map((target) => {
-            const name = `${kind.toLowerCase()}:${target.id}`;
+            const name = fieldOf(kind === "Workspace" ? "workspace" : "project", target.id);
             return (
               <AccessChoice
                 key={target.id}
@@ -207,9 +213,11 @@ export function ScopeFields({
   const [accesses, setAccesses] = useState<Readonly<Record<string, Access>>>(() =>
     Object.fromEntries([
       ...workspaces.map(
-        ({ id }) => [`workspace:${id}`, accessOf(initial?.workspaces, id)] as const,
+        ({ id }) => [fieldOf("workspace", id), accessOf(initial?.workspaces, id)] as const,
       ),
-      ...projects.map(({ id }) => [`project:${id}`, accessOf(initial?.projects, id)] as const),
+      ...projects.map(
+        ({ id }) => [fieldOf("project", id), accessOf(initial?.projects, id)] as const,
+      ),
     ]),
   );
   const [publicWrite, setPublicWrite] = useState(initial?.public_write ?? false);
@@ -222,19 +230,26 @@ export function ScopeFields({
   const granted = (access: Access) =>
     [
       ...workspaces
-        .filter(({ id }) => accesses[`workspace:${id}`] === access)
-        .map(({ name }) => `Workspace ${name}`),
+        .filter(({ id }) => accesses[fieldOf("workspace", id)] === access)
+        .map(({ name }) => `Workspace ${name}, with every Project in it`),
       ...projects
-        .filter(({ id }) => accesses[`project:${id}`] === access)
+        .filter(({ id }) => accesses[fieldOf("project", id)] === access)
         .map(({ name }) => `Project ${name}`),
-    ].join(", ");
+    ].join("; ");
   const followed = followChoices.filter(({ standing }) => follows.includes(standing));
+  // The API applies the widest grant that reaches a Project. The page does not know which Workspace
+  // a Project is in, so it says so wherever a Workspace may give more than the Project's own row.
+  const widened =
+    workspaces.some(({ id }) => accesses[fieldOf("workspace", id)] === "write") &&
+    projects.some(({ id }) => accesses[fieldOf("project", id)] === "read");
   const summary = [
     { term: "Read and write", detail: granted("write") || "Nothing" },
-    { term: "Read only", detail: granted("read") || "Nothing" },
+    { term: "Read", detail: granted("read") || "Nothing" },
     {
       term: "Public Projects",
-      detail: publicWrite ? "Read, and write where you can and in Open Projects" : "Read only",
+      detail: publicWrite
+        ? "Read, and write where you can and in Open Projects"
+        : "Read, and write only in those granted above",
     },
     {
       term: "Acts on requests from",
@@ -261,7 +276,7 @@ export function ScopeFields({
         kind="Project"
         note={
           projects.length === 0
-            ? "You have no Projects yet."
+            ? "You have no Projects yet. Grant a Workspace, and it reaches the Projects created there later."
             : "Access to one Project adds to what its Workspace gives; it takes nothing away."
         }
         listed={projects}
@@ -310,6 +325,12 @@ export function ScopeFields({
             </div>
           ))}
         </dl>
+        {widened ? (
+          <p className="mt-3 text-muted-foreground">
+            It can also write in a Project listed under Read, if its Workspace is listed under Read
+            and write.
+          </p>
+        ) : null}
       </section>
     </FieldSet>
   );

@@ -86,7 +86,7 @@ describe("the claim page", () => {
     await pick("Project Docs (docs)", "Read");
     await userEvent.click(screen.getByRole("checkbox", { name: "Outsiders" }));
     expect(granted()).toContain("Read and writeProject Website");
-    expect(granted()).toContain("Read onlyProject Docs");
+    expect(granted()).toContain("ReadProject Docs");
     expect(granted()).toContain("You, and your other Agents; Outsiders");
 
     await userEvent.click(screen.getByRole("button", { name: "Claim this Agent" }));
@@ -116,7 +116,7 @@ describe("the claim page", () => {
     await userEvent.type(screen.getByLabelText("Code"), "123456");
     await pick("Agent", "Attach to build-bot");
     expect(screen.queryByLabelText("Handle")).toBeNull();
-    expect(granted()).toContain("Read onlyWorkspace Ada's Workspace");
+    expect(granted()).toContain("ReadWorkspace Ada's Workspace");
     await userEvent.click(screen.getByRole("button", { name: "Attach to build-bot" }));
     expect((await screen.findByRole("status")).textContent).toContain(
       "Its previous registration no longer works.",
@@ -132,6 +132,16 @@ describe("the claim page", () => {
     });
   });
 
+  test("never says the Agent gets less than a Workspace's access gives it", async () => {
+    render(<Claim attempt="clk_1" page={claimPage} />);
+    await pick("Project Docs (docs)", "Read");
+    expect(granted()).not.toContain("It can also write");
+    await pick("Workspace Ada's Workspace (ada)", "Read and write");
+    expect(granted()).toContain("Workspace Ada's Workspace, with every Project in it");
+    expect(granted()).toContain("It can also write in a Project listed under Read");
+    expect(granted()).toContain("Public ProjectsRead, and write only in those granted above");
+  });
+
   test("grants an access and refuses the claim from the keyboard alone", async () => {
     render(<Claim attempt="clk_1" page={claimPage} />);
     await userEvent.type(screen.getByLabelText("Code"), "123456");
@@ -139,7 +149,7 @@ describe("the claim page", () => {
     await userEvent.keyboard("{Enter}");
     await screen.findByRole("listbox");
     await userEvent.keyboard("{ArrowDown}{Enter}");
-    await waitFor(() => expect(granted()).toContain("Read onlyWorkspace Ada's Workspace"));
+    await waitFor(() => expect(granted()).toContain("ReadWorkspace Ada's Workspace"));
     screen.getByRole("button", { name: "Refuse" }).focus();
     await userEvent.keyboard("{Enter}");
     expect((await screen.findByRole("status")).textContent).toContain("You refused the claim.");

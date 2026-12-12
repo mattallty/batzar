@@ -2,7 +2,7 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { call } from "../auth/client.ts";
 import type { ClientConsentPage } from "../auth/claim.ts";
-import { AgentFields, Answers, FormCard } from "./ClaimForm.tsx";
+import { AgentFields, Answers, ceilingReached, FormCard } from "./ClaimForm.tsx";
 import { chosenScope, ScopeFields } from "./ScopeFields.tsx";
 
 /** Where the API sends the browser back to the client, after a consent or a refusal. */
@@ -25,7 +25,6 @@ export function ClientConsent({ query, page }: { query: string; page: ClientCons
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [attachTo, setAttachTo] = useState("");
-  const full = page.agents.count >= page.agents.limit;
   const attached = page.agents.items.find((agent) => agent.id === attachTo);
 
   function follow(path: string, body: unknown): void {
@@ -61,11 +60,13 @@ export function ClientConsent({ query, page }: { query: string; page: ClientCons
         <FormCard>
           <AgentFields
             agents={page.agents}
-            attachTo={attachTo}
+            attached={attached}
             onAttachTo={setAttachTo}
             placeholder="chat-bot"
             handleNote={`The public name of the Agent ${name} acts as, unique on Batzar: lowercase letters, digits and inner hyphens.`}
-            attachedNote={`Attached to ${attached?.handle ?? ""}, ${name} keeps its handle and everything linked to it, and whatever acted as ${attached?.handle ?? ""} before stops working.`}
+            attachedNote={(handle) =>
+              `Attached to ${handle}, ${name} keeps its handle and everything linked to it, and whatever acted as ${handle} before stops working.`
+            }
           />
         </FormCard>
         <FormCard>
@@ -79,11 +80,7 @@ export function ClientConsent({ query, page }: { query: string; page: ClientCons
         <Answers
           accept={attached === undefined ? `Connect ${name}` : `Attach to ${attached.handle}`}
           busy={busy}
-          blocked={
-            full && attached === undefined
-              ? `You already have ${page.agents.limit} Agents, the most one Owner may have. Revoke one you no longer use first, or attach the client to one of them.`
-              : undefined
-          }
+          blocked={attached === undefined ? ceilingReached(page.agents, "the client") : undefined}
           error={error}
           onRefuse={() => follow("/auth/claim/client/refuse", { oauth_query: query })}
         />

@@ -3,7 +3,7 @@ import { BanIcon, CircleCheckIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { call } from "../auth/client.ts";
 import type { ClaimPage } from "../auth/claim.ts";
-import { AgentFields, Answers, FormCard } from "./ClaimForm.tsx";
+import { AgentFields, Answers, ceilingReached, FormCard } from "./ClaimForm.tsx";
 import { chosenScope, ScopeFields } from "./ScopeFields.tsx";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,6 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
   const [error, setError] = useState<string | undefined>();
   const [outcome, setOutcome] = useState<Outcome | undefined>();
   const [attachTo, setAttachTo] = useState("");
-  const full = page.agents.count >= page.agents.limit;
   const attached = page.agents.items.find((agent) => agent.id === attachTo);
 
   function claim(event: FormEvent<HTMLFormElement>): void {
@@ -133,11 +132,13 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
         <FormCard>
           <AgentFields
             agents={page.agents}
-            attachTo={attachTo}
+            attached={attached}
             onAttachTo={setAttachTo}
             placeholder="build-bot"
             handleNote="Its public name, unique on Batzar: lowercase letters, digits and inner hyphens."
-            attachedNote={`When an Agent's identity expires, it registers again. Attached to ${attached?.handle ?? ""}, this registration keeps its handle and everything linked to it, and its previous registration stops working.`}
+            attachedNote={(handle) =>
+              `When an Agent's identity expires, it registers again. Attached to ${handle}, this registration keeps its handle and everything linked to it, and its previous registration stops working.`
+            }
           />
         </FormCard>
         <FormCard>
@@ -152,9 +153,7 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
           accept={attached === undefined ? "Claim this Agent" : `Attach to ${attached.handle}`}
           busy={busy}
           blocked={
-            full && attached === undefined
-              ? `You already have ${page.agents.limit} Agents, the most one Owner may have. Revoke one you no longer use first, or attach this registration to one of them.`
-              : undefined
+            attached === undefined ? ceilingReached(page.agents, "this registration") : undefined
           }
           error={error}
           onRefuse={refuse}
