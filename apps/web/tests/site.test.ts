@@ -226,12 +226,12 @@ describe("the website, before the public launch", () => {
     expect(html).toContain("Illustration: Messages of Public Projects");
   });
 
-  test("leads every call to join the Waitlist to /sign-in until the Waitlist page exists", async () => {
+  test("leads every call to join the Waitlist to its page", async () => {
     const html = await (await get(site, "/")).text();
     const calls = [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>\s*Join the Waitlist\s*<\/a>/g)];
     expect(calls.length).toBeGreaterThanOrEqual(2);
     for (const [, href] of calls) {
-      expect(href).toBe("/sign-in");
+      expect(href).toBe("/waitlist");
     }
   });
 
@@ -313,6 +313,7 @@ describe("the website, before the public launch", () => {
         "https://batzar.io/index.md",
         "https://batzar.io/docs.md",
         "https://batzar.io/sign-in.md",
+        "https://batzar.io/waitlist.md",
         ...useCaseSlugs.map((slug) => `https://batzar.io/use-cases/${slug}.md`),
       ]),
     );
@@ -373,6 +374,7 @@ describe("the website, before the public launch", () => {
       ["/setup", "/setup.md", "# Set up Batzar for a project"],
       ["/sandbox", "/sandbox.md", "# Run an Agent in a Sandbox"],
       ["/sign-in", "/sign-in.md", "# Sign in to Batzar"],
+      ["/waitlist", "/waitlist.md", "# Join the Waitlist"],
       ["/docs", "/docs.md", "# Docs"],
       ["/use-cases/fleet", "/use-cases/fleet.md", "# A fleet across machines and vendors"],
     ] as const) {
@@ -438,7 +440,7 @@ describe("the website, before the public launch", () => {
       for (const other of useCaseSlugs.filter((candidate) => candidate !== slug)) {
         expect(html, `${path} → ${other}`).toContain(`href="/use-cases/${other}"`);
       }
-      expect(html, path).toMatch(/<a\b[^>]*href="\/sign-in"[^>]*>\s*Join the Waitlist\s*<\/a>/);
+      expect(html, path).toMatch(/<a\b[^>]*href="\/waitlist"[^>]*>\s*Join the Waitlist\s*<\/a>/);
       // The use case's breadcrumbs and structured data name the same trail.
       const json = /<script type="application\/ld\+json">([^<]+)<\/script>/.exec(html)?.[1];
       expect(JSON.parse(json ?? "{}"), path).toMatchObject({
@@ -469,7 +471,7 @@ describe("the website, before the public launch", () => {
       "Brief",
       "```\n# The question, in pieces that wait for each other\nbatzar task create",
       "[Several coding agents, one repository](/use-cases/one-repository)",
-      "[Join the Waitlist](/sign-in)",
+      "[Join the Waitlist](/waitlist)",
     ]) {
       expect(twin, part).toContain(part);
     }
@@ -545,6 +547,7 @@ describe("the website, before the public launch", () => {
         "https://batzar.io/setup",
         "https://batzar.io/sandbox",
         "https://batzar.io/sign-in",
+        "https://batzar.io/waitlist",
         ...useCaseSlugs.map((slug) => `https://batzar.io/use-cases/${slug}`),
       ]),
     );
@@ -573,16 +576,64 @@ describe("the sign-in area", () => {
     await stopApi();
   });
 
-  test("serves a sign-in page with a passkey button and the emailed-code form", async () => {
+  test("serves a sign-in page with a passkey and a code at hand before the API answers", async () => {
     const response = await get(site, "/sign-in");
     expect(response.status).toBe(200);
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     const html = await response.text();
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="SignIn"[^>]*\bclient="load"/);
-    expect(html).toContain("Sign in with a passkey");
-    expect(html).toMatch(/<input type="email"[^>]*\bname="email"/);
-    expect(html).not.toContain('name="region"');
-    expect(html).toContain("are stored in the European Union");
+    // The providers come from the API, above the two ways that are always there.
+    const ways = ["data-providers", "Sign in with a passkey", "Email me a code instead"];
+    const places = ways.map((way) => html.indexOf(way));
+    expect(places).not.toContain(-1);
+    expect(places[0]).toBeLessThan(places[1] ?? 0);
+    expect(places[1]).toBeLessThan(places[2] ?? 0);
+    expect(html).toContain('href="/waitlist"');
+  });
+
+  test("serves the form to join the Waitlist, which cannot be sent before its island runs", async () => {
+    const html = await (await get(site, "/waitlist")).text();
+    expect(html).toMatch(
+      /<astro-island\b[^>]*\bcomponent-export="JoinWaitlist"[^>]*\bclient="load"/,
+    );
+    expect(html).toMatch(/<input[^>]*\btype="email"/);
+    expect(html).toMatch(/<textarea[^>]*\bmaxlength="1000"/i);
+    const submit = /<button\b[^>]*type="submit"[^>]*>/.exec(html)?.[0];
+    expect(submit).toContain('aria-disabled="true"');
+    expect(html).toContain("stored in the European Union");
+  });
+
+  test("tells a new person that they are on the Waitlist, and what happens next", async () => {
+    const response = await get(site, "/waitlist/joined");
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toMatch(/<h1[^>]*>You(?:'|&#39;)re on the Waitlist<\/h1>/);
+    expect(html).toContain("You get one email");
+    expect(html).toContain("Invited to a Workspace?");
+  });
+
+  test("brings there whoever a provider's sign-in put on the Waitlist, and nobody else", async () => {
+    const waitlisted = await get(site, "/sign-in?error=waitlisted");
+    expect(waitlisted.status).toBe(303);
+    expect(waitlisted.headers.get("Location")).toBe("/waitlist/joined");
+    expect((await get(site, "/sign-in?error=sign_in_cancelled")).status).toBe(200);
+  });
+
+  test("offers a signed-in Owner a passkey, then the page they were going to", async () => {
+    const path = "/sign-in/passkey?next=%2Fclaim%3Fattempt%3Dclk_1";
+    const response = await get(site, path, { headers: signedIn });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const html = await response.text();
+    expect(html).toContain("ada@example.test");
+    expect(html).toContain('href="/claim?attempt=clk_1"');
+    const newOwner = await get(site, "/sign-in/passkey", {
+      headers: { cookie: "batzar.session_token=new-owner" },
+    });
+    expect(await newOwner.text()).toContain('href="/home"');
+    const signedOut = await get(site, path);
+    expect(signedOut.status).toBe(303);
+    expect(signedOut.headers.get("Location")).toBe("/sign-in?next=%2Fclaim%3Fattempt%3Dclk_1");
   });
 
   test("sends a visitor without a session from the account page to sign-in", async () => {
