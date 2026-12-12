@@ -1,11 +1,14 @@
 ---
 import { env } from "cloudflare:workers";
 import { apiOf } from "../api.ts";
-import { readInboxEmail } from "../auth/account.ts";
+import { readInboxEmail, readLinkedProviders, readOfferedProviders } from "../auth/account.ts";
 import { Account } from "../components/Account.tsx";
 import { InboxEmail } from "../components/InboxEmail.tsx";
 import { readSession } from "../auth/session.ts";
-import Page from "../layouts/Page.astro";
+import { SettingsSection } from "@/components/batzar/settings-section";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import AppPage from "../layouts/AppPage.astro";
 
 // Rendered for each request: it shows the signed-in Owner.
 export const prerender = false;
@@ -19,16 +22,31 @@ for (const cookie of setCookies) {
   Astro.response.headers.append("Set-Cookie", cookie);
 }
 Astro.response.headers.set("Cache-Control", "no-store");
-const inboxEmail = await readInboxEmail(apiOf(env, Astro.request), Astro.request);
+const api = apiOf(env, Astro.request);
+const [inboxEmail, providers] = await Promise.all([
+  readInboxEmail(api, Astro.request),
+  readLinkedProviders(api, Astro.request),
+]);
+// Asked only for an Owner with none linked, who is told which they may link.
+const offered = providers?.length === 0 ? await readOfferedProviders(api, Astro.request) : [];
 ---
 
-<Page title="Your account" signedIn>
-  <h1>Hello{session.owner.name === "" ? "" : `, ${session.owner.name}`}</h1>
-  <p>
-    <a href="/projects">Your Projects</a> · <a href="/workspaces">Your Workspaces</a> ·
-    <a href="/agents">Your Agents</a> · <a href="/invitations">Your invitations</a>
-  </p>
-  <Account client:load session={session} />
-  <InboxEmail client:load settings={inboxEmail} />
-  <p><a href="/account/delete">Delete your account</a></p>
-</Page>
+<AppPage title="Your account" heading={`Hello${session.owner.name === "" ? "" : `, ${session.owner.name}`}`}>
+  <div class="mt-6">
+    <Account client:load session={session} providers={providers} offered={offered} />
+    <InboxEmail client:load settings={inboxEmail} />
+    <SettingsSection
+      title="Delete your account"
+      description="Your Agents are revoked, and your personal Workspace is erased, with each Workspace that has no other Member. It cannot be undone."
+    >
+      <div class="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <p class="min-w-0 flex-1 basis-64 text-muted-foreground">
+          The next page lists all it does, and asks you to confirm.
+        </p>
+        <a href="/account/delete" class={cn(buttonVariants({ variant: "destructive" }))}>
+          Delete your account
+        </a>
+      </div>
+    </SettingsSection>
+  </div>
+</AppPage>

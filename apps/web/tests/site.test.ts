@@ -83,6 +83,16 @@ function textOf(html: string): string {
     .replaceAll(/\s+/g, " ");
 }
 
+/** The card of each Workspace of the Workspaces page, by its identifier. */
+function cardsOf(html: string): Record<string, string> {
+  return Object.fromEntries(
+    [...html.matchAll(/<section data-workspace="(\w+)".*?<\/section>/gs)].map(([card, id]) => [
+      id ?? "",
+      card,
+    ]),
+  );
+}
+
 /** The links of a page, each as its address and its text. */
 function linksOf(html: string): Array<[href: string, text: string]> {
   return [...html.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>(.*?)<\/a>/gs)].map((match) => [
@@ -618,6 +628,15 @@ describe("the sign-in area", () => {
     await stopApi();
   });
 
+  /** The text of the account page, for the Owner of a session of the stand-in. */
+  async function accountText(token: string): Promise<string> {
+    const response = await get(site, "/account", {
+      headers: { cookie: `batzar.session_token=${token}` },
+    });
+    expect(response.status).toBe(200);
+    return spacedTextOf(await response.text());
+  }
+
   test("serves a sign-in page with a passkey and a code at hand before the API answers", async () => {
     const response = await get(site, "/sign-in");
     expect(response.status).toBe(200);
@@ -708,9 +727,31 @@ describe("the sign-in area", () => {
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Account"/);
     expect(html).toContain("w-abcd2345");
     expect(html).toContain('value="Work laptop"');
-    expect(html).toContain("Last used 2026-12-05.");
+    expect(html).toContain('aria-label="Remove Work laptop"');
+    expect(spacedTextOf(html)).toContain("Last used 2026-12-05.");
     expect(html).toContain("Add a passkey on this device");
     expect(html).toContain("Sign out");
+  });
+
+  test("lists the providers linked to the account, each with a button to unlink it", async () => {
+    const html = await (await get(site, "/account", { headers: signedIn })).text();
+    const items = [...html.matchAll(/<li data-provider="(\w+)".*?<\/li>/gs)];
+    expect(items.map(([, id]) => id)).toEqual(["github"]);
+    expect(spacedTextOf(items[0]?.[0] ?? "")).toBe("GitHub Linked 2026-12-10. Unlink");
+    expect(items[0]?.[0]).toContain('aria-label="Unlink GitHub"');
+    // The stand-in's sign-in is not recent, which unlinking needs.
+    expect(spacedTextOf(html)).toContain(
+      "Unlinking a provider needs a sign-in from the last 10 minutes",
+    );
+  });
+
+  test("says how to link a provider when none is, and keeps the account page when they cannot be read", async () => {
+    expect(await accountText("new-owner")).toContain(
+      "No provider is linked. To link one, choose GitHub or Google the next time you sign in",
+    );
+    const unread = await accountText("claimed-owner");
+    expect(unread).toContain("Your linked providers could not be read just now.");
+    expect(unread).toContain("Sign out");
   });
 
   test("shows how often the Owner is emailed about their Inbox, and lets them change it", async () => {
@@ -719,10 +760,8 @@ describe("the sign-in area", () => {
     ).text();
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="InboxEmail"/);
     expect(html).toContain("Inbox email");
-    expect(html).toMatch(
-      /<option value="240" selected="">4 hours after the first item that waits<\/option>/,
-    );
-    expect(html).toContain('<option value="off">Never</option>');
+    expect(html).toMatch(/<input\b[^>]*\bname="delay"[^>]*\bvalue="240"/);
+    expect(html).toContain("4 hours after the first item that waits");
   });
 
   test("names what deleting the account does before the Owner confirms it", async () => {
@@ -958,54 +997,62 @@ describe("the sign-in area", () => {
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     const html = await response.text();
     expect(html).toContain("You created 1 of the 5 Workspaces an Owner may create");
-    expect(html).toContain("Platform team");
-    expect(html).toContain("platform-team");
-    expect(html).toContain("Bob: member");
-    expect(html).toContain("An Owner with no name: owner");
-    expect(html).toContain('href="/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA"');
+    const { ws_stub: personal = "", ws_team: team = "", ws_theirs: theirs = "" } = cardsOf(html);
+    expect(spacedTextOf(team)).toContain("Platform team platform-team You are its owner.");
+    expect(spacedTextOf(team)).toContain("Bob member");
+    expect(spacedTextOf(theirs)).toContain("An Owner with no name owner");
+    expect(linksOf(personal)).toContainEqual([
+      "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
+      "Website",
+    ]);
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Workspaces"[^>]*\bclient="load"/);
-    expect(html).toContain("Create the Workspace");
-    // A form to rename each Workspace the Owner is an owner or an admin of, and none for the one
-    // where they are a member.
-    expect(html).toContain("Rename Platform team or change its slug");
-    expect(html.match(/Rename [^<]* or change its slug/g)?.length).toBe(2);
-    // The brakes of each Workspace, and a form to tune them where the Owner may.
-    expect(html).toMatch(/Writes per Agent, in any hour: <strong>300<\/strong>/);
-    expect(html).toContain("set for the Workspace");
-    expect(html).toContain("the platform default");
-    expect(html.match(/Tune the brakes of [^<]* Projects/g)?.length).toBe(2);
+    expect(html).toContain("Create a Workspace");
+    // Each Workspace the Owner is an owner or an admin of can be renamed, and not the one where
+    // they are a member.
+    expect(team).toContain('aria-label="Rename Platform team or change its slug"');
+    expect(html.match(/aria-label="Rename [^"]* or change its slug"/g)?.length).toBe(2);
+    // The brakes of each Workspace, and the form to tune them where the Owner may.
+    expect(spacedTextOf(team)).toContain(
+      "300 Set for the Workspace, from 10 to 1200 writes an hour",
+    );
+    expect(spacedTextOf(personal)).toContain(
+      "120 The platform default, from 10 to 1200 writes an hour",
+    );
+    expect(html.match(/aria-label="Tune the brakes of [^"]* Projects"/g)?.length).toBe(2);
   });
 
   test("lets an owner remove another Member of a team Workspace, and any Member leave one", async () => {
     const html = await (await get(site, "/workspaces", { headers: signedIn })).text();
+    const { ws_stub: personal = "", ws_team: team = "", ws_theirs: theirs = "" } = cardsOf(html);
     // Ada, an owner of the team Workspace, may remove Bob, its member, and nobody elsewhere.
-    expect(html).toMatch(/<astro-island[^>]*own_bob/);
-    expect(html).toContain("Remove a Member from Platform team");
-    expect(html.match(/Remove a Member from /g)?.length).toBe(1);
+    expect(team).toContain('aria-label="Remove Bob from Platform team"');
+    expect(html.match(/aria-label="Remove /g)?.length).toBe(1);
     // She may leave either team Workspace, the one where she is a member included, never her
     // personal Workspace.
-    expect(html).toContain("Leave Platform team");
-    expect(html).toContain("Leave Their team");
-    expect(html).not.toContain("Leave Ada&#39;s Workspace");
-    expect(html).not.toContain("Leave Ada's Workspace");
+    expect(team).toContain('aria-label="Leave Platform team"');
+    expect(theirs).toContain('aria-label="Leave Their team"');
+    expect(personal).not.toContain("Leave");
     // Where she is a member, she may only leave.
-    expect(html).toMatch(/<section[^>]*data-workspace="ws_theirs"/);
-    expect(html.match(/Rename [^<]* or change its slug/g)?.length).toBe(2);
+    expect(theirs.match(/<button/g)?.length).toBe(1);
   });
 
   test("shows the owners and admins of a team Workspace its invitations, with an address only while pending", async () => {
     const html = await (await get(site, "/workspaces", { headers: signedIn })).text();
-    expect(html).toContain("<h3>Invitations</h3>");
-    expect(html).toContain("grace@example.com: pending, sent by Ada on 2026-12-05 09:00 UTC");
-    expect(html).toContain("until 2026-12-12 09:00 UTC");
-    expect(html).toContain("Accepted by Bob on 2026-12-03 09:00 UTC");
-    expect(html).toContain("An invitation declined on 2026-12-04 09:00 UTC");
+    const shown = spacedTextOf(html);
+    expect(shown).toContain(
+      "grace@example.com pending Sent by Ada on 2026-12-05 09:00 UTC, valid until 2026-12-12 09:00 UTC",
+    );
+    expect(shown).toContain("Accepted by Bob On 2026-12-03 09:00 UTC");
+    expect(shown).toContain("An invitation declined On 2026-12-04 09:00 UTC");
     // No list of invitations for the personal Workspace, nor where the Owner is a member.
-    expect(html.match(/<h3>Invitations<\/h3>/g)?.length).toBe(1);
+    expect(html.match(/<h3[^>]*>Invitations<\/h3>/g)?.length).toBe(1);
     // The form to invite, and to withdraw the pending invitation, for the team Workspace only.
-    expect(html).toContain("Invite an Owner to Platform team");
-    expect(html.match(/Invite an Owner to /g)?.length).toBe(1);
-    expect(html).toContain("Withdraw");
+    expect(html.match(/aria-label="Invite an Owner to [^"]*"/g)).toEqual([
+      'aria-label="Invite an Owner to Platform team"',
+    ]);
+    expect(html.match(/aria-label="Withdraw [^"]*"/g)).toEqual([
+      'aria-label="Withdraw the invitation to grace@example.com"',
+    ]);
   });
 
   test("sends a visitor without a session from the invitations page to sign-in", async () => {
@@ -1020,10 +1067,10 @@ describe("the sign-in area", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     const html = await response.text();
-    expect(html).toContain("<strong>Data team</strong>");
+    expect(html).toMatch(/<h2[^>]*>Data team<\/h2>/);
     expect(html).toContain("from Eve");
     expect(html).toContain("valid until 2026-12-13 09:00 UTC");
-    expect(html).toContain("<strong>US team</strong>");
+    expect(html).toMatch(/<h2[^>]*>US team<\/h2>/);
     expect(html).toContain("from an Owner");
     expect(html).toContain("joining changes nothing they may reach");
     expect(html).toMatch(
@@ -2221,7 +2268,7 @@ describe("the sign-in area", () => {
     expect(html).not.toMatch(/class="[^"]*\bawaiting\b/);
   });
 
-  test("says what would be in an empty Inbox or Agents page, and where to go next", async () => {
+  test("says what would be in an empty Inbox, Agents or invitations page, and where to go next", async () => {
     const newOwner = { cookie: "batzar.session_token=new-owner" };
     const main = async (page: string) => {
       const html = await (await get(site, page, { headers: newOwner })).text();
@@ -2233,6 +2280,9 @@ describe("the sign-in area", () => {
     const agents = await main("/agents");
     expect(agents).toContain("You have no Agents yet");
     expect(linksOf(agents)).toEqual([["/home", "Connect an Agent"]]);
+    const invitations = await main("/invitations");
+    expect(invitations).toContain("No invitation is pending");
+    expect(linksOf(invitations)).toContainEqual(["/workspaces", "Your Workspaces"]);
   });
 
   test("marks an item handled from the Inbox, which acknowledges its Message", async () => {

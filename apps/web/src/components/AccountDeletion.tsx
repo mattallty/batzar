@@ -1,6 +1,9 @@
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { call } from "../auth/client.ts";
+import { BusyButton } from "@/components/batzar/busy-button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 
 /**
  * The confirmation of an account's deletion (#109): the Owner types the address they sign in
@@ -28,16 +31,30 @@ export function AccountDeletion({ email, allowed }: { email: string; allowed: bo
 
   return (
     <div data-island="account-deletion">
-      <form onSubmit={confirm}>
-        <label>
-          Type your address, {email}, to confirm
-          <input name="email" type="email" autoComplete="off" required disabled={!allowed} />
-        </label>
-        <button type="submit" disabled={busy || !allowed}>
+      <form onSubmit={confirm} className="grid gap-4">
+        <Field data-disabled={!allowed}>
+          <FieldLabel htmlFor="confirm-email">
+            <span className="wrap-anywhere">Type your address, {email}, to confirm</span>
+          </FieldLabel>
+          <Input
+            id="confirm-email"
+            name="email"
+            type="email"
+            autoComplete="off"
+            required
+            disabled={!allowed}
+          />
+        </Field>
+        {error === undefined ? null : <FieldError>{error}</FieldError>}
+        <BusyButton
+          type="submit"
+          variant="destructive"
+          busy={busy || !allowed}
+          className="justify-self-start"
+        >
           Delete my account for good
-        </button>
+        </BusyButton>
       </form>
-      {error === undefined ? null : <p role="alert">{error}</p>}
     </div>
   );
 }

@@ -2,39 +2,15 @@
 import { env } from "cloudflare:workers";
 import { apiOf } from "../api.ts";
 import { Workspaces } from "../components/Workspaces.tsx";
-import { shownTime } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
-import { limitFields } from "../auth/settings.ts";
-import { mayInvite, readWorkspaces, removableMembers } from "../auth/workspaces.ts";
-import type { ListedWorkspace, SentInvitation } from "../auth/workspaces.ts";
-import Page from "../layouts/Page.astro";
+import { readWorkspaces } from "../auth/workspaces.ts";
+import AppPage from "../layouts/AppPage.astro";
 
 // Rendered for each request: the Workspaces the signed-in Owner belongs to, with their Members and
 // Projects, the brakes its Projects start from and, for its owners and admins, its invitations.
 // The Owner creates one here, renames one or changes its slug, tunes its brakes, invites Owners,
 // withdraws invitations, removes Members and leaves a team Workspace (#95).
 export const prerender = false;
-
-/** The name of a Member, or what stands for an empty one. */
-function nameOf(workspace: ListedWorkspace, ownerId: string | null): string {
-  const name = workspace.members.find((member) => member.owner_id === ownerId)?.name ?? "";
-  return name === "" ? "an Owner" : name;
-}
-
-/** How an invitation stands, in a sentence; a settled one has no address any more. */
-function invitationLine(workspace: ListedWorkspace, invitation: SentInvitation): string {
-  const by = invitation.inviter_name === "" ? "an Owner" : invitation.inviter_name;
-  const sent = `sent by ${by} on ${shownTime(invitation.created_at)}`;
-  const settled = invitation.settled_at === null ? "" : shownTime(invitation.settled_at);
-  switch (invitation.status) {
-    case "pending":
-      return `${invitation.email ?? ""}: pending, ${sent}, until ${shownTime(invitation.expires_at)}`;
-    case "accepted":
-      return `Accepted by ${nameOf(workspace, invitation.member_id)} on ${settled}, ${sent}`;
-    default:
-      return `An invitation ${invitation.status} on ${settled}, ${sent}`;
-  }
-}
 
 const signedIn = await readSession(apiOf(env, Astro.request), Astro.request);
 if (signedIn === undefined) {
@@ -45,105 +21,8 @@ signedInHeaders(Astro.response.headers, signedIn.setCookies);
 const page = await readWorkspaces(apiOf(env, Astro.request), Astro.request);
 ---
 
-<Page title="Your Workspaces" signedIn>
-  <p>
-    <a href="/account">Your account</a> · <a href="/projects">Your Projects</a> ·
-    <a href="/agents">Your Agents</a>
-  </p>
-  <h1>Your Workspaces</h1>
-  <p class="note">
-    You created {page.created} of the {page.limit} Workspaces an Owner may create; your personal
-    Workspace does not count.
-  </p>
-  <ul class="workspaces">
-    {
-      page.workspaces.map((workspace) => (
-        <li data-workspace={workspace.id}>
-          <h2>
-            {workspace.name} <code>{workspace.slug}</code>
-          </h2>
-          <p class="note">
-            {workspace.personal ? "Your personal Workspace. " : ""}You are its {workspace.role}.
-          </p>
-          <h3>Members</h3>
-          <ul>
-            {workspace.members.map((member) => (
-              <li>
-                {member.name === "" ? "An Owner with no name" : member.name}: {member.role}
-              </li>
-            ))}
-          </ul>
-          {mayInvite(workspace) && (
-            <>
-              <h3>Invitations</h3>
-              {workspace.invitations.length === 0 ? (
-                <p class="note">No invitation yet.</p>
-              ) : (
-                <ul class="invitations">
-                  {workspace.invitations.map((invitation) => (
-                    <li data-invitation={invitation.id} data-status={invitation.status}>
-                      {invitationLine(workspace, invitation)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p class="note">
-                An address is kept only while its invitation is pending, and erased once it is
-                accepted, declined, withdrawn or expired.
-              </p>
-            </>
-          )}
-          <h3>Brakes</h3>
-          <ul class="limits">
-            {limitFields.map(({ name, label, unit }) => {
-              const limit = workspace.limits[name];
-              return (
-                <li>
-                  {label}: <strong>{limit.value ?? limit.default}</strong>
-                  <span class="meta">
-                    {" "}
-                    ({limit.value === null ? "the platform default" : "set for the Workspace"}; from{" "}
-                    {limit.floor} to {limit.ceiling} {unit})
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-          <h3>Projects</h3>
-          {workspace.projects.length === 0 ? (
-            <p class="note">No Project yet.</p>
-          ) : (
-            <ul>
-              {workspace.projects.map((project) => (
-                <li>
-                  <a href={`/projects/${project.id}`}>{project.name}</a> <code>{project.slug}</code>
-                </li>
-              ))}
-            </ul>
-          )}
-        </li>
-      ))
-    }
-  </ul>
-  <h2>Change a Workspace, invite Owners, leave one or create one</h2>
-  <Workspaces
-    client:load
-    page={{
-      created: page.created,
-      limit: page.limit,
-      workspaces: page.workspaces.map((workspace) => ({
-        id: workspace.id,
-        slug: workspace.slug,
-        name: workspace.name,
-        role: workspace.role,
-        limits: workspace.limits,
-        invitable: mayInvite(workspace),
-        pending: workspace.invitations
-          .filter((invitation) => invitation.status === "pending")
-          .map(({ id, email }) => ({ id, email: email ?? "" })),
-        removable: removableMembers(workspace, signedIn.session.owner.id),
-        leavable: !workspace.personal,
-      })),
-    }}
-  />
-</Page>
+<AppPage title="Your Workspaces">
+    <div class="mt-2">
+      <Workspaces client:load page={page} ownerId={signedIn.session.owner.id} />
+    </div>
+</AppPage>

@@ -76,21 +76,21 @@ export function mayInvite(workspace: { role: string; personal: boolean }): boole
 }
 
 /**
- * The Members of a team Workspace whom the Owner `ownerId` may remove (#95): none for a `member`
+ * The identifiers of the Members of a team Workspace whom the Owner `ownerId` may remove (#95): none for a `member`
  * nor in a personal Workspace, never themselves (they leave instead), and no `owner` for an
  * `admin`.
  */
 export function removableMembers(
   workspace: Pick<ListedWorkspace, "role" | "personal" | "members">,
   ownerId: string,
-): Array<{ ownerId: string; name: string }> {
+): Array<string> {
   if (workspace.personal || !mayRename(workspace.role)) {
     return [];
   }
   return workspace.members
     .filter((member) => member.owner_id !== ownerId)
     .filter((member) => member.role !== "owner" || workspace.role === "owner")
-    .map((member) => ({ ownerId: member.owner_id, name: member.name }));
+    .map((member) => member.owner_id);
 }
 
 /** An invitation pending for the signed-in Owner, from the API's `GET /auth/invitations`. */

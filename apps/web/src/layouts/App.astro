@@ -12,14 +12,12 @@ import Head from "./Head.astro";
 // Owner's pages, the count of items awaiting them in their Inbox, an Operator's pages, their account and the theme menu.
 // It follows the system's light or dark theme unless the Owner chose one, and sets it before the
 // first paint (`src/theme.ts`). Below 768 px the sidebar folds into a menu in a top bar; each island
-// hydrates only at the width where it shows. `prose` gives the content the reading column and the base layer of the pages written before the design
-// system.
+// hydrates only at the width where it shows.
 interface Props {
   title: string;
   description?: string | undefined;
-  prose?: boolean;
 }
-const { title, description, prose = false } = Astro.props;
+const { title, description } = Astro.props;
 // The binding is imported only here, so that the pages built ahead of time never reach for it.
 const api = await import("cloudflare:workers").then(({ env }) => apiOf(env, Astro.request));
 // The page asked for the session already: the layout shares its answer, and shows the account
@@ -79,10 +77,7 @@ const path = Astro.url.pathname;
       </header>
       <main
         id="main"
-        class:list={[
-          "flex-1",
-          prose && "prose-base mx-auto w-full max-w-2xl px-4 py-10 sm:px-6",
-        ]}
+        class="flex-1"
       >
         <slot />
       </main>

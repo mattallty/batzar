@@ -79,6 +79,13 @@ const invitationsPage = {
   ],
 };
 
+const inboxEmail = { enabled: true, delay_minutes: 240, delays: [15, 60, 240, 1440] };
+
+/** The provider linked to the signed-in Owner's account: GitHub, and not Google (ADR-0032). */
+const linkedProviders = {
+  providers: [{ id: "github", name: "GitHub", linked_at: "2026-12-10T09:00:00.000Z" }],
+};
+
 /** What deleting the signed-in Owner's account would do (#109). */
 const deletionPlan = {
   agents: 2,
@@ -1063,6 +1070,14 @@ export default {
     if (url.pathname === "/auth/code/options") {
       return Response.json({ turnstile_site_key: "1x00000000000000000000AA" });
     }
+    if (url.pathname === "/auth/providers" && request.method === "GET") {
+      return Response.json({
+        providers: [
+          { id: "github", name: "GitHub" },
+          { id: "google", name: "Google" },
+        ],
+      });
+    }
     const starter = starterOf(cookie);
     if (starter !== undefined) {
       if (url.pathname === "/auth/session") {
@@ -1079,6 +1094,18 @@ export default {
       }
       if (url.pathname === "/auth/inbox" && request.method === "GET") {
         return Response.json({ items: [], next_page: null });
+      }
+      if (url.pathname === "/auth/invitations" && request.method === "GET") {
+        return Response.json({ invitations: [] });
+      }
+      if (url.pathname === "/auth/account/inbox-email" && request.method === "GET") {
+        return Response.json(inboxEmail);
+      }
+      if (url.pathname === "/auth/account/providers" && request.method === "GET") {
+        // The second one meets an API that does not list providers yet.
+        return cookie.includes("batzar.session_token=new-owner")
+          ? Response.json({ providers: [] })
+          : error(404, "route_not_found", "No such route.");
       }
     }
     if (url.pathname === "/auth/operator/waitlist" && request.method === "GET") {
@@ -1134,7 +1161,12 @@ export default {
     }
     if (url.pathname === "/auth/account/inbox-email" && request.method === "GET") {
       return cookie.includes("batzar.session_token=signed-in")
-        ? Response.json({ enabled: true, delay_minutes: 240, delays: [15, 60, 240, 1440] })
+        ? Response.json(inboxEmail)
+        : Response.json({ code: "not_signed_in" }, { status: 401 });
+    }
+    if (url.pathname === "/auth/account/providers" && request.method === "GET") {
+      return cookie.includes("batzar.session_token=signed-in")
+        ? Response.json(linkedProviders)
         : Response.json({ code: "not_signed_in" }, { status: 401 });
     }
     if (url.pathname === "/auth/account/deletion" && request.method === "GET") {

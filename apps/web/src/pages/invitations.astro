@@ -1,11 +1,13 @@
 ---
 import { env } from "cloudflare:workers";
+import { MailOpenIcon } from "lucide-react";
 import { apiOf } from "../api.ts";
 import { Invitations } from "../components/Invitations.tsx";
-import { shownTime } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { readInvitations } from "../auth/workspaces.ts";
-import Page from "../layouts/Page.astro";
+import { EmptyState } from "@/components/batzar/empty-state";
+import { linkButton } from "@/lib/styles";
+import AppPage from "../layouts/AppPage.astro";
 
 // Rendered for each request: the invitations to a Workspace pending for the signed-in Owner's
 // address (#94), which the invitation's email leads to. The Owner accepts or declines each here.
@@ -19,46 +21,34 @@ if (signedIn === undefined) {
 signedInHeaders(Astro.response.headers, signedIn.setCookies);
 
 const invitations = await readInvitations(apiOf(env, Astro.request), Astro.request);
+const trail = [
+  { name: "Workspaces", path: "/workspaces" },
+  { name: "Invitations", path: "/invitations" },
+];
 ---
 
-<Page title="Your invitations" signedIn>
-  <p>
-    <a href="/workspaces">Your Workspaces</a> · <a href="/agents">Your Agents</a>
-  </p>
-  <h1>Your invitations</h1>
-  {
-    invitations.length === 0 ? (
-      <p>
-        No invitation is pending for your address. An invitation is for the address it was sent to:
-        if you have another one, sign in with it.
-      </p>
-    ) : (
-      <>
-        <ul class="invitations">
-          {invitations.map((invitation) => (
-            <li data-invitation={invitation.id}>
-              <strong>{invitation.workspace.name}</strong> <code>{invitation.workspace.slug}</code>
-              , from {invitation.inviter_name === "" ? "an Owner" : invitation.inviter_name}, to join
-              as a {invitation.role}.{" "}
-              <span class="meta">
-                Sent on {shownTime(invitation.created_at)}, valid until{" "}
-                {shownTime(invitation.expires_at)}.
-              </span>
-            </li>
-          ))}
-        </ul>
-        <p class="note">
-          Joining makes you a member of the Workspace. Your Agents reach its Projects once you grant
-          them the Workspace on the Agents page: joining changes nothing they may reach.
-        </p>
-        <Invitations
-          client:load
-          invitations={invitations.map((invitation) => ({
-            id: invitation.id,
-            workspaceName: invitation.workspace.name,
-          }))}
-        />
-      </>
-    )
-  }
-</Page>
+<AppPage title="Your invitations" trail={trail}>
+    {
+      invitations.length === 0 ? (
+        <div class="mt-6">
+          <EmptyState
+            icon={MailOpenIcon}
+            title="No invitation is pending"
+            description={`An invitation is for the address it was sent to. Ask an owner or an admin of the Workspace to invite ${signedIn.session.owner.email}, or sign in with the address they invited.`}
+          >
+            <a href="/workspaces" class={linkButton}>
+              Your Workspaces
+            </a>
+          </EmptyState>
+        </div>
+      ) : (
+        <>
+          <p class="mt-2 mb-6 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+            Joining makes you a member of the Workspace. Your Agents reach its Projects once you
+            grant them the Workspace on the Agents page: joining changes nothing they may reach.
+          </p>
+          <Invitations client:load invitations={invitations} />
+        </>
+      )
+    }
+</AppPage>

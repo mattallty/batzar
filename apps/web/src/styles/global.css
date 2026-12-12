@@ -194,10 +194,10 @@
 }
 
 /*
- * The base layer of the pages written before the design system (W.9 to W.11 restyle them).
- * Tailwind's preflight removes the browser's styles; this gives their plain HTML back a reading
- * order with the tokens: headings, paragraphs, links, lists, forms and tables. It applies only
- * inside `.prose-base`, which the layouts put around those pages' content.
+ * The base layer of the guides written in Markdown. Tailwind's preflight removes the browser's
+ * styles; this gives their plain HTML back a reading order with the tokens: headings, paragraphs,
+ * links, lists, code and tables. It applies only inside `.prose-base`, which the public layout puts
+ * around their content.
  */
 @layer components {
   .prose-base {
@@ -212,7 +212,7 @@
   .prose-base :where(h3, h4) {
     @apply mt-6 mb-2 font-semibold;
   }
-  .prose-base :where(p, ul, ol, dl, pre, table, blockquote, details, fieldset, form) {
+  .prose-base :where(p, ul, ol, dl, pre, table, blockquote, details) {
     @apply my-4;
   }
   .prose-base :where(a) {
@@ -256,42 +256,6 @@
   }
   .prose-base :where(td) {
     @apply border-b px-3 py-2 align-top;
-  }
-  .prose-base :where(form, fieldset) {
-    @apply grid gap-3;
-  }
-  .prose-base :where(fieldset) {
-    @apply rounded-lg border p-4;
-  }
-  .prose-base :where(legend) {
-    @apply px-1 font-medium;
-  }
-  .prose-base :where(label) {
-    @apply text-sm font-medium;
-  }
-  .prose-base
-    :where(
-      input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="submit"]),
-      select,
-      textarea
-    ) {
-    @apply block w-full rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm font-normal transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30;
-  }
-  .prose-base :where(input[type="checkbox"], input[type="radio"]) {
-    @apply mr-2 size-4 align-middle accent-primary;
-  }
-  .prose-base :where(button, input[type="submit"]) {
-    @apply inline-flex h-8 w-fit cursor-pointer items-center justify-center rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/85 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50;
-  }
-  .prose-base :where([role="alert"]) {
-    @apply text-destructive;
-  }
-  .prose-base :where(.note, .meta) {
-    @apply text-sm text-muted-foreground;
-  }
-  /* What an Author wrote, as plain text with its line breaks. */
-  .prose-base :where(.body) {
-    @apply whitespace-pre-wrap wrap-anywhere;
   }
 }
 

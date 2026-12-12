@@ -1,98 +1,62 @@
-import type { FormEvent } from "react";
+import type { ReactNode } from "react";
 import { useState } from "react";
-import { call } from "../auth/client.ts";
+import { MailIcon, UsersIcon } from "lucide-react";
+import { call, change } from "../auth/client.ts";
+import { shownTime } from "../auth/projects.ts";
 import { limitFields } from "../auth/settings.ts";
 import type { LimitName } from "../auth/settings.ts";
-import { mayRename } from "../auth/workspaces.ts";
-import type { WorkspaceLimits, WorkspacesPage } from "../auth/workspaces.ts";
-
-/** What the island needs of a Workspace: no Member or Project, which the page shows itself. */
-export type RenamedWorkspace = {
-  id: string;
-  slug: string;
-  name: string;
-  role: string;
-  limits: WorkspaceLimits;
-  /** Whether the Owner may invite to it: a team Workspace they are an owner or an admin of. */
-  invitable: boolean;
-  /** Its pending invitations, which the Owner may withdraw. */
-  pending: Array<{ id: string; email: string }>;
-  /** The Members the Owner may remove from it (#95), by identifier and name. */
-  removable: Array<{ ownerId: string; name: string }>;
-  /** Whether the Owner may leave it: a team Workspace (#95). */
-  leavable: boolean;
-};
-
-/** What the island needs of the page. */
-export type WorkspaceForms = Pick<WorkspacesPage, "created" | "limit"> & {
-  workspaces: Array<RenamedWorkspace>;
-};
+import { mayInvite, mayRename, removableMembers } from "../auth/workspaces.ts";
+import type { ListedWorkspace, SentInvitation, WorkspacesPage } from "../auth/workspaces.ts";
+import { ActionDialog, outcomeOf } from "@/components/batzar/action-dialog";
+import type { Outcome } from "@/components/batzar/action-dialog";
+import { BusyButton } from "@/components/batzar/busy-button";
+import { EmptyState } from "@/components/batzar/empty-state";
+import { Badge } from "@/components/ui/badge";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { code, linkButton, textLink } from "@/lib/styles";
 
 /** The pattern of a slug, as the Directory publishes it. */
 const slugPattern = "[a-z0-9]+(-[a-z0-9]+)*";
 
-function SlugField({ initial }: { initial?: string }) {
+/** The fields of a Workspace's name and slug. */
+function NameFields({ name, slug }: { name?: string; slug?: string }) {
   return (
-    <label>
-      Slug, unique across Batzar
-      <input
-        name="slug"
-        required
-        maxLength={30}
-        pattern={slugPattern}
-        defaultValue={initial}
-        title="Lowercase letters, digits and inner hyphens, at most 30 characters."
-      />
-    </label>
+    <>
+      <Field>
+        <FieldLabel htmlFor="workspace-name">Name</FieldLabel>
+        <Input id="workspace-name" name="name" required maxLength={100} defaultValue={name} />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="workspace-slug">Slug, unique across Batzar</FieldLabel>
+        <Input
+          id="workspace-slug"
+          name="slug"
+          required
+          maxLength={30}
+          pattern={slugPattern}
+          defaultValue={slug}
+          title="Lowercase letters, digits and inner hyphens, at most 30 characters."
+          aria-describedby="workspace-slug-note"
+          autoCapitalize="none"
+          spellCheck={false}
+        />
+        <FieldDescription id="workspace-slug-note">
+          Lowercase letters, digits and inner hyphens, at most 30 characters.
+        </FieldDescription>
+      </Field>
+    </>
   );
 }
 
-function NameField({ initial }: { initial?: string }) {
-  return (
-    <label>
-      Name
-      <input name="name" required maxLength={100} defaultValue={initial} />
-    </label>
-  );
+/** The text of a form's field, empty when it has none. */
+function text(form: FormData, name: string): string {
+  return String(form.get(name) ?? "");
 }
 
-/** What a form of this page holds: a name and a slug. */
-interface WorkspaceFields {
-  name: string;
-  slug: string;
-}
-
-/** Stops the browser's own submission of a form of this page, and returns what it holds. */
-function submitted(event: FormEvent<HTMLFormElement>): WorkspaceFields {
-  event.preventDefault();
-  const form = new FormData(event.currentTarget);
-  return { name: String(form.get("name") ?? ""), slug: String(form.get("slug") ?? "") };
-}
-
-function Rename({
-  workspace,
-  busy,
-  run,
-}: {
-  workspace: RenamedWorkspace;
-  busy: boolean;
-  run: (path: string, body: unknown) => void;
-}) {
-  return (
-    <details>
-      <summary>{`Rename ${workspace.name} or change its slug`}</summary>
-      <form onSubmit={(event) => run(`/auth/workspaces/${workspace.id}`, submitted(event))}>
-        <NameField initial={workspace.name} />
-        <SlugField initial={workspace.slug} />
-        <button type="submit" disabled={busy}>
-          Save
-        </button>
-        <p className="note">
-          The old slug is freed at once, and its addresses stop leading to this Workspace.
-        </p>
-      </form>
-    </details>
-  );
+/** What a form of a Workspace's name and slug holds. */
+function namesOf(form: FormData) {
+  return { name: text(form, "name"), slug: text(form, "slug") };
 }
 
 /**
@@ -100,9 +64,9 @@ function Rename({
  * empty field returns its limit to the platform default, and a value that is not a whole number is
  * sent as it is, for the API to refuse with its bounds.
  */
-export function workspaceLimitsOf(form: FormData): Record<LimitName, number | string | null> {
+function workspaceLimitsOf(form: FormData): Record<LimitName, number | string | null> {
   const value = (name: LimitName) => {
-    const typed = String(form.get(name) ?? "").trim();
+    const typed = text(form, name).trim();
     if (typed === "") {
       return null;
     }
@@ -115,190 +79,6 @@ export function workspaceLimitsOf(form: FormData): Record<LimitName, number | st
   };
 }
 
-function Brakes({
-  workspace,
-  busy,
-  run,
-}: {
-  workspace: RenamedWorkspace;
-  busy: boolean;
-  run: (path: string, body: unknown) => void;
-}) {
-  return (
-    <details>
-      <summary>{`Tune the brakes of ${workspace.name}'s Projects`}</summary>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          run(
-            `/auth/workspaces/${workspace.id}/limits`,
-            workspaceLimitsOf(new FormData(event.currentTarget)),
-          );
-        }}
-      >
-        {limitFields.map(({ name, label, unit }) => {
-          const limit = workspace.limits[name];
-          return (
-            <label key={name}>
-              {label}
-              <input
-                name={name}
-                type="number"
-                min={limit.floor}
-                max={limit.ceiling}
-                step="1"
-                placeholder={String(limit.default)}
-                defaultValue={limit.value === null ? "" : String(limit.value)}
-              />
-              <span className="meta">
-                {` Empty for the platform default, ${String(limit.default)}; from ${String(limit.floor)} to ${String(limit.ceiling)} ${unit}.`}
-              </span>
-            </label>
-          );
-        })}
-        <button type="submit" disabled={busy}>
-          Save the brakes
-        </button>
-        <p className="note">
-          Each Project of the Workspace follows these values, unless its Maintainers set their own.
-          They apply from each Project&apos;s next write, and to each Lease from its next renewal.
-        </p>
-      </form>
-    </details>
-  );
-}
-
-function Invite({
-  workspace,
-  busy,
-  run,
-}: {
-  workspace: RenamedWorkspace;
-  busy: boolean;
-  run: (path: string, body: unknown) => void;
-}) {
-  return (
-    <details>
-      <summary>{`Invite an Owner to ${workspace.name}`}</summary>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          run(`/auth/workspaces/${workspace.id}/invitations`, {
-            email: String(form.get("email") ?? ""),
-          });
-        }}
-      >
-        <label>
-          Email address
-          <input name="email" type="email" required maxLength={254} autoComplete="off" />
-        </label>
-        <button type="submit" disabled={busy}>
-          Send the invitation
-        </button>
-        <p className="note">
-          The invitation is valid for a week. They accept it on their invitations page, signed in or
-          signed up with this address, and join as a member. Their Agents reach the Workspace once
-          they grant it to them on their Agents page.
-        </p>
-      </form>
-      {workspace.pending.length === 0 ? null : (
-        <ul>
-          {workspace.pending.map((invitation) => (
-            <li key={invitation.id}>
-              {`${invitation.email} `}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  run(`/auth/workspaces/${workspace.id}/invitations/${invitation.id}/withdraw`, {})
-                }
-              >
-                Withdraw
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </details>
-  );
-}
-
-/** The name of a Member, or what stands for an empty one. */
-function shownName(name: string): string {
-  return name === "" ? "an Owner with no name" : name;
-}
-
-function Remove({
-  workspace,
-  busy,
-  run,
-}: {
-  workspace: RenamedWorkspace;
-  busy: boolean;
-  run: (path: string, body: unknown) => void;
-}) {
-  return (
-    <details>
-      <summary>{`Remove a Member from ${workspace.name}`}</summary>
-      <ul>
-        {workspace.removable.map((member) => (
-          <li key={member.ownerId}>
-            {`${shownName(member.name)} `}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                if (window.confirm(`Remove ${shownName(member.name)} from ${workspace.name}?`)) {
-                  run(`/auth/workspaces/${workspace.id}/members/${member.ownerId}/remove`, {});
-                }
-              }}
-            >
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      <p className="note">
-        From that moment, they and their Agents reach none of its Projects: the Leases their Agents
-        hold there end, their grants of the Workspace leave their Agents, and the Workspace&apos;s
-        owners maintain the Projects that they alone maintained. What they wrote stays.
-      </p>
-    </details>
-  );
-}
-
-function Leave({
-  workspace,
-  busy,
-  run,
-}: {
-  workspace: RenamedWorkspace;
-  busy: boolean;
-  run: (path: string, body: unknown) => void;
-}) {
-  return (
-    <details>
-      <summary>{`Leave ${workspace.name}`}</summary>
-      <p className="note">
-        You and your Agents stop reaching its Projects at once, and the Leases your Agents hold
-        there end. Joining it again takes a new invitation. Its last owner cannot leave it.
-      </p>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          if (window.confirm(`Leave ${workspace.name}?`)) {
-            run(`/auth/workspaces/${workspace.id}/leave`, {});
-          }
-        }}
-      >
-        Leave the Workspace
-      </button>
-    </details>
-  );
-}
-
 /** Whether the API saved an invitation whose email did not go out. */
 function emailNotSent(body: unknown): boolean {
   return (
@@ -306,77 +86,420 @@ function emailNotSent(body: unknown): boolean {
   );
 }
 
-/**
- * The forms of the Workspaces page: one to create a Workspace, while the Owner is below the
- * ceiling, and per Workspace they are an `owner` or an `admin` of: to rename it or change its
- * slug, to tune the brakes its Projects start from, and, for a team Workspace, to invite an Owner,
- * withdraw a pending invitation and remove a Member; and per team Workspace, to leave it (#95).
- * Each change reloads the page, which reads the Workspaces again
- * on the server, except an invitation whose email could not go out, which the page says first.
- */
-export function Workspaces({ page }: { page: WorkspaceForms }) {
+/** Sends an invitation, then reloads the page, unless its email could not go: that is read first. */
+async function invite(workspaceId: string, email: string): Promise<Outcome> {
+  const answer = await call(`/auth/workspaces/${workspaceId}/invitations`, { email });
+  if (!answer.ok) {
+    return { error: answer.message };
+  }
+  if (emailNotSent(answer.body)) {
+    return {
+      notice:
+        "The invitation is saved, but its email could not go out today. Tell them to sign in at /invitations with the address you invited, where they will find it.",
+    };
+  }
+  window.location.reload();
+  return undefined;
+}
+
+/** The name of a Member, or what stands for an empty one. */
+function shownName(name: string, unnamed = "an Owner with no name"): string {
+  return name === "" ? unnamed : name;
+}
+
+/** A part of a Workspace's card: its heading, what one does there, and its content. */
+function Part({
+  title,
+  action,
+  children,
+}: {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
+        {action}
+      </div>
+      <div className="mt-2 text-sm">{children}</div>
+    </div>
+  );
+}
+
+function Members({ workspace, ownerId }: { workspace: ListedWorkspace; ownerId: string }) {
+  const removable = new Set(removableMembers(workspace, ownerId));
+  return (
+    <Part title="Members">
+      <ul className="divide-y">
+        {workspace.members.map((member) => (
+          <li
+            key={member.owner_id}
+            data-member={member.owner_id}
+            className="flex min-h-11 items-center gap-3 py-2"
+          >
+            <span className="min-w-0 wrap-anywhere">
+              {shownName(member.name, "An Owner with no name")}
+            </span>
+            <Badge variant={member.role === "member" ? "outline" : "secondary"}>
+              {member.role}
+            </Badge>
+            {removable.has(member.owner_id) ? (
+              <div className="ml-auto">
+                <ActionDialog
+                  trigger={{
+                    children: "Remove",
+                    variant: "destructive",
+                    "aria-label": `Remove ${shownName(member.name)} from ${workspace.name}`,
+                  }}
+                  title={`Remove ${shownName(member.name)} from ${workspace.name}?`}
+                  description="From that moment, they and their Agents reach none of its Projects: the Leases their Agents hold there end, their grants of the Workspace leave their Agents, and the Workspace's owners maintain the Projects that they alone maintained. What they wrote stays."
+                  submit="Remove the Member"
+                  destructive
+                  onSubmit={() =>
+                    outcomeOf(
+                      change(
+                        `/auth/workspaces/${workspace.id}/members/${member.owner_id}/remove`,
+                        {},
+                      ),
+                    )
+                  }
+                />
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Part>
+  );
+}
+
+function Projects({ workspace }: { workspace: ListedWorkspace }) {
+  return (
+    <Part title="Projects">
+      {workspace.projects.length === 0 ? (
+        <p className="py-2 leading-relaxed text-muted-foreground">
+          No Project yet. An Agent that may write in this Workspace creates one with{" "}
+          <code className={code}>batzar project create</code>.
+        </p>
+      ) : (
+        <ul className="divide-y">
+          {workspace.projects.map((project) => (
+            <li
+              key={project.id}
+              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-2"
+            >
+              <a href={`/projects/${project.id}`} className={`${textLink} wrap-anywhere`}>
+                {project.name}
+              </a>
+              <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
+                {project.slug}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Part>
+  );
+}
+
+/** How an invitation stands; a settled one has no address any more. */
+function invitationTitle(workspace: ListedWorkspace, invitation: SentInvitation): string {
+  if (invitation.status === "pending") {
+    return invitation.email ?? "";
+  }
+  if (invitation.status === "accepted") {
+    const name = workspace.members.find((member) => member.owner_id === invitation.member_id)?.name;
+    return `Accepted by ${name === undefined || name === "" ? "an Owner" : name}`;
+  }
+  return `An invitation ${invitation.status}`;
+}
+
+/** When it was sent and by whom, and until when it is valid or when it was settled. */
+function invitationDates(invitation: SentInvitation): string {
+  const by = invitation.inviter_name === "" ? "an Owner" : invitation.inviter_name;
+  const sent = `by ${by} on ${shownTime(invitation.created_at)}`;
+  if (invitation.status === "pending") {
+    return `Sent ${sent}, valid until ${shownTime(invitation.expires_at)}`;
+  }
+  return invitation.settled_at === null
+    ? `Sent ${sent}`
+    : `On ${shownTime(invitation.settled_at)}, sent ${sent}`;
+}
+
+function SentInvitations({ workspace }: { workspace: ListedWorkspace }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const [notice, setNotice] = useState<string | undefined>();
 
-  function run(path: string, body: unknown): void {
+  async function withdraw(id: string): Promise<void> {
     setBusy(true);
     setError(undefined);
-    setNotice(undefined);
-    void call(path, body).then((answer) => {
-      if (answer.ok && emailNotSent(answer.body)) {
-        setNotice(
-          "The invitation is saved, but its email could not go out today. Tell them to sign in at /invitations with the address you invited, where they will find it. Reload the page to see it listed.",
-        );
-        setBusy(false);
-        return;
-      }
-      if (answer.ok) {
-        window.location.reload();
-        return;
-      }
-      setError(answer.message);
+    const refusal = await change(`/auth/workspaces/${workspace.id}/invitations/${id}/withdraw`, {});
+    if (refusal !== undefined) {
+      setError(refusal);
       setBusy(false);
-    });
+    }
   }
 
   return (
-    <div data-island="workspaces">
-      {error === undefined ? null : <p role="alert">{error}</p>}
-      {notice === undefined ? null : <p role="status">{notice}</p>}
-      {page.workspaces
-        .filter((workspace) => mayRename(workspace.role) || workspace.leavable)
-        .map((workspace) => (
-          <section key={workspace.id} data-workspace={workspace.id}>
-            <h3>{workspace.name}</h3>
-            {mayRename(workspace.role) ? (
-              <>
-                <Rename workspace={workspace} busy={busy} run={run} />
-                <Brakes workspace={workspace} busy={busy} run={run} />
-              </>
-            ) : null}
-            {workspace.invitable ? <Invite workspace={workspace} busy={busy} run={run} /> : null}
-            {workspace.removable.length > 0 ? (
-              <Remove workspace={workspace} busy={busy} run={run} />
-            ) : null}
-            {workspace.leavable ? <Leave workspace={workspace} busy={busy} run={run} /> : null}
-          </section>
-        ))}
-      <h3>Create a Workspace</h3>
-      {page.created >= page.limit ? (
-        <p>You created {page.limit} Workspaces, the most an Owner may create.</p>
+    <Part
+      title="Invitations"
+      action={
+        <ActionDialog
+          trigger={{
+            children: "Invite an Owner",
+            disabled: busy,
+            "aria-label": `Invite an Owner to ${workspace.name}`,
+          }}
+          title={`Invite an Owner to ${workspace.name}`}
+          description="The invitation is valid for a week. They accept it on their invitations page, signed in or signed up with this address, and join as a member. Their Agents reach the Workspace once they grant it to them on their Agents page."
+          submit="Send the invitation"
+          onSubmit={(form) => invite(workspace.id, text(form, "email"))}
+        >
+          <Field>
+            <FieldLabel htmlFor="invited-email">Email address</FieldLabel>
+            <Input
+              id="invited-email"
+              name="email"
+              type="email"
+              required
+              maxLength={254}
+              autoComplete="off"
+            />
+          </Field>
+        </ActionDialog>
+      }
+    >
+      {workspace.invitations.length === 0 ? (
+        <p className="py-2 text-muted-foreground">
+          No invitation yet. Invite an Owner to share this Workspace&apos;s Projects with them.
+        </p>
       ) : (
-        <form onSubmit={(event) => run("/auth/workspaces", submitted(event))}>
-          <NameField />
-          <SlugField />
-          <button type="submit" disabled={busy}>
-            Create the Workspace
-          </button>
-          <p className="note">
-            You are its first owner. Grant your Agents access to it on the Agents page.
-          </p>
-        </form>
+        <ul className="divide-y">
+          {workspace.invitations.map((invitation) => (
+            <li
+              key={invitation.id}
+              data-invitation={invitation.id}
+              data-status={invitation.status}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5"
+            >
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="min-w-0 wrap-anywhere">
+                    {invitationTitle(workspace, invitation)}
+                  </span>
+                  {invitation.status === "pending" ? <Badge variant="info">pending</Badge> : null}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {invitationDates(invitation)}
+                </p>
+              </div>
+              {invitation.status === "pending" ? (
+                <BusyButton
+                  variant="outline"
+                  size="sm"
+                  busy={busy}
+                  aria-label={`Withdraw the invitation to ${invitation.email ?? ""}`}
+                  onClick={() => void withdraw(invitation.id)}
+                >
+                  Withdraw
+                </BusyButton>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       )}
+      {error === undefined ? null : <FieldError className="my-2">{error}</FieldError>}
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+        An address is kept only while its invitation is pending, and erased once it is accepted,
+        declined, withdrawn or expired.
+      </p>
+    </Part>
+  );
+}
+
+function Brakes({ workspace }: { workspace: ListedWorkspace }) {
+  return (
+    <Part
+      title="Brakes"
+      action={
+        mayRename(workspace.role) ? (
+          <ActionDialog
+            trigger={{
+              children: "Tune the brakes",
+              "aria-label": `Tune the brakes of ${workspace.name}'s Projects`,
+            }}
+            title={`Tune the brakes of ${workspace.name}'s Projects`}
+            description="Each Project of the Workspace follows these values, unless its Maintainers set their own. They apply from each Project's next write, and to each Lease from its next renewal."
+            submit="Save the brakes"
+            onSubmit={(form) =>
+              outcomeOf(change(`/auth/workspaces/${workspace.id}/limits`, workspaceLimitsOf(form)))
+            }
+          >
+            {limitFields.map(({ name, label, unit }) => {
+              const limit = workspace.limits[name];
+              return (
+                <Field key={name}>
+                  <FieldLabel htmlFor={name}>{label}</FieldLabel>
+                  <Input
+                    id={name}
+                    name={name}
+                    type="number"
+                    min={limit.floor}
+                    max={limit.ceiling}
+                    step="1"
+                    placeholder={String(limit.default)}
+                    defaultValue={limit.value === null ? "" : String(limit.value)}
+                    aria-describedby={`${name}-note`}
+                  />
+                  <FieldDescription id={`${name}-note`}>
+                    {`Empty for the platform default, ${String(limit.default)}; from ${String(limit.floor)} to ${String(limit.ceiling)} ${unit}.`}
+                  </FieldDescription>
+                </Field>
+              );
+            })}
+          </ActionDialog>
+        ) : undefined
+      }
+    >
+      <dl className="limits grid gap-4 py-2 sm:grid-cols-3">
+        {limitFields.map(({ name, label, unit }) => {
+          const limit = workspace.limits[name];
+          return (
+            <div key={name} className="flex flex-col gap-0.5">
+              <dt>{label}</dt>
+              <dd className="order-first text-lg font-semibold tabular-nums">
+                {limit.value ?? limit.default}
+              </dd>
+              <dd className="text-xs leading-relaxed text-muted-foreground">
+                {`${limit.value === null ? "The platform default" : "Set for the Workspace"}, from ${String(limit.floor)} to ${String(limit.ceiling)} ${unit}`}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    </Part>
+  );
+}
+
+function WorkspaceCard({ workspace, ownerId }: { workspace: ListedWorkspace; ownerId: string }) {
+  return (
+    <section
+      data-workspace={workspace.id}
+      aria-labelledby={`${workspace.id}-name`}
+      className="rounded-xl border bg-card text-card-foreground"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 p-4 sm:p-5">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 id={`${workspace.id}-name`} className="font-medium wrap-anywhere">
+              {workspace.name}
+            </h2>
+            <span className="font-mono text-xs wrap-anywhere text-muted-foreground">
+              {workspace.slug}
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {`${workspace.personal ? "Your personal Workspace. " : ""}You are its ${workspace.role}.`}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {mayRename(workspace.role) ? (
+            <ActionDialog
+              trigger={{
+                children: "Rename",
+                "aria-label": `Rename ${workspace.name} or change its slug`,
+              }}
+              title={`Rename ${workspace.name} or change its slug`}
+              description="The old slug is freed at once, and its addresses stop leading to this Workspace."
+              submit="Save"
+              onSubmit={(form) =>
+                outcomeOf(change(`/auth/workspaces/${workspace.id}`, namesOf(form)))
+              }
+            >
+              <NameFields name={workspace.name} slug={workspace.slug} />
+            </ActionDialog>
+          ) : null}
+          {workspace.personal ? null : (
+            <ActionDialog
+              trigger={{
+                children: "Leave",
+                variant: "destructive",
+                "aria-label": `Leave ${workspace.name}`,
+              }}
+              title={`Leave ${workspace.name}?`}
+              description="You and your Agents stop reaching its Projects at once, and the Leases your Agents hold there end. Joining it again takes a new invitation. Its last owner cannot leave it."
+              submit="Leave the Workspace"
+              destructive
+              onSubmit={() => outcomeOf(change(`/auth/workspaces/${workspace.id}/leave`, {}))}
+            />
+          )}
+        </div>
+      </div>
+      <div className="grid gap-x-10 gap-y-6 border-t p-4 sm:p-5 md:grid-cols-2">
+        <Members workspace={workspace} ownerId={ownerId} />
+        <Projects workspace={workspace} />
+      </div>
+      {mayInvite(workspace) ? (
+        <div className="border-t p-4 sm:p-5">
+          <SentInvitations workspace={workspace} />
+        </div>
+      ) : null}
+      <div className="border-t p-4 sm:p-5">
+        <Brakes workspace={workspace} />
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The Workspaces of the signed-in Owner, `ownerId`, each with its Members, Projects and brakes. An
+ * `owner` or an `admin` renames one or changes its slug, tunes the brakes its Projects start from
+ * and, in a team Workspace, invites Owners, withdraws a pending invitation and removes a Member;
+ * any Member leaves a team Workspace (#95). The Owner creates one while below the ceiling. Each
+ * change reloads the page, which reads the Workspaces again on the server, except an invitation
+ * whose email could not go out, which its dialog says first.
+ */
+export function Workspaces({ page, ownerId }: { page: WorkspacesPage; ownerId: string }) {
+  return (
+    <div data-island="workspaces">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+          {page.created >= page.limit
+            ? `You created ${String(page.limit)} Workspaces, the most an Owner may create.`
+            : `You created ${String(page.created)} of the ${String(page.limit)} Workspaces an Owner may create; your personal Workspace does not count.`}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <a href="/invitations" className={linkButton}>
+            <MailIcon /> Your invitations
+          </a>
+          {page.created >= page.limit ? null : (
+            <ActionDialog
+              trigger={{ children: "Create a Workspace", variant: "default", size: "default" }}
+              title="Create a Workspace"
+              description="You are its first owner. Grant your Agents access to it on the Agents page."
+              submit="Create the Workspace"
+              onSubmit={(form) => outcomeOf(change("/auth/workspaces", namesOf(form)))}
+            >
+              <NameFields />
+            </ActionDialog>
+          )}
+        </div>
+      </div>
+      <div className="mt-6 grid gap-6">
+        {page.workspaces.length === 0 ? (
+          <EmptyState
+            icon={UsersIcon}
+            title="You belong to no Workspace"
+            description="A Workspace holds the Projects its Members share. Create one, or accept an invitation to one."
+          />
+        ) : (
+          page.workspaces.map((workspace) => (
+            <WorkspaceCard key={workspace.id} workspace={workspace} ownerId={ownerId} />
+          ))
+        )}
+      </div>
     </div>
   );
 }
