@@ -10,11 +10,12 @@ import {
 import { apiOf } from "../api.ts";
 import { readAgents } from "../auth/agents.ts";
 import { activeProjects, agentsAtWork, guidedStartOf, rowsShown } from "../auth/home.ts";
-import { InboxPage, awaitingOf, kindShown, showItems } from "../auth/inbox.ts";
+import { InboxPage, awaitingOf, showItems } from "../auth/inbox.ts";
 import { readAsOwner, shownTime } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { CopyCommand } from "@/components/batzar/copy-command";
 import { EmptyState } from "@/components/batzar/empty-state";
+import { KindBadge } from "@/components/batzar/kind-badge";
 import { Badge } from "@/components/ui/badge";
 import App from "../layouts/App.astro";
 
@@ -245,12 +246,7 @@ const firstName = owner.name.trim().split(/\s+/)[0] ?? "";
                         href={`/projects/${item.project_id}/threads/${item.thread_id}${item.message_id === undefined ? "" : `#${item.message_id}`}`}
                         class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
                       >
-                        <Badge
-                          variant={item.kind.startsWith("lease") ? "lease" : item.kind.startsWith("review") ? "info" : "secondary"}
-                          className="w-28 justify-center"
-                        >
-                          {kindShown(item.kind).name}
-                        </Badge>
+                        <KindBadge kind={item.kind} className="w-28 justify-center" />
                         <span class="min-w-0 flex-1 basis-40 truncate text-sm">
                           {title ?? item.thread_id}
                         </span>

@@ -1052,6 +1052,9 @@ export default {
       if (url.pathname === "/auth/inbox/awaiting") {
         return Response.json({ awaiting: 0 });
       }
+      if (url.pathname === "/auth/inbox" && request.method === "GET") {
+        return Response.json({ items: [], next_page: null });
+      }
     }
     if (url.pathname === "/auth/operator/waitlist" && request.method === "GET") {
       if (!cookie.includes("batzar.session_token=operator")) {

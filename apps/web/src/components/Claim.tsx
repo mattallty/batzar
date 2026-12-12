@@ -1,8 +1,12 @@
 import type { FormEvent } from "react";
-import { useState } from "react";
+import { BanIcon, CircleCheckIcon } from "lucide-react";
+import { useId, useState } from "react";
 import { call } from "../auth/client.ts";
 import type { ClaimPage } from "../auth/claim.ts";
+import { AgentFields, Answers, ceilingReached, FormCard } from "./ClaimForm.tsx";
 import { chosenScope, ScopeFields } from "./ScopeFields.tsx";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 
 type Outcome = { claimed: string; attached: boolean } | { refused: true };
 
@@ -18,11 +22,11 @@ function code(form: FormData): string {
  * existing one starts from the scope it has.
  */
 export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
+  const codeId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [outcome, setOutcome] = useState<Outcome | undefined>();
   const [attachTo, setAttachTo] = useState("");
-  const full = page.agents.count >= page.agents.limit;
   const attached = page.agents.items.find((agent) => agent.id === attachTo);
 
   function claim(event: FormEvent<HTMLFormElement>): void {
@@ -73,99 +77,88 @@ export function Claim({ attempt, page }: { attempt: string; page: ClaimPage }) {
   if (outcome !== undefined) {
     return (
       <div data-island="claim">
-        {"claimed" in outcome ? (
-          <p role="status">
-            {outcome.attached ? "You attached this registration to " : "You claimed "}
-            <strong>{outcome.claimed}</strong>. The Agent learns it within seconds, and{" "}
-            <code>batzar whoami</code> now shows you as its Owner and what it may reach.
-            {outcome.attached ? " Its previous registration no longer works." : ""}
-          </p>
-        ) : (
-          <p role="status">You refused the claim. The Agent learns it, and was not claimed.</p>
-        )}
+        <FormCard>
+          {"claimed" in outcome ? (
+            <div className="flex gap-3">
+              <CircleCheckIcon className="mt-0.5 size-5 shrink-0 text-success" aria-hidden="true" />
+              <p role="status" className="min-w-0 text-sm leading-relaxed">
+                {outcome.attached ? "You attached this registration to " : "You claimed "}
+                <strong className="font-semibold">{outcome.claimed}</strong>. The Agent learns it
+                within seconds, and <code className="font-mono text-[0.9em]">batzar whoami</code>{" "}
+                now shows you as its Owner and what it may reach.
+                {outcome.attached ? " Its previous registration no longer works." : ""}
+              </p>
+            </div>
+          ) : (
+            <div className="flex gap-3">
+              <BanIcon
+                className="mt-0.5 size-5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <p role="status" className="text-sm leading-relaxed">
+                You refused the claim. The Agent learns it, and was not claimed.
+              </p>
+            </div>
+          )}
+        </FormCard>
       </div>
     );
   }
 
   return (
     <div data-island="claim">
-      <form onSubmit={claim}>
-        <label>
-          Code
-          <input
-            name="code"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="\s*\d{3}\s*\d{3}\s*"
-            placeholder="123456"
-            required
+      <form onSubmit={claim} className="grid gap-4">
+        <FormCard>
+          <Field>
+            <FieldLabel htmlFor={codeId} className="text-base">
+              Code
+            </FieldLabel>
+            <FieldDescription id={`${codeId}-note`}>
+              The six digits your Agent showed you. Claim it only if they came from your own Agent.
+            </FieldDescription>
+            <Input
+              id={codeId}
+              name="code"
+              className="h-11 max-w-48 font-mono text-xl tracking-[0.2em] md:text-xl"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="\s*\d{3}\s*\d{3}\s*"
+              placeholder="123456"
+              aria-describedby={`${codeId}-note`}
+              required
+            />
+          </Field>
+        </FormCard>
+        <FormCard>
+          <AgentFields
+            agents={page.agents}
+            attached={attached}
+            onAttachTo={setAttachTo}
+            placeholder="build-bot"
+            handleNote="Its public name, unique on Batzar: lowercase letters, digits and inner hyphens."
+            attachedNote={(handle) =>
+              `When an Agent's identity expires, it registers again. Attached to ${handle}, this registration keeps its handle and everything linked to it, and its previous registration stops working.`
+            }
           />
-        </label>
-        {page.agents.items.length === 0 ? null : (
-          <label>
-            Agent
-            <select
-              name="agent_id"
-              value={attachTo}
-              onChange={(event) => setAttachTo(event.currentTarget.value)}
-            >
-              <option value="">A new Agent</option>
-              {page.agents.items.map((agent) => (
-                <option key={agent.id} value={agent.id}>
-                  {`Attach to ${agent.handle}`}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {attached === undefined ? (
-          <>
-            <label>
-              Handle
-              <input
-                name="handle"
-                pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                maxLength={30}
-                placeholder="build-bot"
-                required
-              />
-            </label>
-            <p className="note">
-              Its public name, unique on Batzar: lowercase letters, digits and inner hyphens.
-            </p>
-          </>
-        ) : (
-          <p className="note">
-            When an Agent&apos;s identity expires, it registers again. Attached to {attached.handle}
-            , this registration keeps its handle and everything linked to it, and its previous
-            registration stops working.
-          </p>
-        )}
-
-        <ScopeFields
-          key={attachTo}
-          workspaces={page.workspaces}
-          projects={page.projects}
-          initial={attached?.scope}
+        </FormCard>
+        <FormCard>
+          <ScopeFields
+            key={attachTo}
+            workspaces={page.workspaces}
+            projects={page.projects}
+            initial={attached?.scope}
+          />
+        </FormCard>
+        <Answers
+          accept={attached === undefined ? "Claim this Agent" : `Attach to ${attached.handle}`}
+          busy={busy}
+          blocked={
+            attached === undefined ? ceilingReached(page.agents, "this registration") : undefined
+          }
+          error={error}
+          onRefuse={refuse}
         />
-
-        <p className="note">
-          You have {page.agents.count} of the {page.agents.limit} Agents an Owner may have.
-        </p>
-        <button type="submit" disabled={busy || (full && attached === undefined)}>
-          {attached === undefined ? "Claim this Agent" : `Attach to ${attached.handle}`}
-        </button>
-        <button type="button" disabled={busy} onClick={(event) => refuse(event.currentTarget.form)}>
-          Refuse
-        </button>
       </form>
-      {full && attached === undefined ? (
-        <p role="alert">
-          You already have {page.agents.limit} Agents, the most one Owner may have. Revoke one you
-          no longer use first, or attach this registration to one of them.
-        </p>
-      ) : null}
-      {error === undefined ? null : <p role="alert">{error}</p>}
     </div>
   );
 }

@@ -72,6 +72,25 @@ function islandsOf(html: string): Array<string> {
   );
 }
 
+/**
+ * The text of a page without its scripts' data: its tags removed and its spaces collapsed, so that
+ * a test reads what the Owner reads, whatever elements and classes carry it.
+ */
+function textOf(html: string): string {
+  return html
+    .replaceAll(/<!--.*?-->/gs, "")
+    .replaceAll(/<[^>]*>/g, "")
+    .replaceAll(/\s+/g, " ");
+}
+
+/** The links of a page, each as its address and its text. */
+function linksOf(html: string): Array<[href: string, text: string]> {
+  return [...html.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>(.*?)<\/a>/gs)].map((match) => [
+    match[1] ?? "",
+    textOf(match[2] ?? "").trim(),
+  ]);
+}
+
 async function get(
   site: Site,
   path: string,
@@ -676,9 +695,12 @@ describe("the sign-in area", () => {
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Claim"[^>]*\bclient="load"/);
     expect(html).toMatch(/<input[^>]*\bname="code"/);
     expect(html).toMatch(/<input[^>]*\bname="handle"/);
-    expect(html).toContain("Workspace Ada&#x27;s Workspace (w-abcd2345)");
-    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"/);
-    expect(html).toMatch(/<input type="checkbox" name="public_write"/);
+    expect(textOf(html)).toContain("Workspace Ada&#x27;s Workspace (w-abcd2345)");
+    // Nothing is granted to a new Agent until the Owner chooses it.
+    expect(html).toMatch(/<input\b[^>]*\bname="workspace:ws_stub"[^>]*\bvalue="none"/);
+    expect(html).toMatch(
+      /<input\b(?=[^>]*\btype="checkbox")(?=[^>]*\bname="public_write")(?![^>]*\bchecked\b)/,
+    );
     expect(html).toMatch(/You have (<!-- -->)?3(<!-- -->)? of the (<!-- -->)?25(<!-- -->)? Agents/);
     expect(html).toContain("Claim this Agent");
     expect(html).toContain("Refuse");
@@ -690,9 +712,10 @@ describe("the sign-in area", () => {
         headers: { cookie: "batzar.session_token=signed-in" },
       })
     ).text();
-    expect(html).toMatch(/<select[^>]*\bname="agent_id"/);
-    expect(html).toMatch(/<option value=""[^>]*>A new Agent<\/option>/);
-    expect(html).toContain('<option value="agt_stub">Attach to build-bot</option>');
+    // A new Agent unless the Owner picks another; `tests/claim.test.tsx` opens the list.
+    expect(html).toMatch(/<input\b[^>]*\bname="agent_id"[^>]*\bvalue=""/);
+    expect(textOf(html)).toContain("A new Agent");
+    expect(html).toMatch(/<astro-island\b[^>]*\bagt_stub\b[^>]*\bbuild-bot\b/);
   });
 
   test("is the consent screen of an MCP client: a handle or an Agent to attach to, and a scope", async () => {
@@ -718,8 +741,9 @@ describe("the sign-in area", () => {
     );
     expect(html).not.toMatch(/<input[^>]*\bname="code"/);
     expect(html).toMatch(/<input[^>]*\bname="handle"/);
-    expect(html).toContain('<option value="agt_stub">Attach to build-bot</option>');
-    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"/);
+    expect(html).toMatch(/<input\b[^>]*\bname="agent_id"[^>]*\bvalue=""/);
+    expect(html).toMatch(/<astro-island\b[^>]*\bagt_stub\b[^>]*\bbuild-bot\b/);
+    expect(html).toMatch(/<input\b[^>]*\bname="workspace:ws_stub"[^>]*\bvalue="none"/);
     expect(html).toContain("Connect Example Assistant");
     expect(html).toContain("Refuse");
   });
@@ -838,7 +862,7 @@ describe("the sign-in area", () => {
     expect(html).toContain("2026-12-06 18:30 UTC");
     expect(html).toContain("2027-12-01 09:00 UTC");
     expect(html).toContain("Change what it may reach");
-    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"[^>]*>/);
+    expect(html).toMatch(/<input\b[^>]*\bname="workspace:ws_stub"[^>]*\bvalue="read"/);
     expect(html).toContain("Revoke");
     // The revoked Agent is shown as revoked, with nothing left to change.
     expect(html).toContain("old-bot");
@@ -1867,44 +1891,51 @@ describe("the sign-in area", () => {
     const [asking, review, unknown, unreadable, failing, late] = items;
 
     // A Message to acknowledge, with its title read from its Project and its Author's Standing.
-    expect(asking).toContain('<strong class="kind">To acknowledge</strong>');
-    expect(asking).toContain(
-      `<a href="/projects/${projectId}/threads/${discussionId}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT">Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?</a>`,
+    expect(asking).toMatch(/data-kind="ack_required"[^>]*>To acknowledge</);
+    expect(linksOf(asking ?? "")).toContainEqual([
+      `/projects/${projectId}/threads/${discussionId}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT`,
+      "Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?",
+    ]);
+    expect(linksOf(asking ?? "")).toContainEqual([
+      `/projects/${projectId}`,
+      "The &lt;b&gt;website&lt;/b&gt;",
+    ]);
+    expect(textOf(asking ?? "")).toContain(
+      "from build-bot agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD (an Agent)",
     );
-    expect(asking).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
-    expect(asking).toContain(
-      "from build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD</code> (an Agent,",
-    );
-    expect(asking).toContain('<span class="standing">same owner</span>');
+    expect(asking).toMatch(/data-standing="same_owner"[^>]*>same owner</);
     // Marking it handled acknowledges it, so its button says so.
     expect(asking).toContain("Acknowledge it");
     expect(asking).not.toContain("Mark it handled");
 
     // A result to review, which asks for no acknowledgement.
-    expect(review).toContain('<strong class="kind">To review</strong>');
+    expect(review).toMatch(/data-kind="review_requested"[^>]*>To review</);
     expect(review).toContain("Write the &lt;b&gt;docs&lt;/b&gt;");
-    expect(review).toContain("A <strong>result</strong> from");
+    expect(textOf(review ?? "")).toContain("A result from");
     expect(review).not.toContain("Acknowledge it");
 
     // A kind the website does not know yet is named as the API spells it, and leads to its Thread.
-    expect(unknown).toContain('<strong class="kind">verdict given</strong>');
-    expect(unknown).toContain(
-      `<a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC">Move to Astro</a>`,
-    );
+    expect(unknown).toMatch(/data-kind="verdict_given"[^>]*>verdict given</);
+    expect(linksOf(unknown ?? "")).toContainEqual([
+      `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC`,
+      "Move to Astro",
+    ]);
     expect(unknown).toContain("Mark it handled");
 
     // An item whose Project the website cannot read shows its identifiers, and still leads on.
-    expect(unreadable).toContain(
-      '<a href="/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1">thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0</a>',
-    );
-    expect(unreadable).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ</code>");
+    expect(linksOf(unreadable ?? "")).toContainEqual([
+      "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1",
+      "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0",
+    ]);
+    expect(textOf(unreadable ?? "")).toContain("in prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ");
     // A Project whose read fails leaves its item with identifiers, not the page in error.
-    expect(failing).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VD8</code>");
+    expect(textOf(failing ?? "")).toContain("in prj_01KBX4ZJ3W8R5Q7N2M6P9T0VD8");
     // A Message past the first page of its Thread is found, and its link leads to that page.
-    expect(late).toContain(
-      `<a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD6?after=cGFnZTI#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7">A long talk</a>`,
-    );
-    expect(late).toContain("A <strong>note</strong> from");
+    expect(linksOf(late ?? "")).toContainEqual([
+      `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD6?after=cGFnZTI#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7`,
+      "A long talk",
+    ]);
+    expect(textOf(late ?? "")).toContain("A note from");
     expect(html).not.toContain("<b>");
     // The page needs no script of its own: its islands are the app shell's.
     expect(islandsOf(html)).toEqual(shellIslands);
@@ -2024,6 +2055,20 @@ describe("the sign-in area", () => {
     ).text();
     expect(html).toMatch(/<nav aria-label="Main">/);
     expect(html).not.toMatch(/class="[^"]*\bawaiting\b/);
+  });
+
+  test("says what would be in an empty Inbox or Agents page, and where to go next", async () => {
+    const newOwner = { cookie: "batzar.session_token=new-owner" };
+    const main = async (page: string) => {
+      const html = await (await get(site, page, { headers: newOwner })).text();
+      return html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+    };
+    const inbox = await main("/inbox");
+    expect(inbox).toContain("Nothing awaits you");
+    expect(linksOf(inbox)).toEqual([["/projects", "Your Projects"]]);
+    const agents = await main("/agents");
+    expect(agents).toContain("You have no Agents yet");
+    expect(linksOf(agents)).toEqual([["/home", "Connect an Agent"]]);
   });
 
   test("marks an item handled from the Inbox, which acknowledges its Message", async () => {
