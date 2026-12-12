@@ -5,7 +5,9 @@ import { z } from "zod";
 // the Owner's Inbox, three claim ceremonies, `clk_pending`, `clk_completed` and `clk_elsewhere` (an Agent registered
 // on behalf of another address), one MCP client asking to connect, two Agents, three Workspaces
 // (the personal one, one the Owner created, one they are a member of), and echoes every other
-// request so that tests see what the website forwarded.
+// request so that tests see what the website forwarded. Two more Owners stand at the guided start:
+// `batzar.session_token=new-owner`, with no Agent and no Project, and
+// `batzar.session_token=claimed-owner`, with a claimed Agent and no Project yet.
 
 const session = {
   owner: { id: "own_stub", name: "Ada", email: "ada@example.test" },
@@ -206,8 +208,40 @@ const agentsPage = {
   count: 1,
   limit: 25,
   workspaces: [{ id: "ws_stub", slug: "w-abcd2345", name: "Ada's Workspace" }],
-  projects: [],
+  projects: [
+    { id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA", slug: "website", name: "The <b>website</b>" },
+    { id: "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCN", slug: "docs", name: "Docs" },
+  ],
 };
+
+/** The Owners at the guided start, by their session cookie: their session and their Agents. */
+const starters = new Map([
+  [
+    "batzar.session_token=new-owner",
+    {
+      session: {
+        ...session,
+        owner: { id: "own_new", name: "Grace Hopper", email: "grace@example.test" },
+      },
+      agents: { ...agentsPage, agents: [], count: 0, projects: [] },
+    },
+  ],
+  [
+    "batzar.session_token=claimed-owner",
+    {
+      session: {
+        ...session,
+        owner: { id: "own_claimed", name: "Lin", email: "lin@example.test" },
+      },
+      agents: { ...agentsPage, agents: agentsPage.agents.slice(0, 1), projects: [] },
+    },
+  ],
+]);
+
+/** The Owner at the guided start whose cookie a request carries, if any. */
+function starterOf(cookie: string) {
+  return [...starters].find(([token]) => cookie.includes(token))?.[1];
+}
 
 // One Project of the signed-in Owner, whose Authors wrote what a page must show as text only.
 const projectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA";
@@ -509,8 +543,12 @@ function inbox(request: Request, url: URL, cookie: string): Response {
     return error(401, "not_signed_in", "Nobody is signed in.");
   }
   if (request.method === "GET") {
-    return url.pathname === "/auth/inbox/awaiting"
-      ? Response.json({ awaiting: inboxItems.length })
+    if (url.pathname === "/auth/inbox/awaiting") {
+      return Response.json({ awaiting: inboxItems.length });
+    }
+    // A test sets `inbox=down` to see a page whose Inbox cannot be read.
+    return cookie.includes("inbox=down")
+      ? error(500, "internal", "Something failed.")
       : Response.json({ items: inboxItems, next_page: null });
   }
   if (request.headers.get("origin") === null) {
@@ -658,7 +696,8 @@ const projectPages = new Map<string, object>(
       items: [
         {
           id: "ssn_01KBX4ZJ3W8R5Q7N2M6P9T0VCH",
-          agent_id: author.author_id,
+          // The Owner's Agent of `GET /auth/agents`, at work in the Project.
+          agent_id: "agt_stub",
           agent_handle: "build-bot",
           agent_kind: "agent",
           agent_standing: "same_workspace",
@@ -669,6 +708,8 @@ const projectPages = new Map<string, object>(
       ],
       next_page: null,
     },
+    // The Owner's other Project, quiet: no Session active in it.
+    "/v1/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCN/sessions": { items: [], next_page: null },
     [`/v1/projects/${projectId}/brief`]: {
       entries: [
         {
@@ -924,6 +965,18 @@ export default {
     const cookie = request.headers.get("cookie") ?? "";
     if (url.pathname === "/auth/code/options") {
       return Response.json({ turnstile_site_key: "1x00000000000000000000AA" });
+    }
+    const starter = starterOf(cookie);
+    if (starter !== undefined) {
+      if (url.pathname === "/auth/session") {
+        return Response.json(starter.session);
+      }
+      if (url.pathname === "/auth/agents" && request.method === "GET") {
+        return Response.json(starter.agents);
+      }
+      if (url.pathname === "/auth/inbox/awaiting") {
+        return Response.json({ awaiting: 0 });
+      }
     }
     if (url.pathname === "/auth/session") {
       // The session is extended, as Better Auth does once a day.

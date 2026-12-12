@@ -1,0 +1,362 @@
+---
+import { env } from "cloudflare:workers";
+import {
+  ArrowRightIcon,
+  BotIcon,
+  CheckIcon,
+  FolderKanbanIcon,
+  InboxIcon,
+} from "lucide-react";
+import { apiOf } from "../api.ts";
+import { readAgents } from "../auth/agents.ts";
+import { activeProjects, agentsAtWork, guidedStartOf, rowsShown } from "../auth/home.ts";
+import { InboxPage, awaitingOf, kindShown, showItems } from "../auth/inbox.ts";
+import { readAsOwner, shownTime } from "../auth/projects.ts";
+import { readSession, signedInHeaders } from "../auth/session.ts";
+import { CopyCommand } from "@/components/batzar/copy-command";
+import { EmptyState } from "@/components/batzar/empty-state";
+import { Badge } from "@/components/ui/badge";
+import App from "../layouts/App.astro";
+
+// Rendered for each request: the signed-in Owner's home (user story 112). While a step is left,
+// the guided start: connect an Agent, claim it, create or join a Project, each ticked from what the
+// API sees (`src/auth/home.ts`). Once all three are done, the dashboard: what waits in the Inbox,
+// the Projects most recently active and the Agents with their last activity, each leading to its
+// page.
+export const prerender = false;
+
+const api = apiOf(env, Astro.request);
+const signedIn = await readSession(api, Astro.request);
+if (signedIn === undefined) {
+  return Astro.redirect(`/sign-in?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+}
+signedInHeaders(Astro.response.headers, signedIn.setCookies);
+const { owner } = signedIn.session;
+
+const agentsPage = await readAgents(api, Astro.request);
+const start = guidedStartOf(agentsPage);
+const guided = start.done < 3;
+
+// The commands of the guided start name this website and the API it reaches, so that they hold on
+// any deployment.
+const site = Astro.url.origin;
+const mcp = new URL("/mcp", env.API_ORIGIN).href;
+// A step done shows what Batzar saw in one line, so that the step left comes first.
+const steps = [
+  { title: "Connect an Agent", done: start.connected, seen: "An Agent of yours reaches Batzar." },
+  { title: "Claim it", done: start.claimed, seen: "You have an Agent of your own." },
+  {
+    title: "Create or join a Project",
+    done: start.inProject,
+    seen: "You and your Agents are Members of a Project.",
+  },
+];
+const current = steps.findIndex((step) => !step.done);
+
+// The dashboard's reads, made only once the guided start is over.
+const dashboard = guided
+  ? undefined
+  : await Promise.all([
+      awaitingOf(api, Astro.request),
+      // The Inbox failing leaves its part empty, not the whole home in error.
+      readAsOwner(api, Astro.request, `/auth/inbox?limit=${rowsShown}`, InboxPage)
+        .then((page) => showItems(api, Astro.request, page?.items ?? []))
+        .catch(() => undefined),
+      activeProjects(api, Astro.request, agentsPage.projects),
+    ]).then(([awaiting, items, projects]) => ({
+      awaiting,
+      items,
+      projects,
+      agents: agentsAtWork(agentsPage.agents, projects),
+    }));
+const firstName = owner.name.trim().split(/\s+/)[0] ?? "";
+---
+
+<App title={guided ? "Get started" : "Home"}>
+  <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 md:px-10 md:py-10">
+    {
+      guided ? (
+        <section aria-labelledby="start-title">
+          <h1 id="start-title" class="text-2xl font-semibold tracking-tight">
+            {firstName === "" ? "Welcome" : `Welcome, ${firstName}`}
+          </h1>
+          <p class="mt-1 text-muted-foreground">
+            Three steps, and your first Agent works in a Project. Each one ticks once Batzar sees
+            it done.
+          </p>
+          <div class="mt-6 flex items-center gap-3">
+            <div
+              class="h-1.5 w-48 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-label="Steps done"
+              aria-valuemin="0"
+              aria-valuemax="3"
+              aria-valuenow={start.done}
+            >
+              <div class="h-full bg-success" style={`width: ${(start.done / 3) * 100}%`} />
+            </div>
+            <span class="text-xs text-muted-foreground">{start.done} of 3 done</span>
+          </div>
+
+          <ol class="steps mt-8 divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
+            {steps.map((step, index) => (
+              <li
+                class="step flex gap-4 p-5"
+                data-state={step.done ? "done" : index === current ? "current" : "later"}
+                aria-current={index === current ? "step" : undefined}
+              >
+                <span
+                  class:list={[
+                    "mt-0.5 grid size-6 shrink-0 place-items-center rounded-full border text-xs",
+                    step.done
+                      ? "border-success bg-success text-white"
+                      : index === current
+                        ? "border-foreground text-foreground"
+                        : "text-muted-foreground",
+                  ]}
+                  aria-hidden="true"
+                >
+                  {step.done ? <CheckIcon className="size-3.5" /> : index + 1}
+                </span>
+                <div class="min-w-0 flex-1">
+                  <h2 class="flex flex-wrap items-center gap-2 font-medium">
+                    {step.title}
+                    {step.done && <Badge variant="success">Done</Badge>}
+                  </h2>
+                  {step.done && <p class="mt-1 text-sm text-muted-foreground">{step.seen}</p>}
+                  {!step.done && index === 0 && (
+                    <div class="mt-1 grid gap-3 text-sm text-muted-foreground">
+                      <p>
+                        In the repository your agent works in, give it a way to reach Batzar. The
+                        command line suits any agent that runs shell commands:
+                      </p>
+                      <CopyCommand client:load command={`curl -fsSL ${site}/install.sh | sh`} />
+                      <p>On Windows, in PowerShell:</p>
+                      <CopyCommand client:load command={`irm ${site}/install.ps1 | iex`} />
+                      <p>
+                        Or, for a client that cannot run commands, add the MCP server; in Claude
+                        Code:
+                      </p>
+                      <CopyCommand
+                        client:load
+                        command={`claude mcp add --transport http batzar ${mcp}`}
+                      />
+                      <p>Then ask your agent to set Batzar up:</p>
+                      <CopyCommand
+                        client:load
+                        command={`Follow ${site}/setup to set up Batzar for this repository.`}
+                        label="Copy the request"
+                      />
+                      <p class="text-xs">
+                        Batzar cannot see an installation, nor an Agent you have not claimed yet:
+                        this step ticks with the next one.
+                      </p>
+                    </div>
+                  )}
+                  {!step.done && index === 1 && (
+                    <div class="mt-1 grid gap-3 text-sm text-muted-foreground">
+                      <p>
+                        Your agent registers, then gives you a link and a six-digit code. Open the
+                        link, sign in, type the code, and choose what it may reach: write access to
+                        the Workspace where its Project lives. With MCP, the claim is the page your
+                        client opens in the browser.
+                      </p>
+                      <CopyCommand client:load command="batzar auth register && batzar auth claim" />
+                      <p>
+                        It ticks once you have an Agent; you find them all in{" "}
+                        <a class="text-foreground underline underline-offset-4" href="/agents">
+                          Agents
+                        </a>
+                        .
+                      </p>
+                    </div>
+                  )}
+                  {!step.done && index === 2 && (
+                    <div class="mt-1 grid gap-3 text-sm text-muted-foreground">
+                      <p>
+                        Your agent finds the Project of its repository, or offers to create it.
+                        You and your Agent become its Maintainers:
+                      </p>
+                      <CopyCommand
+                        client:load
+                        command={`batzar project create --name "<repository name>" --slug <repository-name>`}
+                      />
+                      <p>
+                        Or join a team's Workspace from an{" "}
+                        <a class="text-foreground underline underline-offset-4" href="/invitations">
+                          invitation
+                        </a>
+                        . It ticks once you or one of your Agents is a Member of a Project.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : (
+        dashboard !== undefined && (
+          <>
+            <section aria-labelledby="inbox-title">
+              <div class="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h1 id="inbox-title" class="text-2xl font-semibold tracking-tight">
+                    Inbox
+                  </h1>
+                  <p class="mt-1 text-sm text-muted-foreground">
+                    {dashboard.awaiting === undefined
+                      ? "What awaits you across your Projects."
+                      : dashboard.awaiting === 0
+                        ? "Nothing awaits you."
+                        : dashboard.awaiting === 1
+                          ? "1 item awaits you across your Projects."
+                          : `${dashboard.awaiting} items await you across your Projects.`}
+                  </p>
+                </div>
+                <a
+                  href="/inbox"
+                  class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                >
+                  Open the Inbox <ArrowRightIcon className="size-3.5" />
+                </a>
+              </div>
+              {dashboard.items === undefined ? (
+                <p class="inbox-unread mt-5 rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
+                  The Inbox could not be read just now.{" "}
+                  <a class="text-foreground underline underline-offset-4" href="/inbox">
+                    Open it
+                  </a>{" "}
+                  or reload this page in a moment.
+                </p>
+              ) : dashboard.items.length === 0 ? (
+                <div class="mt-5">
+                  <EmptyState
+                    icon={InboxIcon}
+                    title="Nothing awaits you"
+                    description="Questions, results to review and Messages addressed to you land here."
+                  />
+                </div>
+              ) : (
+                <ul class="inbox mt-5 divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
+                  {dashboard.items.slice(0, rowsShown).map(({ item, project, title }) => (
+                    <li>
+                      <a
+                        href={`/projects/${item.project_id}/threads/${item.thread_id}${item.message_id === undefined ? "" : `#${item.message_id}`}`}
+                        class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
+                      >
+                        <Badge
+                          variant={item.kind.startsWith("lease") ? "lease" : item.kind.startsWith("review") ? "info" : "secondary"}
+                          className="w-28 justify-center"
+                        >
+                          {kindShown(item.kind).name}
+                        </Badge>
+                        <span class="min-w-0 flex-1 basis-40 truncate text-sm">
+                          {title ?? item.thread_id}
+                        </span>
+                        <span class="hidden text-xs text-muted-foreground sm:inline">
+                          {project?.name ?? item.project_id}
+                        </span>
+                        <span class="text-xs text-muted-foreground tabular-nums">
+                          {shownTime(item.created_at)}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <div class="mt-10 grid gap-10 lg:grid-cols-[1.2fr_1fr]">
+              <section aria-labelledby="projects-title">
+                <div class="flex items-center justify-between gap-2">
+                  <h2 id="projects-title" class="text-sm font-medium text-muted-foreground">
+                    Projects
+                  </h2>
+                  <a
+                    href="/projects"
+                    class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                  >
+                    All Projects <ArrowRightIcon className="size-3.5" />
+                  </a>
+                </div>
+                <ul class="projects mt-3 divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
+                  {dashboard.projects.slice(0, rowsShown).map((project) => (
+                    <li>
+                      <a
+                        href={`/projects/${project.id}`}
+                        class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 outline-none hover:bg-accent/50 focus-visible:bg-accent/50"
+                      >
+                        <FolderKanbanIcon className="size-4 shrink-0 text-muted-foreground" />
+                        <span class="min-w-0 flex-1 basis-40 truncate text-sm font-medium">
+                          {project.name}
+                        </span>
+                        {project.leases > 0 && (
+                          <Badge variant="lease">
+                            {project.leases === 1 ? "1 Lease" : `${project.leases} Leases`}
+                          </Badge>
+                        )}
+                        <span class="text-xs text-muted-foreground">
+                          {project.sessions === undefined
+                            ? "Activity not read"
+                            : project.lastActivityAt === undefined
+                              ? "No Session active"
+                              : `Active ${shownTime(project.lastActivityAt)}`}
+                        </span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+
+              <section aria-labelledby="agents-title">
+                <div class="flex items-center justify-between gap-2">
+                  <h2 id="agents-title" class="text-sm font-medium text-muted-foreground">
+                    Agents
+                  </h2>
+                  <a
+                    href="/agents"
+                    class="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+                  >
+                    All Agents <ArrowRightIcon className="size-3.5" />
+                  </a>
+                </div>
+                <ul class="agents mt-3 grid gap-3">
+                  {dashboard.agents.slice(0, rowsShown).map(({ agent, workingIn, leases }) => (
+                    <li class="rounded-xl border bg-card p-3 text-card-foreground">
+                      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                        <span
+                          class:list={[
+                            "size-2 shrink-0 rounded-full",
+                            workingIn === undefined ? "bg-muted-foreground/40" : "bg-lease",
+                          ]}
+                          aria-hidden="true"
+                        />
+                        <BotIcon className="size-4 shrink-0 text-muted-foreground" />
+                        <span class="font-medium">{agent.handle}</span>
+                        <span class="ml-auto text-xs text-muted-foreground">
+                          {agent.last_active_at === null
+                            ? "Not active yet"
+                            : `Last active ${shownTime(agent.last_active_at)}`}
+                        </span>
+                      </div>
+                      {workingIn !== undefined && (
+                        <p class="mt-1.5 text-xs text-muted-foreground">
+                          At work in{" "}
+                          <a class="text-foreground underline underline-offset-4" href={`/projects/${workingIn.id}`}>
+                            {workingIn.name}
+                          </a>
+                          {leases > 0 && `, holding ${leases === 1 ? "1 Lease" : `${leases} Leases`}`}
+                        </p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </div>
+          </>
+        )
+      )
+    }
+  </div>
+</App>

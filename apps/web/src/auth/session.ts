@@ -25,15 +25,29 @@ export type AccountSession = z.infer<typeof AccountSession>;
 // The session cookie, with the `__Secure-` prefix it carries over https.
 const sessionCookie = /(?:^|;\s*)(?:__Secure-)?batzar\.session_token=/;
 
+type SignedIn = { session: AccountSession; setCookies: Array<string> };
+
+// What the API answered for each request of the website: the page and its layout both ask, and
+// the API is asked once.
+const sessions = new WeakMap<Request, Promise<SignedIn | undefined>>();
+
 /**
  * The signed-in Owner of a request to the website, asked of the API, or `undefined` when
  * nobody is signed in. A request without a session cookie does not reach the API. The cookies
- * the API sets, when it extends the session, go back to the browser with the page.
+ * the API sets, when it extends the session, go back to the browser with the page. The
+ * page and its layout share one answer for the same request.
  */
-export async function readSession(
-  api: Api,
-  request: Request,
-): Promise<{ session: AccountSession; setCookies: Array<string> } | undefined> {
+export function readSession(api: Api, request: Request): Promise<SignedIn | undefined> {
+  const known = sessions.get(request);
+  if (known !== undefined) {
+    return known;
+  }
+  const asked = askSession(api, request);
+  sessions.set(request, asked);
+  return asked;
+}
+
+async function askSession(api: Api, request: Request): Promise<SignedIn | undefined> {
   const cookie = request.headers.get("cookie") ?? "";
   if (!sessionCookie.test(cookie)) {
     return undefined;
