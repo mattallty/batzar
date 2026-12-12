@@ -9,7 +9,7 @@ import { Wordmark } from "@/components/batzar/wordmark";
 import Head from "./Head.astro";
 
 // The app shell, the layout of every signed-in page (ADR-0031, direction A): the sidebar with the
-// Owner's pages, the count of items awaiting them in their Inbox, their account and the theme menu.
+// Owner's pages, the count of items awaiting them in their Inbox, an Operator's pages, their account and the theme menu.
 // It follows the system's light or dark theme unless the Owner chose one, and sets it before the
 // first paint (`src/theme.ts`). Below 768 px the sidebar folds into a menu in a top bar; each island
 // hydrates only at the width where it shows. `prose` gives the content the reading column and the base layer of the pages written before the design
@@ -32,6 +32,7 @@ const owner =
   signedIn === undefined
     ? undefined
     : { name: signedIn.session.owner.name, email: signedIn.session.owner.email };
+const operator = signedIn?.session.operator ?? false;
 const path = Astro.url.pathname;
 ---
 
@@ -54,7 +55,7 @@ const path = Astro.url.pathname;
       <div class="flex h-10 items-center px-2">
         <Wordmark href="/home" />
       </div>
-      <NavList path={path} awaiting={awaiting} />
+      <NavList path={path} awaiting={awaiting} operator={operator} />
       <div class="mt-auto flex items-center gap-1 border-t border-sidebar-border pt-3">
         <AccountLink path={path} owner={owner} />
         <ThemeToggle client:media="(min-width: 768px)" />
@@ -68,6 +69,7 @@ const path = Astro.url.pathname;
           client:media="(max-width: 767px)"
           path={path}
           awaiting={awaiting}
+          operator={operator}
           owner={owner}
         />
         <Wordmark href="/home" />

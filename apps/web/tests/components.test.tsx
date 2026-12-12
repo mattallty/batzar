@@ -491,7 +491,7 @@ describe("the app shell", () => {
   const owner = { name: "Ada", email: "ada@example.test" };
 
   test("the navigation lists the Owner's pages, marks the current one and counts the Inbox", () => {
-    render(<NavList path="/projects/prj_1/threads/thr_1" awaiting={3} />);
+    render(<NavList path="/projects/prj_1/threads/thr_1" awaiting={3} operator={false} />);
     const nav = screen.getByRole("navigation", { name: "Main" });
     const links = [...nav.querySelectorAll("a")];
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
@@ -508,10 +508,17 @@ describe("the app shell", () => {
   });
 
   test("the navigation shows no count when nothing awaits, or the API cannot say", () => {
-    const { rerender } = render(<NavList path="/home" awaiting={0} />);
+    const { rerender } = render(<NavList path="/home" awaiting={0} operator={false} />);
     expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
-    rerender(<NavList path="/home" awaiting={undefined} />);
+    rerender(<NavList path="/home" awaiting={undefined} operator={false} />);
     expect(screen.getByRole("link", { name: "Inbox" })).toBeTruthy();
+  });
+
+  test("the navigation leads an Operator to the Waitlist, and marks it under /operator", () => {
+    render(<NavList path="/operator/waitlist" awaiting={0} operator />);
+    const link = screen.getByRole("link", { name: "Waitlist" });
+    expect(link.getAttribute("href")).toBe("/operator/waitlist");
+    expect(link.getAttribute("aria-current")).toBe("page");
   });
 
   test("a page belongs to its destination and the paths under it, not to a name that starts alike", () => {
@@ -522,7 +529,7 @@ describe("the app shell", () => {
   });
 
   test("on a phone, the menu opens the navigation and the account in a sheet, from the keyboard", async () => {
-    render(<MobileNav path="/inbox" awaiting={6} owner={owner} />);
+    render(<MobileNav path="/inbox" awaiting={6} operator={false} owner={owner} />);
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
     screen.getByRole("button", { name: "Open the menu, 6 waiting in your Inbox" }).focus();
     await userEvent.keyboard("{Enter}");

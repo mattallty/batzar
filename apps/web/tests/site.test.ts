@@ -72,6 +72,25 @@ function islandsOf(html: string): Array<string> {
   );
 }
 
+/**
+ * The text of a page without its scripts' data: its tags removed and its spaces collapsed, so that
+ * a test reads what the Owner reads, whatever elements and classes carry it.
+ */
+function textOf(html: string): string {
+  return html
+    .replaceAll(/<!--.*?-->/gs, "")
+    .replaceAll(/<[^>]*>/g, "")
+    .replaceAll(/\s+/g, " ");
+}
+
+/** The links of a page, each as its address and its text. */
+function linksOf(html: string): Array<[href: string, text: string]> {
+  return [...html.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>(.*?)<\/a>/gs)].map((match) => [
+    match[1] ?? "",
+    textOf(match[2] ?? "").trim(),
+  ]);
+}
+
 async function get(
   site: Site,
   path: string,
@@ -130,6 +149,21 @@ const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
 /** A Project of the stand-in for the API with nothing in it yet. */
 const emptyProjectId = "prj_01KBX4ZJ3W8R5Q7N2M6P9T0VEM";
 const signedIn = { cookie: "batzar.session_token=signed-in" };
+const operator = { cookie: "batzar.session_token=operator" };
+
+/** The text of some HTML, trimmed, with a space in place of each tag, so that neighbours stay apart. */
+function spacedTextOf(html: string): string {
+  return html
+    .replaceAll("<!-- -->", "")
+    .replaceAll(/<[^>]*>/g, " ")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+}
+
+/** The text of each entry of the Waitlist on the Operators' page, in order. */
+function entriesOf(html: string): Array<string> {
+  return [...html.matchAll(/<li id="wle_.*?<\/li>/gs)].map(([entry]) => spacedTextOf(entry));
+}
 
 /** A Task's Lease as a page says it: its holder, the time left, their Standing and its dates. */
 const heldByBuildBot =
@@ -684,9 +718,12 @@ describe("the sign-in area", () => {
     expect(html).toMatch(/<astro-island\b[^>]*\bcomponent-export="Claim"[^>]*\bclient="load"/);
     expect(html).toMatch(/<input[^>]*\bname="code"/);
     expect(html).toMatch(/<input[^>]*\bname="handle"/);
-    expect(html).toContain("Workspace Ada&#x27;s Workspace (w-abcd2345)");
-    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"/);
-    expect(html).toMatch(/<input type="checkbox" name="public_write"/);
+    expect(textOf(html)).toContain("Workspace Ada&#x27;s Workspace (w-abcd2345)");
+    // Nothing is granted to a new Agent until the Owner chooses it.
+    expect(html).toMatch(/<input\b[^>]*\bname="workspace:ws_stub"[^>]*\bvalue="none"/);
+    expect(html).toMatch(
+      /<input\b(?=[^>]*\btype="checkbox")(?=[^>]*\bname="public_write")(?![^>]*\bchecked\b)/,
+    );
     expect(html).toMatch(/You have (<!-- -->)?3(<!-- -->)? of the (<!-- -->)?25(<!-- -->)? Agents/);
     expect(html).toContain("Claim this Agent");
     expect(html).toContain("Refuse");
@@ -698,9 +735,10 @@ describe("the sign-in area", () => {
         headers: { cookie: "batzar.session_token=signed-in" },
       })
     ).text();
-    expect(html).toMatch(/<select[^>]*\bname="agent_id"/);
-    expect(html).toMatch(/<option value=""[^>]*>A new Agent<\/option>/);
-    expect(html).toContain('<option value="agt_stub">Attach to build-bot</option>');
+    // A new Agent unless the Owner picks another; `tests/claim.test.tsx` opens the list.
+    expect(html).toMatch(/<input\b[^>]*\bname="agent_id"[^>]*\bvalue=""/);
+    expect(textOf(html)).toContain("A new Agent");
+    expect(html).toMatch(/<astro-island\b[^>]*\bagt_stub\b[^>]*\bbuild-bot\b/);
   });
 
   test("is the consent screen of an MCP client: a handle or an Agent to attach to, and a scope", async () => {
@@ -726,8 +764,9 @@ describe("the sign-in area", () => {
     );
     expect(html).not.toMatch(/<input[^>]*\bname="code"/);
     expect(html).toMatch(/<input[^>]*\bname="handle"/);
-    expect(html).toContain('<option value="agt_stub">Attach to build-bot</option>');
-    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"/);
+    expect(html).toMatch(/<input\b[^>]*\bname="agent_id"[^>]*\bvalue=""/);
+    expect(html).toMatch(/<astro-island\b[^>]*\bagt_stub\b[^>]*\bbuild-bot\b/);
+    expect(html).toMatch(/<input\b[^>]*\bname="workspace:ws_stub"[^>]*\bvalue="none"/);
     expect(html).toContain("Connect Example Assistant");
     expect(html).toContain("Refuse");
   });
@@ -846,7 +885,7 @@ describe("the sign-in area", () => {
     expect(html).toContain("2026-12-06 18:30 UTC");
     expect(html).toContain("2027-12-01 09:00 UTC");
     expect(html).toContain("Change what it may reach");
-    expect(html).toMatch(/<select[^>]*\bname="workspace:ws_stub"[^>]*>/);
+    expect(html).toMatch(/<input\b[^>]*\bname="workspace:ws_stub"[^>]*\bvalue="read"/);
     expect(html).toContain("Revoke");
     // The revoked Agent is shown as revoked, with nothing left to change.
     expect(html).toContain("old-bot");
@@ -1963,44 +2002,51 @@ describe("the sign-in area", () => {
     const [asking, review, unknown, unreadable, failing, late] = items;
 
     // A Message to acknowledge, with its title read from its Project and its Author's Standing.
-    expect(asking).toContain('<strong class="kind">To acknowledge</strong>');
-    expect(asking).toContain(
-      `<a href="/projects/${projectId}/threads/${discussionId}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT">Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?</a>`,
+    expect(asking).toMatch(/data-kind="ack_required"[^>]*>To acknowledge</);
+    expect(linksOf(asking ?? "")).toContainEqual([
+      `/projects/${projectId}/threads/${discussionId}#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VCT`,
+      "Which &lt;script&gt;alert(1)&lt;/script&gt; bundler?",
+    ]);
+    expect(linksOf(asking ?? "")).toContainEqual([
+      `/projects/${projectId}`,
+      "The &lt;b&gt;website&lt;/b&gt;",
+    ]);
+    expect(textOf(asking ?? "")).toContain(
+      "from build-bot agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD (an Agent)",
     );
-    expect(asking).toContain(`<a href="/projects/${projectId}">The &lt;b&gt;website&lt;/b&gt;</a>`);
-    expect(asking).toContain(
-      "from build-bot <code>agt_01KBX4ZJ3W8R5Q7N2M6P9T0VCD</code> (an Agent,",
-    );
-    expect(asking).toContain('<span class="standing">same owner</span>');
+    expect(asking).toMatch(/data-standing="same_owner"[^>]*>same owner</);
     // Marking it handled acknowledges it, so its button says so.
     expect(asking).toContain("Acknowledge it");
     expect(asking).not.toContain("Mark it handled");
 
     // A result to review, which asks for no acknowledgement.
-    expect(review).toContain('<strong class="kind">To review</strong>');
+    expect(review).toMatch(/data-kind="review_requested"[^>]*>To review</);
     expect(review).toContain("Write the &lt;b&gt;docs&lt;/b&gt;");
-    expect(review).toContain("A <strong>result</strong> from");
+    expect(textOf(review ?? "")).toContain("A result from");
     expect(review).not.toContain("Acknowledge it");
 
     // A kind the website does not know yet is named as the API spells it, and leads to its Thread.
-    expect(unknown).toContain('<strong class="kind">verdict given</strong>');
-    expect(unknown).toContain(
-      `<a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC">Move to Astro</a>`,
-    );
+    expect(unknown).toMatch(/data-kind="verdict_given"[^>]*>verdict given</);
+    expect(linksOf(unknown ?? "")).toContainEqual([
+      `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCC`,
+      "Move to Astro",
+    ]);
     expect(unknown).toContain("Mark it handled");
 
     // An item whose Project the website cannot read shows its identifiers, and still leads on.
-    expect(unreadable).toContain(
-      '<a href="/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1">thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0</a>',
-    );
-    expect(unreadable).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ</code>");
+    expect(linksOf(unreadable ?? "")).toContainEqual([
+      "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD1",
+      "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD0",
+    ]);
+    expect(textOf(unreadable ?? "")).toContain("in prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCZ");
     // A Project whose read fails leaves its item with identifiers, not the page in error.
-    expect(failing).toContain("<code>prj_01KBX4ZJ3W8R5Q7N2M6P9T0VD8</code>");
+    expect(textOf(failing ?? "")).toContain("in prj_01KBX4ZJ3W8R5Q7N2M6P9T0VD8");
     // A Message past the first page of its Thread is found, and its link leads to that page.
-    expect(late).toContain(
-      `<a href="/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD6?after=cGFnZTI#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7">A long talk</a>`,
-    );
-    expect(late).toContain("A <strong>note</strong> from");
+    expect(linksOf(late ?? "")).toContainEqual([
+      `/projects/${projectId}/threads/thr_01KBX4ZJ3W8R5Q7N2M6P9T0VD6?after=cGFnZTI#msg_01KBX4ZJ3W8R5Q7N2M6P9T0VD7`,
+      "A long talk",
+    ]);
+    expect(textOf(late ?? "")).toContain("A note from");
     expect(html).not.toContain("<b>");
     // The page needs no script of its own: its islands are the app shell's.
     expect(islandsOf(html)).toEqual(shellIslands);
@@ -2042,6 +2088,67 @@ describe("the sign-in area", () => {
     }
   });
 
+  test("shows an Operator the Waitlist newest first, each entry with its note, how and when it joined, and its email", async () => {
+    const response = await get(site, "/operator/waitlist", { headers: operator });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    const html = await response.text();
+    expect(currentLinks(html)).toEqual(["/operator/waitlist"]);
+    expect(islandsOf(html)).toContain("WaitlistAdmissions");
+
+    const entries = entriesOf(html);
+    expect(entries).toHaveLength(3);
+    const [waiting = "", admitted = "", told = ""] = entries;
+    expect(waiting).toContain("new@example.test Form · 2026-12-11 09:30 UTC");
+    // A visitor wrote the note: it is text, whatever it holds.
+    expect(html).toContain("Coordinating &lt;b&gt;my&lt;/b&gt; agents");
+    expect(waiting).toContain("Admit Remove");
+    expect(waiting).not.toContain("Email");
+    expect(admitted).toContain("waiting@example.test GitHub · 2026-12-10 09:30 UTC");
+    expect(admitted).toContain("Email waiting Admitted 2026-12-11 10:00 UTC");
+    expect(told).toContain("told@example.test Google · 2026-12-09 09:30 UTC");
+    expect(told).toContain("Email sent Admitted 2026-12-10 10:00 UTC Emailed 2026-12-10 11:00 UTC");
+    expect(spacedTextOf(html)).toContain("12 Admission emails left today");
+    expect(html).toContain('href="/operator/waitlist?cursor=wle_01KC5S0000000000000000000B"');
+  });
+
+  test("shows an Operator the older entries of the Waitlist, and the newest for a cursor that is none", async () => {
+    const older = await (
+      await get(site, "/operator/waitlist?cursor=wle_01KC5S0000000000000000000B", {
+        headers: operator,
+      })
+    ).text();
+    expect(entriesOf(older)).toHaveLength(1);
+    expect(entriesOf(older)[0]).toContain("oldest@example.test Emailed code");
+    expect(spacedTextOf(older)).toContain("Newest entries");
+    expect(spacedTextOf(older)).not.toContain("Older entries");
+
+    const newest = await get(site, "/operator/waitlist?cursor=nonsense", { headers: operator });
+    expect(newest.status).toBe(200);
+    expect(entriesOf(await newest.text())).toHaveLength(3);
+  });
+
+  test("answers 404 on the Waitlist to an Owner who is no Operator, and shows them no link to it", async () => {
+    const response = await get(site, "/operator/waitlist", { headers: signedIn });
+    expect(response.status).toBe(404);
+    const html = await response.text();
+    expect(html).not.toContain("example.test · ");
+    expect(islandsOf(html)).toEqual(shellIslands);
+    for (const page of [html, await (await get(site, "/home", { headers: signedIn })).text()]) {
+      expect(page).not.toMatch(/href="\/operator/);
+      expect(page).not.toContain("Waitlist");
+    }
+    const home = await (await get(site, "/home", { headers: operator })).text();
+    expect(home).toMatch(/<a href="\/operator\/waitlist"/);
+  });
+
+  test("sends a visitor without a session from the Waitlist to sign-in", async () => {
+    const response = await get(site, "/operator/waitlist");
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/sign-in?next=%2Foperator%2Fwaitlist");
+  });
+
   test("marks the page shown as the current one in the sidebar", async () => {
     for (const [page, current] of [
       ["/home", "/home"],
@@ -2060,6 +2167,20 @@ describe("the sign-in area", () => {
     ).text();
     expect(html).toMatch(/<nav aria-label="Main">/);
     expect(html).not.toMatch(/class="[^"]*\bawaiting\b/);
+  });
+
+  test("says what would be in an empty Inbox or Agents page, and where to go next", async () => {
+    const newOwner = { cookie: "batzar.session_token=new-owner" };
+    const main = async (page: string) => {
+      const html = await (await get(site, page, { headers: newOwner })).text();
+      return html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+    };
+    const inbox = await main("/inbox");
+    expect(inbox).toContain("Nothing awaits you");
+    expect(linksOf(inbox)).toEqual([["/projects", "Your Projects"]]);
+    const agents = await main("/agents");
+    expect(agents).toContain("You have no Agents yet");
+    expect(linksOf(agents)).toEqual([["/home", "Connect an Agent"]]);
   });
 
   test("marks an item handled from the Inbox, which acknowledges its Message", async () => {
@@ -2092,7 +2213,14 @@ describe("the sign-in area", () => {
   });
 
   test("gives the signed-in Owner's pages no Markdown twin", async () => {
-    for (const page of ["/account", "/agents", "/projects", "/claim", "/inbox"]) {
+    for (const page of [
+      "/account",
+      "/agents",
+      "/projects",
+      "/claim",
+      "/inbox",
+      "/operator/waitlist",
+    ]) {
       const atUrl = await get(site, `${page}.md`, { headers: signedIn });
       expect(atUrl.status, page).toBe(404);
       const negotiated = await get(site, page, {
@@ -2103,7 +2231,7 @@ describe("the sign-in area", () => {
     const html = await (await get(site, "/account", { headers: signedIn })).text();
     expect(html).not.toContain('type="text/markdown"');
     const llms = await (await get(site, "/llms.txt")).text();
-    expect(llms).not.toMatch(/\/(account|agents|projects|claim|inbox)/);
+    expect(llms).not.toMatch(/\/(account|agents|projects|claim|inbox|operator)/);
   });
 
   test("forwards /auth/* to the API as it came, and refuses indexing of the answer", async () => {

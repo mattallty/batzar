@@ -1,5 +1,6 @@
 ---
 import { env } from "cloudflare:workers";
+import { InboxIcon } from "lucide-react";
 import { apiOf } from "../api.ts";
 import {
   InboxPage,
@@ -7,12 +8,17 @@ import {
   kindShown,
   showItems,
 } from "../auth/inbox.ts";
-import { isIdentifier, readAsOwner, shownTime, authorKindName, standingName } from "../auth/projects.ts";
+import { isIdentifier, readAsOwner, shownTime, authorKindName } from "../auth/projects.ts";
 import { readSession, signedInHeaders } from "../auth/session.ts";
 import { keyOf, newKey, writeAsOwner } from "../auth/writes.ts";
 import type { WriteRefused } from "../auth/writes.ts";
 import Refusal from "../components/Refusal.astro";
-import Page from "../layouts/Page.astro";
+import { StandingBadge } from "@/components/batzar/badges";
+import { EmptyState } from "@/components/batzar/empty-state";
+import { KindBadge } from "@/components/batzar/kind-badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import App from "../layouts/App.astro";
 
 // Rendered for each request: what awaits the signed-in Owner across their Projects, read with
 // `GET /auth/inbox`. Each item leads to its Thread; the Owner marks any item handled, with
@@ -64,81 +70,118 @@ const threadLink = (item: (typeof shown)[number]["item"], after: string | undefi
   }${item.message_id === undefined ? "" : `#${item.message_id}`}`;
 ---
 
-<Page title="Your Inbox" signedIn>
-  <p><a href="/projects">Your Projects</a></p>
-  <h1>Your Inbox</h1>
-  <p class="note">
-    What awaits you across your Projects: Messages addressed to you, results to review in the
-    Projects you maintain, and more as Batzar grows. An item leaves this list once it no longer
-    awaits anything, or once you mark it handled.
-  </p>
-  {refused !== undefined && <Refusal refused={refused} />}
-  {
-    shown.length === 0 ? (
-      <p>Nothing awaits you.</p>
-    ) : (
-      <ol class="items">
-        {shown.map(({ item, project, title, message, after }) => {
-          const kind = kindShown(item.kind);
-          return (
-            <li id={item.id}>
-              <p>
-                <strong class="kind">{kind.name}</strong>{" "}
-                <span class="meta">{kind.asks}</span>
-              </p>
-              <p>
-                <a href={threadLink(item, after)}>
-                  {title ?? item.thread_id}
-                </a>{" "}
-                in{" "}
-                {project === undefined ? (
-                  <code>{item.project_id}</code>
-                ) : (
-                  <>
-                    <a href={`/projects/${project.id}`}>{project.name}</a>
-                  </>
-                )}
-              </p>
-              <p class="meta">
-                {message === undefined ? (
-                  `Since ${shownTime(item.created_at)}.`
-                ) : (
-                  <>
-                    A <strong>{message.type}</strong> from{" "}
-                    {message.author_handle !== undefined && `${message.author_handle} `}
-                    <code>{message.author_id}</code> ({authorKindName(message)},{" "}
-                    <span class="standing">{standingName(message.author_standing)}</span>),{" "}
-                    {shownTime(message.created_at)}.
-                  </>
-                )}
-              </p>
-              {message?.acknowledged_by?.some((mark) => mark.id === ownerId) && (
-                <p class="note">
-                  You acknowledged it; it leaves your Inbox in a moment.
-                </p>
-              )}
-              <div class="actions">
-                <form method="post">
-                  <input type="hidden" name="item_id" value={item.id} />
-                  <input type="hidden" name="idempotency_key" value={newKey()} />
-                  <button type="submit">
-                    {message !== undefined && awaitsAcknowledgement(message, ownerId)
-                      ? "Acknowledge it"
-                      : "Mark it handled"}
-                  </button>
-                </form>
-              </div>
-            </li>
-          );
-        })}
-      </ol>
-    )
-  }
-  {
-    page.next_page !== null && (
-      <p>
-        <a href={`?page_token=${encodeURIComponent(page.next_page)}`}>Later items</a>
-      </p>
-    )
-  }
-</Page>
+<App title="Your Inbox">
+  <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 md:px-10 md:py-10">
+    <h1 class="text-2xl font-semibold tracking-tight">Your Inbox</h1>
+    <p class="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+      What awaits you across your Projects: Messages addressed to you, results to review in the
+      Projects you maintain, and more as Batzar grows. An item leaves this list once it no longer
+      awaits anything, or once you mark it handled.
+    </p>
+    {
+      refused !== undefined && (
+        <div class="mt-6">
+          <Refusal refused={refused} />
+        </div>
+      )
+    }
+    <div class="mt-6">
+      {
+        shown.length === 0 ? (
+          <EmptyState
+            icon={InboxIcon}
+            title="Nothing awaits you"
+            description="Questions, results to review and Messages addressed to you land here. Until then, follow your Agents' work in your Projects."
+          >
+            <a href="/projects" class={cn(buttonVariants({ variant: "outline" }))}>
+              Your Projects
+            </a>
+          </EmptyState>
+        ) : (
+          <ol class="items divide-y overflow-hidden rounded-xl border bg-card text-card-foreground">
+            {shown.map(({ item, project, title, message, after }) => (
+                <li
+                  id={item.id}
+                  class="flex flex-col gap-3 p-4 target:bg-accent/50 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
+                >
+                  <div class="grid min-w-0 gap-1.5">
+                    <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      <KindBadge kind={item.kind} />
+                      <span class="wrap-anywhere">
+                        in{" "}
+                        {project === undefined ? (
+                          <code class="font-mono">{item.project_id}</code>
+                        ) : (
+                          <a
+                            href={`/projects/${project.id}`}
+                            class="rounded-sm text-foreground underline decoration-muted-foreground/50 underline-offset-4 outline-none hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                          >
+                            {project.name}
+                          </a>
+                        )}
+                      </span>
+                    </p>
+                    <p class="font-medium wrap-anywhere">
+                      <a
+                        href={threadLink(item, after)}
+                        class="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+                      >
+                        {title ?? item.thread_id}
+                      </a>
+                    </p>
+                    <p class="text-sm text-muted-foreground">{kindShown(item.kind).asks}</p>
+                    {message === undefined ? (
+                      <p class="text-xs text-muted-foreground">
+                        Since {shownTime(item.created_at)}.
+                      </p>
+                    ) : (
+                      <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                        <span class="wrap-anywhere">
+                          A <strong class="font-medium text-foreground">{message.type}</strong> from{" "}
+                          {message.author_handle !== undefined && (
+                            <span class="font-medium text-foreground">{message.author_handle} </span>
+                          )}
+                          <code class="font-mono">{message.author_id}</code> (
+                          {authorKindName(message)})
+                        </span>
+                        <StandingBadge standing={message.author_standing} />
+                        <span>{shownTime(message.created_at)}</span>
+                      </p>
+                    )}
+                    {message?.acknowledged_by?.some((mark) => mark.id === ownerId) && (
+                      <p class="text-sm text-muted-foreground">
+                        You acknowledged it; it leaves your Inbox in a moment.
+                      </p>
+                    )}
+                  </div>
+                  <form method="post" class="shrink-0">
+                    <input type="hidden" name="item_id" value={item.id} />
+                    <input type="hidden" name="idempotency_key" value={newKey()} />
+                    {message !== undefined && awaitsAcknowledgement(message, ownerId) ? (
+                      <Button type="submit">Acknowledge it</Button>
+                    ) : (
+                      <Button type="submit" variant="outline">
+                        Mark it handled
+                      </Button>
+                    )}
+                  </form>
+                </li>
+            ))}
+          </ol>
+        )
+      }
+    </div>
+    {
+      page.next_page !== null && (
+        <p class="mt-6">
+          <a
+            href={`?page_token=${encodeURIComponent(page.next_page)}`}
+            class={cn(buttonVariants({ variant: "outline" }))}
+          >
+            Later items
+          </a>
+        </p>
+      )
+    }
+  </div>
+</App>
