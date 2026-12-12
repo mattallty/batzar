@@ -1,8 +1,7 @@
-import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
-import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { call, ceremonyFailure, hasChallenge } from "../auth/client.ts";
+import { call } from "../auth/client.ts";
+import { addPasskeyHere } from "../auth/passkeys.ts";
 import type { AccountSession } from "../auth/session.ts";
 
 function day(iso: string): string {
@@ -49,26 +48,7 @@ export function Account({ session }: { session: AccountSession }) {
   function addPasskey(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const name = field(event, "name");
-    void run(async () => {
-      if (!browserSupportsWebAuthn()) {
-        return "This browser cannot hold passkeys.";
-      }
-      const options = await call(`${base}/passkey/generate-register-options`);
-      if (!options.ok) {
-        return options.message;
-      }
-      if (!hasChallenge<PublicKeyCredentialCreationOptionsJSON>(options.body)) {
-        return "The API sent no passkey challenge. Try again.";
-      }
-      let response;
-      try {
-        response = await startRegistration({ optionsJSON: options.body });
-      } catch (error) {
-        return ceremonyFailure(error);
-      }
-      const added = await call(`${base}/passkey/verify-registration`, { response, name });
-      return added.ok ? undefined : added.message;
-    });
+    void run(() => addPasskeyHere(name));
   }
 
   function renamePasskey(id: string, event: FormEvent<HTMLFormElement>): void {
