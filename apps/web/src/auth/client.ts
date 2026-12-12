@@ -71,3 +71,16 @@ export function ceremonyFailure(error: unknown): string {
   }
   return "The passkey could not be used on this device.";
 }
+
+/**
+ * Makes a change, then reloads the page, which reads what changed again on the server. Answers the
+ * message of a refusal, or `undefined` once the page is on its way.
+ */
+export async function change(path: string, body: unknown): Promise<string | undefined> {
+  const answer = await call(path, body);
+  if (!answer.ok) {
+    return answer.message;
+  }
+  window.location.reload();
+  return undefined;
+}

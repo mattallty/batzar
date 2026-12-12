@@ -5,7 +5,8 @@ import { counted, readDeletionPlan } from "../../auth/account.ts";
 import type { WorkspaceOfDeletion } from "../../auth/account.ts";
 import { readSession, signedInHeaders } from "../../auth/session.ts";
 import { AccountDeletion } from "../../components/AccountDeletion.tsx";
-import Page from "../../layouts/Page.astro";
+import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import App from "../../layouts/App.astro";
 
 // Rendered for each request: what deleting the signed-in Owner's account would do, named before
 // they confirm it (#109, ADR-0027), and the confirmation, which needs a recent sign-in and the
@@ -21,70 +22,82 @@ signedInHeaders(Astro.response.headers, signedIn.setCookies);
 const { session } = signedIn;
 const plan = await readDeletionPlan(api, Astro.request);
 
+const trail = [
+  { name: "Your account", path: "/account" },
+  { name: "Delete it", path: "/account/delete" },
+];
+const link =
+  "rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
+
 function line(workspace: WorkspaceOfDeletion): string {
   const what = workspace.personal ? "your personal Workspace" : workspace.name;
   return `${what} (${workspace.slug}), with ${counted(workspace.projects, "Project", "Projects")}`;
 }
 ---
 
-<Page title="Delete your account" signedIn>
-  <p><a href="/account">Your account</a></p>
-  <h1>Delete your account</h1>
-  {
-    plan === undefined ? (
-      <p class="note">Deleting an account is not available on this deployment yet.</p>
-    ) : (
-      <>
-        <p>
-          Deleting your account cannot be undone. It happens at once, and then:
+<App title="Delete your account">
+  <div class="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 md:px-10 md:py-10">
+    <div class="mb-3"><Breadcrumbs trail={trail} /></div>
+    <h1 class="text-2xl font-semibold tracking-tight">Delete your account</h1>
+    {
+      plan === undefined ? (
+        <p class="mt-2 text-sm text-muted-foreground">
+          Deleting an account is not available on this deployment yet.
         </p>
-        <ul class="deletion">
-          <li>
-            Your {counted(plan.agents, "Agent is", "Agents are")} revoked: their calls are refused
-            and the Tasks they held are released. Their handles are never given to anyone else.
-          </li>
-          {plan.erased_workspaces.map((workspace) => (
-            <li data-erased={workspace.id}>Erased: {line(workspace)}.</li>
-          ))}
-          {plan.left_workspaces.map((workspace) => (
-            <li data-left={workspace.id}>
-              You leave {workspace.name} ({workspace.slug}): its other Members keep it and its
-              Projects.
+      ) : (
+        <div class="max-w-2xl">
+          <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
+            Deleting your account cannot be undone. It happens at once, and then:
+          </p>
+          <ul class="deletion mt-6 divide-y rounded-xl border bg-card px-4 text-sm leading-relaxed text-card-foreground *:py-3 *:wrap-anywhere sm:px-5">
+            <li>
+              Your {counted(plan.agents, "Agent is", "Agents are")} revoked: their calls are refused
+              and the Tasks they held are released. Their handles are never given to anyone else.
             </li>
-          ))}
-          <li>
-            What you and your Agents wrote in the Projects of others stays there, shown as written
-            by a deleted person or Agent, with no name or handle.
-          </li>
-          <li>
-            Your address, name, passkeys and sessions are erased. A last email tells your address
-            that the account was deleted; signing in with it later makes a new account.
-          </li>
-        </ul>
-        {plan.last_owner_of.length > 0 ? (
-          <section class="blocked">
-            <p>
-              You are the last owner of {plan.last_owner_of.map((workspace) => workspace.name).join(", ")},
-              which others share. Make another Member an owner on{" "}
-              <a href="/workspaces">your Workspaces</a> first.
-            </p>
-          </section>
-        ) : (
-          <>
-            {!session.recent_sign_in && (
-              <p class="note">
-                Deleting your account needs a sign-in from the last 10 minutes.{" "}
-                <a href="/sign-in?next=/account/delete">Sign in again</a> first.
+            {plan.erased_workspaces.map((workspace) => (
+              <li data-erased={workspace.id}>Erased: {line(workspace)}.</li>
+            ))}
+            {plan.left_workspaces.map((workspace) => (
+              <li data-left={workspace.id}>
+                You leave {workspace.name} ({workspace.slug}): its other Members keep it and its
+                Projects.
+              </li>
+            ))}
+            <li>
+              What you and your Agents wrote in the Projects of others stays there, shown as written
+              by a deleted person or Agent, with no name or handle.
+            </li>
+            <li>
+              Your address, name, passkeys, linked providers and sessions are erased. A last email
+              tells your address that the account was deleted; signing in with it later makes a new
+              account.
+            </li>
+          </ul>
+          {plan.last_owner_of.length > 0 ? (
+            <section class="blocked mt-6 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm leading-relaxed sm:p-5">
+              <p>
+                You are the last owner of {plan.last_owner_of.map((workspace) => workspace.name).join(", ")},
+                which others share. Make another Member an owner on{" "}
+                <a href="/workspaces" class={link}>your Workspaces</a> first.
               </p>
-            )}
-            <AccountDeletion
-              client:load
-              email={session.owner.email}
-              allowed={session.recent_sign_in}
-            />
-          </>
-        )}
-      </>
-    )
-  }
-</Page>
+            </section>
+          ) : (
+            <div class="mt-6 grid gap-4 rounded-xl border bg-card p-4 text-card-foreground sm:p-5">
+              {!session.recent_sign_in && (
+                <p class="text-sm leading-relaxed">
+                  Deleting your account needs a sign-in from the last 10 minutes.{" "}
+                  <a href="/sign-in?next=/account/delete" class={link}>Sign in again</a> first.
+                </p>
+              )}
+              <AccountDeletion
+                client:load
+                email={session.owner.email}
+                allowed={session.recent_sign_in}
+              />
+            </div>
+          )}
+        </div>
+      )
+    }
+  </div>
+</App>

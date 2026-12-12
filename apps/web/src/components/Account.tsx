@@ -2,8 +2,17 @@ import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/bro
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
 import type { FormEvent } from "react";
 import { useState } from "react";
-import { call, ceremonyFailure, hasChallenge } from "../auth/client.ts";
+import type { LinkedProvider } from "../auth/account.ts";
+import { call, ceremonyFailure, change, hasChallenge } from "../auth/client.ts";
 import type { AccountSession } from "../auth/session.ts";
+import { ActionDialog, outcomeOf } from "@/components/batzar/action-dialog";
+import { BusyButton } from "@/components/batzar/busy-button";
+import { SettingsSection } from "@/components/batzar/settings-section";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+
+/** The section of the page that a refusal belongs to. */
+type Place = "profile" | "passkeys";
 
 function day(iso: string): string {
   return new Date(iso).toISOString().slice(0, 10);
@@ -14,18 +23,99 @@ function field(event: FormEvent<HTMLFormElement>, name: string): string {
   return String(new FormData(event.currentTarget).get(name) ?? "").trim();
 }
 
+/** What a passkey is called, or what stands for an empty name. */
+function passkeyName(name: string | null): string {
+  return name === null || name === "" ? "the passkey with no name" : name;
+}
+
+function SignInAgain({ what }: { what: string }) {
+  return (
+    <p>
+      {what} a sign-in from the last 10 minutes. <a href="/sign-in?next=/account">Sign in again</a>{" "}
+      first.
+    </p>
+  );
+}
+
+/** The providers linked to the account, each with the button that unlinks it. */
+function Providers({
+  providers,
+  email,
+  busy,
+}: {
+  providers: Array<LinkedProvider> | undefined;
+  email: string;
+  busy: boolean;
+}) {
+  if (providers === undefined) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Your linked providers could not be read just now. Reload the page in a moment.
+      </p>
+    );
+  }
+  if (providers.length === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No provider is linked. To link one, choose it the next time you sign in, with a GitHub or
+        Google account whose verified address is <span className="wrap-anywhere">{email}</span>.
+      </p>
+    );
+  }
+  return (
+    <ul className="divide-y">
+      {providers.map((provider) => (
+        <li
+          key={provider.id}
+          data-provider={provider.id}
+          className="flex items-center justify-between gap-4 py-3 text-sm first:pt-0 last:pb-0"
+        >
+          <div>
+            <p className="font-medium">{provider.name}</p>
+            <p className="text-xs text-muted-foreground">Linked {day(provider.linked_at)}.</p>
+          </div>
+          <ActionDialog
+            trigger={{
+              children: "Unlink",
+              variant: "destructive",
+              size: "default",
+              disabled: busy,
+              "aria-label": `Unlink ${provider.name}`,
+            }}
+            title={`Unlink ${provider.name}?`}
+            description={`Batzar forgets your ${provider.name} account. Signing in with ${provider.name} and the same address links it again.`}
+            submit={`Unlink ${provider.name}`}
+            destructive
+            onSubmit={() =>
+              outcomeOf(
+                change(`/auth/account/providers/${encodeURIComponent(provider.id)}/unlink`, {}),
+              )
+            }
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
- * The signed-in Owner's account: name, personal Workspace, passkeys and sign-out.
- * Each change reloads the page, which reads the account again on the server.
+ * The signed-in Owner's account: name, personal Workspace, sign-out, passkeys, and the providers
+ * linked to it, which the Owner unlinks (ADR-0032). Each change reloads the page, which reads the account again on the server.
  */
-export function Account({ session }: { session: AccountSession }) {
+export function Account({
+  session,
+  providers,
+}: {
+  session: AccountSession;
+  /** The providers linked to the account, or `undefined` when the API could not say. */
+  providers: Array<LinkedProvider> | undefined;
+}) {
   const { owner, passkeys } = session;
   const base = "/auth";
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | undefined>();
-  const [removing, setRemoving] = useState<string | undefined>();
+  const [error, setError] = useState<{ at: Place; message: string } | undefined>();
 
-  async function run(task: () => Promise<string | undefined>): Promise<void> {
+  async function run(at: Place, task: () => Promise<string | undefined>): Promise<void> {
     setBusy(true);
     setError(undefined);
     const failure = await task();
@@ -33,14 +123,14 @@ export function Account({ session }: { session: AccountSession }) {
       window.location.reload();
       return;
     }
-    setError(failure);
+    setError({ at, message: failure });
     setBusy(false);
   }
 
   function rename(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const name = field(event, "name");
-    void run(async () => {
+    void run("profile", async () => {
       const renamed = await call(`${base}/update-user`, { name });
       return renamed.ok ? undefined : renamed.message;
     });
@@ -49,7 +139,7 @@ export function Account({ session }: { session: AccountSession }) {
   function addPasskey(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const name = field(event, "name");
-    void run(async () => {
+    void run("passkeys", async () => {
       if (!browserSupportsWebAuthn()) {
         return "This browser cannot hold passkeys.";
       }
@@ -74,16 +164,9 @@ export function Account({ session }: { session: AccountSession }) {
   function renamePasskey(id: string, event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const name = field(event, "name");
-    void run(async () => {
+    void run("passkeys", async () => {
       const renamed = await call(`${base}/passkey/update-passkey`, { id, name });
       return renamed.ok ? undefined : renamed.message;
-    });
-  }
-
-  function removePasskey(id: string): void {
-    void run(async () => {
-      const removed = await call(`${base}/passkey/delete-passkey`, { id });
-      return removed.ok ? undefined : removed.message;
     });
   }
 
@@ -92,93 +175,154 @@ export function Account({ session }: { session: AccountSession }) {
     void call("/auth/sign-out", {}).then(() => window.location.assign("/sign-in"));
   }
 
+  const refusal = (at: Place) =>
+    error?.at === at ? <FieldError className="mt-4">{error.message}</FieldError> : null;
+
   return (
     <div data-island="account">
-      <section>
-        <h2>Account</h2>
-        <form onSubmit={rename}>
-          <label>
-            Name
-            <input name="name" defaultValue={owner.name} maxLength={100} />
-          </label>
-          <button type="submit" disabled={busy}>
-            Save the name
-          </button>
+      <SettingsSection
+        title="Profile"
+        description={<p>Your name is shown to the Members of your Workspaces.</p>}
+      >
+        <form onSubmit={rename} className="grid gap-4">
+          <Field>
+            <FieldLabel htmlFor="owner-name">Name</FieldLabel>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                id="owner-name"
+                name="name"
+                defaultValue={owner.name}
+                maxLength={100}
+                autoComplete="name"
+                className="min-w-40 flex-1"
+              />
+              <BusyButton type="submit" busy={busy}>
+                Save the name
+              </BusyButton>
+            </div>
+          </Field>
         </form>
-        <dl>
-          <dt>Email address</dt>
-          <dd>{owner.email}</dd>
-          <dt>Personal Workspace</dt>
-          <dd>
-            {session.personal_workspace === null
-              ? "None"
-              : `${session.personal_workspace.name} (${session.personal_workspace.slug})`}
-          </dd>
+        {refusal("profile")}
+        <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
+          <div className="min-w-0">
+            <dt className="text-muted-foreground">Email address</dt>
+            <dd className="mt-0.5 wrap-anywhere">{owner.email}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-muted-foreground">Personal Workspace</dt>
+            <dd className="mt-0.5 wrap-anywhere">
+              {session.personal_workspace === null
+                ? "None"
+                : `${session.personal_workspace.name} (${session.personal_workspace.slug})`}
+            </dd>
+          </div>
         </dl>
-      </section>
+        <div className="mt-5 border-t pt-4">
+          <BusyButton variant="outline" busy={busy} onClick={signOut}>
+            Sign out
+          </BusyButton>
+        </div>
+      </SettingsSection>
 
-      <section>
-        <h2>Passkeys</h2>
+      <SettingsSection
+        title="Passkeys"
+        description={
+          <>
+            <p>
+              Sign in with one touch. An email tells you each time a passkey is added or removed.
+            </p>
+            {session.recent_sign_in ? null : (
+              <SignInAgain what="Adding or removing a passkey needs" />
+            )}
+          </>
+        }
+      >
         {passkeys.length === 0 ? (
-          <p>No passkey yet. Add one to sign in with one touch on this device.</p>
+          <p className="text-sm text-muted-foreground">
+            No passkey yet. Add one to sign in with one touch on this device.
+          </p>
         ) : (
-          <ul>
+          <ul className="divide-y">
             {passkeys.map((passkey) => (
-              <li key={passkey.id}>
-                <form onSubmit={(event) => renamePasskey(passkey.id, event)}>
-                  <input
-                    name="name"
-                    aria-label="Passkey name"
-                    defaultValue={passkey.name ?? ""}
-                    maxLength={100}
+              <li key={passkey.id} className="grid gap-2 py-4 first:pt-0">
+                <div className="flex flex-wrap gap-2">
+                  <form
+                    onSubmit={(event) => renamePasskey(passkey.id, event)}
+                    className="flex min-w-52 flex-1 gap-2"
+                  >
+                    <Input
+                      name="name"
+                      aria-label="Passkey name"
+                      defaultValue={passkey.name ?? ""}
+                      maxLength={100}
+                    />
+                    <BusyButton type="submit" variant="outline" busy={busy}>
+                      Rename
+                    </BusyButton>
+                  </form>
+                  <ActionDialog
+                    trigger={{
+                      children: "Remove",
+                      variant: "destructive",
+                      size: "default",
+                      disabled: busy,
+                      "aria-label": `Remove ${passkeyName(passkey.name)}`,
+                    }}
+                    title={`Remove ${passkeyName(passkey.name)}?`}
+                    description="It stops signing you in at once. The device may still offer it until you delete it there too."
+                    submit="Remove the passkey"
+                    destructive
+                    onSubmit={() =>
+                      outcomeOf(change("/auth/passkey/delete-passkey", { id: passkey.id }))
+                    }
                   />
-                  <span className="note">
-                    Added {day(passkey.created_at)}.{" "}
-                    {passkey.last_used_at === null
-                      ? "Never used to sign in."
-                      : `Last used ${day(passkey.last_used_at)}.`}
-                  </span>
-                  <button type="submit" disabled={busy}>
-                    Rename
-                  </button>
-                  {removing === passkey.id ? (
-                    <button type="button" disabled={busy} onClick={() => removePasskey(passkey.id)}>
-                      Confirm removal
-                    </button>
-                  ) : (
-                    <button type="button" disabled={busy} onClick={() => setRemoving(passkey.id)}>
-                      Remove
-                    </button>
-                  )}
-                </form>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Added {day(passkey.created_at)}.{" "}
+                  {passkey.last_used_at === null
+                    ? "Never used to sign in."
+                    : `Last used ${day(passkey.last_used_at)}.`}
+                </p>
               </li>
             ))}
           </ul>
         )}
-        <form onSubmit={addPasskey}>
-          <label>
-            Name of the new passkey
-            <input name="name" placeholder="Work laptop" maxLength={100} />
-          </label>
-          <button type="submit" disabled={busy}>
-            Add a passkey on this device
-          </button>
+        <form onSubmit={addPasskey} className="mt-2 border-t pt-4 first:mt-4">
+          <Field>
+            <FieldLabel htmlFor="new-passkey">Name of the new passkey</FieldLabel>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                id="new-passkey"
+                name="name"
+                placeholder="Work laptop"
+                maxLength={100}
+                className="min-w-40 flex-1"
+              />
+              <BusyButton type="submit" busy={busy}>
+                Add a passkey on this device
+              </BusyButton>
+            </div>
+          </Field>
         </form>
-        {session.recent_sign_in ? null : (
-          <p className="note">
-            Adding or removing a passkey needs a sign-in from the last 10 minutes.{" "}
-            <a href="/sign-in">Sign in again</a> first.
-          </p>
-        )}
-        <p className="note">An email tells you each time a passkey is added or removed.</p>
-      </section>
+        {refusal("passkeys")}
+      </SettingsSection>
 
-      <section>
-        <button type="button" disabled={busy} onClick={signOut}>
-          Sign out
-        </button>
-      </section>
-      {error === undefined ? null : <p role="alert">{error}</p>}
+      <SettingsSection
+        title="GitHub and Google"
+        description={
+          <>
+            <p>
+              The providers that sign you in. A code sent to {owner.email} always works, whatever
+              you unlink.
+            </p>
+            {session.recent_sign_in || providers === undefined || providers.length === 0 ? null : (
+              <SignInAgain what="Unlinking a provider needs" />
+            )}
+          </>
+        }
+      >
+        <Providers providers={providers} email={owner.email} busy={busy} />
+      </SettingsSection>
     </div>
   );
 }

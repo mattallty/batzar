@@ -2,6 +2,17 @@ import type { FormEvent } from "react";
 import { useState } from "react";
 import { call } from "../auth/client.ts";
 import type { InboxEmailSettings } from "../auth/account.ts";
+import { BusyButton } from "@/components/batzar/busy-button";
+import { SettingsSection } from "@/components/batzar/settings-section";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /** A delay in minutes, as the page names it. */
 function delayName(minutes: number): string {
@@ -39,33 +50,56 @@ export function InboxEmail({ settings }: { settings: InboxEmailSettings }) {
     });
   }
 
+  const choices = [
+    ...settings.delays.map((delay) => ({
+      value: String(delay),
+      label: `${delayName(delay)} after the first item that waits`,
+    })),
+    { value: "off", label: "Never" },
+  ];
+
   return (
-    <section data-island="inbox-email">
-      <h2>Inbox email</h2>
-      <p>
-        When items await you in your <a href="/inbox">Inbox</a>, an email says how many, of which
-        kinds and in which Projects, at most once a day. It carries nothing written in the Projects.
-      </p>
-      <form onSubmit={save}>
-        <label>
-          Email me
-          <select
-            name="delay"
-            defaultValue={settings.enabled ? String(settings.delay_minutes) : "off"}
-          >
-            {settings.delays.map((delay) => (
-              <option key={delay} value={String(delay)}>
-                {`${delayName(delay)} after the first item that waits`}
-              </option>
-            ))}
-            <option value="off">Never</option>
-          </select>
-        </label>
-        <button type="submit" disabled={busy}>
-          Save
-        </button>
-      </form>
-      {error === undefined ? null : <p role="alert">{error}</p>}
-    </section>
+    <div data-island="inbox-email">
+      <SettingsSection
+        title="Inbox email"
+        description={
+          <p>
+            When items await you in your <a href="/inbox">Inbox</a>, an email says how many, of
+            which kinds and in which Projects, at most once a day. It carries nothing written in the
+            Projects.
+          </p>
+        }
+      >
+        <form onSubmit={save}>
+          <Field>
+            <FieldLabel htmlFor="inbox-email-delay">Email me</FieldLabel>
+            <div className="flex flex-wrap gap-2">
+              <Select
+                name="delay"
+                defaultValue={settings.enabled ? String(settings.delay_minutes) : "off"}
+                items={choices}
+              >
+                <SelectTrigger id="inbox-email-delay" className="min-w-0 flex-1 basis-64">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {choices.map(({ value, label }) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+              <BusyButton type="submit" busy={busy}>
+                Save
+              </BusyButton>
+            </div>
+          </Field>
+          {error === undefined ? null : <FieldError className="mt-4">{error}</FieldError>}
+        </form>
+      </SettingsSection>
+    </div>
   );
 }

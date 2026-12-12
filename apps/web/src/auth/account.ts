@@ -77,3 +77,28 @@ export async function readInboxEmail(api: Api, request: Request): Promise<InboxE
   }
   return InboxEmailSettings.parse(await response.json());
 }
+
+/** A provider linked to the Owner's account (ADR-0032): GitHub or Google, and since when. */
+const LinkedProvider = z.object({ id: z.string(), name: z.string(), linked_at: z.string() });
+
+export type LinkedProvider = z.infer<typeof LinkedProvider>;
+
+/**
+ * The providers linked to the signed-in Owner's account, from the API's
+ * `GET /auth/account/providers`, or `undefined` when the API could not say: the rest of the account
+ * page does without them.
+ */
+export async function readLinkedProviders(
+  api: Api,
+  request: Request,
+): Promise<Array<LinkedProvider> | undefined> {
+  const response = await api.fetch(
+    new Request(new URL("/auth/account/providers", request.url), {
+      headers: { cookie: request.headers.get("cookie") ?? "" },
+    }),
+  );
+  if (!response.ok) {
+    return undefined;
+  }
+  return z.object({ providers: z.array(LinkedProvider) }).parse(await response.json()).providers;
+}
