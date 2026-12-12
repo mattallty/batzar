@@ -98,6 +98,12 @@ async function entryOf(operator: SignedIn, email: string) {
   return (await entries(operator)).find((entry) => entry.email === email);
 }
 
+/** Whether the session of `owner` says they are an Operator. */
+async function saysOperator(owner: SignedIn, settings: Settings): Promise<boolean> {
+  const response = await fromSiteWith(settings, "/auth/session", { cookie: owner.cookie });
+  return z.object({ operator: z.boolean() }).parse(await response.json()).operator;
+}
+
 function admit(owner: SignedIn, id: string, settings: Settings): Promise<Response> {
   return fromSiteWith(settings, `/auth/operator/waitlist/${id}/admit`, {
     method: "POST",
@@ -337,6 +343,14 @@ describe("the Operators", () => {
     // Several Operators, separated by commas or spaces.
     const both = { OPERATOR_OWNER_IDS: ` ${operator.ownerId}, ${other.ownerId} ` };
     expect((await list(other, both)).status).toBe(200);
+  });
+
+  test("are told apart in the session, for the website to show them their pages", async () => {
+    const operator = await anOperator();
+    const other = await signUp();
+    expect(await saysOperator(operator, operating(operator))).toBe(true);
+    expect(await saysOperator(other, operating(operator))).toBe(false);
+    expect(await saysOperator(operator, {})).toBe(false);
   });
 
   test("list the Waitlist newest first, a page at a time, with the room left in the share", async () => {

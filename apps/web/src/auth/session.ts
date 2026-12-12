@@ -8,6 +8,11 @@ import type { Api } from "../api.ts";
 export const AccountSession = z.object({
   owner: z.object({ id: z.string(), name: z.string(), email: z.string() }),
   personal_workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }).nullable(),
+  /**
+   * Whether the Owner is an Operator (ADR-0033), who sees the Operators' pages in the sidebar. An
+   * API deployed before it said so has none.
+   */
+  operator: z.boolean().default(false),
   signed_in_at: z.string(),
   recent_sign_in: z.boolean(),
   passkeys: z.array(

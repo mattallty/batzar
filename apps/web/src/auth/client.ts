@@ -24,16 +24,20 @@ function messageOf(status: number, body: unknown): string {
   return "Something went wrong. Try again.";
 }
 
-/** Sends a request to a sign-in operation; a body makes it a POST of JSON. */
-export async function call(path: string, body?: unknown): Promise<Answer> {
+/** Sends a request to a sign-in operation; a body makes it a POST of JSON, unless `method` says otherwise. */
+export async function call(
+  path: string,
+  body?: unknown,
+  method: "GET" | "POST" | "DELETE" = body === undefined ? "GET" : "POST",
+): Promise<Answer> {
   let response: Response;
   try {
     response = await fetch(
       path,
       body === undefined
-        ? { headers: { accept: "application/json" } }
+        ? { method, headers: { accept: "application/json" } }
         : {
-            method: "POST",
+            method,
             headers: { accept: "application/json", "content-type": "application/json" },
             body: JSON.stringify(body),
           },
