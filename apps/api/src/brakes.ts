@@ -4,7 +4,7 @@ import { rateLimited, secretDetected } from "./errors.ts";
 import type { CallerVariables } from "./identity/authenticate.ts";
 import { isVouched } from "./identity/authenticate.ts";
 import { rateLimitKey } from "./identity/rate-limit.ts";
-import { signedSessionToken } from "./owners/cookies.ts";
+import { readLiveSession, signedSessionCookie } from "./owners/cookies.ts";
 import { findSecret } from "./secrets.ts";
 import type { Env } from "./env.ts";
 
@@ -33,13 +33,13 @@ async function tokenKey(kind: "token" | "session", token: string): Promise<strin
  * request that the MCP endpoint makes in memory was counted at the endpoint already, and passes.
  *
  * An Owner's session has the limit of an access token, since one page of the website reads the API
- * some twenty times. Only a cookie we signed counts so: made-up cookies count against the network
- * address, so that a new one on each request gains nothing. A session that ended keeps its count,
- * which gives whoever holds its cookie no more than a live one.
+ * some twenty times. A cookie we did not sign is no session: its request counts against the network
+ * address.
  *
- * A token that no operation accepted, a made-up one or one sent where none is needed, counts
- * against the network address too, once the request is answered: past the limit its answer is
- * replaced by the refusal, so that a new random token on each request gains nothing.
+ * A token or a session that no operation accepted counts against the network address too, once the
+ * request is answered: a made-up token, a session that ended, another cookie of ours under the
+ * session's name, or one of them sent where none is needed. Past the limit the answer is replaced by
+ * the refusal, so that a new token or cookie on each request gains nothing.
  */
 export const edgeRateLimit = createMiddleware<{
   Bindings: Env;
@@ -53,23 +53,22 @@ export const edgeRateLimit = createMiddleware<{
   const byAddress = () =>
     c.env.API_NETWORK_RATE_LIMIT.limit({ key: rateLimitKey(callerAddress(c.env, c.req.raw)) });
   const token = bearerOf(c.req.raw);
-  if (token === undefined) {
-    const session = await signedSessionToken(c.env, c.req.header("cookie"));
-    const counted =
-      session === undefined
-        ? await byAddress()
-        : await c.env.API_TOKEN_RATE_LIMIT.limit({ key: await tokenKey("session", session) });
-    if (!counted.success) {
+  // A token beside a cookie is the one that counts, as for the operations (src/identity/reader.ts).
+  const credential = token ?? (await signedSessionCookie(c.env, c.req.header("cookie")));
+  if (credential === undefined) {
+    if (!(await byAddress()).success) {
       return refused();
     }
     await next();
     return undefined;
   }
-  if (!(await c.env.API_TOKEN_RATE_LIMIT.limit({ key: await tokenKey("token", token) })).success) {
+  const key = await tokenKey(token === undefined ? "session" : "token", credential);
+  if (!(await c.env.API_TOKEN_RATE_LIMIT.limit({ key })).success) {
     return refused();
   }
   await next();
-  if (c.get("caller") === undefined && !(await byAddress()).success) {
+  const accepted = token === undefined ? readLiveSession(c.req.raw) : c.get("caller") !== undefined;
+  if (!accepted && !(await byAddress()).success) {
     c.res = undefined;
     c.res = refused();
   }

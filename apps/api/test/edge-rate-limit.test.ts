@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import { z } from "zod";
-import { api, claimedAgent, fromAgent, signUp } from "./ceremony.ts";
+import { api, claimedAgent, fromAgent, fromSite, postFromSite, signUp } from "./ceremony.ts";
 import type { ClaimedAgent } from "./ceremony.ts";
 import { send, withinOneLimitWindow } from "./harness/index.ts";
 
@@ -116,6 +116,31 @@ describe("The rate limit at the edge", () => {
       return statusesOf(80, () =>
         session(address, `__Secure-batzar.session_token=${crypto.randomUUID()}.${btoa("made up")}`),
       );
+    });
+
+    expect(statuses.filter((status) => status === 429)).toHaveLength(20);
+  });
+
+  test("counts a session that ended against the network address", async () => {
+    const statuses = await withinOneLimitWindow(async () => {
+      const owner = await signUp();
+      const ended = await postFromSite("/auth/sign-out", {}, { cookie: owner.cookie });
+      expect(ended.status).toBe(200);
+      const address = freshAddress();
+      return statusesOf(80, () => session(address, owner.cookie));
+    });
+
+    expect(statuses.filter((status) => status === 429)).toHaveLength(20);
+  });
+
+  test("counts another cookie of ours, under the session's name, against the network address", async () => {
+    const statuses = await withinOneLimitWindow(async () => {
+      // Anyone gets the signed challenge of a passkey ceremony.
+      const options = await fromSite("/auth/passkey/options");
+      const challenge = /passkey[^=]*=([^;]+)/.exec(options.headers.getSetCookie().join("\n"))?.[1];
+      expect(challenge).toBeDefined();
+      const address = freshAddress();
+      return statusesOf(80, () => session(address, `__Secure-batzar.session_token=${challenge}`));
     });
 
     expect(statuses.filter((status) => status === 429)).toHaveLength(20);

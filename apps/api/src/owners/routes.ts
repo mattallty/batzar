@@ -10,7 +10,7 @@ import { addToCount, takeFromCount } from "./counters.ts";
 import { codeEmail } from "./messages.ts";
 import { personalWorkspace } from "./workspaces.ts";
 import { recentSignInSeconds, wrongCodesPerHour } from "./policy.ts";
-import { cookieName, cookies } from "./cookies.ts";
+import { cookieName, cookies, noteLiveSession } from "./cookies.ts";
 import { authSecret, emailKey, signedCookieValue } from "./signing.ts";
 import { checkTurnstile, turnstileSiteKey } from "./turnstile.ts";
 import { isOperator } from "./waitlist.ts";
@@ -532,9 +532,12 @@ async function signedInOwner(c: OwnerRequest) {
   }
   const answer = await forward(c, "get-session", { method: "GET" });
   const session = SessionAnswer.safeParse(await answer.json());
-  return session.success && session.data !== null
-    ? { session: session.data, setCookies: answer.headers.getSetCookie() }
-    : undefined;
+  if (!session.success || session.data === null) {
+    return undefined;
+  }
+  // The brakes count this call against the session, not the network address (src/brakes.ts).
+  noteLiveSession(c.req.raw);
+  return { session: session.data, setCookies: answer.headers.getSetCookie() };
 }
 
 /** The `code` of an error that Better Auth answered, if any. */

@@ -25,8 +25,8 @@ const title = wait === undefined ? "Something went wrong" : "Too many pages in a
   <p class="mt-1.5 text-sm text-pretty text-muted-foreground">
     {
       wait === undefined
-        ? "Batzar could not show this page. Nothing you did is lost: try again in a moment."
-        : `Batzar takes a limited number of calls a minute from each person. Wait ${wait} seconds, then try again.`
+        ? "Batzar could not show this page. Try again in a moment. If you were sending a form, check whether it went through before you send it again."
+        : `Batzar takes a limited number of calls a minute from each person. Wait ${wait} seconds, then try again. If you were sending a form, check whether it went through first.`
     }
   </p>
   <a href="" class:list={["mt-6 w-full", buttonVariants({ size: "lg" })]}>Try again</a>

@@ -23,13 +23,26 @@ export function cookieName(env: Pick<Env, "SITE_ORIGIN">, name: string): string 
 }
 
 /**
- * The token of the session cookie a request carries, if its signature is ours: a token that a
- * sign-in gave. Whether the session still lives is for the operation to ask of the store.
+ * The value of the session cookie a request carries, if its signature is ours. That alone does not
+ * make it a session: we sign the value of every cookie of sign-in alike, not its name, and a session
+ * that ended keeps its signature. `readLiveSession` tells, once an operation has asked the store.
  */
-export async function signedSessionToken(
+export async function signedSessionCookie(
   env: Pick<Env, "SITE_ORIGIN" | "AUTH_SECRET">,
   header: string | undefined,
 ): Promise<string | undefined> {
   const cookie = cookies(header).get(cookieName(env, "session_token"));
   return cookie === undefined ? undefined : signedCookieValue(authSecret(env), cookie);
+}
+
+const live = new WeakSet<Request>();
+
+/** Notes that the store holds, live, the session whose cookie `request` carries. */
+export function noteLiveSession(request: Request): void {
+  live.add(request);
+}
+
+/** Whether an operation found live the session whose cookie `request` carries. */
+export function readLiveSession(request: Request): boolean {
+  return live.has(request);
 }
