@@ -20,6 +20,14 @@ export default {
       return applyIndexing(await apiOf(env, request).fetch(request), "refused");
     }
     const indexing = readIndexing(env.INDEXING);
+    // A provider's sign-in of an address with no account comes back here, the address now on the
+    // Waitlist (ADR-0033): the person lands where one who joined by the form or by a code does.
+    if (url.pathname === "/sign-in" && url.searchParams.get("error") === "waitlisted") {
+      return applyIndexing(
+        new Response(null, { status: 303, headers: { Location: "/waitlist/joined" } }),
+        indexing,
+      );
+    }
     const twin = twinPath(url.pathname);
     if (twin !== undefined && (request.method === "GET" || request.method === "HEAD")) {
       if (prefersMarkdown(request.headers.get("Accept"))) {

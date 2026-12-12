@@ -1,12 +1,12 @@
-import type { PublicKeyCredentialCreationOptionsJSON } from "@simplewebauthn/browser";
-import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import type { LinkedProvider } from "../auth/account.ts";
-import { call, ceremonyFailure, change, hasChallenge } from "../auth/client.ts";
+import { call, change } from "../auth/client.ts";
+import { addPasskeyHere } from "../auth/passkeys.ts";
 import type { AccountSession } from "../auth/session.ts";
 import { ActionDialog, outcomeOf } from "@/components/batzar/action-dialog";
 import { BusyButton } from "@/components/batzar/busy-button";
+import { GitHubMark, GoogleMark } from "@/components/batzar/provider-marks";
 import { SettingsSection } from "@/components/batzar/settings-section";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -34,6 +34,15 @@ function SignInAgain({ what }: { what: string }) {
       {what} a sign-in from the last 10 minutes. <a href="/sign-in?next=/account">Sign in again</a>{" "}
       first.
     </p>
+  );
+}
+
+/** The mark of a provider, if the website knows it. */
+function Mark({ id }: { id: string }) {
+  return (
+    <span className="flex size-5 shrink-0 [&_svg]:size-full">
+      {id === "github" ? <GitHubMark /> : id === "google" ? <GoogleMark /> : null}
+    </span>
   );
 }
 
@@ -68,9 +77,10 @@ function Providers({
         <li
           key={provider.id}
           data-provider={provider.id}
-          className="flex items-center justify-between gap-4 py-3 text-sm first:pt-0 last:pb-0"
+          className="flex items-center gap-3 py-3 text-sm first:pt-0 last:pb-0"
         >
-          <div>
+          <Mark id={provider.id} />
+          <div className="min-w-0 flex-1">
             <p className="font-medium">{provider.name}</p>
             <p className="text-xs text-muted-foreground">Linked {day(provider.linked_at)}.</p>
           </div>
@@ -139,26 +149,7 @@ export function Account({
   function addPasskey(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     const name = field(event, "name");
-    void run("passkeys", async () => {
-      if (!browserSupportsWebAuthn()) {
-        return "This browser cannot hold passkeys.";
-      }
-      const options = await call(`${base}/passkey/generate-register-options`);
-      if (!options.ok) {
-        return options.message;
-      }
-      if (!hasChallenge<PublicKeyCredentialCreationOptionsJSON>(options.body)) {
-        return "The API sent no passkey challenge. Try again.";
-      }
-      let response;
-      try {
-        response = await startRegistration({ optionsJSON: options.body });
-      } catch (error) {
-        return ceremonyFailure(error);
-      }
-      const added = await call(`${base}/passkey/verify-registration`, { response, name });
-      return added.ok ? undefined : added.message;
-    });
+    void run("passkeys", () => addPasskeyHere(name));
   }
 
   function renamePasskey(id: string, event: FormEvent<HTMLFormElement>): void {

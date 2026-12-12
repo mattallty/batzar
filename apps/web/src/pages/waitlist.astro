@@ -1,0 +1,24 @@
+---
+import { JoinWaitlist } from "../components/sign-in/JoinWaitlist.tsx";
+import Layout from "../layouts/SignIn.astro";
+---
+
+<Layout
+  title="Join the Waitlist"
+  description="Ask for a Batzar account: leave your email address and what you would use Batzar for."
+>
+  <h1 class="text-2xl font-semibold tracking-tight">Join the Waitlist</h1>
+  <p class="mt-1.5 text-sm text-pretty text-muted-foreground">
+    Batzar is in private alpha, and we open accounts by hand. Leave your address: we email you once,
+    when you can create yours.
+  </p>
+  <JoinWaitlist client:load />
+  <noscript><p class="mt-6 text-sm">This form needs JavaScript.</p></noscript>
+  <p class="mt-6 text-xs text-pretty text-muted-foreground">
+    Your address and note are stored in the European Union, and erased when you create your account,
+    or 90 days after our email if you do not.
+  </p>
+  <p slot="after">
+    Admitted, or invited to a Workspace? <a href="/sign-in">Sign in</a>
+  </p>
+</Layout>

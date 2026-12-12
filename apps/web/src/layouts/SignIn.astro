@@ -1,0 +1,45 @@
+---
+import { Wordmark } from "@/components/batzar/wordmark";
+import { servedPath } from "../site.ts";
+import Head from "./Head.astro";
+
+// The layout of sign-in and of the Waitlist: one card on a dark page, in direction A (ADR-0031),
+// with the wordmark as the way home and nothing else to choose from. The `after` slot sits under
+// the card, for the other way in.
+interface Props {
+  title: string;
+  description?: string | undefined;
+  /** A page for a signed-in Owner, which no search engine indexes. */
+  signedIn?: boolean;
+}
+const { title, description, signedIn = false } = Astro.props;
+const canonical = new URL(servedPath(Astro.url.pathname), Astro.site ?? Astro.url).href;
+---
+
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <Head title={title} description={description} signedIn={signedIn}>
+      <link rel="canonical" href={canonical} />
+    </Head>
+  </head>
+  <body
+    class="grid place-items-center bg-[radial-gradient(45%_40%_at_50%_0%,color-mix(in_oklch,var(--lease)_12%,transparent),transparent)] px-4 py-10 sm:py-16"
+  >
+    <div class="w-full max-w-sm">
+      <div
+        class="rounded-2xl border bg-card/60 p-6 shadow-[0_30px_80px_-30px_rgb(0_0_0/0.7)] backdrop-blur sm:p-8"
+      >
+        <Wordmark />
+        <main class="mt-8">
+          <slot />
+        </main>
+      </div>
+      <div
+        class="mt-6 text-center text-sm text-pretty text-muted-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4"
+      >
+        <slot name="after" />
+      </div>
+    </div>
+  </body>
+</html>

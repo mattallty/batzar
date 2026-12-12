@@ -13,7 +13,7 @@ import {
 import { isCurrent, MobileNav, NavList } from "../src/components/batzar/app-nav.tsx";
 import { CopyCommand } from "../src/components/batzar/copy-command.tsx";
 import { EmptyState } from "../src/components/batzar/empty-state.tsx";
-import { signedInPage } from "../src/components/SignIn.tsx";
+import { signedInPage } from "../src/auth/landing.ts";
 import { ThemeToggle } from "../src/components/batzar/theme-toggle.tsx";
 import { Mark, Wordmark } from "../src/components/batzar/wordmark.tsx";
 import { Badge } from "../src/components/ui/badge.tsx";
@@ -506,7 +506,15 @@ describe("the app shell", () => {
     expect(signedInPage({ origin, search: "?next=%2Fclaim%3Fattempt%3Dclk_1" })).toBe(
       "/claim?attempt=clk_1",
     );
-    expect(signedInPage({ origin, search: "?next=https%3A%2F%2Fevil.test%2F" })).toBe("/home");
+    for (const elsewhere of [
+      "https://evil.test/",
+      "//evil.test/",
+      `${origin}//evil.test/`,
+      "/.//evil.test/",
+    ]) {
+      const search = `?next=${encodeURIComponent(elsewhere)}`;
+      expect(signedInPage({ origin, search }), elsewhere).toBe("/home");
+    }
   });
 
   test("a command to copy shows its text, and its button copies it and says so", async () => {

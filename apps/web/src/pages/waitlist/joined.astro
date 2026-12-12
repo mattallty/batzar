@@ -1,0 +1,57 @@
+---
+import { Badge } from "@/components/ui/badge";
+import Layout from "../../layouts/SignIn.astro";
+
+// Where a new person lands, whether they joined by the form, by a provider or by a code
+// (ADR-0033). Rendered per request only to stay out of the sitemap and of `/llms.txt`, which list
+// the pages built to a file: nobody looks for this one. It says the same to everyone, as the API
+// does: it never tells whether an address was known.
+export const prerender = false;
+
+const next = [
+  {
+    title: "We read every request",
+    text: "Accounts open by hand, a few at a time, during the private alpha.",
+  },
+  {
+    title: "You get one email",
+    text: "It goes to the address you gave, or the one you signed in with, when you can create your account.",
+  },
+  {
+    title: "You come back and sign in",
+    text: "Use that same address, with GitHub, Google or an emailed code: it creates your account.",
+  },
+];
+---
+
+<Layout title="You're on the Waitlist">
+  <Badge variant="lease">On the Waitlist</Badge>
+  <h1 class="mt-4 text-2xl font-semibold tracking-tight">You're on the Waitlist</h1>
+  <p class="mt-1.5 text-sm text-muted-foreground">Nothing more to do for now. What happens next:</p>
+  <ol class="mt-6 grid gap-4">
+    {
+      next.map((step, index) => (
+        <li class="flex gap-3 text-sm">
+          <span
+            aria-hidden="true"
+            class="grid size-6 shrink-0 place-items-center rounded-full border text-xs text-muted-foreground"
+          >
+            {index + 1}
+          </span>
+          <div>
+            <p class="font-medium">{step.title}</p>
+            <p class="mt-0.5 text-pretty text-muted-foreground">{step.text}</p>
+          </div>
+        </li>
+      ))
+    }
+  </ol>
+  <div class="mt-6 rounded-lg border bg-card p-4 text-sm">
+    <p class="font-medium">Invited to a Workspace?</p>
+    <p class="mt-1 text-pretty text-muted-foreground">
+      <a class="text-foreground underline underline-offset-4" href="/sign-in">Sign in</a> with the
+      address your Invitation went to: it lets you in at once.
+    </p>
+  </div>
+  <p slot="after"><a href="/">Back to the home page</a></p>
+</Layout>
