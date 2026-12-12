@@ -1,7 +1,8 @@
 /**
  * The structured data of a public page other than the home page (docs/spec.md, user story 97): a
  * `WebPage` of the site, about Batzar, and the trail of links that leads to it. The home page
- * describes the site and the application themselves, under the `@id`s these refer to.
+ * describes the site (`#website`) and the application (`#software`) themselves, under the `@id`s
+ * these refer to.
  */
 
 /** One step of a page's trail, from the home page to the page itself. */
@@ -38,7 +39,7 @@ export function pageStructuredData(options: {
         description: options.description,
         inLanguage: "en",
         isPartOf: { "@id": `${site}#website` },
-        about: { "@type": "SoftwareApplication", name: "Batzar", url: site },
+        about: { "@id": `${site}#software` },
       },
       {
         "@type": "BreadcrumbList",

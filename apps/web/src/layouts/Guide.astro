@@ -1,5 +1,6 @@
 ---
 import Breadcrumbs from "../components/Breadcrumbs.astro";
+import { servedPath } from "../site.ts";
 import Page from "./Page.astro";
 
 // The layout of a guide written in Markdown, such as `/setup`, one of the Docs. Its source is also
@@ -16,7 +17,7 @@ const { frontmatter } = Astro.props;
     <Breadcrumbs
       trail={[
         { name: "Docs", path: "/docs" },
-        { name: frontmatter.title, path: Astro.url.pathname.replace(/\.html$/, "") },
+        { name: frontmatter.title, path: servedPath(Astro.url.pathname) },
       ]}
     />
   </div>

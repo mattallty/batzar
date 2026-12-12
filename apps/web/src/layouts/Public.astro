@@ -2,7 +2,7 @@
 import { Wordmark } from "@/components/batzar/wordmark";
 import { buttonVariants } from "@/components/ui/button";
 import { useCasePages } from "../components/use-cases/content.ts";
-import { tagline } from "../site.ts";
+import { servedPath, tagline } from "../site.ts";
 import Head from "./Head.astro";
 
 // The layout of every public page: always dark, with the header and the footer of direction A
@@ -16,8 +16,7 @@ interface Props {
 }
 const { title, description, prose = false } = Astro.props;
 // Every public page names its one address, whichever way it was reached.
-// A prerendered page is built as `/setup.html` (`/index.html` for `/`), but served at `/setup`.
-const path = Astro.url.pathname.replace(/(\/index)?\.html$/, "") || "/";
+const path = servedPath(Astro.url.pathname);
 const canonical = new URL(path, Astro.site ?? Astro.url).href;
 
 // The guides belong to the Docs, so the Docs link is the current one on theirs too.

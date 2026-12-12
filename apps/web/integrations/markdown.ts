@@ -2,13 +2,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import type { AstroIntegration } from "astro";
 import { NodeHtmlMarkdown } from "node-html-markdown";
 import { twinPath } from "../src/markdown.ts";
-
-/** A page built to a static file, which gets a Markdown twin. */
-interface StaticPage {
-  pathname: string;
-  /** The page's source, relative to the project root, such as `src/pages/setup.md`. */
-  entrypoint: string;
-}
+import { staticPages } from "./static-pages.ts";
+import type { StaticPage } from "./static-pages.ts";
 
 /** What a twin says of its page in `/llms.txt`. */
 interface Twin {
@@ -32,7 +27,7 @@ interface Twin {
 export function markdown(options: { first: Array<string> }): AstroIntegration {
   let root: URL;
   let site: string;
-  const pages: Array<StaticPage> = [];
+  let pages: Array<StaticPage> = [];
   return {
     name: "batzar:markdown",
     hooks: {
@@ -44,17 +39,7 @@ export function markdown(options: { first: Array<string> }): AstroIntegration {
         site = config.site.replace(/\/$/, "");
       },
       "astro:routes:resolved": ({ routes }) => {
-        pages.length = 0;
-        for (const route of routes) {
-          if (
-            route.type === "page" &&
-            route.isPrerendered &&
-            route.pathname !== undefined &&
-            route.origin === "project"
-          ) {
-            pages.push({ pathname: route.pathname, entrypoint: route.entrypoint });
-          }
-        }
+        pages = staticPages(routes);
       },
       "astro:build:done": async ({ dir, logger }) => {
         const twins: Array<Twin> = [];
