@@ -92,7 +92,8 @@ jobs:
         run: |
           mkdir out
           if [ "$TARGET" = x86_64-pc-windows-msvc ]; then
-            unzip -q "archives/batzar-$TARGET.zip" -d out
+            # As install.ps1 does: the Windows image no longer has `unzip`.
+            pwsh -NoProfile -Command "Expand-Archive -Path 'archives/batzar-$TARGET.zip' -DestinationPath out"
             executable=out/batzar.exe
           else
             tar -xJf "archives/batzar-$TARGET.tar.xz" -C out
