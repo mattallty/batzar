@@ -132,8 +132,8 @@ const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
 const signedIn = { cookie: "batzar.session_token=signed-in" };
 const operator = { cookie: "batzar.session_token=operator" };
 
-/** The text of some HTML, its tags and comments gone and its spaces collapsed. */
-function textOf(html: string): string {
+/** The text of some HTML, trimmed, with a space in place of each tag, so that neighbours stay apart. */
+function spacedTextOf(html: string): string {
   return html
     .replaceAll("<!-- -->", "")
     .replaceAll(/<[^>]*>/g, " ")
@@ -143,7 +143,7 @@ function textOf(html: string): string {
 
 /** The text of each entry of the Waitlist on the Operators' page, in order. */
 function entriesOf(html: string): Array<string> {
-  return [...html.matchAll(/<li id="wle_.*?<\/li>/gs)].map(([entry]) => textOf(entry));
+  return [...html.matchAll(/<li id="wle_.*?<\/li>/gs)].map(([entry]) => spacedTextOf(entry));
 }
 
 /** A write the website sent the API: its method and path, and its JSON body if any. */
@@ -1997,7 +1997,7 @@ describe("the sign-in area", () => {
     expect(admitted).toContain("Email waiting Admitted 2026-12-11 10:00 UTC");
     expect(told).toContain("told@example.test Google · 2026-12-09 09:30 UTC");
     expect(told).toContain("Email sent Admitted 2026-12-10 10:00 UTC Emailed 2026-12-10 11:00 UTC");
-    expect(textOf(html)).toContain("12 Admission emails left today");
+    expect(spacedTextOf(html)).toContain("12 Admission emails left today");
     expect(html).toContain('href="/operator/waitlist?cursor=wle_01KC5S0000000000000000000B"');
   });
 
@@ -2009,8 +2009,8 @@ describe("the sign-in area", () => {
     ).text();
     expect(entriesOf(older)).toHaveLength(1);
     expect(entriesOf(older)[0]).toContain("oldest@example.test Emailed code");
-    expect(textOf(older)).toContain("Newest entries");
-    expect(textOf(older)).not.toContain("Older entries");
+    expect(spacedTextOf(older)).toContain("Newest entries");
+    expect(spacedTextOf(older)).not.toContain("Older entries");
 
     const newest = await get(site, "/operator/waitlist?cursor=nonsense", { headers: operator });
     expect(newest.status).toBe(200);
