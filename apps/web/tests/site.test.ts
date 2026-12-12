@@ -79,9 +79,8 @@ function islandsOf(html: string): Array<string> {
 function textOf(html: string): string {
   return html
     .replaceAll(/<!--.*?-->/gs, "")
-    .replaceAll(/<[^>]*>/g, " ")
-    .replaceAll(/\s+/g, " ")
-    .trim();
+    .replaceAll(/<[^>]*>/g, "")
+    .replaceAll(/\s+/g, " ");
 }
 
 /** The card of each Workspace of the Workspaces page, by its identifier. */
@@ -143,9 +142,18 @@ const discussionId = "thr_01KBX4ZJ3W8R5Q7N2M6P9T0VCB";
 const signedIn = { cookie: "batzar.session_token=signed-in" };
 const operator = { cookie: "batzar.session_token=operator" };
 
+/** The text of some HTML, trimmed, with a space in place of each tag, so that neighbours stay apart. */
+function spacedTextOf(html: string): string {
+  return html
+    .replaceAll("<!-- -->", "")
+    .replaceAll(/<[^>]*>/g, " ")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+}
+
 /** The text of each entry of the Waitlist on the Operators' page, in order. */
 function entriesOf(html: string): Array<string> {
-  return [...html.matchAll(/<li id="wle_.*?<\/li>/gs)].map(([entry]) => textOf(entry));
+  return [...html.matchAll(/<li id="wle_.*?<\/li>/gs)].map(([entry]) => spacedTextOf(entry));
 }
 
 /** A write the website sent the API: its method and path, and its JSON body if any. */
@@ -600,7 +608,7 @@ describe("the sign-in area", () => {
       headers: { cookie: `batzar.session_token=${token}` },
     });
     expect(response.status).toBe(200);
-    return textOf(await response.text());
+    return spacedTextOf(await response.text());
   }
 
   test("serves a sign-in page with a passkey button and the emailed-code form", async () => {
@@ -645,7 +653,7 @@ describe("the sign-in area", () => {
     expect(html).toContain("w-abcd2345");
     expect(html).toContain('value="Work laptop"');
     expect(html).toContain('aria-label="Remove Work laptop"');
-    expect(textOf(html)).toContain("Last used 2026-12-05.");
+    expect(spacedTextOf(html)).toContain("Last used 2026-12-05.");
     expect(html).toContain("Add a passkey on this device");
     expect(html).toContain("Sign out");
   });
@@ -654,10 +662,12 @@ describe("the sign-in area", () => {
     const html = await (await get(site, "/account", { headers: signedIn })).text();
     const items = [...html.matchAll(/<li data-provider="(\w+)".*?<\/li>/gs)];
     expect(items.map(([, id]) => id)).toEqual(["github"]);
-    expect(textOf(items[0]?.[0] ?? "")).toBe("GitHub Linked 2026-12-10. Unlink");
+    expect(spacedTextOf(items[0]?.[0] ?? "")).toBe("GitHub Linked 2026-12-10. Unlink");
     expect(items[0]?.[0]).toContain('aria-label="Unlink GitHub"');
     // The stand-in's sign-in is not recent, which unlinking needs.
-    expect(textOf(html)).toContain("Unlinking a provider needs a sign-in from the last 10 minutes");
+    expect(spacedTextOf(html)).toContain(
+      "Unlinking a provider needs a sign-in from the last 10 minutes",
+    );
   });
 
   test("says how to link a provider when none is, and keeps the account page when they cannot be read", async () => {
@@ -913,9 +923,9 @@ describe("the sign-in area", () => {
     const html = await response.text();
     expect(html).toContain("You created 1 of the 5 Workspaces an Owner may create");
     const { ws_stub: personal = "", ws_team: team = "", ws_theirs: theirs = "" } = cardsOf(html);
-    expect(textOf(team)).toContain("Platform team platform-team You are its owner.");
-    expect(textOf(team)).toContain("Bob member");
-    expect(textOf(theirs)).toContain("An Owner with no name owner");
+    expect(spacedTextOf(team)).toContain("Platform team platform-team You are its owner.");
+    expect(spacedTextOf(team)).toContain("Bob member");
+    expect(spacedTextOf(theirs)).toContain("An Owner with no name owner");
     expect(linksOf(personal)).toContainEqual([
       "/projects/prj_01KBX4ZJ3W8R5Q7N2M6P9T0VCA",
       "Website",
@@ -927,8 +937,12 @@ describe("the sign-in area", () => {
     expect(team).toContain('aria-label="Rename Platform team or change its slug"');
     expect(html.match(/aria-label="Rename [^"]* or change its slug"/g)?.length).toBe(2);
     // The brakes of each Workspace, and the form to tune them where the Owner may.
-    expect(textOf(team)).toContain("300 Set for the Workspace, from 10 to 1200 writes an hour");
-    expect(textOf(personal)).toContain("120 The platform default, from 10 to 1200 writes an hour");
+    expect(spacedTextOf(team)).toContain(
+      "300 Set for the Workspace, from 10 to 1200 writes an hour",
+    );
+    expect(spacedTextOf(personal)).toContain(
+      "120 The platform default, from 10 to 1200 writes an hour",
+    );
     expect(html.match(/aria-label="Tune the brakes of [^"]* Projects"/g)?.length).toBe(2);
   });
 
@@ -949,7 +963,7 @@ describe("the sign-in area", () => {
 
   test("shows the owners and admins of a team Workspace its invitations, with an address only while pending", async () => {
     const html = await (await get(site, "/workspaces", { headers: signedIn })).text();
-    const shown = textOf(html);
+    const shown = spacedTextOf(html);
     expect(shown).toContain(
       "grace@example.com pending Sent by Ada on 2026-12-05 09:00 UTC, valid until 2026-12-12 09:00 UTC",
     );
@@ -2030,7 +2044,7 @@ describe("the sign-in area", () => {
     expect(admitted).toContain("Email waiting Admitted 2026-12-11 10:00 UTC");
     expect(told).toContain("told@example.test Google · 2026-12-09 09:30 UTC");
     expect(told).toContain("Email sent Admitted 2026-12-10 10:00 UTC Emailed 2026-12-10 11:00 UTC");
-    expect(textOf(html)).toContain("12 Admission emails left today");
+    expect(spacedTextOf(html)).toContain("12 Admission emails left today");
     expect(html).toContain('href="/operator/waitlist?cursor=wle_01KC5S0000000000000000000B"');
   });
 
@@ -2042,8 +2056,8 @@ describe("the sign-in area", () => {
     ).text();
     expect(entriesOf(older)).toHaveLength(1);
     expect(entriesOf(older)[0]).toContain("oldest@example.test Emailed code");
-    expect(textOf(older)).toContain("Newest entries");
-    expect(textOf(older)).not.toContain("Older entries");
+    expect(spacedTextOf(older)).toContain("Newest entries");
+    expect(spacedTextOf(older)).not.toContain("Older entries");
 
     const newest = await get(site, "/operator/waitlist?cursor=nonsense", { headers: operator });
     expect(newest.status).toBe(200);
